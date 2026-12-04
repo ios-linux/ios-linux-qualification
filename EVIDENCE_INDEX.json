@@ -492,6 +492,22 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/macos-ios-27-2-iphone17-pro-reference.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272544874/artifacts/15812496446"]
+    },
+    {
+      "name": "x86sim-ubuntu-xcuitest-llvm-prerequisite",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272638900",
+      "requirements": ["TST-002"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-xcuitest-llvm-prerequisite.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272638900/artifacts/15812317386"]
+    },
+    {
+      "name": "x86sim-ubuntu-extended-watchdog",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47273026017",
+      "requirements": ["XSM-003", "SIM-002", "UIA-006", "PERF-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-extended-watchdog.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47273026017/artifacts/15813216029"]
     }
   ]
 }

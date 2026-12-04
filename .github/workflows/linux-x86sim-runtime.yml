@@ -280,8 +280,20 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
-      - name: Verify XCUITest accessibility and injected failure on the Ubuntu guest
+      - name: Supply the LLVM tools x86Sim uses to thin XCTest support
         if: "!cancelled() && inputs.hybrid_xcuitest && steps.sim.outcome == 'success'"
+        id: xctest-llvm
+        shell: bash
+        run: |
+          bin=/usr/lib/llvm-18/bin
+          if [[ ! -x "$bin/llvm-lipo" ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends llvm-18
+          fi
+          "$bin/llvm-lipo" --version
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Verify XCUITest accessibility and injected failure on the Ubuntu guest
+        if: "!cancelled() && steps.xctest-llvm.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-xcuitest.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
