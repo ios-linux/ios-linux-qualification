@@ -85,7 +85,7 @@ One matched authenticated UIKit session per host verified the native counter and
 | Cold simulator ready p50 under 60 s | Median Home wait was 228.23 s across five standard Ubuntu sessions, before the workload assertions. | Missed even at the earlier Home endpoint. |
 | Concurrent UI sessions on at least six devices | Twelve distinct standard Ubuntu runners passed native sessions with 207.102 ms of common tap-to-state overlap. Four co-resident guests passed separately at the 13 GiB cap. | Distributed target met for the UIKit workload. |
 | Extended multiplayer at twelve devices | Twelve native actions synchronized across runners. Two co-resident peers exchanged checked TCP messages across a client restart. Cross-guest Bonjour discovery timed out. | Twelve-device in-app multiplayer remains open. |
-| Complete UI test workflow improves on macOS | Five successful jobs per host verified the same UIKit workload. Median elapsed time was 811 s on Ubuntu and 388 s on macOS ARM64. Two macOS setup failures are recorded separately. | Ubuntu took longer for the matched UIKit workload. The broader Compose and XCUITest pipelines remain open. |
+| Complete UI test workflow improves on macOS | Five successful jobs per host verified the same UIKit workload. Median elapsed time was 811 s on Ubuntu and 388 s on macOS ARM64. The single matched Compose pair took 1,800 s and 969 s, respectively. | macOS finished sooner for these UIKit and Compose workloads. Full XCUITest job comparison remains open. |
 
 The target assessments use the repeated matching dataset where available and retain one-run observations separately. [Repeated native samples](../../evidence/results/ios-27-2-repeated-native-runtime-timing.json) · [Distributed-device progression](simulator-fanout.md) · [TCP restart evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47326874816/artifacts/15838182854) · [Matched job intervals](../../evidence/results/ios-27-2-native-uikit-pipeline.json)
 
@@ -133,6 +133,8 @@ The Apple iPhone 17 Pro guest on the same iOS build recorded all 60 samples with
 
 The Apple preflight repeat verified one native observation. It recorded six HTTP 504 responses and HTTP 410 before the 30-minute timer started. The instrumented repeat records lease renewal timing alongside every native sample. [Preflight series](../../evidence/results/macos-oneshot-axe-stabilization-session-ended.json) · [Instrumented repeat](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47400298310)
 
+The stabilized Apple trial verified all 60 native observations. Three HTTP 504 responses and one HTTP 503 occurred during the 424.962-second preflight. The authenticated observation median was 2.035 seconds and the maximum was 7.604 seconds during the scheduled window. The final scheduled sample finished at 1,807.618 seconds. [Hosted series](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47418377218/artifacts/15891865225) · [Samples and preflight](../../evidence/results/macos-27-2-stabilized-30-minute-soak.json)
+
 ## Warm screenshot capture and transfer
 
 The original UIKit counter workload ran once per host with 15 warm captures in each session. Each call captured a single frame without waiting for stability or binding an accessibility snapshot. An independent loopback request retrieved the latest PNG and verified its format, dimensions, byte count and SHA-256 against the capture metadata. Both sessions verified the native counter at one. The x86Sim client resizes the 804 × 1748 raw framebuffer to the 393 × 852 viewport reported by its native accessibility snapshot. The resulting PNGs were 12,414 bytes. Apple AXe v2.1.1 returned 402 × 874 frames at 21,406–21,571 bytes. The timing comparison covers each backend's client path, including its image processing. [Stage timing chart](screenshot-stage-timings.html) · [Ubuntu backend](../../integrations/ui-test-actions/ios_x86sim.py) · [Ubuntu logs and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47374467716/artifacts/15861384682) · [Apple logs and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47371460641/artifacts/15861360544)
@@ -170,4 +172,15 @@ The median Ubuntu run window was 2.09 times the macOS window for this workload. 
 
 The first Apple ARM64 sample used the original Kotlin and Swift source, Xcode 27.2, the matched iOS 27.2 runtime and the pinned AXe driver. It verified native counter values 42 and 43 around one authenticated tap, both frames and 15 fresh native observations. The before and after images matched 339 and 337 of 400 sampled pixels. Median observation time was 758.4 ms, and the tap took 4.8484 seconds through the checked new native tree and frame. [Run artifacts](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47398785628/artifacts/15876854864) · [Sample data](../../evidence/results/macos-27-2-compose-native-pipeline.json)
 
-Gradle framework compilation took 277.38 seconds, Swift host link took 10.34 seconds, and simulator readiness took 76 seconds. The hosted job occupied 779 seconds and finished 1,383 seconds after dispatch. The paired Ubuntu job is still running. [Ubuntu pipeline](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401267596)
+Gradle framework compilation took 277.38 seconds, Swift host link took 10.34 seconds, and simulator readiness took 76 seconds. The hosted job occupied 779 seconds and finished 1,383 seconds after dispatch. A subsequent matched pair used the same static framework setting and shared source manifest. [Earlier Ubuntu attempt](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401267596)
+
+| Matched measurement | Ubuntu x86-64, xcross and x86Sim | macOS ARM64, Xcode and AXe |
+| --- | ---: | ---: |
+| Dispatch to job completion | 1,800 s | 969 s |
+| Job occupancy | 1,796 s | 966 s |
+| Authenticated tap response | 0.3121 s | 10.6934 s |
+| Tap to verified native tree and changed frame | 10.3054 s | 27.2059 s |
+| Median of 15 fresh native observations | 0.2162 s | 1.4806 s |
+| Pixel matches before and after, out of 400 | 340 and 340 | 339 and 337 |
+
+Both jobs verified the same fixture source manifest and native counter from 42 to 43. Ubuntu runtime download and unpack took 239 seconds, the xcross app build step took 753 seconds, and guest creation and boot took 401 seconds. The comparison includes one hosted job per platform and excludes the earlier private component preparation job. [Timing chart](native-compose-pipeline.html) · [Complete measurements](../../evidence/results/ios-27-2-native-compose-pipeline.json) · [Ubuntu screenshot](../../evidence/screenshots/ubuntu-27-2-matched-compose-after.png) · [macOS screenshot](../../evidence/screenshots/macos-27-2-matched-compose-after.png)

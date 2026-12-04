@@ -3843,6 +3843,42 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47420420420/artifacts/15888618009"
       ]
+    },
+    {
+      "name": "ubuntu-27-2-native-compose-matched-pipeline",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47420420737",
+      "requirements": [
+        "PERF-017"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-native-compose-pipeline.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47420420737/artifacts/15890950183"
+      ]
+    },
+    {
+      "name": "ios-27-2-native-compose-matched-pipeline",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47425539515",
+      "requirements": [
+        "PERF-017"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-native-compose-pipeline.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47425539515/artifacts/15891100333"
+      ]
+    },
+    {
+      "name": "macos-27-2-stabilized-30-minute-soak",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47418377218",
+      "requirements": [
+        "REL-014"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-27-2-stabilized-30-minute-soak.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47418377218/artifacts/15891865225"
+      ]
     }
   ]
 }
