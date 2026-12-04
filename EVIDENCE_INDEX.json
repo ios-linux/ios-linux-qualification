@@ -376,6 +376,19 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/x86sim-xcode-27-2-development-build.json",
       "artifacts": []
+    },
+    {
+      "name": "x86sim-xcode-27-2-aot-boot",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262812085",
+      "requirements": [
+        "XSM-003",
+        "SIM-002"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-xcode-27-2-component-boot.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262812085/artifacts/15807494127"
+      ]
     }
   ]
 }

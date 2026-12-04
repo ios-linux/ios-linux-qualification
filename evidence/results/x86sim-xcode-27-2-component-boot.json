@@ -34,5 +34,14 @@
     "home_screen": "no frame",
     "run": "https://github.com/ios-linux/ios-linux-private-ci/actions/runs/47260874383"
   },
-  "pretranslation_run": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262812085"
+  "pretranslation": {
+    "run": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262812085",
+    "build_seconds": 76.89,
+    "code_mib_reported": 1744,
+    "chunks": 158,
+    "start_seconds": 0.08,
+    "home_wait_seconds": 600.21,
+    "home_screen": "no frame",
+    "terminal_status": "qualification is not running (no launchd_sim of it)"
+  }
 }
