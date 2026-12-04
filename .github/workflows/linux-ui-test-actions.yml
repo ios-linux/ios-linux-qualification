@@ -68,6 +68,7 @@ jobs:
           set +e
           timeout 20 env UI_TEST_TARGET=ios UI_TEST_TRANSPORT=cloudflare-quick \
             UI_TEST_TOKEN_SHA256="$digest" \
+            UI_TEST_DURATION=1 UI_TEST_STARTUP_TIMEOUT=20 \
             UI_TEST_IOS_X86SIM="$PWD/fixtures/ui-test-actions/x86sim-cli-fixture" \
             python3 "$work/source/session.py" "$work/control" \
             > "$RUNNER_TEMP/uita-contract/public-transport-rejection.txt" 2>&1
