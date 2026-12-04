@@ -58,6 +58,10 @@ on:
         description: Run the privately staged XCUITest fixture and platform support on the Ubuntu guest
         type: boolean
         default: false
+      swiftpm_tests:
+        description: Build and run the original Swift package's XCTest and Swift Testing cases on the Ubuntu guest
+        type: boolean
+        default: false
       xtool_app:
         description: Build the independent xtool SwiftUI app on Ubuntu, then run it in the x86Sim guest
         type: boolean
@@ -83,7 +87,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -109,7 +113,7 @@ jobs:
   runtime:
     name: ${{ inputs.distributed && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.swiftpm_tests && 75 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -123,6 +127,7 @@ jobs:
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
           XTOOL_APP: ${{ inputs.xtool_app }}
           XCROSS_APP: ${{ inputs.xcross_app }}
+          SWIFTPM_TESTS: ${{ inputs.swiftpm_tests }}
         run: |
           : "${PACKAGE_HANDOFF_URL:?No short-lived component handoff configured}"
           umask 077
@@ -139,7 +144,7 @@ jobs:
             mkdir -m 700 "$RUNNER_TEMP/xctest-input"
             tar -xzf XCTestQualification.tar.gz -C "$RUNNER_TEMP/xctest-input"
           fi
-          if [[ "$XTOOL_APP" == true || "$XCROSS_APP" == true ]]; then
+          if [[ "$XTOOL_APP" == true || "$XCROSS_APP" == true || "$SWIFTPM_TESTS" == true ]]; then
             unzip -q artifact.zip xcode-sdk-input.tar.zst sdk.sha256
             sha256sum --check sdk.sha256
             sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /mnt/qualification
@@ -187,6 +192,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: .deps/x86sim/ci/x86sim-ci.sh install v0.10.2
+      - name: Select Swift for the original Swift package tests
+        if: inputs.swiftpm_tests
+        run: bash scripts/setup/swift-linux.sh
+      - name: Install the libimobiledevice dependencies used by x86Sim development setup
+        if: inputs.swiftpm_tests
+        run: bash scripts/setup/x86sim-libimobiledevice.sh
+      - name: Prepare the Swift toolchain and SDK for Swift package tests
+        if: inputs.swiftpm_tests
+        id: swiftpm-toolchain
+        timeout-minutes: 30
+        shell: bash
+        env:
+          SDK_SRC: /mnt/qualification
+        run: |
+          /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup toolchain --mode full \
+            2>&1 | tee "$RUNNER_TEMP/runtime-evidence/swiftpm-toolchain.log"
       - name: Extract the signed package with x86Sim
         if: inputs.component_package
         shell: bash
@@ -389,7 +410,7 @@ jobs:
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/xcross-ios/ComposeQualification.app"
       - name: Supply the LLVM tools x86Sim uses to thin XCTest support
-        if: "!cancelled() && inputs.hybrid_xcuitest && steps.sim.outcome == 'success'"
+        if: "!cancelled() && (inputs.hybrid_xcuitest || inputs.swiftpm_tests) && steps.sim.outcome == 'success'"
         id: xctest-llvm
         shell: bash
         run: |
@@ -401,10 +422,16 @@ jobs:
           "$bin/llvm-lipo" --version
           echo "$bin" >> "$GITHUB_PATH"
       - name: Verify XCUITest accessibility and injected failure on the Ubuntu guest
-        if: "!cancelled() && steps.xctest-llvm.outcome == 'success'"
+        if: "!cancelled() && inputs.hybrid_xcuitest && steps.xctest-llvm.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-xcuitest.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Verify Swift package tests, skips and injected failure on the Ubuntu guest
+        if: "!cancelled() && steps.swiftpm-toolchain.outcome == 'success' && steps.xctest-llvm.outcome == 'success'"
+        timeout-minutes: 18
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: bash scripts/qualification/x86sim-swiftpm-tests.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/swiftpm"
       - name: Select Swift for the combined xtool and x86Sim workflow
         if: "!cancelled() && inputs.xtool_app && steps.sim.outcome == 'success'"
         id: xtool-swift
