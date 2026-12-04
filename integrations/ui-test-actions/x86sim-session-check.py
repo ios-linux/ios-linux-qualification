@@ -1,5 +1,6 @@
 """Exercise the patched session over its authenticated client API."""
 
+from io import BytesIO
 import json
 import os
 from datetime import datetime, timezone
@@ -140,6 +141,56 @@ def exercise_keyboard(ui, bundle):
     (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
 
 
+def start_recording(ui, bundle):
+    tree = ui.action("tree.snapshot", {"scope": "active"})["result"]
+    bounds = next(node["bounds"] for node in tree["nodes"]
+                  if node["owner_app"] == bundle and node["label"] == "Qualification count: 0")
+    still = ui.screenshot()
+    ui.action("recording.start", {"duration_seconds": 26})
+    time.sleep(4)
+    return bounds, still
+
+
+def verify_recording(ui, bounds, before_png, after_png):
+    from PIL import Image, ImageChops, ImageStat
+
+    time.sleep(4)
+    info = ui.action("recording.stop", {})["result"]
+    path = info["download"]
+    assert path == "/v2/recording" and info["frames"] >= 3 and not info["partial"]
+    try:
+        with urlopen(metadata["url"] + path, timeout=10):
+            raise AssertionError("Unauthenticated recording download was accepted")
+    except HTTPError as error:
+        assert error.code == 401
+
+    gif = ui.client.fetch(path, retries=0)
+    assert len(gif) == info["bytes"]
+    (evidence / "uita-ios-interaction.gif").write_bytes(gif)
+    with Image.open(BytesIO(gif)) as video, Image.open(BytesIO(before_png)) as before, Image.open(BytesIO(after_png)) as after:
+        assert video.format == "GIF" and video.n_frames >= 2
+        sx, sy = video.width / before.width, video.height / before.height
+        bounds_box = tuple(round(value * scale) for value, scale in (
+            (bounds["x"], sx), (bounds["y"], sy),
+            (bounds["x"] + bounds["width"], sx), (bounds["y"] + bounds["height"], sy),
+        ))
+        reference_before = before.convert("RGB").resize(video.size).crop(bounds_box)
+        reference_after = after.convert("RGB").resize(video.size).crop(bounds_box)
+        first = video.convert("RGB").crop(bounds_box)
+        video.seek(video.n_frames - 1)
+        last = video.convert("RGB").crop(bounds_box)
+
+        def distance(a, b):
+            return sum(ImageStat.Stat(ImageChops.difference(a, b)).sum)
+
+        assert distance(first, reference_before) < distance(first, reference_after)
+        assert distance(last, reference_after) < distance(last, reference_before)
+        info["encoded_distinct_frames"] = video.n_frames
+    info["unauthenticated_download_denied"] = True
+    info["before_and_after_counter_frames_verified"] = True
+    (evidence / "uita-ios-recording.json").write_text(json.dumps(info, indent=2) + "\n")
+
+
 with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     device = ui.device_info()["result"]
     assert device["driver"]["name"] == "ios_x86sim"
@@ -175,6 +226,9 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         checked_action(ui, "app.terminate", app, 65, diagnostics)
         checked_action(ui, "app.launch", app, 40, diagnostics)
     before = wait_for_count(ui, 0)
+    record = os.environ.get("UI_TEST_VERIFY_RECORDING") == "true"
+    if record:
+        recording_bounds, before_png = start_recording(ui, app["id"])
     interaction_started = datetime.now(timezone.utc)
     start = time.monotonic()
     ui.click(selector={"label": "Increment"}, settle="off")
@@ -189,6 +243,8 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     screenshot = ui.screenshot()
     screenshot_seconds = round(time.monotonic() - start, 4)
     (evidence / "uita-ios-after.png").write_bytes(screenshot)
+    if record:
+        verify_recording(ui, recording_bounds, before_png, screenshot)
     if foreground_ready:
         (evidence / "uita-fanout-interval.json").write_text(json.dumps({
             "earliest_start_utc": datetime.fromtimestamp(target_unix, timezone.utc).isoformat(),
