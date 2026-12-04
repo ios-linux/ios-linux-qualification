@@ -3488,6 +3488,18 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47409293488/artifacts/15882540854"
       ],
       "repository_evidence": "evidence/results/x86sim-official-action-empty-aot-plan.json"
+    },
+    {
+      "name": "android-api35-avd-location-mismatch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406984125",
+      "requirements": [
+        "P2P-007"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/android-api35-avd-location-mismatch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406984125/artifacts/15881672124"
+      ]
     }
   ]
 }

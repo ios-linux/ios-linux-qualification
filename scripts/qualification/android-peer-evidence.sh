@@ -10,9 +10,12 @@ bundle=org.ioslinuxqualification.reference
 tools="$sdk/build-tools/35.0.0"
 platform="$sdk/platforms/android-35/android.jar"
 image='system-images;android-35;google_apis;x86_64'
+avd_name=ios-qualification-peer
 adb=("$sdk/platform-tools/adb" -s emulator-5554)
 work=$(mktemp -d "$RUNNER_TEMP/android-peer.XXXXXX")
-export ANDROID_AVD_HOME="$work/avd"
+export ANDROID_USER_HOME="$work/android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 emulator=''
 kvm_lease=false
 cleanup() {
@@ -33,6 +36,7 @@ cleanup() {
     sudo setfacl -m "u:$(id -un):rw" /dev/kvm
     kvm_lease=true
   fi
+  mkdir -p "$ANDROID_AVD_HOME"
   "$sdk/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$image" 'build-tools;35.0.0' 'platforms;android-35'
   qemu="$sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64"
   dpkg-query -W libpulse0
@@ -45,7 +49,11 @@ cleanup() {
   "$sdk/emulator/emulator" -version
   grep -E '^(Pkg.Revision|AndroidVersion.ApiLevel|SystemImage.Abi)=' \
     "$sdk/system-images/android-35/google_apis/x86_64/source.properties"
-  printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name ios-qualification-peer --package "$image"
+  printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name "$avd_name" \
+    --package "$image" --path "$ANDROID_AVD_HOME/$avd_name.avd"
+  test -s "$ANDROID_AVD_HOME/$avd_name.avd/config.ini"
+  grep -Fx "path=$ANDROID_AVD_HOME/$avd_name.avd" "$ANDROID_AVD_HOME/$avd_name.ini"
+  "$sdk/emulator/emulator" -list-avds | tee "$evidence/android-visible-avds.txt" | grep -Fx "$avd_name"
   mkdir "$work/classes" "$work/dex"
   javac --release 8 -cp "$platform" -d "$work/classes" "$fixture/PeerActivity.java"
   jar --create --file "$work/classes.jar" -C "$work/classes" .
@@ -60,14 +68,15 @@ cleanup() {
   sha256sum "$fixture/AndroidManifest.xml" "$fixture/PeerActivity.java" "$work/peer.apk"
 
   boot_start=$SECONDS
-  "$sdk/emulator/emulator" -avd ios-qualification-peer -port 5554 -no-window -no-audio -no-boot-anim \
+  "$sdk/emulator/emulator" -avd "$avd_name" -port 5554 -no-window -no-audio -no-boot-anim \
     -no-snapshot -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 \
     > "$evidence/android-emulator.log" 2>&1 &
   emulator=$!
-  timeout 150 "${adb[@]}" wait-for-device
-  while [[ "$(timeout 5 "${adb[@]}" shell getprop sys.boot_completed | tr -d '\r' || true)" != 1 ]]; do
-    kill -0 "$emulator"
-    (( SECONDS - boot_start < 240 )) || exit 1
+  while [[ "$(timeout 5 "${adb[@]}" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" != 1 ]]; do
+    if ! kill -0 "$emulator" 2>/dev/null || (( SECONDS - boot_start >= 240 )); then
+      tail -n 80 "$evidence/android-emulator.log"
+      exit 1
+    fi
     sleep 2
   done
   printf 'android_boot_seconds=%s\n' "$((SECONDS - boot_start))"
