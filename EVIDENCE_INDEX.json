@@ -293,6 +293,20 @@
         "SIM-003"
       ],
       "qualification": "pending"
+    },
+    {
+      "name": "xcode-27-2-component-acquisition",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769",
+      "requirements": [
+        "SDK-002",
+        "XSM-003"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcode-27-2-component-acquisition.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769/artifacts/15805951644",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769/artifacts/15804529324"
+      ]
     }
   ]
 }

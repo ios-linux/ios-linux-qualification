@@ -1,20 +1,38 @@
-# Stable toolchains and Xcode archive input
+# Stable toolchains and Xcode 27.2 inputs
 
 The first target is Xcode 27.2 (27B52), which includes the iOS 27.2 SDK and Swift 6.4. The iOS Simulator runtime is acquired separately. Apple's catalogue lists stable iOS 27.2 runtime build 24B8117, the default selected by x86Sim, at 8,321,588,736 bytes. [Apple Xcode requirements](https://developer.apple.com/xcode/system-requirements/) · [Apple simulator catalogue](https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex)
 
 | Tool | Selected stable release | Xcode input |
 | --- | --- | --- |
 | xtool | 1.24.0 | Its pinned installation guide names Xcode 27.1. Test 27.2 first and use 27.1 only if the 27.2 attempt identifies a version-specific failure. xtool 2.0.0-beta.2 is a prerelease. |
-| x86Sim | v0.10.2 | The runtime download is separate. On standard Ubuntu the upstream setup check also requires SimulatorHID and CoreSimulatorBridge from the XIP for startup. |
-| xcross | v2.1.3 | The documented installer takes a complete Xcode.xip and assembles its SDK against the Swift toolchain selected on the runner. |
+| x86Sim | v0.10.2 | The runtime download is separate. On standard Ubuntu the upstream setup check also requires SimulatorHID and CoreSimulatorBridge. The Linux extractor accepts the Apple-signed XcodeSystemResources.pkg directly. |
+| xcross | v2.1.3 | The installer accepts Xcode.xip or an extracted Xcode.app input and assembles its SDK against the Swift toolchain selected on the runner. |
 
 [xtool installation guide](https://github.com/xtool-org/xtool/blob/1.24.0/Documentation/xtool.docc/Installation-Linux.md) · [x86Sim release](https://github.com/x86sim/x86sim/releases/tag/v0.10.2) · [xcross prerequisites](https://github.com/arxdeus/xcross/tree/v2.1.3#requirements)
 
-## Acquire Xcode 27.2
+## Use installed Xcode 27.2 for component preparation
 
-1. Sign in to Apple Developer Downloads and select Xcode 27.2 (27B52). Obtain the complete signed XIP file named `Xcode_27.2.xip`. The uncredentialed Apple CDN request redirects to Apple's unauthorized page, so the exact archive length must be checked on the authenticated download page or by measuring the downloaded file. [Apple Developer Downloads](https://developer.apple.com/download/all/?q=Xcode%2027.2) · [Apple CDN archive](https://download.developer.apple.com/Developer_Tools/Xcode_27.2/Xcode_27.2.xip)
-2. x86Sim documents `x86sim account download-xcode 27.2` as an alternative client for the same Apple download. It requires an Apple Account session created by signing in with two-factor authentication. The normal xtool and xcross SDK install commands expect the archive as input. The public runner has no authenticated Apple session configured. [x86Sim account and download commands](https://github.com/x86sim/x86sim/blob/e34c5084cc80b30a096ff6eee49d753b0868eb34/tools/launcher/core/src/bin/x86sim_parts/help.txt)
+The standard GitHub-hosted macOS ARM64 `xcode-27` preview runner supplied Xcode 27.2 build 27B52 at `/Applications/Xcode_27.2.app`. Set `DEVELOPER_DIR` explicitly. One dispatch with the default selection reported Xcode 27.1. The selected 27.2 installation supplied the iPhoneOS, iPhoneSimulator and macOS 27.2 SDKs. [Hosted image inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md) · [Component probe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769)
+
+Its Apple-signed `Contents/Resources/Packages/XcodeSystemResources.pkg` was 152,235,308 bytes. Packages expanded on macOS in 2.43 seconds in the recorded run. The iPhoneOS platform payload contained the following inputs. The public workflow uploaded their size and checksum metadata. [Metadata artifact](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769/artifacts/15804529324)
+
+| Input | Bytes |
+| --- | ---: |
+| `SimulatorHID.framework/SimulatorHID` | 171,200 |
+| `CoreSimulatorBridge` | 397,312 |
+| `com.apple.CoreSimulator.bridge.plist` | 811 |
+
+For x86Sim, the signed package can be staged in a private Actions workflow and processed on Ubuntu with `x86sim-ctl xip applesim PACKAGE --out DIRECTORY`. The Linux receiver verified the package checksum and extracted the iPhoneOS components using x86Sim v0.10.2. The workflow deleted the transfer artifact after extraction. Ubuntu acquires the iOS 27.2 runtime separately from Apple. [Upstream package extractor](https://github.com/x86sim/x86sim/blob/e34c5084cc80b30a096ff6eee49d753b0868eb34/tools/launcher/core/src/bin/ctl_parts/xip.rs) · [Private Ubuntu run](https://github.com/ios-linux/ios-linux-private-ci/actions/runs/47260205094)
+
+For build tools, the private workflow stages selected SDK, Swift and platform resources in the layout expected by the pinned tools. It preserves symlinks. xtool uses its slim SDK installer, xcross uses its Xcode.app importer, and x86Sim's development setup uses its documented SDK source directory. macOS supplies the initial Apple inputs. SDK installation, builds and the simulator run on Ubuntu. [xtool installer](https://github.com/xtool-org/xtool/blob/1.24.0/Sources/XToolSupport/SDKCommand.swift) · [xcross installer](https://github.com/arxdeus/xcross/blob/v2.1.3/packages/xcross/lib/src/shared/cli/basic/sdk_command.dart) · [x86Sim developer setup](https://github.com/x86sim/omarchy-apple-dev/blob/6988930f1e318427edc92ac422da5eeffffc1159/install-toolchain.sh) · [Private build workflow](https://github.com/ios-linux/ios-linux-private-ci/actions/workflows/xcode-sdk-builds.yml)
+
+## Acquire the full Xcode 27.2 archive
+
+1. Sign in to Apple Developer Downloads and select Xcode 27.2 (27B52). Obtain the complete signed XIP file named `Xcode_27.2.xip`. An anonymous request from the standard Ubuntu runner returned HTTP 302 to Apple's unauthorized page, so the exact archive length must be checked on the authenticated download page or by measuring the downloaded file. [Apple Developer Downloads](https://developer.apple.com/download/all/?q=Xcode%2027.2) · [Apple CDN archive](https://download.developer.apple.com/Developer_Tools/Xcode_27.2/Xcode_27.2.xip)
+2. x86Sim documents `x86sim account download-xcode 27.2` as an alternative client for the same Apple download. It requires an Apple Account session created by signing in with two-factor authentication. Both xtool and xcross also accept an extracted Xcode.app input. The public runner has no authenticated Apple session configured. [x86Sim account and download commands](https://github.com/x86sim/x86sim/blob/e34c5084cc80b30a096ff6eee49d753b0868eb34/tools/launcher/core/src/bin/x86sim_parts/help.txt)
 3. If an approved private storage location is already available, put the original XIP there and create a read-only, time-limited HTTPS URL valid through the CI download. In the qualification repository, open **Settings → Secrets and variables → Actions → New repository secret** and set `XCODE_XIP_URL` to that URL. Use a URL the hosted runner can fetch directly. The Apple sign-in page and its login-gated CDN URL alone do not provide that access. [Repository Actions secrets](https://github.com/ios-linux/ios-linux-qualification/settings/secrets/actions) · [GitHub secret instructions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)
 4. The **Ubuntu xtool and xcross Apple SDK builds** workflow reads the secret only in the archive download step. It records the downloaded checksum. Its artifact upload is limited to experiment evidence. [Workflow](../../.github/workflows/linux-apple-sdk-builds.yml)
 
 The x86Sim workflow can use the same secret to run the documented SDK preparation before device boot. Its download-only run succeeded in obtaining the runtime itself. [Runtime setup evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47257106601)
+
+Public qualification workflows can reproduce the inventory and publish metadata. The separate private repository restricts component transfers to its Actions jobs with same-run checksum verification, one-day expiration and explicit deletion. [Synthetic transfer verification](https://github.com/ios-linux/ios-linux-private-ci/actions/runs/47259675138) · [GitHub artifact access](https://docs.github.com/en/rest/actions/artifacts)

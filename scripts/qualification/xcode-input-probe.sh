@@ -16,7 +16,7 @@ record_file() {
 }
 record_tree() {
   if [[ -d "$2" ]]; then
-    printf '%s size_kib=%s\n' "$1" "$(du -skL "$2" | cut -f1)"
+    printf '%s size_kib=%s\n' "$1" "$(du -skH "$2" | cut -f1)"
   else
     printf '%s missing\n' "$1"
   fi
