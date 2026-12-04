@@ -156,14 +156,31 @@
       "runtime": "iOS 27.2 (24B8117)",
       "dependencies": "Private SDK handoff; x86Sim's app conversion; Mesa",
       "modifications": "Diagnostic retry bypassed the install-time app AOT update",
-      "limitations": "UIKit rejects the generated legacy Objective-C lifecycle; alternate Swift host is under test",
+      "limitations": "UIKit rejects the generated legacy Objective-C lifecycle; the SwiftUI scene host passed separately",
       "performance": "Conversion and installation measured 129.18 s with the default install path",
       "reliability": "SIGTRAP reproduced on relaunch",
       "security": "Publish the diagnostic and synthetic evidence only",
       "recommendation": "Retain the macOS reference",
       "licensing": "Formal production assessment deferred",
       "evidence": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47285949720",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47285949720"
+      ]
+    },
+    {
+      "configuration": "Ubuntu x86-64 xcross SwiftUI host with x86Sim",
+      "capability": "Build original Kotlin and Compose and execute the converted SwiftUI app",
+      "qualification": "verified",
+      "toolchain": "xcross v2.1.3; Kotlin Gradle 2.2.21 and Kotlin/Native compiler overlay 2.2.20; Xcode 27.2; x86Sim v0.10.2",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private hosted macOS SDK and simulator component preparation; Apple runtime catalogue; Mesa",
+      "modifications": "Select the original SwiftUI scene host and bypass the install-time app AOT update",
+      "limitations": "The build targets iPhone and is converted at install; direct simulator compilation and wider native coverage remain open",
+      "performance": "Build 475.93 s; conversion and install 21.04 s; launch 1.97 s",
+      "reliability": "One recorded successful configuration; cold repeat pending",
+      "security": "Synthetic source and observations; private SDK material",
+      "recommendation": "Scoped proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290209385"
       ]
     },

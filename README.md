@@ -4,7 +4,7 @@ This project evaluates xtool, x86Sim and xcross independently for iOS builds, si
 
 [Current status](STATUS.md) · [GitHub Actions](https://github.com/ios-linux/ios-linux-qualification/actions) · [Requirements](REQUIREMENTS_TRACEABILITY.csv) · [Evidence index](EVIDENCE_INDEX.json) · [Issues](https://github.com/ios-linux/ios-linux-qualification/issues)
 
-Ubuntu built and ran the original UIKit and SwiftUI fixtures using privately staged Xcode 27.2 components. The hosted macOS-built Compose app also rendered and responded to native input on Ubuntu. The xcross iPhone build passed, and its generated Objective-C host hit the iOS 27 scene lifecycle requirement after conversion. The [compatibility matrix](reports/compatibility/initial.md) records the evidence for each configuration, including what still depends on macOS.
+Ubuntu built and ran the original UIKit and SwiftUI fixtures using privately staged Xcode 27.2 components. It also built the original Kotlin and Compose app with xcross's SwiftUI scene host, converted the iPhone app with x86Sim, and verified rendering and native input on iOS 27.2. The [compatibility matrix](reports/compatibility/initial.md) records which paths passed and what each one needs from macOS.
 
 The public workflows build synthetic iOS code on Ubuntu and run the macOS ARM64 reference. A short hosted macOS job prepares selected Xcode 27.2 files for private transfer. Ubuntu fetches the iOS 27.2 runtime directly from Apple. [Input acquisition](reports/research/xcode-input.md)
 
