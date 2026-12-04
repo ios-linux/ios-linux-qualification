@@ -6,15 +6,26 @@ on:
         description: Time three warm restarts and verify app-container persistence
         type: boolean
         default: false
+      ui_latency:
+        description: Run the authenticated native UIKit interaction and latency benchmark
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   reference:
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.warm_restart && 28 || 18 }}
+    timeout-minutes: ${{ (inputs.warm_restart || inputs.ui_latency) && 30 || 18 }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
+          persist-credentials: false
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        if: inputs.ui_latency
+        with:
+          repository: ui-test-actions/ui-test-actions
+          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          path: .deps/ui-test-actions
           persist-credentials: false
       - name: Run the same UIKit source with Apple's SDK and the matched runtime
         shell: bash
@@ -26,6 +37,8 @@ jobs:
           REFERENCE_RUNTIME_BUILD: 24B8117
           REFERENCE_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
           REFERENCE_WARM_RESTART: ${{ inputs.warm_restart }}
+          REFERENCE_RUN_UI_TEST_ACTIONS: ${{ inputs.ui_latency && '1' || '0' }}
+          UI_TEST_FIXTURE: uikit
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
           bash scripts/qualification/macos-reference.sh

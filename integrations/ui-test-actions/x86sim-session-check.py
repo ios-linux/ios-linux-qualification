@@ -12,6 +12,8 @@ from urllib.request import urlopen
 from agent import ClientError
 from ui_sdk import LiveUI
 
+from observation_benchmark import benchmark_observations, label_present
+
 control, evidence = map(Path, sys.argv[1:3])
 mode = sys.argv[3]
 connection = control / "connection.json"
@@ -29,10 +31,10 @@ def wait_for_count(ui, count):
     while time.monotonic() < deadline:
         observation = ui.inspect(force_refresh=True)
         text = json.dumps(observation)
-        if f"Qualification count: {count}" in text:
+        if label_present(observation, f"Qualification count: {count}"):
             assert "fixture-secret-value" not in text
             return observation
-        time.sleep(0.5)
+        time.sleep(0.25)
     raise AssertionError(f"The native tree never reported count {count}")
 
 with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
@@ -49,12 +51,29 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     ui.action("app.terminate", app)
     ui.action("app.launch", app)
     before = wait_for_count(ui, 0)
+    start = time.monotonic()
     ui.click(selector={"label": "Increment"}, settle="off")
     after = wait_for_count(ui, 1)
+    transition_seconds = round(time.monotonic() - start, 3)
+    observations = None
+    if mode == "real-ios-guest" and os.environ.get("UI_TEST_MEASURE_OBSERVATIONS") == "true":
+        observations = benchmark_observations(ui, "Qualification count: 1")
     (evidence / "uita-ios-before.json").write_text(json.dumps(before, indent=2) + "\n")
     (evidence / "uita-ios-after.json").write_text(json.dumps(after, indent=2) + "\n")
-    (evidence / "uita-ios-after.png").write_bytes(ui.screenshot())
+    start = time.monotonic()
+    screenshot = ui.screenshot()
+    screenshot_seconds = round(time.monotonic() - start, 4)
+    (evidence / "uita-ios-after.png").write_bytes(screenshot)
     ui.close_session()
+
+if observations:
+    (evidence / "ui-test-actions-timing.json").write_text(json.dumps({
+        "device": device["device_id"],
+        "native_ax_backend": "ios_x86sim",
+        "action_to_observation_seconds": transition_seconds,
+        "screenshot_seconds": screenshot_seconds,
+        **observations,
+    }, indent=2) + "\n")
 
 (evidence / "uita-x86sim-verification.json").write_text(json.dumps({
     "execution": mode, "loopback_auth": "verified", "outside_bundle": "denied",
