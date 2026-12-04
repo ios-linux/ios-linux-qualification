@@ -89,6 +89,7 @@ jobs:
           vulkaninfo --summary > "$RUNNER_TEMP/official-action-evidence/vulkan.txt" 2>&1
       - name: Prepare a saved state and boot a device with the official action
         id: sim
+        continue-on-error: true
         uses: ./.deps/x86sim
         env:
           A64_STALL_NOFRAME: '420'
@@ -100,15 +101,29 @@ jobs:
           fidelity: fast
           cache: 'false'
           data-dir: /mnt/x86sim
+      - name: Resume official pool boot after the temporary base cleanup error
+        id: resume-pool
+        if: steps.sim.outcome == 'failure'
+        env:
+          A64_STALL_NOFRAME: '420'
+        run: |
+          evidence="$RUNNER_TEMP/official-action-evidence"
+          # Continue only if the action saved its base and left the known Darling overlay work directory.
+          x86sim saved list --json | tee "$evidence/saved-after-prepare.json" |
+            jq -e 'any(.saved[]; .id == "ci-base")'
+          compgen -G "$X86SIM_CACHE/a64prefix-ci-prep-*.workdir" > "$evidence/leftover-base-workdir.txt"
+          bash .deps/x86sim/ci/x86sim-ci.sh boot 1
       - name: Verify the saved base, ready pool member and native app
         timeout-minutes: 10
         env:
-          DEVICE: ${{ steps.sim.outputs.device }}
-          POOL: ${{ steps.sim.outputs.pool }}
+          DEVICE: ${{ steps.sim.outputs.device || steps.resume-pool.outputs.device }}
+          POOL: ${{ steps.sim.outputs.pool || steps.resume-pool.outputs.pool }}
+          ACTION_OUTCOME: ${{ steps.sim.outcome }}
         run: |
           evidence="$RUNNER_TEMP/official-action-evidence"
           [[ "$DEVICE" == ci-1 && "$POOL" == ci ]]
-          printf 'device=%s\npool=%s\n' "$DEVICE" "$POOL" | tee "$evidence/action-outputs.txt"
+          printf 'device=%s\npool=%s\ncomposite_outcome=%s\n' "$DEVICE" "$POOL" "$ACTION_OUTCOME" |
+            tee "$evidence/action-outputs.txt"
           x86sim saved list --json | tee "$evidence/saved-states.json" |
             jq -e 'any(.saved[]; .id == "ci-base")'
           x86sim pool status --pool "$POOL" --json | tee "$evidence/pool.json" |

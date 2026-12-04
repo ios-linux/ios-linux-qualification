@@ -3525,6 +3525,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406976673/artifacts/15882920953"
       ]
+    },
+    {
+      "name": "x86sim-official-action-saved-base-overlay-cleanup-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410879112",
+      "requirements": [
+        "SIM-006"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-official-action-saved-base-overlay-cleanup-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410879112/artifacts/15883221233"
+      ]
     }
   ]
 }
