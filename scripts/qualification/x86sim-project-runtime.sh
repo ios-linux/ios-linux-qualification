@@ -10,6 +10,10 @@ sim=(x86sim --phone "$device")
 
 {
   /usr/bin/time -p env X86SIM_APP_AOT=0 "${sim[@]}" install "$product"
+  if [[ "${XCODE_NETWORK:-false}" == true ]]; then
+    bash scripts/qualification/https-evidence.sh x86sim "$device" "$bundle" "$evidence"
+    exit 0
+  fi
   launch_env=(--env "QUALIFICATION_NONCE=$nonce")
   if [[ "${XCODE_ASSET_CATALOG:-false}" == true ]]; then
     launch_env+=(--env QUALIFICATION_ASSET_CATALOG=1)
