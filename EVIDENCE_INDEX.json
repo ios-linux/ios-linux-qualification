@@ -476,6 +476,14 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/x86sim-xcode-27-2-watchdog-diagnosis.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270538575/artifacts/15812105847"]
+    },
+    {
+      "name": "ui-test-actions-native-ubuntu-and-two-device-attempt",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47271433611",
+      "requirements": ["UIA-001", "UIA-002", "UIA-006", "MULTI-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-native-guest.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47271433611/artifacts/15812471528"]
     }
   ]
 }

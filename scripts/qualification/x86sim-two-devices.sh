@@ -21,7 +21,10 @@ esac
   date -u '+second_boot_start=%Y-%m-%dT%H:%M:%SZ'
   /usr/bin/time -p x86sim device create --model 'iPhone 17 Pro' "$peer"
   x86sim fidelity "$peer" fast
-  /usr/bin/time -p x86sim start "$peer" --wait 120
+  x86sim limits --json > "$evidence/two-device-limits-before.json"
+  # The previous four-CPU host reported load 9.8 against its default 8.0 threshold.
+  printf 'second_boot_X86SIM_MAX_LOAD=4x\n'
+  X86SIM_MAX_LOAD=4x /usr/bin/time -p x86sim start "$peer" --wait 120
   /usr/bin/time -p timeout 620 x86sim --phone "$peer" wait home 600
   date -u '+second_home_ready=%Y-%m-%dT%H:%M:%SZ'
   x86sim device list

@@ -14,7 +14,7 @@ The harness applies the patch, copies the driver into the ephemeral checkout, cr
 | Scope | Verification |
 | --- | --- |
 | HTTP/authentication, outside-bundle rejection, screenshot resize, AX mapping, touch coordinate scaling, lifecycle | Run the Ubuntu contract workflow against the synthetic CLI boundary. The real upstream session and local HTTP client execute in this test. |
-| Install, launch, UIKit rendering, native Apple AX and tap state change | The runtime workflow runs the actual x86Sim executable after the guest reaches a usable home screen. Requires a qualified guest. |
+| Install, launch, UIKit rendering, native Apple AX and tap state change | Verified on real iOS 27.2 in hosted Ubuntu. The patched session restarts the app, reads its native counter and captures the visible change after an authenticated tap. [Run evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47271433611/artifacts/15812471528) |
 | Discovery, multi-device isolation and concurrency | Explicit selection is implemented. Runtime qualification and comparison remain open. |
 | Full AX traits and hierarchy, SwiftUI and Compose semantics, precision/recall, secure text on a real fixture | Open. The CLI reports a flat native snapshot for this adapter. |
 | Additional gestures, text entry, keyboard, remote transport, recording, takeover, timeouts and recovery matrix | Open. Only the implemented capabilities are advertised. |
