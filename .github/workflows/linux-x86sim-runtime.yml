@@ -37,6 +37,10 @@ jobs:
             ci
             build/sdk
           persist-credentials: false
+      - name: Route AOT to the stable AppImage entry point
+        shell: bash
+        run: |
+          python3 scripts/setup/x86sim-ci-wrapper.py .deps/x86sim/ci/x86sim-ci.sh
       - name: Prepare and boot one iPhone
         id: sim
         uses: ./.deps/x86sim
