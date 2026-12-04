@@ -1671,6 +1671,33 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47333017146/artifacts/15839938504"
       ]
+    },
+    {
+      "name": "x86sim-0-11-0-four-runner-fixture-loss",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47334435479",
+      "requirements": [
+        "MULTI-008"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-0-11-0-four-runners-near-barrier-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47334435479/artifacts/15842206870",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47334435479/artifacts/15841758839",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47334435479/artifacts/15840078932",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47334435479/artifacts/15841977581"
+      ]
+    },
+    {
+      "name": "macos-iOS-27-2-urlsession-https",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47335904257",
+      "requirements": [
+        "FWK-012"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-27-2-urlsession-tls.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47335904257/artifacts/15841414202"
+      ]
     }
   ]
 }
