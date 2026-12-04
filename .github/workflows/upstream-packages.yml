@@ -1,0 +1,89 @@
+name: Upstream package integrity
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  inspect:
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [xtool, x86Sim, xcross]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      TOOL: ${{ matrix.tool }}
+      WORK: ${{ runner.temp }}/upstream-work
+      EVIDENCE: ${{ runner.temp }}/upstream-evidence
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Verify the release asset and inventory its contents
+        run: |
+          mkdir -p "$WORK" "$EVIDENCE"
+          row=$(awk -F '\t' -v tool="$TOOL" '$1 == tool { print }' manifests/upstreams.tsv)
+          IFS=$'\t' read -r name repo research release release_commit filename digest <<< "$row"
+          test "$name" = "$TOOL"
+          asset="$WORK/$filename"
+          url="https://github.com/$repo/releases/download/$release/$filename"
+          {
+            printf 'tool=%s\nsource_commit=%s\nrelease=%s\nrelease_commit=%s\nasset=%s\nsha256=%s\n' \
+              "$name" "$research" "$release" "$release_commit" "$url" "$digest"
+            printf 'commit=%s\nrun=%s\nattempt=%s\nimage=%s\n' \
+              "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${ImageVersion:-unknown}"
+          } | tee "$EVIDENCE/provenance.txt"
+          /usr/bin/time -v curl --fail --show-error --silent --location --retry 2 --max-time 180 \
+            --output "$asset" "$url" 2> "$EVIDENCE/download.log"
+          printf '%s  %s\n' "$digest" "$asset" | sha256sum --check
+          stat --printf='download_bytes=%s\n' "$asset" | tee -a "$EVIDENCE/provenance.txt"
+          if [[ "$filename" == *.AppImage ]]; then
+            if command -v unsquashfs >/dev/null; then
+              unsquashfs_bin=$(command -v unsquashfs)
+            else
+              (
+                cd "$WORK"
+                apt-get download squashfs-tools
+                dpkg-deb --extract squashfs-tools_*.deb squashfs-tools
+              )
+              unsquashfs_bin="$WORK/squashfs-tools/usr/bin/unsquashfs"
+            fi
+            "$unsquashfs_bin" -version | tee "$EVIDENCE/archive-tool.txt"
+            offset=$(python3 scripts/provenance/appimage-offset.py "$asset")
+            "$unsquashfs_bin" -offset "$offset" -ls "$asset" > "$EVIDENCE/paths.txt"
+          else
+            tar -tzf "$asset" > "$EVIDENCE/paths.txt"
+          fi
+          if grep -Ei '(/|^)([^/]+\.(sdk|simruntime|xip|dmg)|RuntimeRoot|dyld_sim_shared_cache_[^/]+)(/|$)' "$EVIDENCE/paths.txt"; then
+            printf '%s\n' 'Review required for possible SDK or runtime entries.'
+            exit 1
+          fi
+          printf 'asset=%s\nrelease=%s\nrelease_commit=%s\n' \
+            "$asset" "$release" "$release_commit" >> "$GITHUB_ENV"
+      - name: Verify xcross build attestation
+        if: matrix.tool == 'xcross'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "$asset" --repo arxdeus/xcross \
+            --signer-workflow arxdeus/xcross/.github/workflows/release.yml \
+            --source-digest "$release_commit" --source-ref "refs/tags/$release" \
+            --deny-self-hosted-runners | tee "$EVIDENCE/attestation.txt"
+      - name: Run the attested xcross CLI version check
+        if: matrix.tool == 'xcross'
+        run: |
+          mkdir -p "$WORK/xcross" "$WORK/home"
+          python3 -m tarfile --extract "$asset" "$WORK/xcross" --filter data
+          env -i PATH=/usr/bin:/bin HOME="$WORK/home" \
+            timeout 30 "$WORK/xcross/bin/xcross" --version | tee "$EVIDENCE/version.txt"
+          grep -F "${release#v}" "$EVIDENCE/version.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: upstream-package-${{ matrix.tool }}
+          path: ${{ runner.temp }}/upstream-evidence
+          if-no-files-found: error
+          retention-days: 14
