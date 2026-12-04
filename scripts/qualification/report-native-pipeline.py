@@ -45,7 +45,8 @@ def job_record(platform, sample, success):
         "workflow_creation_to_workload_step_end_seconds": seconds(workflow["created_at"], workload["completed_at"]),
         "workflow_creation_to_job_end_seconds": seconds(workflow["created_at"], job["completed_at"]),
         "job_occupancy_seconds": duration, "rounded_job_minutes": math.ceil(duration / 60),
-        "step_seconds": {step["name"]: seconds(step["started_at"], step["completed_at"]) for step in steps},
+        "steps": [{"number": step["number"], "name": step["name"], "conclusion": step["conclusion"],
+                   "seconds": seconds(step["started_at"], step["completed_at"])} for step in steps],
     }
     if success:
         result["verified_native_observations"] = len(sample["forced_observation_seconds"])

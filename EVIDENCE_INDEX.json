@@ -3204,6 +3204,29 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388217113/artifacts/15869933446"
       ]
+    },
+    {
+      "name": "x86sim-twelve-ready-nine-native-interactions",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471",
+      "requirements": [
+        "MULTI-017"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-twelve-ready-nine-native-interactions.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15872402079",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15872232371",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15872287187",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15872202307",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15872701633",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15872412277",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15872711444",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15872232351",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15871377550",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15871197691",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15872122634",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15871962455"
+      ]
     }
   ]
 }
