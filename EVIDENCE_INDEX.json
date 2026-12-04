@@ -3513,6 +3513,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47402377573/artifacts/15880424007"
       ]
+    },
+    {
+      "name": "ubuntu-27-2-compose-pipeline-source-manifest-order-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406976673",
+      "requirements": [
+        "PERF-017"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-27-2-compose-pipeline-source-manifest-order-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406976673/artifacts/15882920953"
+      ]
     }
   ]
 }

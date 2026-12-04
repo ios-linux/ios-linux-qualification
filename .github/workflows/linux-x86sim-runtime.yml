@@ -505,11 +505,15 @@ jobs:
           TOOL: xcross
           XCROSS_TARGET: ${{ startsWith(inputs.xcross_app, 'simulator') && 'simulator' || 'iphone' }}
           XCROSS_PRODUCT: app
+          COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'benchmark' }}
           XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
           XCROSS_SIMULATOR_LINKER_SIGNING: ${{ startsWith(inputs.xcross_app, 'simulator') && '1' || '0' }}
           XCROSS_LOCAL_SIMULATOR_CINTEROP: ${{ endsWith(inputs.xcross_app, 'interop') }}
           XCROSS_LOCAL_SIMULATOR_INTEROP_LANGUAGE: ${{ inputs.xcross_app == 'simulator-xxhash-interop' && 'xxhash' || inputs.xcross_app == 'simulator-objcinterop' && 'objc' || 'c' }}
         run: |
+          if [[ "$COMPOSE_PIPELINE_BENCHMARK" == true ]]; then
+            git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-pipeline-source.sha256"
+          fi
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
           if [[ "$XCROSS_TARGET" == simulator ]]; then
@@ -889,9 +893,6 @@ jobs:
           COMPOSE_OBJC_INTEROP: ${{ inputs.xcross_app == 'simulator-objcinterop' }}
           COMPOSE_XXHASH_INTEROP: ${{ inputs.xcross_app == 'simulator-xxhash-interop' }}
         run: |
-          if [[ "$COMPOSE_PIPELINE_BENCHMARK" == true ]]; then
-            git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-pipeline-source.sha256"
-          fi
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/$XCROSS_OUTPUT/ComposeQualification.app"
       - name: Verify the matched Compose native tap, frames and timing samples

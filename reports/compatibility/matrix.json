@@ -1049,6 +1049,62 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401225123"
       ]
+    },
+    {
+      "configuration": "Standard Ubuntu iPad mini A17 Pro",
+      "capability": "Boot and verify the original UIKit app at the iPad display density",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 direct CLI",
+      "runtime": "iOS 27.2 build 24B8117",
+      "dependencies": "Private Xcode simulator components and Ubuntu Mesa",
+      "modifications": "The original fixture bundle declares iPad family support",
+      "limitations": "Separate authenticated iPad tap timed out",
+      "performance": "1488 by 2266 portrait frames, catalog scale 2",
+      "reliability": "One device verified native counts zero and one",
+      "security": "Synthetic original app and PNG metadata",
+      "recommendation": "Technical pass for direct CLI",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406990792"
+      ]
+    },
+    {
+      "configuration": "Standard Ubuntu and macOS ARM64 UIKit background reference",
+      "capability": "Commit exact original fixture bytes during background and verify native same-process resume",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 and Xcode 27.2 with AXe v2.1.1",
+      "runtime": "iOS 27.2 build 24B8117",
+      "dependencies": "Privately prepared Apple components for Linux and hosted Xcode for macOS",
+      "modifications": "Same original probe checksum and actual native foreground observations",
+      "limitations": "Single observation per host under their measured load",
+      "performance": "7.027 s Ubuntu and 30.381 s Apple from background entry to commit",
+      "reliability": "Both hosts verified same-process resume",
+      "security": "Original synthetic payload and no user data",
+      "recommendation": "Scoped lifecycle pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401253278",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406371300"
+      ]
+    },
+    {
+      "configuration": "Official x86Sim composite action on standard Ubuntu",
+      "capability": "Prepare a saved base and native UIKit pool member through the official action",
+      "qualification": "failed",
+      "toolchain": "Pinned x86Sim v0.11.0 action, checked out sparsely",
+      "runtime": "iOS 27.2 build 24B8117",
+      "dependencies": "Digest-pinned AppImage, Apple catalogue and private signed support",
+      "modifications": "Sparse checkout avoids the missing launcher symlink in GitHub job setup",
+      "limitations": "Default hot AOT found no output on a fresh host",
+      "performance": "Runtime installation completed",
+      "reliability": "Observed remote action archive failure and an independent cold AOT failure",
+      "security": "Workflow runtime cache stays disabled",
+      "recommendation": "Configured cold retry queued separately",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47408878888",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47409293488"
+      ]
     }
   ]
 }
