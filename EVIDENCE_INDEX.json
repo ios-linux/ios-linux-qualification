@@ -267,11 +267,28 @@
       "requirements": [
         "XSM-003"
       ],
-      "qualification": "pending"
+      "qualification": "failed",
+      "failure_class": "no-boot-frame",
+      "repository_evidence": "evidence/results/x86sim-direct-boot.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47257953864/artifacts/15806030688"
+      ]
     },
     {
       "name": "macos-xcode-27-matched",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47257680175",
+      "requirements": [
+        "SIM-003"
+      ],
+      "qualification": "failed",
+      "failure_class": "missing-app-runtime-marker",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47257680175/artifacts/15804173298"
+      ]
+    },
+    {
+      "name": "macos-xcode-27-uikit-scene",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47258750370",
       "requirements": [
         "SIM-003"
       ],

@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | 1. Environment | Reproducible tools on standard labels with documented privileges, memory and disk requirements | Runner inventory and CLI smoke tests pass. Full setup and runtime resources remain open. |
 | 2. Build | Original source, intermediate output, final link, assets, package and binary metadata | Linux Clang object and stock KLIB stages pass. The macOS SwiftUI final executable passes its synthetic reference. |
-| 3. Simulator | Verified boot, install, launch, render, interaction, persistence and cleanup | The synthetic macOS launch passes. The Linux runtime downloaded and unpacked. Boot remains unverified while the AOT dispatch correction runs. |
+| 3. Simulator | Verified boot, install, launch, render, interaction, persistence and cleanup | The synthetic macOS launch passes. The Linux runtime downloaded and unpacked and a direct boot started, with no home frame after 240.21 seconds. The upstream check requires Xcode simulator components. |
 | 4. Linux-native KMP | Final Apple-target binary, framework, cinterop and app integration traceable to original source | Stock Linux KLIB generation passes. Final Linux linking through candidate SDK-dependent toolchains remains blocked. |
 | 5. Compose | Rendering, input, native integrations and native semantics | The macOS framework link and fixture frame pass. Compose interactions, native integrations and semantics require broader qualification. Linux Compose remains unverified pending SDK access and an operational simulator. |
 | 6. Tests | Assertions, observed failures, reproducible diagnostics and crash/timeout handling | The native macOS interaction and injected failure pass the scoped XCUITest control. |
