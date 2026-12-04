@@ -35,7 +35,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, location, recording, stability, or session control
         type: choice
-        options: ['false', 'true', 4-cold, 3-colocated, 4-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, location, notifications, biometric, recording, soak, soak-30m, session-control, lifecycle-api]
+        options: ['false', 'true', 4-cold, 3-colocated, 4-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -593,6 +593,7 @@ jobs:
           QUALIFICATION_LOCATION: ${{ inputs.ui_latency == 'location' }}
           QUALIFICATION_NOTIFICATIONS: ${{ inputs.ui_latency == 'notifications' }}
           QUALIFICATION_BIOMETRIC: ${{ inputs.ui_latency == 'biometric' }}
+          QUALIFICATION_BACKGROUND: ${{ inputs.ui_latency == 'background' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           test -n "$DEVICE"
@@ -613,7 +614,7 @@ jobs:
                 "$COMPOSE_KEYBOARD_TEST" == true || "$QUALIFICATION_FRAMEWORKS_SOURCE" == true ||
                 "$QUALIFICATION_NETWORK_SOURCE" == true || "$UI_PERFORMANCE_ONLY" == true ||
                 "$QUALIFICATION_LOCATION" == true || "$QUALIFICATION_NOTIFICATIONS" == true ||
-                "$QUALIFICATION_BIOMETRIC" == true ]]; then
+                "$QUALIFICATION_BIOMETRIC" == true || "$QUALIFICATION_BACKGROUND" == true ]]; then
             exit 0
           fi
           /usr/bin/time -p x86sim --phone "$DEVICE" launch com.apple.Preferences 2>&1 | tee "$evidence/settings-launch.txt"
@@ -635,6 +636,7 @@ jobs:
           QUALIFICATION_LOCATION: ${{ inputs.ui_latency == 'location' }}
           QUALIFICATION_NOTIFICATIONS: ${{ inputs.ui_latency == 'notifications' }}
           QUALIFICATION_BIOMETRIC: ${{ inputs.ui_latency == 'biometric' }}
+          QUALIFICATION_BACKGROUND: ${{ inputs.ui_latency == 'background' }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
           UI_TEST_VERIFY_DRAG: ${{ inputs.ui_latency == 'drag' }}
           UI_TEST_VERIFY_MULTITOUCH: ${{ inputs.ui_latency == 'multitouch' }}
@@ -692,7 +694,7 @@ jobs:
           bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE" "$FANOUT_FIXTURE_STATE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != 'background' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}

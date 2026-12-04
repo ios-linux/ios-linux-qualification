@@ -202,6 +202,11 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     driver = ui.device_info()["result"]["driver"]["name"]
     if driver != "ios_axe":
         raise RuntimeError("The device did not report the configured native AXe backend")
+    if os.environ.get("UI_TEST_FIXTURE") == "background":
+        observed = wait_for_label(ui, "Background work resumed")
+        (evidence / "background" / "foreground-tree.json").write_text(json.dumps(observed, indent=2) + "\n")
+        ui.close_session()
+        sys.exit(0)
     if os.environ.get("UI_TEST_FIXTURE") == "compose-keyboard":
         exercise_compose_keyboard(ui)
         ui.close_session()

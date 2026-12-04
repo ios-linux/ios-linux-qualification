@@ -46,6 +46,10 @@ on:
         description: Verify an unenrolled Face ID state and a matched simulator LocalAuthentication callback
         type: boolean
         default: false
+      background_probe:
+        description: Verify a UIKit background file commit and native same-process foreground resume
+        type: boolean
+        default: false
       storage:
         description: Run the SwiftUI iOS storage and persistence fixture
         type: boolean
@@ -135,7 +139,7 @@ jobs:
           path: ${{ runner.temp }}/video-fixture
           if-no-files-found: error
   reference:
-    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks && !inputs.hardware_inventory && !inputs.video && !inputs.network && !inputs.network_websocket && !inputs.network_udp && !inputs.mixed && !inputs.assets && !inputs.share_extension && !inputs.share_extension_ui) || inputs.warm_restart || inputs.ui_latency || inputs.soak || inputs.assets"
+    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks && !inputs.hardware_inventory && !inputs.video && !inputs.network && !inputs.network_websocket && !inputs.network_udp && !inputs.mixed && !inputs.assets && !inputs.share_extension && !inputs.share_extension_ui) || inputs.warm_restart || inputs.ui_latency || inputs.soak || inputs.assets || inputs.background_probe"
     runs-on: xcode-27
     timeout-minutes: ${{ inputs.soak && 50 || (inputs.warm_restart || inputs.ui_latency) && 30 || 18 }}
     steps:
@@ -143,19 +147,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: inputs.ui_latency || inputs.soak
+        if: inputs.ui_latency || inputs.soak || inputs.background_probe
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
           path: .deps/ui-test-actions
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: inputs.ui_latency || inputs.soak
+        if: inputs.ui_latency || inputs.soak || inputs.background_probe
         with:
           python-version: '3.13.17'
           architecture: arm64
       - name: Run the same UIKit source with Apple's SDK and the matched runtime
-        if: '!inputs.assets || inputs.warm_restart || inputs.ui_latency || inputs.soak'
+        if: '!inputs.assets || inputs.warm_restart || inputs.ui_latency || inputs.soak || inputs.background_probe'
         shell: bash
         env:
           DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -168,8 +172,9 @@ jobs:
           REFERENCE_LOCATION: ${{ inputs.location_probe }}
           REFERENCE_NOTIFICATIONS: ${{ inputs.notification_probe }}
           REFERENCE_BIOMETRIC: ${{ inputs.biometric_probe }}
+          REFERENCE_BACKGROUND: ${{ inputs.background_probe }}
           REFERENCE_RUN_UI_TEST_ACTIONS: ${{ (inputs.ui_latency || inputs.soak) && '1' || '0' }}
-          UI_TEST_FIXTURE: uikit
+          UI_TEST_FIXTURE: ${{ inputs.background_probe && 'background' || 'uikit' }}
           UI_TEST_MEASURE_TAPS: ${{ inputs.repeated_taps }}
           UI_TEST_MEASURE_LAUNCHES: ${{ inputs.repeated_launches }}
           UI_TEST_MEASURE_SCREENSHOTS: ${{ inputs.screenshot_timings }}
@@ -199,7 +204,7 @@ jobs:
           path: ${{ runner.temp }}/reference-assets
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && (!inputs.assets || inputs.warm_restart || inputs.ui_latency || inputs.soak)
+        if: always() && (!inputs.assets || inputs.warm_restart || inputs.ui_latency || inputs.soak || inputs.background_probe)
         with:
           name: macos-xcode-27-matched
           path: ${{ runner.temp }}/reference-evidence

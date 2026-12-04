@@ -1,6 +1,9 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
+#if QUALIFICATION_UI_BACKGROUND
+#import "BackgroundProbe.h"
+#endif
 #if QUALIFICATION_PEER_NETWORK
 void qualificationStartPeerNetwork(NSString *documents);
 #endif
@@ -121,6 +124,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 @interface QualificationSceneDelegate : UIResponder QUALIFICATION_SCENE_DELEGATE
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) UILabel *count;
+#if QUALIFICATION_UI_BACKGROUND
+@property(nonatomic, strong) QualificationBackgroundProbe *backgroundProbe;
+#endif
 #if QUALIFICATION_PEER_MULTIPEER
 @property(nonatomic, strong) id multipeerProbe;
 #endif
@@ -217,6 +223,15 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     [@"uikit-app-started\n" writeToFile:[documents stringByAppendingPathComponent:@"qualification.txt"]
         atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+#if QUALIFICATION_UI_BACKGROUND
+    UILabel *backgroundStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 308, bounds.size.width - 56, 48)];
+    [backgroundStatus setText:@"Background work pending"];
+    [backgroundStatus setAccessibilityIdentifier:@"qualification-background"];
+    [content addSubview:backgroundStatus];
+    self.backgroundProbe = [[QualificationBackgroundProbe alloc] initWithDocuments:documents showStatus:^(NSString *status) {
+        [backgroundStatus setText:status];
+    }];
+#endif
 #if QUALIFICATION_UI_LOCATION
     UILabel *locationStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 308, bounds.size.width - 56, 48)];
     [locationStatus setText:@"Waiting for simulated location"];
@@ -260,6 +275,16 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     });
 #endif
 }
+
+#if QUALIFICATION_UI_BACKGROUND
+- (void)sceneDidBecomeActive:(id)scene {
+    [self.backgroundProbe didBecomeActive];
+}
+
+- (void)sceneDidEnterBackground:(id)scene {
+    [self.backgroundProbe didEnterBackground];
+}
+#endif
 
 #if QUALIFICATION_UI_GESTURES
 - (void)swiped:(UISwipeGestureRecognizer *)recognizer {

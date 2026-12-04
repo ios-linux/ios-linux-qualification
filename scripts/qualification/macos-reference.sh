@@ -62,6 +62,10 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     if [[ "${REFERENCE_BIOMETRIC:-false}" == true ]]; then
       objc_inputs+=(-framework LocalAuthentication -DQUALIFICATION_UI_BIOMETRIC=1 fixtures/x86sim-uikit/BiometricProbe.m)
     fi
+    if [[ "${REFERENCE_BACKGROUND:-false}" == true ]]; then
+      objc_inputs+=(-DQUALIFICATION_UI_BACKGROUND=1 fixtures/x86sim-uikit/BackgroundProbe.m)
+      shasum -a 256 fixtures/x86sim-uikit/BackgroundProbe.{h,m} > "$evidence/background-source.txt"
+    fi
     if [[ "${PEER_MULTIPEER:-false}" == true ]]; then
       objc_inputs+=(-framework MultipeerConnectivity -DQUALIFICATION_PEER_MULTIPEER=1 fixtures/x86sim-uikit/PeerMultipeer.m)
       shasum -a 256 fixtures/x86sim-uikit/PeerMultipeer.m > "$evidence/multipeer-source.txt"
@@ -243,6 +247,11 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   fi
   if [[ "${REFERENCE_BIOMETRIC:-false}" == true ]]; then
     python3 scripts/qualification/biometric-evidence.py macos "$device" "$bundle_id" "$evidence"
+    exit 0
+  fi
+  if [[ "${REFERENCE_BACKGROUND:-false}" == true ]]; then
+    python3 scripts/qualification/background-state-evidence.py macos "$device" "$bundle_id" "$evidence"
+    bash integrations/ui-test-actions/loopback.sh "$device" "$bundle_id" "$evidence"
     exit 0
   fi
   if [[ "${REFERENCE_NETWORK:-false}" == true ]]; then
