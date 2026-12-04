@@ -2858,6 +2858,64 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47373600739/artifacts/15861762378"
       ]
+    },
+    {
+      "name": "macos-native-h264-playback",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47377168515",
+      "requirements": [
+        "FWK-020"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-native-h264-playback.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47377168515/artifacts/15861014530"
+      ]
+    },
+    {
+      "name": "macos-face-id-enrollment-posted-app-still-unenrolled",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47376505837",
+      "requirements": [
+        "FWK-021"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-face-id-enrollment-posted-app-still-unenrolled.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47376505837/artifacts/15863505682"
+      ]
+    },
+    {
+      "name": "macos-compose-paste-menu-focus-driver-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47373390596",
+      "requirements": [
+        "CMP-024"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-paste-menu-focus-driver-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47373390596/artifacts/15862868006"
+      ]
+    },
+    {
+      "name": "macos-axe-serve-thirty-minute-soak-first-sample-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47375423523",
+      "requirements": [
+        "REL-011"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-axe-serve-thirty-minute-soak-first-sample-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47375423523/artifacts/15863750795"
+      ]
+    },
+    {
+      "name": "x86sim-eight-runner-component-transfer-503",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47378971194",
+      "requirements": [
+        "MULTI-015"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-eight-runner-component-transfer-503.json",
+      "artifacts": []
     }
   ]
 }

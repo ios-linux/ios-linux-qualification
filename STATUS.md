@@ -10,6 +10,10 @@ Six separate standard Ubuntu runners each passed the authenticated UIKit tap wit
 
 The Ubuntu notification fixture reported provisional permission and received exact foreground local and simulator-injected push payloads. The injected push callback arrived in 165.4 ms. The macOS reference reached delegate registration and timed out waiting for the first settings callback. [Ubuntu callbacks](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47369945746/artifacts/15860117648) · [Apple diagnostics](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47371939056/artifacts/15859302724)
 
+The matched screenshot benchmark verified 15 warm captures and separate PNG retrievals on each host. Median server capture was 108.5 ms on Ubuntu and 1,475.6 ms on macOS. The automation backends returned different viewports and PNG sizes. [Timing report and raw samples](reports/performance/ios-27-2-runtime.md#warm-screenshot-capture-and-transfer)
+
+The Apple simulator decoded two ordered frames from the original H.264 clip. The app displayed the second color and reported passing audio, WebKit and clipboard behavior in the same session. Ubuntu is running the same clip through an xtool-built app on x86Sim. [Apple observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47377168515/artifacts/15861014530) · [Apple screenshot](evidence/screenshots/macos-native-h264-playback.png) · [Ubuntu run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379336746)
+
 | Configuration | Verified outcome | Evidence |
 | --- | --- | --- |
 | Standard Ubuntu x86-64, Ubuntu ARM64, and macOS ARM64 | Runner inventories collected. Both Ubuntu jobs recorded failed unprivileged user namespace probes. Vulkan was unmeasured because the tool was absent. | [Inventory run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240235768) |

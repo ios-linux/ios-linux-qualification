@@ -1,0 +1,15 @@
+{
+  "run": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47378971194",
+  "artifacts": [],
+  "qualification": "failed",
+  "configuration": "Eight standard Ubuntu 24.04 x86-64 jobs, x86Sim v0.11.0 and iOS 27.2",
+  "successful_handoffs": 7,
+  "failed_handoff_slot": 8,
+  "failed_job_log": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47378971194/job/145201595622",
+  "failed_job_curl_exit_status": 22,
+  "failed_job_http_status": 503,
+  "single_job_rerun_http_status": 403,
+  "single_job_rerun_message": "The workflow run containing this job is already running",
+  "failure_class": "transient-component-handoff-error",
+  "scope": "Signed handoff stage only. The other seven runtime jobs were active when this record was written."
+}
