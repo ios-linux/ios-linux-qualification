@@ -73,7 +73,7 @@ on:
       swiftpm_tests:
         description: Run SwiftPM tests (true), runner failure cases, or build and run an Xcode container
         type: choice
-        options: ['false', 'true', failure-modes, xcode-project, xcode-workspace, xcode-assets]
+        options: ['false', 'true', failure-modes, guarded-selection, xcode-project, xcode-workspace, xcode-assets]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -589,7 +589,7 @@ jobs:
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence/xcross-keyboard" "$(command -v x86sim)" compose-keyboard
       - name: Supply the LLVM tools x86Sim uses to thin XCTest support
-        if: "!cancelled() && (inputs.hybrid_xcuitest || inputs.swiftpm_tests == 'true' || inputs.swiftpm_tests == 'failure-modes') && steps.sim.outcome == 'success'"
+        if: "!cancelled() && (inputs.hybrid_xcuitest || inputs.swiftpm_tests == 'true' || inputs.swiftpm_tests == 'failure-modes' || inputs.swiftpm_tests == 'guarded-selection') && steps.sim.outcome == 'success'"
         id: xctest-llvm
         shell: bash
         run: |
@@ -617,6 +617,12 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-swiftpm-failures.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/swiftpm-failures"
+      - name: Reject zero executed tests in the patched CI guard
+        if: "!cancelled() && inputs.swiftpm_tests == 'guarded-selection' && steps.swiftpm-toolchain.outcome == 'success' && steps.xctest-llvm.outcome == 'success'"
+        timeout-minutes: 16
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: bash scripts/qualification/x86sim-swiftpm-guarded-selection.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/swiftpm-guarded"
       - name: Run the original Kotlin Native tests in the Ubuntu iOS guest
         if: "!cancelled() && inputs.kmp_test_fixture_run != '' && steps.sim.outcome == 'success'"
         timeout-minutes: 7
