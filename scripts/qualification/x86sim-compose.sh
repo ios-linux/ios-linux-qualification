@@ -67,7 +67,9 @@ install_for_benchmark() {
         > "$evidence/compose-install-$attempt-$label.log" || true
     done
     if [[ "$attempt" == 1 ]] && apps=$(timeout 20 x86sim --phone "$device" listapps --json); then
-      if jq -e --arg bundle "$bundle" '.apps | type == "object" and (has($bundle) | not)' <<< "$apps" >/dev/null; then
+      if jq -e --arg bundle "$bundle" '
+        (.apps // .) | type == "object" and length > 0 and (has($bundle) | not)
+      ' <<< "$apps" >/dev/null; then
         continue
       fi
     fi
