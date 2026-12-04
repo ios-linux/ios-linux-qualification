@@ -33,9 +33,9 @@ cleanup() {
     sudo setfacl -m "u:$(id -un):rw" /dev/kvm
     kvm_lease=true
   fi
+  "$sdk/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$image" 'build-tools;35.0.0' 'platforms;android-35'
   "$sdk/emulator/emulator" -accel-check
   "$sdk/emulator/emulator" -version
-  "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "$image" 'build-tools;35.0.0' 'platforms;android-35'
   grep -E '^(Pkg.Revision|AndroidVersion.ApiLevel|SystemImage.Abi)=' \
     "$sdk/system-images/android-35/google_apis/x86_64/source.properties"
   printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name ios-qualification-peer --package "$image"
