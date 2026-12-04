@@ -83,7 +83,7 @@ on:
       xtool_app:
         description: Run xtool with the SwiftUI, mixed-source, storage, entitlement, or iOS framework fixture
         type: choice
-        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, network, network-before-boot, network-websocket, network-udp]
+        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, frameworks-audio, network, network-before-boot, network-websocket, network-udp]
         default: 'false'
       xcross_app:
         description: Build the xcross iPhone or direct simulator app, with optional local C interop
@@ -585,7 +585,7 @@ jobs:
           X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
-          QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
+          QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           UI_PERFORMANCE_ONLY: ${{ inputs.ui_latency == 'repeated-taps' || inputs.ui_latency == 'repeated-launches' || inputs.ui_latency == 'screenshots' || inputs.ui_latency == '3-colocated' }}
           QUALIFICATION_LOCATION: ${{ inputs.ui_latency == 'location' }}
@@ -621,7 +621,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.xtool_app != 'mixed' && inputs.xtool_app != 'frameworks' && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -870,7 +870,8 @@ jobs:
           QUALIFICATION_CORE_DATA_SOURCE: ${{ inputs.xtool_app == 'storage-core-data' }}
           QUALIFICATION_KEYCHAIN_ENTITLEMENTS: ${{ startsWith(inputs.xtool_app, 'storage-entitled') }}
           QUALIFICATION_KEYCHAIN_SECTION: ${{ inputs.xtool_app == 'storage-entitled-section' }}
-          QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
+          QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
+          QUALIFICATION_HARDWARE_SOURCE: ${{ inputs.xtool_app == 'frameworks-audio' }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           QUALIFICATION_WEBSOCKET: ${{ inputs.xtool_app == 'network-websocket' }}
           QUALIFICATION_UDP: ${{ inputs.xtool_app == 'network-udp' }}

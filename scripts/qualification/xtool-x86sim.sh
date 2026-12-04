@@ -45,6 +45,18 @@ if [[ "${QUALIFICATION_PREBUILT_NETWORK_APP:-false}" != true ]]; then
   TOOL=xtool bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 | tee "$evidence/xtool-build.log"
 fi
 cp "$RUNNER_TEMP/build-products.txt" "$evidence/xtool-macho.txt"
+if [[ "${QUALIFICATION_HARDWARE_SOURCE:-false}" == true ]]; then
+  python3 - "$app/Info.plist" <<'PY'
+import plistlib
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+info = plistlib.loads(path.read_bytes())
+info["NSMicrophoneUsageDescription"] = "Verify a synthetic microphone tone in the qualification simulator."
+path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+PY
+fi
 if [[ -n "${QUALIFICATION_VIDEO_PATH:-}" ]]; then
   install -m 644 "$QUALIFICATION_VIDEO_PATH" "$app/qualification-video.mp4"
   sha256sum "$app/qualification-video.mp4" > "$evidence/video-input-sha256.txt"
@@ -76,6 +88,10 @@ fi
     exit 0
   fi
   /usr/bin/time -p x86sim --phone "$device" install "$app"
+  if [[ "${QUALIFICATION_HARDWARE_SOURCE:-false}" == true ]]; then
+    bash scripts/qualification/hardware-evidence.sh x86sim "$device" "$bundle" "$evidence"
+    exit 0
+  fi
   if [[ "${QUALIFICATION_FRAMEWORKS_SOURCE:-false}" == true ]]; then
     bash scripts/qualification/frameworks-evidence.sh x86sim "$device" "$bundle" "$evidence"
     exit 0

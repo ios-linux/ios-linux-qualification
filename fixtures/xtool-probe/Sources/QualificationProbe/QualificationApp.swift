@@ -10,7 +10,9 @@ struct QualificationApp: App {
 
     var body: some Scene {
         WindowGroup {
-            #if QUALIFICATION_FRAMEWORKS
+            #if QUALIFICATION_HARDWARE
+            HardwareQualificationView()
+            #elseif QUALIFICATION_FRAMEWORKS
             FrameworksQualificationView()
             #elseif QUALIFICATION_NETWORK
             NetworkQualificationView()

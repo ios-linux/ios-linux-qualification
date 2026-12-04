@@ -6,6 +6,112 @@ import SwiftUI
 import UIKit
 import WebKit
 
+#if QUALIFICATION_HARDWARE
+import CoreMotion
+
+@MainActor
+struct HardwareQualificationView: View {
+    @State private var status = "Checking simulator inputs"
+
+    var body: some View {
+        Text(status)
+            .accessibilityIdentifier("simulator-input-status")
+            .task {
+                var result = observeHardware()
+                if ProcessInfo.processInfo.environment["QUALIFICATION_HARDWARE_MODE"] == "record" {
+                    do {
+                        let audio = try await recordSyntheticTone()
+                        result.merge(audio) { _, observed in observed }
+                    } catch {
+                        let failure = error as NSError
+                        result["audioVerified"] = false
+                        result["audioFailure"] = "\(failure.domain):\(failure.code)"
+                    }
+                }
+                status = result["audioVerified"].map {
+                    ($0 as? Bool == true) ? "Synthetic microphone tone verified" : "Synthetic recording failed"
+                } ?? "Simulator input inventory recorded"
+                do {
+                    let data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
+                    try data.write(to: URL.documentsDirectory.appendingPathComponent("qualification-hardware.json"),
+                                   options: .atomic)
+                } catch {
+                    print("Unable to write simulator input result: \(error)")
+                }
+            }
+    }
+
+    private func observeHardware() -> [String: Any] {
+        let cameras = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera],
+                                                       mediaType: .video, position: .unspecified)
+        let motion = CMMotionManager()
+        return ["cameraCount": cameras.devices.count,
+                "accelerometerAvailable": motion.isAccelerometerAvailable,
+                "gyroscopeAvailable": motion.isGyroAvailable,
+                "deviceMotionAvailable": motion.isDeviceMotionAvailable,
+                "microphonePermission": AVAudioApplication.shared.recordPermission.rawValue]
+    }
+
+    private func recordSyntheticTone() async throws -> [String: Any] {
+        guard await AVAudioApplication.requestRecordPermission() else {
+            return ["audioVerified": false, "audioFailure": "Permission denied"]
+        }
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.record, mode: .measurement)
+        try session.setActive(true)
+        defer { try? session.setActive(false) }
+        let url = URL.temporaryDirectory.appendingPathComponent("qualification-tone.caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let recorder = try AVAudioRecorder(url: url, settings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000,
+            AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+        ])
+        guard recorder.prepareToRecord(), recorder.record() else {
+            return ["audioVerified": false, "audioFailure": "Recorder refused to start"]
+        }
+        defer { recorder.stop() }
+        try await Task.sleep(for: .seconds(2))
+        recorder.stop()
+        let file = try AVAudioFile(forReading: url)
+        let frames = AVAudioFrameCount(min(file.length, 144_000))
+        guard frames > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else {
+            return ["audioVerified": false, "audioFailure": "No recorded frames"]
+        }
+        try file.read(into: buffer)
+        guard let raw = buffer.floatChannelData?[0], buffer.frameLength > 0 else {
+            return ["audioVerified": false, "audioFailure": "No decoded PCM samples"]
+        }
+        let samples = UnsafeBufferPointer(start: raw, count: Int(buffer.frameLength))
+        let rate = buffer.format.sampleRate
+        let seconds = Double(samples.count) / rate
+        let tone = amplitude(samples, at: 733, sampleRate: rate)
+        let control = amplitude(samples, at: 487, sampleRate: rate)
+        return ["audioVerified": seconds >= 0.75 && tone > 0.03 && tone > 8 * control,
+                "recordedFrames": samples.count, "sampleRate": rate, "recordedSeconds": seconds,
+                "toneHz": 733, "toneAmplitude": tone, "controlHz": 487, "controlAmplitude": control,
+                "audioInputs": session.currentRoute.inputs.map { $0.portType.rawValue }]
+    }
+
+    private func amplitude(_ samples: UnsafeBufferPointer<Float>, at frequency: Double,
+                           sampleRate: Double) -> Double {
+        let angle = 2 * Double.pi * frequency / sampleRate
+        let sine = sin(angle)
+        let cosine = cos(angle)
+        var real = 1.0
+        var imaginary = 0.0
+        var inPhase = 0.0
+        var quadrature = 0.0
+        for sample in samples {
+            inPhase += Double(sample) * real
+            quadrature += Double(sample) * imaginary
+            (real, imaginary) = (real * cosine - imaginary * sine, real * sine + imaginary * cosine)
+        }
+        return 2 * hypot(inPhase, quadrature) / Double(samples.count)
+    }
+}
+#endif
+
 @MainActor
 struct FrameworksQualificationView: View {
     @StateObject private var probe = FrameworksProbe()

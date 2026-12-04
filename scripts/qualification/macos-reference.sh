@@ -83,6 +83,9 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     if [[ "${REFERENCE_SYSTEM_FRAMEWORKS:-false}" == true ]]; then
       swift_args+=(-D QUALIFICATION_FRAMEWORKS "$(dirname "$source_file")/FrameworksQualification.swift"
                    -framework AVFoundation -framework WebKit)
+      if [[ "${QUALIFICATION_HARDWARE_SOURCE:-false}" == true ]]; then
+        swift_args+=(-D QUALIFICATION_HARDWARE -framework CoreMotion)
+      fi
     fi
     if [[ "${REFERENCE_NETWORK:-false}" == true ]]; then
       network_source="$(dirname "$source_file")/NetworkQualification.swift"
@@ -232,6 +235,10 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
     else
       bash scripts/qualification/https-evidence.sh macos "$device" "$bundle_id" "$evidence"
     fi
+    exit 0
+  fi
+  if [[ "${QUALIFICATION_HARDWARE_SOURCE:-false}" == true ]]; then
+    bash scripts/qualification/hardware-evidence.sh macos "$device" "$bundle_id" "$evidence"
     exit 0
   fi
   if [[ "${REFERENCE_SYSTEM_FRAMEWORKS:-false}" == true ]]; then
