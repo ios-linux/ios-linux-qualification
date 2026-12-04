@@ -73,7 +73,7 @@ on:
       swiftpm_tests:
         description: Run SwiftPM tests (true), runner failure cases, or build and run an Xcode container
         type: choice
-        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
+        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, kmp-development, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -319,6 +319,11 @@ jobs:
             test -x "$tool"
             bash scripts/qualification/compile-swiftui-color-catalog.sh "$(<"$evidence/app-path.txt")" "$evidence" "$tool"
           fi
+      - name: Build the original Compose source with x86Sim development tooling
+        if: inputs.swiftpm_tests == 'kmp-development' && steps.swiftpm-toolchain.outcome == 'success'
+        id: x86sim-kmp
+        timeout-minutes: 23
+        run: bash scripts/qualification/x86sim-kmp-build.sh "$RUNNER_TEMP/runtime-evidence/x86sim-kmp"
       - name: Extract the signed package with x86Sim
         if: inputs.component_package
         shell: bash
@@ -519,7 +524,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
-          X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') }}
+          X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || inputs.swiftpm_tests == 'kmp-development' }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
@@ -552,7 +557,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && inputs.xtool_app != 'mixed' && inputs.xtool_app != 'frameworks' && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && inputs.swiftpm_tests != 'kmp-development' && inputs.xtool_app != 'mixed' && inputs.xtool_app != 'frameworks' && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -648,6 +653,16 @@ jobs:
           PEER_RECONNECT: ${{ inputs.peer_network == 'reconnect' }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Verify the x86Sim-built Compose app in its guest
+        if: "!cancelled() && steps.x86sim-kmp.outcome == 'success' && steps.sim.outcome == 'success'"
+        timeout-minutes: 12
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+          COMPOSE_REQUIRE_STARTUP_MARKER: 'true'
+          COMPOSE_APP_JIT: 'true'
+        run: |
+          evidence="$RUNNER_TEMP/runtime-evidence/x86sim-kmp"
+          bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$evidence/runtime" "$(<"$evidence/app-path.txt")"
       - name: Verify Compose rendering and native interaction on the Ubuntu guest
         if: "!cancelled() && inputs.hybrid_compose && steps.sim.outcome == 'success'"
         timeout-minutes: 12

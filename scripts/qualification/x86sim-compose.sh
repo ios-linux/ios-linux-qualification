@@ -65,7 +65,7 @@ check_interaction() {
   else
     printf 'fixture_producer_run=%s\n' "$GITHUB_RUN_ID"
     inspect_installed_app=true
-    expect_marker=${XCROSS_SWIFT_HOST:-false}
+    expect_marker=${COMPOSE_REQUIRE_STARTUP_MARKER:-${XCROSS_SWIFT_HOST:-false}}
   fi
   executable=$(python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["CFBundleExecutable"])' \
     "$app/Info.plist")
