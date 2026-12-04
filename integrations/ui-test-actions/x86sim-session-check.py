@@ -70,20 +70,35 @@ def checked_action(ui, command, params, timeout_seconds, diagnostics):
 
 
 def recover_foreground_before_start(ui, app, start_unix, diagnostics):
+    consecutive_snapshot_errors = 0
     while time.time() + 12 < start_unix:
-        observed = ui.action("tree.snapshot", {"scope": "active"})["result"]
-        if not any(node["owner_app"] == app["id"] and node["visible"] for node in observed["nodes"]):
+        try:
+            observed = ui.action("tree.snapshot", {"scope": "active"}, timeout=8)["result"]
+        except ClientError as error:
+            if error.status != 503 or error.code != "backend_failed":
+                raise
+            consecutive_snapshot_errors += 1
+            if consecutive_snapshot_errors == 1:
+                time.sleep(1)
+                continue
+            reason = "consecutive_native_snapshot_failures"
+        else:
+            consecutive_snapshot_errors = 0
+            if any(node["owner_app"] == app["id"] and node["visible"] for node in observed["nodes"]):
+                time.sleep(3)
+                continue
+            reason = "fixture_absent_from_native_snapshot"
             (evidence / "uita-fanout-before-recovery.json").write_text(json.dumps(observed, indent=2) + "\n")
-            recovery_start = datetime.now(timezone.utc)
-            checked_action(ui, "app.launch", {**app, "timeout_ms": 20000}, 25, diagnostics)
-            wait_for_count(ui, 0)
-            (evidence / "uita-fanout-recovery.json").write_text(json.dumps({
-                "start_utc": recovery_start.isoformat(),
-                "ready_utc": datetime.now(timezone.utc).isoformat(),
-                "recovered_count": 0,
-            }, indent=2) + "\n")
-            return
-        time.sleep(3)
+
+        recovery_start = datetime.now(timezone.utc)
+        recovery_path = evidence / "uita-fanout-recovery.json"
+        recovery = {"start_utc": recovery_start.isoformat(), "reason": reason}
+        recovery_path.write_text(json.dumps(recovery, indent=2) + "\n")
+        checked_action(ui, "app.launch", {**app, "timeout_ms": 20000}, 25, diagnostics)
+        wait_for_count(ui, 0)
+        recovery.update(ready_utc=datetime.now(timezone.utc).isoformat(), recovered_count=0)
+        recovery_path.write_text(json.dumps(recovery, indent=2) + "\n")
+        return
 
 
 def focus_keyboard_field(ui, bundle, evidence_file):
