@@ -65,8 +65,18 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     else:
         raise AssertionError("App allowlist was not enforced")
     app = {"id": "org.ioslinuxqualification.reference"}
-    ui.action("app.terminate", app)
-    ui.action("app.launch", app)
+    for command, timeout_seconds in (("app.terminate", 65), ("app.launch", 40)):
+        lifecycle_start = time.monotonic()
+        try:
+            ui.action(command, app, timeout=timeout_seconds)
+        except ClientError as error:
+            details = error.details if isinstance(error.details, dict) else {}
+            (evidence / "uita-lifecycle-error.json").write_text(json.dumps({
+                "command": command, "status": error.status, "code": error.code,
+                "failure": details.get("failure"),
+                "elapsed_seconds": round(time.monotonic() - lifecycle_start, 3),
+            }, indent=2) + "\n")
+            raise
     before = wait_for_count(ui, 0)
     start = time.monotonic()
     ui.click(selector={"label": "Increment"}, settle="off")

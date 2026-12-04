@@ -42,7 +42,9 @@ class X86Sim:
             )
         except (OSError, subprocess.SubprocessError) as error:
             # Guest data and sensitive text may occur in CLI output. Keep it out of HTTP errors.
-            raise CommandError("backend_failed", f"x86Sim {args[0]} failed ({type(error).__name__}).", 503) from None
+            failure = type(error).__name__
+            raise CommandError("backend_failed", f"x86Sim {args[0]} failed ({failure}).", 503,
+                               details={"operation": args[0], "failure": failure}) from None
         return result.stdout
 
     def _snapshot(self):
@@ -191,7 +193,8 @@ class X86Sim:
                 raise CommandError("app_not_allowed", "The app is outside UI_TEST_APP_IDS.", 403)
             if params.get("wait_ready"):
                 raise CommandError("invalid_arguments", "Use a separate native observation to verify app readiness.")
-            self._run(command.split(".")[1], app_id, timeout=params.get("timeout_ms", 30000) / 1000)
+            timeout = 55 if command == "app.terminate" else params.get("timeout_ms", 30000) / 1000
+            self._run(command.split(".")[1], app_id, timeout=timeout)
             return {"ok": True, "id": app_id}
         raise CommandError("unsupported_command", "This command is unavailable on the x86Sim backend.")
 

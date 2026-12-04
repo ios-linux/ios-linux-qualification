@@ -999,6 +999,19 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47300893997/artifacts/15824239101"
       ],
       "scope": "The same synthetic workspace linked on Ubuntu with xcbuild and on macOS with Xcode 27.2. Ubuntu Swift Build failed before compilation. This trial checked build output and metadata."
+    },
+    {
+      "name": "ubuntu-three-guests-pass-barrier-one-lifecycle-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301571944",
+      "requirements": ["MULTI-001", "MULTI-006", "UIA-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-three-distributed-guests-lifecycle-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301571944/artifacts/15825966224",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301571944/artifacts/15825826403",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301571944/artifacts/15825776603"
+      ],
+      "scope": "All three runners passed the native fixture and readiness barrier. The third returned HTTP 503 during the authenticated app.terminate operation."
     }
   ]
 }

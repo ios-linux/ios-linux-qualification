@@ -63,7 +63,15 @@ if [[ "$mode" == secure-field ]]; then
   grep -Fx "${#SIMCTL_CHILD_QUALIFICATION_SECURE_SAMPLE}" \
     "$container/Documents/qualification-secure-seeded.txt" > "$evidence/secure-sample-byte-count.txt"
 else
-  PYTHONPATH="$upstream" "$python" integrations/ui-test-actions/x86sim-session-check.py "$work" "$evidence" "$mode"
+  status=0
+  PYTHONPATH="$upstream" "$python" integrations/ui-test-actions/x86sim-session-check.py "$work" "$evidence" "$mode" || status=$?
+  if ((status != 0)); then
+    if [[ "$mode" == real-ios-guest && -s "$evidence/uita-lifecycle-error.json" ]]; then
+      timeout 15 "$driver" --phone "$device" app-state "$UI_TEST_APP_IDS" \
+        > "$evidence/uita-lifecycle-app-state.txt" 2>&1 || true
+    fi
+    exit "$status"
+  fi
 fi
 touch "$work/stop"
 wait "$session"
