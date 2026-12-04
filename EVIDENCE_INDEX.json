@@ -3425,6 +3425,19 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401267596/artifacts/15880026053"
       ]
+    },
+    {
+      "name": "ui-test-actions-x86sim-private-native-session",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404131830",
+      "requirements": [
+        "UIA-021"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-x86sim-private-native-session.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404131830/artifacts/15879128989",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404131830/artifacts/15881220012"
+      ]
     }
   ]
 }
