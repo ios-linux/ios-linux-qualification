@@ -7,8 +7,23 @@ evidence=$2
 bundle=org.ioslinuxqualification.reference
 app="$RUNNER_TEMP/Qualification.app"
 test -s "$app/Qualification"
-trap 'x86sim stop "$peer" || true' EXIT
-
+probe="$evidence/peer-boot"
+observer=''
+cleanup() {
+  if [[ -n "$observer" ]]; then
+    kill "$observer" 2>/dev/null || true
+    wait "$observer" || true
+  fi
+  if [[ -d "$probe" ]]; then
+    state="$X86SIM_DATA/var/run-a64-$peer"
+    for name in bootwatch.log launchd.log lsim.out; do
+      if [[ -r "$state/$name" ]]; then
+        tail -n 200 "$state/$name" > "$probe/$name"
+      fi
+    done
+  fi
+  timeout 120 x86sim stop "$peer" || true
+}
 # Device selection must resolve the framebuffer for each phone independently.
 unset SIMFB_RING SIMFB_RING_LINUX
 export X86SIM_NO_AUTO_AOT=1
@@ -19,6 +34,7 @@ case "$BOOT_EXPERIMENT" in
 esac
 
 {
+  trap cleanup EXIT
   date -u '+second_boot_start=%Y-%m-%dT%H:%M:%SZ'
   /usr/bin/time -p x86sim device create --model 'iPhone 17 Pro' "$peer"
   x86sim fidelity "$peer" fast
@@ -26,7 +42,22 @@ esac
   # The previous four-CPU host reported load 9.8 against its default 8.0 threshold.
   printf 'second_boot_X86SIM_MAX_LOAD=4x\n'
   X86SIM_MAX_LOAD=4x /usr/bin/time -p x86sim start "$peer" --wait 120
-  /usr/bin/time -p timeout 620 x86sim --phone "$peer" wait home 600
+  if [[ "${PEER_NETWORK:-false}" == true ]]; then
+    mkdir -p "$probe"
+    FRAME_OBSERVE_SECONDS=600 bash scripts/qualification/x86sim-frame-ring.sh "$peer" "$probe" \
+      > "$probe/observer.log" 2>&1 &
+    observer=$!
+  fi
+  home_result=0
+  /usr/bin/time -p timeout 620 x86sim --phone "$peer" wait home 600 || home_result=$?
+  if ((home_result != 0)); then
+    if [[ -n "$observer" ]]; then
+      wait "$observer" || true
+      observer=''
+    fi
+    [[ -s "$probe/explicit-home-ready.txt" ]] || exit "$home_result"
+    echo 'Peer home was observed by the framebuffer capture.'
+  fi
   date -u '+second_home_ready=%Y-%m-%dT%H:%M:%SZ'
   x86sim device list
   x86sim limits --json > "$evidence/two-device-limits.json"
