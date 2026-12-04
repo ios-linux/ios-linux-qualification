@@ -5,6 +5,7 @@ permissions:
   contents: read
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +33,11 @@ jobs:
           df -h /mnt | tee "$evidence/capacity.txt"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
             --retry 2 --max-time 900 --output /mnt/qualification/Xcode.xip --url "$XCODE_XIP_URL"
+          if [[ "$(head -c 4 /mnt/qualification/Xcode.xip)" != 'xar!' ]]; then
+            echo 'Download did not return a XAR/XIP archive. Check the URL and authentication.' >&2
+            exit 1
+          fi
+          stat -c 'archive_bytes=%s' /mnt/qualification/Xcode.xip | tee "$evidence/archive-size.txt"
           sha256sum /mnt/qualification/Xcode.xip | tee "$evidence/archive-sha256.txt"
       - name: Run the documented build pipeline
         shell: bash
