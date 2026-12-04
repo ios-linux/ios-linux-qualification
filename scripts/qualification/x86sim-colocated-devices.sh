@@ -8,6 +8,7 @@ case "$3" in
   3) resources=three-devices ;;
   4) peers+=(qualification-fourth); resources=four-devices ;;
   5) peers+=(qualification-fourth qualification-fifth); resources=five-devices ;;
+  6) peers+=(qualification-fourth qualification-fifth qualification-sixth); resources=six-devices ;;
   *) exit 2 ;;
 esac
 devices=("$primary" "${peers[@]}")
