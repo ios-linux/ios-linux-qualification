@@ -1541,6 +1541,36 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47328474136/artifacts/15838168578"
       ],
       "scope": "The xtool app reopened the same Core Data SQLite store in a separate x86Sim app process and returned the exact first and second persisted values."
+    },
+    {
+      "name": "xcross-ubuntu-local-cinterop-direct-app-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327927682",
+      "qualification": "verified",
+      "requirements": [
+        "KMP-007"
+      ],
+      "repository_evidence": "evidence/results/xcross-ubuntu-local-cinterop-direct-app-runtime.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327927682/artifacts/15840365147"
+      ],
+      "scope": "Ubuntu generated the C binding and linked a direct arm64 simulator app. The running SwiftUI host received 42 through Kotlin and C, and a native Compose button changed from 42 to 43."
+    },
+    {
+      "name": "x86sim-0-11-0-swiftpm-negative-selection",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327644507",
+      "qualification": "partial",
+      "requirements": [
+        "TST-012",
+        "TST-013"
+      ],
+      "verified_requirements": [
+        "TST-012"
+      ],
+      "repository_evidence": "evidence/results/x86sim-0-11-0-swiftpm-negative-selection.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327644507/artifacts/15838394385"
+      ],
+      "scope": "The two injected cases started and produced distinct XCTest crash and timeout reports with exit 1. The empty selector showed zero JUnit cases and still returned exit 0."
     }
   ]
 }

@@ -35,6 +35,8 @@ Ubuntu generated the original Kotlin/Native C binding in 9.25 seconds. xcross li
 
 x86Sim v0.11.0 passed the xtool storage fixture with the explicit simulator Keychain access group in the Mach-O entitlement section. The second app process read the first process's exact bytes. The same suite verified file persistence, UserDefaults, SQLite and CryptoKit. The Apple simulator independently verified the Keychain fixture. [Ubuntu storage evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325852614/artifacts/15838237001) · [macOS storage evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47317635740/artifacts/15831812494)
 
+The end-to-end Ubuntu xcross trial locally generated the arm64 C binding and used it from the original SwiftUI host. On iOS 27.2, Swift read back 42 through Kotlin and C, and a native Compose tap changed the count to 43. [Runtime evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327927682/artifacts/15840365147) · [Compose screenshot](evidence/screenshots/ubuntu-ios-27-2-xcross-local-cinterop.png)
+
 ## Xcode 27.2 acquisition
 
 - The Apple archive endpoint redirected anonymous Ubuntu requests to the unauthorized page. The macOS ARM64 `xcode-27` preview runner supplied installable Apple inputs from Xcode 27.2 build 27B52. [Metadata probe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769)
