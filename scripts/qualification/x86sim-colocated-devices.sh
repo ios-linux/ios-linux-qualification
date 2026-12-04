@@ -67,20 +67,32 @@ boot_device() {
 }
 
 save_preinstalled_device() {
-  local output status device_path
-  if output=$(/usr/bin/time -p timeout 180 x86sim saved save "$primary" "$base" 2>&1); then
+  local output status device_path deadline=$((SECONDS + 45))
+  while true; do
+    if output=$(/usr/bin/time -p timeout 180 x86sim saved save "$primary" "$base" 2>&1); then
+      printf '%s\n' "$output"
+      return 0
+    else
+      status=$?
+    fi
     printf '%s\n' "$output"
-    return 0
-  else
-    status=$?
-  fi
-  printf '%s\n' "$output"
-  if [[ "$output" != *"stop the device first: it is running, starting or stopping"* ]]; then
-    return "$status"
-  fi
-  device_path=$(x86sim device path "$primary")
-  python3 scripts/qualification/release-x86sim-orphan-sleeper.py "$device_path" || true
-  /usr/bin/time -p timeout 180 x86sim saved save "$primary" "$base"
+    case "$output" in
+      *"$primary is running: stop it first"*)
+        if (( SECONDS >= deadline )); then
+          return "$status"
+        fi
+        printf 'waiting_for_guest_launchd_to_exit=%s\n' "$(date -u +%FT%TZ)"
+        sleep 5
+        ;;
+      *"stop the device first: it is running, starting or stopping"*)
+        device_path=$(x86sim device path "$primary")
+        python3 scripts/qualification/release-x86sim-orphan-sleeper.py "$device_path" || true
+        /usr/bin/time -p timeout 180 x86sim saved save "$primary" "$base"
+        return
+        ;;
+      *) return "$status" ;;
+    esac
+  done
 }
 
 test -s "$app/Qualification"
