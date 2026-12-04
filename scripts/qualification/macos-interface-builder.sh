@@ -32,5 +32,14 @@ installed=$(xcrun simctl get_app_container "$device" "$bundle" app)
 bash scripts/qualification/check-interface-builder-package.sh "$installed" "$evidence/installed-resources.txt"
 cmp "$evidence/built-resources.txt" "$evidence/installed-resources.txt"
 xcrun simctl launch "$device" "$bundle" | tee "$evidence/launch.txt"
+data=$(xcrun simctl get_app_container "$device" "$bundle" data)
+result="$data/Documents/interface-builder-decoded.json"
+for ((attempt = 0; attempt < 30; attempt++)); do
+  [[ ! -s "$result" ]] || break
+  sleep 1
+done
+xcrun simctl io "$device" screenshot "$evidence/interface-builder-frame.png"
+jq -e '. == ["Storyboard decoded", "XIB decoded"]' "$result" | tee "$evidence/decode-verified.txt"
+cp "$result" "$evidence/interface-builder-decoded.json"
 UI_TEST_FIXTURE=interface-builder UI_TEST_AXE_SERVE=0 PIP_ONLY_BINARY=Pillow \
   bash integrations/ui-test-actions/loopback.sh "$device" "$bundle" "$evidence"

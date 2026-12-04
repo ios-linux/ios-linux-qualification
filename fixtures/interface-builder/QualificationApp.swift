@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import UIKit
 
@@ -32,6 +33,20 @@ struct InterfaceBuilderViews: UIViewControllerRepresentable {
             stack.heightAnchor.constraint(equalToConstant: 240),
         ])
         storyboard.didMove(toParent: host)
+        let renderedViews: [UIView] = [storyboard.view, badge]
+        let labels = renderedViews.flatMap { view in
+            view.subviews.compactMap { ($0 as? UILabel)?.text }
+        }
+        do {
+            let documents = try FileManager.default.url(
+                for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+            )
+            try JSONEncoder().encode(labels).write(
+                to: documents.appendingPathComponent("interface-builder-decoded.json"), options: .atomic
+            )
+        } catch {
+            NSLog("Interface Builder result could not be saved: %@", error.localizedDescription)
+        }
         return host
     }
 
