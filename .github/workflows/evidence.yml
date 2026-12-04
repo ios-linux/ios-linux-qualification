@@ -8,6 +8,8 @@ on:
       - REQUIREMENTS_TRACEABILITY.csv
       - EVIDENCE_INDEX.json
       - evidence/results/**
+      - reports/compatibility/matrix.csv
+      - reports/compatibility/matrix.json
 
 permissions:
   contents: read

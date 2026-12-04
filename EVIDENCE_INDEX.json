@@ -751,6 +751,22 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286456267/artifacts/15819282303",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286456267/artifacts/15819001072"
       ]
+    },
+    {
+      "name": "macos-ios-27-2-xctest-and-swift-testing",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290169226",
+      "requirements": ["TST-001", "TST-007"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-swiftpm-ios-logic-tests.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290169226/artifacts/15819084556"]
+    },
+    {
+      "name": "ubuntu-swift-testing-package-identity-collision",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47287489025",
+      "requirements": ["TST-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-swiftpm-testing-package-collision.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47287489025/artifacts/15820410173"]
     }
   ]
 }

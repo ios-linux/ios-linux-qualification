@@ -49,4 +49,18 @@ for row in rows:
         require(run["qualification"] == "verified", f"Run has not verified {item}")
         require(run["repository_evidence"] == row["evidence"], f"Evidence mismatch for {item}")
 
-print(f"Validated {len(rows)} tracked requirements and {len(by_run)} run references")
+matrix_path = Path("reports/compatibility")
+configurations = json.loads((matrix_path / "matrix.json").read_text())["configurations"]
+with (matrix_path / "matrix.csv").open(newline="") as source:
+    matrix_rows = list(csv.DictReader(source))
+
+expected_matrix = [
+    {**entry, "evidence": " | ".join(entry["evidence"])}
+    for entry in configurations
+]
+require(matrix_rows == expected_matrix, "Compatibility CSV and JSON differ")
+for configuration in configurations:
+    if configuration["qualification"] == "verified":
+        require(bool(configuration["evidence"]), f"Missing compatibility evidence for {configuration['capability']}")
+
+print(f"Validated {len(rows)} tracked requirements, {len(by_run)} run references and {len(matrix_rows)} compatibility rows")
