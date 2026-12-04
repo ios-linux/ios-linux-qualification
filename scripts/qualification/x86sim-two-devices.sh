@@ -7,6 +7,7 @@ evidence=$2
 bundle=org.ioslinuxqualification.reference
 app="$RUNNER_TEMP/Qualification.app"
 test -s "$app/Qualification"
+trap 'x86sim stop "$peer" || true' EXIT
 
 # Device selection must resolve the framebuffer for each phone independently.
 unset SIMFB_RING SIMFB_RING_LINUX

@@ -36,3 +36,12 @@ For build tools, the macOS workflow stages selected SDK, Swift and platform reso
 The x86Sim workflow can use the same secret to run the documented SDK preparation before device boot. Its download-only run succeeded in obtaining the runtime itself. [Runtime setup evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47257106601)
 
 The `ios-linux-component-staging` repository is private and runs only the short macOS preparation job. The public qualification workflow receives the GitHub-generated one-minute download URL as an Actions secret. On Ubuntu, the first step verifies the checksum and unpacks the component on the ephemeral runner. The dispatcher removes the secret and deletes the private artifact after the receiving jobs verify the download. Public run logs and evidence contain diagnostics and metadata. [Public SDK handoff test](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47261461788) · [GitHub artifact downloads](https://docs.github.com/en/rest/actions/artifacts#download-an-artifact)
+
+| Private staging input | Private artifact | Ubuntu workflow |
+| --- | --- | --- |
+| `sdk` | `staged-sdk` | `linux-hosted-xcode-sdk.yml` with `XCODE_SDK_HANDOFF_URL` |
+| `simulator` | `staged-simulator` | `linux-x86sim-runtime.yml` with `component_package=true` and `XCODE_SIMULATOR_HANDOFF_URL` |
+| `simulator-sdk` | `staged-simulator-sdk` | Same runtime workflow plus `xtool_app=true` |
+| `simulator-xcuitest` | `staged-simulator-xcuitest` | Same runtime workflow plus `hybrid_xcuitest=true`. Pass the pinned original fixture revision to the private staging workflow. |
+
+The macOS simulator Compose build uses a separate reproducible route. Its job exports the original synthetic app executable and Info.plist. The Ubuntu job verifies their archive checksum before installation. Xcode SDKs, toolchain binaries and XCTest frameworks use only the private handoff. [Runtime workflow](../../.github/workflows/linux-x86sim-runtime.yml)
