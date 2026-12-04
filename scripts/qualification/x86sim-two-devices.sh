@@ -53,6 +53,9 @@ esac
   done
   free -m
   df -h /mnt
+  if [[ "${PEER_NETWORK:-false}" == true ]]; then
+    bash scripts/qualification/x86sim-peer-network.sh "$primary" "$peer" "$evidence" "$bundle"
+  fi
   if [[ "${PARALLEL_UI:-false}" == true ]]; then
     primary_result=0
     peer_result=0

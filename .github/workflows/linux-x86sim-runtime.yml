@@ -26,6 +26,10 @@ on:
         description: Run independent authenticated ui-test-actions sessions on two simultaneous guests
         type: boolean
         default: false
+      peer_network:
+        description: Exchange and verify data over two direct TCP connections between guests
+        type: boolean
+        default: false
       hybrid_compose:
         description: Compile the original Compose fixture on hosted macOS and test it on the Ubuntu guest
         type: boolean
@@ -59,7 +63,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.parallel_ui }}-${{ inputs.hybrid_compose }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.parallel_ui }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -285,6 +289,7 @@ jobs:
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
+          PEER_NETWORK: ${{ inputs.peer_network }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         if: steps.uikit.outcome == 'success'
@@ -301,11 +306,12 @@ jobs:
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
       - name: Verify two simultaneous iOS devices and isolated native UI state
-        if: "!cancelled() && (inputs.two_devices || inputs.parallel_ui) && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network) && steps.uikit.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
           PARALLEL_UI: ${{ inputs.parallel_ui }}
+          PEER_NETWORK: ${{ inputs.peer_network }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify Compose rendering and native interaction on the Ubuntu guest
         if: "!cancelled() && inputs.hybrid_compose && steps.sim.outcome == 'success'"

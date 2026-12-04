@@ -16,13 +16,23 @@ test -d "$runtime"
   app="$RUNNER_TEMP/Qualification.app"
   mkdir -p "$app"
   cp fixtures/x86sim-uikit/Info.plist "$app/"
-  /usr/bin/time -v clang-18 -target arm64-apple-ios17.0-simulator -isysroot "$sdk" -fobjc-arc \
-    -c fixtures/x86sim-uikit/Main.m -o "$work/Main.o"
+  sources=(fixtures/x86sim-uikit/Main.m)
+  objects=()
+  compile_flags=(-target arm64-apple-ios17.0-simulator -isysroot "$sdk" -fobjc-arc)
+  if [[ "${PEER_NETWORK:-false}" == true ]]; then
+    compile_flags+=(-DQUALIFICATION_PEER_NETWORK=1)
+    sources+=(fixtures/x86sim-uikit/PeerNetwork.m)
+  fi
+  for fixture_source in "${sources[@]}"; do
+    object="$work/$(basename "$fixture_source" .m).o"
+    /usr/bin/time -v clang-18 "${compile_flags[@]}" -c "$fixture_source" -o "$object"
+    objects+=("$object")
+  done
   /usr/bin/time -v "$work/toolset/bin/ld64.lld" -arch arm64 -platform_version ios-simulator 17.0 17.0 \
     -syslibroot "$sdk" -framework Foundation -framework UIKit -lobjc -lSystem -adhoc_codesign \
-    -o "$app/Qualification" "$work/Main.o"
+    -o "$app/Qualification" "${objects[@]}"
   llvm-readobj-18 --file-headers --macho-version-min "$app/Qualification"
-  sha256sum fixtures/x86sim-uikit/Main.m "$app/Qualification"
+  sha256sum "${sources[@]}" "$app/Qualification"
   bundle=org.ioslinuxqualification.reference
   /usr/bin/time -p x86sim --phone "$device" install "$app"
   launch_start=$SECONDS

@@ -1,6 +1,10 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
+#if QUALIFICATION_PEER_NETWORK
+void qualificationStartPeerNetwork(NSString *documents);
+#endif
+
 #if __has_include(<UIKit/UIKit.h>)
 #import <UIKit/UIKit.h>
 #define QUALIFICATION_APP_DELEGATE <UIApplicationDelegate>
@@ -90,6 +94,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     [@"uikit-app-started\n" writeToFile:[documents stringByAppendingPathComponent:@"qualification.txt"]
         atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+#if QUALIFICATION_PEER_NETWORK
+    qualificationStartPeerNetwork(documents);
+#endif
 }
 
 - (void)increment:(id)sender {
