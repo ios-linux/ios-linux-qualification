@@ -477,14 +477,18 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           gh run download "$FIXTURE_RUN" --repo "$GITHUB_REPOSITORY" --name synthetic-kmp-ios-tests --dir "$work"
           (cd "$work" && sha256sum -c kmp-test.sha256)
+          suite=logic
+          if [[ -f "$work/test-suite.txt" ]]; then
+            suite=$(<"$work/test-suite.txt")
+          fi
           file="$work/QualificationKotlinTests.kexe"
           chmod 755 "$file"
           evidence="$RUNNER_TEMP/runtime-evidence/kmp-tests"
           mkdir -p "$evidence"
-          printf 'fixture_run=%s\n' "$FIXTURE_RUN" > "$evidence/provenance.txt"
+          printf 'fixture_run=%s\ntest_suite=%s\n' "$FIXTURE_RUN" "$suite" > "$evidence/provenance.txt"
           llvm-readobj-18 --file-headers --macho-version-min "$file" | tee "$evidence/macho.txt"
           grep -Ei 'Platform: (iossimulator|7)([[:space:]]|$)' "$evidence/macho.txt"
-          bash scripts/qualification/kmp-native-test.sh "$evidence" \
+          KMP_TEST_SUITE="$suite" bash scripts/qualification/kmp-native-test.sh "$evidence" \
             timeout 150 x86sim --phone "$DEVICE" spawn --timeout 120 "$file"
       - name: Select Swift for the combined xtool and x86Sim workflow
         if: "!cancelled() && (inputs.xtool_app || inputs.ui_secure_field) && steps.sim.outcome == 'success'"

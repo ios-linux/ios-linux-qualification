@@ -39,7 +39,13 @@ if [[ -n "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
   if [[ "${KMP_SOURCE_INFO:-default}" == noop ]]; then
     kmp_options+=(-Pkotlin.native.binary.sourceInfoType=noop)
   fi
-  printf 'source_info_type=%s\n' "${KMP_SOURCE_INFO:-default}" > "$evidence/native-test-compiler-options.txt"
+  suite=${KMP_TEST_SUITE:-logic}
+  if [[ "$suite" == compose-ui ]]; then
+    kmp_options+=(-PqualificationComposeUiTest=true)
+  fi
+  printf '%s\n' "$suite" > "$REFERENCE_KMP_TEST_DIR/test-suite.txt"
+  printf 'source_info_type=%s\ntest_suite=%s\n' "${KMP_SOURCE_INFO:-default}" "$suite" \
+    > "$evidence/native-test-compiler-options.txt"
   /usr/bin/time -lp "$gradle" --project-dir fixtures/compose --no-daemon --max-workers=2 --console=plain \
     "${kmp_options[@]}" :shared:linkDebugTestIosSimulatorArm64 2>&1 | tee "$evidence/native-test-build.log"
   executable=$(find fixtures/compose/shared/build/bin/iosSimulatorArm64/debugTest \
@@ -51,7 +57,7 @@ if [[ -n "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
   xcrun vtool -show-build "$runner" | tee "$evidence/native-test-macho.log"
   grep -E 'platform[[:space:]]+IOSSIMULATOR' "$evidence/native-test-macho.log"
   xcrun otool -L "$runner" > "$evidence/native-test-dependencies.log"
-  (cd "$REFERENCE_KMP_TEST_DIR" && shasum -a 256 QualificationKotlinTests.kexe > kmp-test.sha256)
+  (cd "$REFERENCE_KMP_TEST_DIR" && shasum -a 256 QualificationKotlinTests.kexe test-suite.txt > kmp-test.sha256)
 
   runtime=$(xcrun simctl list runtimes available --json \
     | jq -er '.runtimes[] | select(.buildversion == "24B8117" and (.identifier | contains("iOS"))) | .identifier')
@@ -65,7 +71,8 @@ if [[ -n "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
   printf 'runtime=%s\ndevice_type=iPhone 17 Pro\n' "$runtime" > "$evidence/native-test-runtime.txt"
   xcrun simctl boot "$device"
   xcrun simctl bootstatus "$device" -b
-  bash scripts/qualification/kmp-native-test.sh "$evidence/native-tests" xcrun simctl spawn "$device" "$runner"
+  KMP_TEST_SUITE="$suite" bash scripts/qualification/kmp-native-test.sh "$evidence/native-tests" \
+    xcrun simctl spawn "$device" "$runner"
   exit 0
 fi
 

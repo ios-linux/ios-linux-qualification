@@ -6,6 +6,7 @@ plugins {
 
 val qualificationCInterop = providers.gradleProperty("qualificationCInterop").orNull == "true"
 val qualificationCInteropKlib = providers.gradleProperty("qualificationCInteropKlib").orNull
+val qualificationComposeUiTest = providers.gradleProperty("qualificationComposeUiTest").orNull == "true"
 
 kotlin {
     jvm("desktop")
@@ -34,6 +35,12 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+        }
+        if (qualificationComposeUiTest) {
+            getByName("iosSimulatorArm64Test").apply {
+                kotlin.srcDir("src/qualificationComposeUiTest/kotlin")
+                dependencies { implementation("org.jetbrains.compose.ui:ui-test:1.9.3") }
+            }
         }
         getByName("desktopMain").dependencies { implementation(compose.desktop.currentOs) }
         if (qualificationCInterop) {

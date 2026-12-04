@@ -8,6 +8,11 @@ on:
         type: choice
         options: [default, noop]
         default: default
+      kmp_test_suite:
+        description: Select original shared logic or Compose UI assertions
+        type: choice
+        options: [logic, compose-ui]
+        default: logic
 
 permissions:
   contents: read
@@ -26,6 +31,7 @@ jobs:
         id: kmp
         env:
           KMP_SOURCE_INFO: ${{ inputs.kmp_source_info }}
+          KMP_TEST_SUITE: ${{ inputs.kmp_test_suite }}
         run: REFERENCE_KMP_TEST_DIR="$RUNNER_TEMP/kmp-test-artifact" bash scripts/qualification/macos-compose.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: steps.kmp.outcome == 'success'
@@ -33,6 +39,7 @@ jobs:
           name: synthetic-kmp-ios-tests
           path: |
             ${{ runner.temp }}/kmp-test-artifact/QualificationKotlinTests.kexe
+            ${{ runner.temp }}/kmp-test-artifact/test-suite.txt
             ${{ runner.temp }}/kmp-test-artifact/kmp-test.sha256
           if-no-files-found: error
           retention-days: 2
