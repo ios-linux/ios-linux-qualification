@@ -4195,6 +4195,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47443917942/artifacts/15900396081"
       ]
+    },
+    {
+      "name": "ubuntu-x86sim-six-guest-still-running-save-guard",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47445109687",
+      "requirements": [
+        "MULTI-024"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-six-guest-still-running-save-guard.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47445109687/artifacts/15899729908"
+      ]
     }
   ]
 }
