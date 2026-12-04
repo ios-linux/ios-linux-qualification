@@ -44,6 +44,11 @@ jobs:
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
           path: .deps/ui-test-actions
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: inputs.ui_latency
+        with:
+          python-version: '3.13.17'
+          architecture: arm64
       - name: Run the same UIKit source with Apple's SDK and the matched runtime
         shell: bash
         env:
@@ -56,6 +61,7 @@ jobs:
           REFERENCE_WARM_RESTART: ${{ inputs.warm_restart }}
           REFERENCE_RUN_UI_TEST_ACTIONS: ${{ inputs.ui_latency && '1' || '0' }}
           UI_TEST_FIXTURE: uikit
+          PIP_ONLY_BINARY: Pillow
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
           bash scripts/qualification/macos-reference.sh
