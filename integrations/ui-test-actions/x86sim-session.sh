@@ -47,7 +47,11 @@ PY
 )
 export UI_TEST_TARGET=ios UI_TEST_TRANSPORT=local UI_TEST_DURATION=3 UI_TEST_STARTUP_TIMEOUT=120
 if [[ "${UI_TEST_VERIFY_SOAK:-false}" == true ]]; then
-  export UI_TEST_DURATION=12
+  export UI_TEST_SOAK_SECONDS="${UI_TEST_SOAK_SECONDS:-360}"
+  case "$UI_TEST_SOAK_SECONDS" in
+    360|1800) export UI_TEST_DURATION=$(( UI_TEST_SOAK_SECONDS / 60 + 6 )) ;;
+    *) printf 'Unsupported native soak duration: %s seconds\n' "$UI_TEST_SOAK_SECONDS" >&2; exit 2 ;;
+  esac
 fi
 export UI_TEST_IOS_X86SIM="$driver" UI_TEST_DEVICE="$device"
 export UI_TEST_DEVICE_ISOLATION=1

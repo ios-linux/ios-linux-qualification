@@ -22,7 +22,10 @@ grep -Fx 'Build version 27B52' "$evidence/xcode.txt"
 product="$work/Build/Products/Debug-iphonesimulator/Qualification.app"
 bash scripts/qualification/check-share-extension-package.sh "$product" "$evidence"
 if [[ "${REFERENCE_SHARE_EXTENSION_UI:-false}" == true ]]; then
-  xcrun --sdk macosx swiftc scripts/qualification/share-sheet-ocr.swift -o "$work/share-sheet-ocr"
+  if ! command -v tesseract >/dev/null; then
+    HOMEBREW_NO_AUTO_UPDATE=1 brew install tesseract
+  fi
+  tesseract --version | tee "$evidence/share-ocr-version.txt"
 fi
 runtime=$(xcrun simctl list runtimes --json | jq -er '.runtimes[]
   | select(.isAvailable and .version=="27.2" and .buildversion=="24B8117") | .identifier')
@@ -37,6 +40,5 @@ xcrun simctl launch "$device" "$bundle" | tee "$evidence/launch.txt"
 xcrun simctl io "$device" screenshot "$evidence/host.png"
 if [[ "${REFERENCE_SHARE_EXTENSION_UI:-false}" == true ]]; then
   UI_TEST_FIXTURE=share-extension UI_TEST_AXE_SERVE=0 PIP_ONLY_BINARY=Pillow \
-    QUALIFICATION_SHARE_OCR="$work/share-sheet-ocr" \
     bash integrations/ui-test-actions/loopback.sh "$device" "$bundle" "$evidence"
 fi

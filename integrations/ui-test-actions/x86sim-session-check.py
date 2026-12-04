@@ -197,8 +197,9 @@ def verify_recording(ui, bounds, before_png, after_png):
 def verify_idle_state(ui, bundle):
     started = time.monotonic()
     samples_path = evidence / "uita-ios-idle-samples.jsonl"
+    duration = int(os.environ["UI_TEST_SOAK_SECONDS"])
     with samples_path.open("w") as samples:
-        for scheduled in range(30, 361, 30):
+        for scheduled in range(30, duration + 1, 30):
             time.sleep(max(0, started + scheduled - time.monotonic()))
             observation_started = time.monotonic()
             observation = checked_action(ui, "tree.snapshot", {"scope": "active"}, 40,
@@ -206,6 +207,11 @@ def verify_idle_state(ui, bundle):
             observed = any(node["owner_app"] == bundle and node["label"] == "Qualification count: 1"
                            and node["visible"] for node in observation["nodes"])
             stages = observation["performance"]
+            memory = {}
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                field, _, value = line.partition(":")
+                if field in ("MemAvailable", "SwapFree"):
+                    memory[field] = int(value.split()[0])
             samples.write(json.dumps({
                 "scheduled_seconds": scheduled,
                 "elapsed_seconds": round(time.monotonic() - started, 3),
@@ -214,6 +220,9 @@ def verify_idle_state(ui, bundle):
                 "cli_and_parse_ms": stages.get("x86sim_cli_and_parse_ms"),
                 "x86sim_reported_ms": stages.get("x86sim_reported_ms"),
                 "native_count_1_visible": observed,
+                "host_memory_available_kib": memory.get("MemAvailable"),
+                "host_swap_free_kib": memory.get("SwapFree"),
+                "host_load_1m": os.getloadavg()[0],
             }) + "\n")
             samples.flush()
             if not observed:

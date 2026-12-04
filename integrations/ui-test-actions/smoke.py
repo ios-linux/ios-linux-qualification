@@ -1,8 +1,11 @@
 """Check native iOS observations and interaction through the ui-test-actions client."""
 
+import csv
+from io import StringIO
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import time
@@ -79,6 +82,31 @@ def exercise_compose_keyboard(ui):
     }, indent=2) + "\n")
 
 
+def read_share_sheet_text(screenshot):
+    tsv = subprocess.check_output(
+        ["tesseract", str(screenshot), "stdout", "-l", "eng", "--psm", "11", "tsv"],
+        text=True, timeout=20,
+    )
+    with screenshot.open("rb") as stream:
+        width, height = struct.unpack(">II", stream.read(24)[16:24])
+    lines = {}
+    for word in csv.DictReader(StringIO(tsv), delimiter="\t"):
+        if word["level"] == "5" and word["text"].strip():
+            key = tuple(word[field] for field in ("page_num", "block_num", "par_num", "line_num"))
+            lines.setdefault(key, []).append(word)
+    labels = []
+    for words in lines.values():
+        left = min(int(word["left"]) for word in words)
+        right = max(int(word["left"]) + int(word["width"]) for word in words)
+        top = min(int(word["top"]) for word in words)
+        bottom = max(int(word["top"]) + int(word["height"]) for word in words)
+        labels.append({
+            "text": " ".join(word["text"].strip() for word in words),
+            "x": (left + right) / (2 * width), "y": (top + bottom) / (2 * height),
+        })
+    return labels
+
+
 def exercise_share_extension(ui):
     wait_for_label(ui, "Share fixture ready")
 
@@ -88,10 +116,8 @@ def exercise_share_extension(ui):
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             screenshot.write_bytes(ui.screenshot())
-            observation = subprocess.check_output(
-                [os.environ["QUALIFICATION_SHARE_OCR"], str(screenshot)], timeout=15)
-            ocr.write_bytes(observation)
-            labels = json.loads(observation)
+            labels = read_share_sheet_text(screenshot)
+            ocr.write_text(json.dumps(labels, indent=2) + "\n")
             matches = [item for item in labels if item["text"] == label]
             if len(matches) == 1 and (anchor is None or any(item["text"] == anchor for item in labels)):
                 return matches[0]
@@ -105,7 +131,7 @@ def exercise_share_extension(ui):
         viewport = ui.device_info()["result"]["viewport"]
         point = {"x": round(target["x"] * viewport["width"]),
                  "y": round((target["y"] - 0.05) * viewport["height"])}
-        (evidence / "share-target.json").write_text(json.dumps({"source": "vision_ocr", **point}) + "\n")
+        (evidence / "share-target.json").write_text(json.dumps({"source": "tesseract_ocr", **point}) + "\n")
         ui.action("pointer.click", {**point, "settle": "off"})
         observe_label("Extension received synthetic text", "share-extension")
     finally:
