@@ -1095,6 +1095,33 @@
       "repository_evidence": "evidence/results/ui-test-actions-ubuntu-hardware-text-partial.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47307476268/artifacts/15827063223"],
       "scope": "The authenticated hardware action inserted the synthetic text. The Return action was denied because the guard did not see the field as focused."
+    },
+    {
+      "name": "xcross-direct-simulator-framework-compiler-initialization-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309674351",
+      "requirements": ["XCR-007", "KMP-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-ubuntu-direct-simulator-compiler-initialization.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309674351/artifacts/15827128882"],
+      "scope": "The patched source build reached the requested Kotlin simulator target. The custom Kotlin/Native compiler failed to initialize the target and produced no framework."
+    },
+    {
+      "name": "ubuntu-xcross-compose-scroll-dialog-and-animation",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47307065012",
+      "requirements": ["CMP-001", "CMP-002", "CMP-007"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-ubuntu-scroll-dialog-animation.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47307065012/artifacts/15827743399"],
+      "scope": "Ubuntu built the app and ran it after x86Sim conversion. Screenshots confirmed scrolling, a dialog and the changed drawing. A later native snapshot supplied the post-scroll rows because the first immediate snapshot was stale."
+    },
+    {
+      "name": "ubuntu-x86sim-two-guest-native-ui-timing",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306071709",
+      "requirements": ["UIA-003", "MULTI-001", "PERF-002"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-two-guest-ui-timing.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306071709/artifacts/15827314775"],
+      "scope": "Two simultaneously started authenticated sessions on one Ubuntu runner measured independent state changes, native observations and screenshots. Observation intervals were not independently synchronized."
     }
   ]
 }

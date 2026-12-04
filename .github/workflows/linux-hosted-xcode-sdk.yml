@@ -16,7 +16,7 @@ on:
         description: Produce the framework, iPhone app, or test a simulator framework with the source patch
         type: choice
         default: framework
-        options: [framework, app, simulator-framework-source, simulator-framework-stock-klib]
+        options: [framework, app, simulator-framework-source, simulator-framework-stock-klib, simulator-framework-overlay]
       xcross_cinterop:
         description: Build the original Compose framework with a local C header and exported Kotlin call
         type: boolean
@@ -116,13 +116,17 @@ jobs:
         if: matrix.tool == 'xcross' && startsWith(inputs.xcross_product, 'simulator-framework-')
         shell: bash
         env:
-          USE_STOCK_KLIB_COMPILER: ${{ inputs.xcross_product == 'simulator-framework-stock-klib' }}
+          USE_STOCK_KLIB_COMPILER: ${{ inputs.xcross_product != 'simulator-framework-source' }}
+          USE_SIMULATOR_OVERLAY: ${{ inputs.xcross_product == 'simulator-framework-overlay' }}
         run: |
           evidence="$RUNNER_TEMP/xcross-simulator-evidence"
           mkdir -p "$evidence"
           patches=("$GITHUB_WORKSPACE/integrations/xcross/defer-simulator-signing.patch")
           if [[ "$USE_STOCK_KLIB_COMPILER" == true ]]; then
             patches+=("$GITHUB_WORKSPACE/integrations/xcross/stock-gradle-simulator-compiler.patch")
+          fi
+          if [[ "$USE_SIMULATOR_OVERLAY" == true ]]; then
+            patches+=("$GITHUB_WORKSPACE/integrations/xcross/install-simulator-kotlin-overlay.patch")
           fi
           git -C .deps/xcross rev-parse HEAD > "$evidence/xcross-source-commit.txt"
           sha256sum "${patches[@]}" > "$evidence/xcross-patch-sha256.txt"

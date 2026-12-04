@@ -28,4 +28,15 @@ Four independent sessions used iPhone 17 Pro, iOS 27.2 build `24B8117`, the same
 | Screenshot request | 3.3312 s | 430.3 ms | 1.2906 s | 1.234 s |
 | Verified observations per second | 0.753 | 2.98 | 7.204 | 9.92 |
 
-An earlier Ubuntu run skipped the solo client timing after the optional Settings check failed, then hit a 600.87-second second-device wait. The completed solo runs time the native client independently of Settings. Five independent successful sessions per host and a same-runner concurrent sample remain open. [Earlier Ubuntu failure](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47282304430/artifacts/15817607535) · [Concurrent timing trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306071709)
+An earlier Ubuntu run skipped the solo client timing after the optional Settings check failed, then hit a 600.87-second second-device wait. The completed solo runs time the native client independently of Settings. Five independent successful sessions per host remain open. [Earlier Ubuntu failure](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47282304430/artifacts/15817607535)
+
+## Two co-resident Ubuntu guests
+
+Both authenticated sessions started concurrently after the peer's staged cold boot and the primary's warm restart. Each changed its own count from 0 to 1 and completed 15 fresh native observations and a screenshot. The host load average reached 26.26 with both guests running. The capture records per-session durations. Exact overlap of the observation windows remains unmeasured. [Two-guest timing evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306071709/artifacts/15827314775)
+
+| Client operation | Primary guest | Peer guest |
+| --- | ---: | ---: |
+| Median fresh observation | 381.7 ms | 283.1 ms |
+| Tap through observed state change | 1.528 s | 5.647 s |
+| Screenshot request | 496.5 ms | 411 ms |
+| Verified observations per second | 2.903 | 3.535 |

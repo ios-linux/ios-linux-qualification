@@ -117,12 +117,20 @@ check_interaction() {
       "$evidence/compose-animation-idle.png")
     timeout 40 x86sim --phone "$device" swipe "$((width / 2))" "$((height * 85 / 100))" \
       "$((width / 2))" "$((height * 39 / 100))" 550
-    timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/compose-scroll-after.json"
-    jq -er --arg bundle "$bundle" '
-      [.elements[] | select(.app == $bundle and ((.label // "") | test("^Scroll row ([89]|[1-4][0-9])$"))
-        and (.ocr | not) and (.offscreen | not) and (.covered | not)) | .label]
-      | if length > 0 then .[] else error("No later list rows were visible after scrolling") end
-    ' "$evidence/compose-scroll-after.json" | tee "$evidence/compose-visible-rows.txt"
+    scroll_deadline=$((SECONDS + 25))
+    while (( SECONDS < scroll_deadline )); do
+      timeout 12 x86sim --phone "$device" snapshot --json > "$evidence/compose-scroll-after.json"
+      if jq -er --arg bundle "$bundle" --slurpfile before "$evidence/compose-scroll-before.json" '
+        def visible_rows: [.elements[] | select(.app == $bundle and ((.label // "") | test("^Scroll row [0-9]+$"))
+          and (.ocr | not) and (.offscreen | not) and (.covered | not)) | .label];
+        (visible_rows - ($before[0] | visible_rows))[]
+      ' "$evidence/compose-scroll-after.json" > "$evidence/compose-visible-rows.txt"; then
+        break
+      fi
+      sleep 1
+    done
+    test -s "$evidence/compose-visible-rows.txt"
+    cat "$evidence/compose-visible-rows.txt"
     timeout 20 x86sim --phone "$device" screenshot "$evidence/compose-scroll-after.png"
     timeout 40 x86sim --phone "$device" tap 'Open dialog'
     check_interaction 'Compose dialog is open' dialog
