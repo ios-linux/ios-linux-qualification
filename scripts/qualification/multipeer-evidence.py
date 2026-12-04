@@ -9,7 +9,7 @@ import sys
 from time import monotonic, sleep
 
 
-backend, host, guest, bundle, output = sys.argv[1:]
+backend, host, guest, bundle, output, *containers = sys.argv[1:]
 assert backend in {"macos", "x86sim"} and host != guest
 evidence = Path(output)
 room = secrets.token_hex(16)
@@ -49,7 +49,7 @@ def launch(role):
     # A slow LaunchServices request can finish after the CLI returns an error.
     for attempt in (1, 2):
         try:
-            simulator(device, "launch", bundle, env=environment, timeout=55)
+            simulator(device, "launch", bundle, env=environment, timeout=100)
             return
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             for _ in range(12):
@@ -65,10 +65,10 @@ def read(role):
     return json.loads(marker.read_text()) if marker.is_file() else None
 
 
-paths = {
-    role: Path(simulator(device, "get_app_container", bundle, "data")) / "Documents" / "multipeer-result.json"
-    for role, device in devices.items()
-}
+if not containers:
+    containers = [simulator(device, "get_app_container", bundle, "data") for device in devices.values()]
+paths = {role: Path(container) / "Documents" / "multipeer-result.json"
+         for role, container in zip(devices, containers, strict=True)}
 assert paths["host"] != paths["join"], "Guests share the same data container"
 for path in paths.values():
     path.unlink(missing_ok=True)

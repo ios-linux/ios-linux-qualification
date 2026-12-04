@@ -228,6 +228,8 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   xcrun simctl install "$device" "$app"
   printf 'install_wall_seconds=%s\n' "$((SECONDS - start))"
   if [[ "${PEER_MULTIPEER:-false}" == true ]]; then
+    host_container=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
+    test -d "$host_container"
     xcrun simctl shutdown "$device"
     peer=$(xcrun simctl create QualificationMultipeer "$device_type" "$runtime")
     start=$SECONDS
@@ -235,11 +237,14 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
     xcrun simctl bootstatus "$peer" -b
     printf 'peer_boot_wall_seconds=%s\n' "$((SECONDS - start))"
     xcrun simctl install "$peer" "$app"
+    peer_container=$(xcrun simctl get_app_container "$peer" "$bundle_id" data)
+    test -d "$peer_container"
     start=$SECONDS
     xcrun simctl boot "$device"
     xcrun simctl bootstatus "$device" -b
     printf 'primary_restart_wall_seconds=%s\n' "$((SECONDS - start))"
-    python3 scripts/qualification/multipeer-evidence.py macos "$device" "$peer" "$bundle_id" "$evidence"
+    python3 scripts/qualification/multipeer-evidence.py macos "$device" "$peer" "$bundle_id" "$evidence" \
+      "$host_container" "$peer_container"
     exit 0
   fi
   if [[ "${REFERENCE_LOCATION:-false}" == true ]]; then

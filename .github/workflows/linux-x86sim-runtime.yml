@@ -556,6 +556,12 @@ jobs:
         run: |
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xtool-build.log"
+      - name: Install the pinned runner distribution's Android emulator dependencies
+        if: inputs.peer_network == 'android'
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 -o DPkg::Lock::Timeout=60 install -y --no-install-recommends libpulse0
+          dpkg-query -W libpulse0 libsndfile1
       - name: Attempt documented device creation and boot
         id: sim
         shell: bash
