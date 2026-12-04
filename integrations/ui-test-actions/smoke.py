@@ -1,6 +1,7 @@
 """Check native iOS observations and interaction through the ui-test-actions client."""
 
 import json
+import statistics
 from pathlib import Path
 import sys
 import time
@@ -53,6 +54,13 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     else:
         raise RuntimeError("The expected count was absent after interaction")
     transition_seconds = round(time.monotonic() - start, 3)
+    observation_times = []
+    for _ in range(15):
+        start = time.monotonic()
+        observed = set(values(ui.inspect(force_refresh=True)))
+        observation_times.append(round(time.monotonic() - start, 4))
+        if "Count: 1" not in observed:
+            raise RuntimeError("A repeated native observation missed the changed state")
     (evidence / "ui-test-actions.png").write_bytes(ui.screenshot())
 
 report = {
@@ -62,5 +70,7 @@ report = {
     "before": "Count: 0",
     "after": "Count: 1",
     "action_to_observation_seconds": transition_seconds,
+    "forced_observation_seconds": observation_times,
+    "median_forced_observation_seconds": statistics.median(observation_times),
 }
 (evidence / "ui-test-actions.json").write_text(json.dumps(report, indent=2) + "\n")

@@ -7,6 +7,7 @@ workspace=$(mktemp -d "$RUNNER_TEMP/reference-build.XXXXXX")
 app="$workspace/Qualification.app"
 source_file="${REFERENCE_SWIFT_SOURCE:-fixtures/swiftui/QualificationApp.swift}"
 expected_marker="${REFERENCE_MARKER:-swiftui-view-task-executed}"
+bundle_id=org.ioslinuxqualification.reference
 mkdir "$app"
 device=''
 cleanup() {
@@ -86,7 +87,6 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   xcrun simctl install "$device" "$app"
   printf 'install_wall_seconds=%s\n' "$((SECONDS - start))"
   start=$SECONDS
-  bundle_id=org.ioslinuxqualification.reference
   xcrun simctl launch "$device" "$bundle_id"
   data_root=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
   for (( attempt=1; attempt<=30; attempt++ )); do
