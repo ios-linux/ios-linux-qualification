@@ -18,14 +18,14 @@ Each host completed three restarts on one standard runner and preserved the unch
 
 ## Authenticated UIKit interaction
 
-Both runs used iPhone 17 Pro, iOS 27.2 build `24B8117`, the same UIKit source and the pinned `ui-test-actions` client. The assertion required a native counter change from 0 to 1. The client timed a tap through the first verified transition, then made 15 successive requests for fresh native observations and timed one screenshot. Driver internals differ between x86Sim and AXe. Each configuration contributed one session. [Ubuntu x86Sim](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286227923/artifacts/15817229794) · [macOS ARM64 AXe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47284962267/artifacts/15817262205)
+Four independent sessions used iPhone 17 Pro, iOS 27.2 build `24B8117`, the same UIKit workload and the pinned `ui-test-actions` client. Each verified a native counter change from 0 to 1, then made 15 successive requests for fresh native observations and timed one screenshot. Driver internals differ between x86Sim and AXe. The table reports individual sessions. [First Ubuntu](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286227923/artifacts/15817229794) · [Second Ubuntu](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303430524/artifacts/15825223951) · [First macOS](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47284962267/artifacts/15817262205) · [Second macOS](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303233023/artifacts/15825746709)
 
-| Client operation | Ubuntu x86Sim | macOS ARM64 AXe |
-| --- | ---: | ---: |
-| Median fresh observation | 666 ms | 98.9 ms |
-| Slowest of 15 fresh observations | 5.817 s | 483.9 ms |
-| Tap through observed state change | 9.163 s | 811 ms |
-| Screenshot request | 3.3312 s | 1.2906 s |
-| Verified observations per second | 0.753 | 7.204 |
+| Client operation | Ubuntu first | Ubuntu second | macOS first | macOS second |
+| --- | ---: | ---: | ---: | ---: |
+| Median fresh observation | 666 ms | 254.4 ms | 98.9 ms | 93.3 ms |
+| Slowest of 15 fresh observations | 5.817 s | 1.3949 s | 483.9 ms | 207.1 ms |
+| Tap through observed state change | 9.163 s | 2.577 s | 811 ms | 826 ms |
+| Screenshot request | 3.3312 s | 430.3 ms | 1.2906 s | 1.234 s |
+| Verified observations per second | 0.753 | 2.98 | 7.204 | 9.92 |
 
-An earlier Ubuntu run skipped the solo client timing after the optional Settings check failed, then hit a 600.87-second second-device wait. The completed solo retry runs the native client independently of the Settings check. Concurrent client performance and repeated independent samples remain open. [First Ubuntu benchmark attempt](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47282304430/artifacts/15817607535)
+An earlier Ubuntu run skipped the solo client timing after the optional Settings check failed, then hit a 600.87-second second-device wait. The completed solo runs time the native client independently of Settings. Five independent successful sessions per host and a same-runner concurrent sample remain open. [Earlier Ubuntu failure](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47282304430/artifacts/15817607535) · [Concurrent timing trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306071709)

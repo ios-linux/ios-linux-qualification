@@ -1030,6 +1030,39 @@
       "repository_evidence": "evidence/results/macos-ios-27-2-uikit-axe-repeat.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303233023/artifacts/15825746709"],
       "scope": "Independent fresh macOS session with 15 native observations, a checked interaction and a screenshot."
+    },
+    {
+      "name": "ubuntu-xtool-mixed-source-build-and-guest-execution",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303615775",
+      "requirements": ["SDK-003", "XTL-007"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xtool-ubuntu-mixed-source-runtime.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303615775/artifacts/15825942620"]
+    },
+    {
+      "name": "ubuntu-ios-27-2-matched-uikit-x86sim-repeat",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303430524",
+      "requirements": ["UIA-008", "PERF-002"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-uikit-latency-repeat.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303430524/artifacts/15825223951"]
+    },
+    {
+      "name": "ubuntu-ios-27-2-authenticated-software-text-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303123475",
+      "requirements": ["UIA-001", "UIA-011"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-software-text-failure.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303123475/artifacts/15826342003"]
+    },
+    {
+      "name": "ubuntu-swiftpm-crash-timeout-and-empty-selection",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301257962",
+      "requirements": ["TST-001", "TST-012", "TST-013"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-swiftpm-crash-timeout-and-empty-filter.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301257962/artifacts/15827470443"],
+      "scope": "XCTest crash and timeout each exited 1 and had distinct JUnit diagnostics. An empty filter emitted a diagnostic and exited 0."
     }
   ]
 }
