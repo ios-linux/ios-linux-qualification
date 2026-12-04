@@ -3599,6 +3599,30 @@
       ]
     },
     {
+      "name": "x86sim-authenticated-ipad-native-element-tap",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47415294006",
+      "requirements": [
+        "UIA-022"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-authenticated-ipad-native-element-tap.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47415294006/artifacts/15885387916"
+      ]
+    },
+    {
+      "name": "ubuntu-27-2-xctest-interrupt-and-recover",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410507809",
+      "requirements": [
+        "TST-018"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-27-2-xctest-interrupt-and-recover.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410507809/artifacts/15884232713"
+      ]
+    },
+    {
       "name": "x86sim-authenticated-iphone-and-ipad-logical-tap",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410514514",
       "requirements": [
