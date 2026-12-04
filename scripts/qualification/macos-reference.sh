@@ -100,3 +100,7 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   printf 'marker=%s\nlaunch_to_marker_wall_seconds=%s\n' "$marker" "$((SECONDS - start))"
 } | tee "$evidence/execution.txt"
 xcrun simctl io "$device" screenshot "$evidence/fixture.png"
+
+if [[ "${REFERENCE_RUN_UI_TEST_ACTIONS:-0}" == 1 ]]; then
+  bash integrations/ui-test-actions/loopback.sh "$device" "$bundle_id" "$evidence"
+fi
