@@ -72,36 +72,53 @@ def checked_action(ui, command, params, timeout_seconds, diagnostics):
         raise
 
 
-def recover_foreground_before_start(ui, app, start_unix, diagnostics):
-    consecutive_snapshot_errors = 0
-    while time.time() + 12 < start_unix:
+def recover_foreground_before_start(ui, app, start_unix, diagnostics, max_attempts):
+    recovery_path = evidence / "uita-fanout-recovery.json"
+    attempts = []
+    current_attempt = None
+    next_retry = 0
+    check_until = start_unix - 6
+    while True:
         try:
-            observed = ui.action("tree.snapshot", {"scope": "active"})["result"]
+            observed = ui.action("tree.snapshot", {"scope": "active"}, timeout=15)["result"]
+            assert observed["performance"]["engine"] == "x86sim_ax"
         except ClientError as error:
-            if error.status != 503 or error.code != "backend_failed":
+            if (error.status, error.code) not in {(503, "backend_failed"), (504, "driver_timeout")}:
                 raise
-            consecutive_snapshot_errors += 1
-            if consecutive_snapshot_errors == 1:
-                time.sleep(1)
-                continue
-            reason = "consecutive_native_snapshot_failures"
+            reason = f"native_snapshot_http_{error.status}"
         else:
-            consecutive_snapshot_errors = 0
-            if any(node["owner_app"] == app["id"] and node["visible"] for node in observed["nodes"]):
-                time.sleep(3)
+            if any(node["owner_app"] == app["id"] and node["visible"] and node["label"] == "Qualification count: 0"
+                   for node in observed["nodes"]):
+                if current_attempt:
+                    current_attempt.update(ready_utc=datetime.now(timezone.utc).isoformat(), recovered_count=0)
+                    recovery_path.write_text(json.dumps(attempts, indent=2) + "\n")
+                    current_attempt = None
+                if time.time() >= check_until:
+                    return observed
+                time.sleep(2)
                 continue
             reason = "fixture_absent_from_native_snapshot"
             (evidence / "uita-fanout-before-recovery.json").write_text(json.dumps(observed, indent=2) + "\n")
 
-        recovery_start = datetime.now(timezone.utc)
-        recovery_path = evidence / "uita-fanout-recovery.json"
-        recovery = {"start_utc": recovery_start.isoformat(), "reason": reason}
-        recovery_path.write_text(json.dumps(recovery, indent=2) + "\n")
-        checked_action(ui, "app.launch", {**app, "timeout_ms": 20000}, 25, diagnostics)
-        wait_for_count(ui, 0)
-        recovery.update(ready_utc=datetime.now(timezone.utc).isoformat(), recovered_count=0)
-        recovery_path.write_text(json.dumps(recovery, indent=2) + "\n")
-        return
+        if time.time() >= check_until:
+            raise AssertionError(f"The original native counter was unavailable before release ({reason})")
+        remaining = check_until - time.time()
+        if len(attempts) < max_attempts and time.monotonic() >= next_retry and remaining >= 25:
+            launch_timeout = min(35 if max_attempts > 1 else 20, int(remaining) - 5)
+            current_attempt = {"start_utc": datetime.now(timezone.utc).isoformat(), "reason": reason}
+            attempts.append(current_attempt)
+            recovery_path.write_text(json.dumps(attempts, indent=2) + "\n")
+            try:
+                checked_action(ui, "app.launch", {**app, "timeout_ms": launch_timeout * 1000}, launch_timeout + 3,
+                               diagnostics)
+            except ClientError as error:
+                if (error.status, error.code) not in {(503, "backend_failed"), (504, "driver_timeout")}:
+                    raise
+                current_attempt["launch_status"] = error.status
+                recovery_path.write_text(json.dumps(attempts, indent=2) + "\n")
+            # A timed-out launcher can leave a live process. Check its native state before issuing another launch.
+            next_retry = time.monotonic() + 20
+        time.sleep(2)
 
 
 def focus_keyboard_field(ui, bundle, evidence_file):
@@ -267,7 +284,17 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     device = ui.device_info()["result"]
     assert device["driver"]["name"] == "ios_x86sim"
     assert device["device_id"] == os.environ["UI_TEST_DEVICE"]
-    tree = ui.action("tree.snapshot", {"scope": "active"})["result"]
+    app = {"id": "org.ioslinuxqualification.reference"}
+    diagnostics = evidence / "uita-lifecycle-error.json"
+    foreground_ready = os.environ.get("UI_TEST_FOREGROUND_READY") == "true"
+    recovering = foreground_ready and os.environ.get("UI_TEST_FANOUT_RECOVER") == "true"
+    if recovering:
+        target_unix = int(os.environ["UI_TEST_FANOUT_START_UNIX"])
+        attempts = int(os.environ.get("UI_TEST_FANOUT_RECOVERY_ATTEMPTS", "1"))
+        assert attempts in (1, 2)
+        tree = recover_foreground_before_start(ui, app, target_unix, diagnostics, attempts)
+    else:
+        tree = ui.action("tree.snapshot", {"scope": "active"})["result"]
     assert tree["performance"]["engine"] == "x86sim_ax"
     if mode == "cli-fixture":
         assert tree["performance"]["excluded_ocr_nodes"] == 1
@@ -283,15 +310,10 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         exercise_keyboard(ui, "org.ioslinuxqualification.compose")
         ui.close_session()
         sys.exit(0)
-    app = {"id": "org.ioslinuxqualification.reference"}
-    diagnostics = evidence / "uita-lifecycle-error.json"
     verify_lifecycle = os.environ.get("UI_TEST_VERIFY_LIFECYCLE_API") == "true"
-    foreground_ready = os.environ.get("UI_TEST_FOREGROUND_READY") == "true"
     if foreground_ready:
         (evidence / "uita-fanout-preflight-tree.json").write_text(json.dumps(tree, indent=2) + "\n")
         target_unix = int(os.environ["UI_TEST_FANOUT_START_UNIX"])
-        if os.environ.get("UI_TEST_FANOUT_RECOVER") == "true":
-            recover_foreground_before_start(ui, app, target_unix, diagnostics)
         time.sleep(max(0, target_unix - time.time()))
     elif os.environ.get("UI_TEST_FRESH_INSTALL") == "true":
         checked_action(ui, "app.launch", {**app, "timeout_ms": 50000}, 60, diagnostics)

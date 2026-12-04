@@ -46,6 +46,9 @@ print(hashlib.sha256(token.encode()).hexdigest())
 PY
 )
 export UI_TEST_TARGET=ios UI_TEST_TRANSPORT=local UI_TEST_DURATION=3 UI_TEST_STARTUP_TIMEOUT=120
+if [[ "${UI_TEST_FANOUT_RECOVERY_ATTEMPTS:-1}" == 2 ]]; then
+  export UI_TEST_DURATION=5
+fi
 if [[ "${UI_TEST_MEASURE_TAPS:-false}" == true || "${UI_TEST_MEASURE_LAUNCHES:-false}" == true ||
       "${UI_TEST_MEASURE_SCREENSHOTS:-false}" == true ]]; then
   export UI_TEST_DURATION=8
@@ -102,6 +105,7 @@ else
     fi
     if [[ "${UI_TEST_FOREGROUND_READY:-false}" == true ]]; then
       timeout 20 "$driver" --phone "$device" app-state "$UI_TEST_APP_IDS" > "$evidence/fanout-failure-state.txt" || true
+      timeout 12 "$driver" --phone "$device" logs "$UI_TEST_APP_IDS" > "$evidence/fanout-failure-app.log" 2>&1 || true
       timeout 20 "$driver" --phone "$device" snapshot --json > "$evidence/fanout-failure-guest.json" || true
       timeout 20 "$driver" --phone "$device" screenshot "$evidence/fanout-failure-guest.png" || true
     fi

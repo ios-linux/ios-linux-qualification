@@ -45,7 +45,9 @@ trap 'rm -rf "$work"' EXIT
   if [[ "$fixture_state" == native-ready ]]; then
     latest_ready=$(jq -er 'map(.guest_ready_at) | max' "$evidence/distributed-readiness.json")
     ready_unix=$(date -u -d "$latest_ready" +%s)
-    start_unix=$((ready_unix + 100))
+    release_delay=${FANOUT_RELEASE_DELAY_SECONDS:-100}
+    [[ "$release_delay" == 100 || "$release_delay" == 180 ]]
+    start_unix=$((ready_unix + release_delay))
     printf 'start_unix=%s\n' "$start_unix" >> "$GITHUB_OUTPUT"
     printf 'synchronized_tap_earliest_utc=%s\n' "$(date -u -d "@$start_unix" +%FT%TZ)"
   fi
