@@ -1,6 +1,15 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
+#if __has_include(<UIKit/UIKit.h>)
+#import <UIKit/UIKit.h>
+#define QUALIFICATION_APP_DELEGATE <UIApplicationDelegate>
+#define QUALIFICATION_SCENE_DELEGATE <UIWindowSceneDelegate>
+#else
+#import <objc/runtime.h>
+#define QUALIFICATION_APP_DELEGATE
+#define QUALIFICATION_SCENE_DELEGATE
+
 // The substitute SDK has runtime-derived link stubs but lacks UIKit headers.
 @interface UIResponder : NSObject
 @end
@@ -47,14 +56,15 @@
 @end
 
 extern int UIApplicationMain(int, char **, NSString *, NSString *);
+#endif
 
-@interface QualificationDelegate : UIResponder
+@interface QualificationDelegate : UIResponder QUALIFICATION_APP_DELEGATE
 @end
 
 @implementation QualificationDelegate
 @end
 
-@interface QualificationSceneDelegate : UIResponder
+@interface QualificationSceneDelegate : UIResponder QUALIFICATION_SCENE_DELEGATE
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) UILabel *count;
 @end
@@ -89,6 +99,10 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+#if !__has_include(<UIKit/UIKit.h>)
+        class_addProtocol([QualificationDelegate class], objc_getProtocol("UIApplicationDelegate"));
+        class_addProtocol([QualificationSceneDelegate class], objc_getProtocol("UIWindowSceneDelegate"));
+#endif
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([QualificationDelegate class]));
     }
 }
