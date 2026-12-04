@@ -109,6 +109,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 @interface QualificationSceneDelegate : UIResponder QUALIFICATION_SCENE_DELEGATE
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) UILabel *count;
+#if QUALIFICATION_UI_REPEATED_TAPS
+@property(nonatomic) NSUInteger tapCount;
+#endif
 #if QUALIFICATION_UI_KEYBOARD
 @property(nonatomic, strong) UILabel *keyboardStatus;
 #endif
@@ -241,7 +244,12 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 #endif
 
 - (void)increment:(id)sender {
+#if QUALIFICATION_UI_REPEATED_TAPS
+    self.tapCount += 1;
+    [self.count setText:[NSString stringWithFormat:@"Qualification count: %lu", (unsigned long)self.tapCount]];
+#else
     [self.count setText:@"Qualification count: 1"];
+#endif
     NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     [@"incremented\n" writeToFile:[documents stringByAppendingPathComponent:@"qualification-state.txt"]
         atomically:YES encoding:NSUTF8StringEncoding error:NULL];

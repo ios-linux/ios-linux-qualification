@@ -43,9 +43,13 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
 {
   set -x
   if [[ -n "${REFERENCE_OBJC_SOURCE:-}" ]]; then
+    objc_args=()
+    if [[ "${UI_TEST_MEASURE_TAPS:-false}" == true ]]; then
+      objc_args+=(-DQUALIFICATION_UI_REPEATED_TAPS=1)
+    fi
     /usr/bin/time -lp xcrun --sdk iphonesimulator clang -isysroot "$sdk" \
       -target arm64-apple-ios17.0-simulator -fobjc-arc -framework Foundation -framework UIKit \
-      "$source_file" -o "$app/Qualification"
+      "${objc_args[@]}" "$source_file" -o "$app/Qualification"
   else
     swift_args=(-sdk "$sdk" -target arm64-apple-ios17.0-simulator
                 -parse-as-library "$source_file" -o "$app/Qualification")
