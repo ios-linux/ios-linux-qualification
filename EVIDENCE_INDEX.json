@@ -987,6 +987,18 @@
       "repository_evidence": "evidence/results/ui-test-actions-ubuntu-keyboard-contract.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303074269/artifacts/15825281355"],
       "scope": "The synthetic CLI boundary verified focus denial, synthetic text and Return through the authenticated client. A separate run exercises the real iOS guest."
+    },
+    {
+      "name": "xcode-workspace-built-by-x86sim-xcbuild-and-native-xcode",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47300893997",
+      "requirements": ["SDK-002", "XSM-007"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-xcode-workspace-build.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47300893997/artifacts/15824877384",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47300893997/artifacts/15824239101"
+      ],
+      "scope": "The same synthetic workspace linked on Ubuntu with xcbuild and on macOS with Xcode 27.2. Ubuntu Swift Build failed before compilation. This trial checked build output and metadata."
     }
   ]
 }

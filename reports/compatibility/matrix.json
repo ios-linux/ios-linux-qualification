@@ -59,14 +59,14 @@
     },
     {
       "configuration": "Ubuntu x86-64 x86Sim development tools",
-      "capability": "Build the synthetic SwiftPM verifier and execute the Xcode-project app",
+      "capability": "Build the synthetic SwiftPM verifier and Xcode workspace and execute the project app",
       "qualification": "verified",
       "toolchain": "x86Sim v0.10.2; Xcode 27.2 SDK",
       "runtime": "iOS 27.2 (24B8117) for the Xcode-project app",
       "dependencies": "Private SDK handoff and pinned Swift toolchain",
       "modifications": "Use xcbuild and include the project Frameworks phase",
-      "limitations": "Default Swift Build fails at CreateBuildOperation; unchanged workspaces remain open",
-      "performance": "xcbuild 60.95 s; guest install 38.60 s; launch 11.55 s",
+      "limitations": "Default Swift Build fails at CreateBuildOperation for the Xcode project and workspace. The workspace linked with xcbuild.",
+      "performance": "xcbuild 60.95 s; guest install 38.60 s; launch 11.55 s; workspace xcbuild 75.12 s",
       "reliability": "Default engine failed again and xcbuild produced an app that responded to native input",
       "security": "Synthetic projects; private SDK material",
       "recommendation": "Scoped build proof of concept",
@@ -74,7 +74,8 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262028697",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47281417392",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47296734438"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47296734438",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47300893997"
       ]
     },
     {
