@@ -63,7 +63,7 @@ on:
         options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode]
         default: 'false'
       compose_fixture_run:
-        description: Reuse the synthetic Compose app or the precompiled Kotlin framework from a prior run
+        description: Reuse the prior run's synthetic Compose app, Kotlin framework, or video with xtool_app=frameworks
         type: string
         default: ''
       hybrid_xcuitest:
@@ -84,10 +84,6 @@ on:
         type: choice
         options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, network, network-before-boot]
         default: 'false'
-      video_fixture_run:
-        description: With xtool_app=frameworks, use the original synthetic video generated in this Apple reference run
-        type: string
-        default: ''
       xcross_app:
         description: Build the xcross iPhone or direct simulator app, with optional local C interop
         type: choice
@@ -842,7 +838,7 @@ jobs:
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           QUALIFICATION_PREBUILT_NETWORK_APP: ${{ inputs.xtool_app == 'network-before-boot' }}
-          VIDEO_FIXTURE_RUN: ${{ inputs.video_fixture_run }}
+          VIDEO_FIXTURE_RUN: ${{ inputs.xtool_app == 'frameworks' && inputs.compose_fixture_run || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ -n "$VIDEO_FIXTURE_RUN" ]]; then
