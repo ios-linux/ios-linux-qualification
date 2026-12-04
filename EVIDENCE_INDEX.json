@@ -175,6 +175,71 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47247069556/artifacts/15793743874"
       ]
+    },
+    {
+      "name": "xtool-link-control",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47255187025",
+      "requirements": [
+        "XTL-004"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xtool-link-control.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47255187025/artifacts/15803697634",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47255187025/artifacts/15803403830"
+      ]
+    },
+    {
+      "name": "x86sim-development-shim",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47255428691",
+      "requirements": [
+        "XSM-004"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-development-shim.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47255428691/artifacts/15801889289"
+      ]
+    },
+    {
+      "name": "xcross-toolchain-resolution",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47255813647",
+      "requirements": [
+        "XCR-004"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-toolchain-resolution.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47255813647/artifacts/15801459945"
+      ]
+    },
+    {
+      "name": "macos-two-device-pressure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47253355549",
+      "requirements": [
+        "MULTI-003"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-two-device-pressure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47253355549/artifacts/15803263670"
+      ]
+    },
+    {
+      "name": "x86sim-ios-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47256176025",
+      "requirements": [
+        "XSM-003"
+      ],
+      "qualification": "pending"
+    },
+    {
+      "name": "x86sim-ios-runtime-and-uikit",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47256895538",
+      "requirements": [
+        "XSM-003"
+      ],
+      "qualification": "pending"
     }
   ]
 }
