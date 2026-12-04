@@ -165,3 +165,9 @@ Five successful jobs per host verified 15 fresh authenticated observations, the 
 | Median run creation to reported job start | 3 s | 4 s |
 
 The median Ubuntu run window was 2.09 times the macOS window for this workload. The raw record preserves each ordered job step, including repeated checkout entries, and both failed macOS setup jobs. [Chart](native-uikit-pipeline.html) · [Job and step data](../../evidence/results/ios-27-2-native-uikit-pipeline.json)
+
+## Original Compose pipeline
+
+The first Apple ARM64 sample used the original Kotlin and Swift source, Xcode 27.2, the matched iOS 27.2 runtime and the pinned AXe driver. It verified native counter values 42 and 43 around one authenticated tap, both frames and 15 fresh native observations. The before and after images matched 339 and 337 of 400 sampled pixels. Median observation time was 758.4 ms, and the tap took 4.8484 seconds through the checked new native tree and frame. [Run artifacts](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47398785628/artifacts/15876854864) · [Sample data](../../evidence/results/macos-27-2-compose-native-pipeline.json)
+
+Gradle framework compilation took 277.38 seconds, Swift host link took 10.34 seconds, and simulator readiness took 76 seconds. The hosted job occupied 779 seconds and finished 1,383 seconds after dispatch. The paired Ubuntu job is still running. [Ubuntu pipeline](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401267596)

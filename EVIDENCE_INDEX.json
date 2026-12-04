@@ -3328,6 +3328,16 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/macos-instrumented-soak-startup-timeout.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47400298310/artifacts/15876529441"]
+    },
+    {
+      "name": "macos-27-2-compose-native-pipeline",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47398785628",
+      "requirements": ["PERF-017", "PERF-018"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-27-2-compose-native-pipeline.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47398785628/artifacts/15876854864"
+      ]
     }
   ]
 }
