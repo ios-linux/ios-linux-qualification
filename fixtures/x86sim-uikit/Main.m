@@ -101,6 +101,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 
 - (void)increment:(id)sender {
     [self.count setText:@"Qualification count: 1"];
+    NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    [@"incremented\n" writeToFile:[documents stringByAppendingPathComponent:@"qualification-state.txt"]
+        atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 }
 @end
 
