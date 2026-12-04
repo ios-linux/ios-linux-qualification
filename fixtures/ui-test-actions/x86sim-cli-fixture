@@ -22,6 +22,8 @@ if command == "snapshot":
             {"ref": "e2", "role": "button", "label": "Increment", "frame": [20, 60, 120, 40], "app": app},
             {"ref": "e3", "role": "securefield", "label": "fixture-secret-value", "value": "fixture-secret-value",
              "frame": [20, 100, 160, 35], "app": app},
+            {"ref": "e4", "role": "textfield", "label": "fixture-secret-value", "value": "fixture-secret-value",
+             "id": "reference-password", "frame": [20, 140, 160, 35], "app": app},
         ],
     }))
 elif command == "screenshot":

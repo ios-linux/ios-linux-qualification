@@ -699,6 +699,15 @@
       "repository_evidence": "evidence/results/x86sim-hybrid-compose-cinterop-runtime.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47285627445/artifacts/15818363139"],
       "scope": "The Swift caller and C binding were built on hosted macOS. Ubuntu verified the returned value and native Compose interaction."
+    },
+    {
+      "name": "ubuntu-ios-27-2-uikit-client-latency",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286227923",
+      "requirements": ["PERF-002", "UIA-008"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-uikit-latency.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286227923/artifacts/15817229794"],
+      "scope": "One native session with an authenticated interaction, 15 fresh observations and one screenshot."
     }
   ]
 }

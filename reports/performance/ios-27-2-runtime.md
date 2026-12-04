@@ -15,3 +15,17 @@ At the default watchdog setting, one Mesa boot stopped at the 181-second watchdo
 ## Warm restarts
 
 Each host completed three restarts on one standard runner and preserved the unchanged startup file in the original app container. On Ubuntu, start command plus home wait took 80.22, 104.28 and 104.28 seconds, with a median of 104.28 seconds. Shutdown took 0.42 to 0.48 seconds. On macOS ARM64, boot through `simctl bootstatus` took 86, 67 and 74 seconds, with a median of 74 seconds. Shutdown took 4 to 14 seconds. Both hosts relaunched the app afterward. Readiness endpoints and measurement precision differ. [Ubuntu observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47274104136/artifacts/15813641517) · [macOS observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47275414751/artifacts/15813508741)
+
+## Authenticated UIKit interaction
+
+Both runs used iPhone 17 Pro, iOS 27.2 build `24B8117`, the same UIKit source and the pinned `ui-test-actions` client. The assertion required a native counter change from 0 to 1. The client timed a tap through the first verified transition, then made 15 successive requests for fresh native observations and timed one screenshot. Driver internals differ between x86Sim and AXe. Each configuration contributed one session. [Ubuntu x86Sim](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286227923/artifacts/15817229794) · [macOS ARM64 AXe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47284962267/artifacts/15817262205)
+
+| Client operation | Ubuntu x86Sim | macOS ARM64 AXe |
+| --- | ---: | ---: |
+| Median fresh observation | 666 ms | 98.9 ms |
+| Slowest of 15 fresh observations | 5.817 s | 483.9 ms |
+| Tap through observed state change | 9.163 s | 811 ms |
+| Screenshot request | 3.3312 s | 1.2906 s |
+| Verified observations per second | 0.753 | 7.204 |
+
+An earlier Ubuntu run skipped the solo client timing after the optional Settings check failed, then hit a 600.87-second second-device wait. The completed solo retry runs the native client independently of the Settings check. Concurrent client performance and repeated independent samples remain open. [First Ubuntu benchmark attempt](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47282304430/artifacts/15817607535)

@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct QualificationApp: App {
     @State private var count = 0
-    @State private var samplePassword = ""
+    @State private var samplePassword = ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_SAMPLE"] ?? ""
 
     var body: some Scene {
         WindowGroup {
@@ -26,6 +26,10 @@ struct QualificationApp: App {
                     let payload = nonce.map { "swiftui-view-task-executed:\($0)" }
                         ?? "swiftui-view-task-executed"
                     try (payload + "\n").write(to: marker, atomically: true, encoding: .utf8)
+                    if !samplePassword.isEmpty {
+                        let seeded = documents.appendingPathComponent("qualification-secure-seeded.txt")
+                        try "\(samplePassword.utf8.count)\n".write(to: seeded, atomically: true, encoding: .utf8)
+                    }
                 } catch {
                     print("Unable to write qualification marker: \(error)")
                 }

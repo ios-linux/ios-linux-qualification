@@ -44,6 +44,11 @@ export UI_TEST_IOS_X86SIM="$driver" UI_TEST_DEVICE="$device"
 export UI_TEST_DEVICE_ISOLATION=1
 export UI_TEST_APP_IDS=org.ioslinuxqualification.reference
 export QUALIFICATION_X86SIM_FIXTURE_STATE="$work/fake-count"
+if [[ "$mode" == secure-field ]]; then
+  export UI_TEST_APP_IDS=org.ioslinuxqualification.xtool
+  export UI_TEST_IOS_SECURE_FIELD_IDS=reference-password
+  export SIMCTL_CHILD_QUALIFICATION_SECURE_SAMPLE=fixture-secret-value
+fi
 "$python" -u "$upstream/session.py" "$work" > "$work/server.log" 2>&1 &
 session=$!
 for ((attempt = 0; attempt < 145; attempt++)); do
@@ -52,7 +57,14 @@ for ((attempt = 0; attempt < 145; attempt++)); do
   sleep 1
 done
 test -s "$work/connection.json"
-PYTHONPATH="$upstream" "$python" integrations/ui-test-actions/x86sim-session-check.py "$work" "$evidence" "$mode"
+if [[ "$mode" == secure-field ]]; then
+  PYTHONPATH="$upstream" "$python" integrations/ui-test-actions/x86sim-secure-check.py "$work" "$evidence"
+  container=$("$driver" --phone "$device" get_app_container "$UI_TEST_APP_IDS" data)
+  grep -Fx "${#SIMCTL_CHILD_QUALIFICATION_SECURE_SAMPLE}" \
+    "$container/Documents/qualification-secure-seeded.txt" > "$evidence/secure-sample-byte-count.txt"
+else
+  PYTHONPATH="$upstream" "$python" integrations/ui-test-actions/x86sim-session-check.py "$work" "$evidence" "$mode"
+fi
 touch "$work/stop"
 wait "$session"
 session=''

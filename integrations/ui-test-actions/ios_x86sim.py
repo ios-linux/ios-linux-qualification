@@ -2,6 +2,7 @@
 
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -26,6 +27,8 @@ class X86Sim:
         self.app_ids = frozenset(item.strip() for item in app_ids.split(",") if item.strip())
         if not all(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", app) for app in self.app_ids):
             raise ValueError("UI_TEST_APP_IDS must contain valid iOS bundle identifiers.")
+        secure_ids = os.environ.get("UI_TEST_IOS_SECURE_FIELD_IDS", "")
+        self.secure_field_ids = frozenset(item.strip() for item in secure_ids.split(",") if item.strip())
         self.viewport = None
         self.capture_size = None
 
@@ -80,7 +83,10 @@ class X86Sim:
         front = snapshot.get("front", [])
         for element in snapshot["elements"]:
             role = element["role"]
-            secure = role == "securefield"
+            application = element.get("app", "")
+            secure = role == "securefield" or (
+                application in self.app_ids and element.get("id") in self.secure_field_ids
+            )
             visible = not (element.get("covered") or element.get("offscreen"))
             if (not params.get("include_hidden", True) and not visible) or (
                 params.get("scope") == "active" and front
@@ -99,7 +105,7 @@ class X86Sim:
                 "enabled": element.get("enabled", True),
                 "focused": element.get("focused", False),
                 "selected": element.get("selected", False),
-                "owner_app": element.get("app", ""),
+                "owner_app": application,
                 "accessibility_id": "" if secure else element.get("id", ""),
             })
         limit = params.get("limit", 2500)

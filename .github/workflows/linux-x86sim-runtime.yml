@@ -34,6 +34,10 @@ on:
         description: Measure native interaction, repeated observations and screenshot latency
         type: boolean
         default: false
+      ui_secure_field:
+        description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
+        type: boolean
+        default: false
       peer_network:
         description: Exchange and verify data over two direct TCP connections between guests
         type: boolean
@@ -91,7 +95,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -343,7 +347,7 @@ jobs:
           PEER_NETWORK: ${{ inputs.peer_network }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: "!cancelled() && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && (steps.uikit.outcome == 'success' || (inputs.ui_secure_field && steps.sim.outcome == 'success'))"
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
@@ -463,10 +467,19 @@ jobs:
         id: xtool-swift
         run: bash scripts/setup/swift-linux.sh
       - name: Build with xtool and verify SwiftUI accessibility in x86Sim
+        id: xtool-app-runtime
         if: "!cancelled() && steps.xtool-swift.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Verify the seeded secure field through the patched native client
+        if: "!cancelled() && inputs.ui_secure_field && steps.xtool-app-runtime.outcome == 'success'"
+        timeout-minutes: 8
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: |
+          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
+            "$RUNNER_TEMP/runtime-evidence/secure-field" "$(command -v x86sim)" secure-field
       - name: Verify warm restart timing and original app data persistence
         if: "!cancelled() && inputs.warm_restart && steps.uikit.outcome == 'success'"
         env:
