@@ -21,6 +21,9 @@ grep -Fx 'Build version 27B52' "$evidence/xcode.txt"
   ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$evidence/build.log"
 product="$work/Build/Products/Debug-iphonesimulator/Qualification.app"
 bash scripts/qualification/check-share-extension-package.sh "$product" "$evidence"
+if [[ "${REFERENCE_SHARE_EXTENSION_UI:-false}" == true ]]; then
+  xcrun --sdk macosx swiftc scripts/qualification/share-sheet-ocr.swift -o "$work/share-sheet-ocr"
+fi
 runtime=$(xcrun simctl list runtimes --json | jq -er '.runtimes[]
   | select(.isAvailable and .version=="27.2" and .buildversion=="24B8117") | .identifier')
 device=$(xcrun simctl create QualificationShareReference com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")
@@ -33,7 +36,6 @@ bash scripts/qualification/check-share-extension-package.sh "$installed" "$evide
 xcrun simctl launch "$device" "$bundle" | tee "$evidence/launch.txt"
 xcrun simctl io "$device" screenshot "$evidence/host.png"
 if [[ "${REFERENCE_SHARE_EXTENSION_UI:-false}" == true ]]; then
-  xcrun --sdk macosx swiftc scripts/qualification/share-sheet-ocr.swift -o "$work/share-sheet-ocr"
   UI_TEST_FIXTURE=share-extension UI_TEST_AXE_SERVE=0 PIP_ONLY_BINARY=Pillow \
     QUALIFICATION_SHARE_OCR="$work/share-sheet-ocr" \
     bash integrations/ui-test-actions/loopback.sh "$device" "$bundle" "$evidence"

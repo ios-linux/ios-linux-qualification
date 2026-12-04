@@ -15,3 +15,12 @@ diff --git a/mobile.py b/mobile.py
 +        simulator = os.environ.get("UI_TEST_IOS_SIMULATOR_APP", "Simulator")
 +        simulator_startup_output("open", "-a", simulator, "--args", "-CurrentDeviceUDID", udid)
      return udid
+@@ -86,7 +89,7 @@ def selected_simulator(requested):
+         try:
+             udid = str(UUID(requested)).upper()
+             processes = output("xcrun", "simctl", "spawn", udid, "launchctl", "list",
+-                               timeout=18, stderr=subprocess.DEVNULL)
++                               timeout=60, stderr=subprocess.DEVNULL)
+         except (ValueError, OSError, subprocess.SubprocessError):
+             pass
+         else:
