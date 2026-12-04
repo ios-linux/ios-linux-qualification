@@ -3364,6 +3364,67 @@
       "verified_requirements": ["FWK-032"],
       "repository_evidence": "evidence/results/ubuntu-27-2-uikit-background-native-resume.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401253278/artifacts/15878906717"]
+    },
+    {
+      "name": "ubuntu-ios-27-2-cross-runner-app-tcp",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404094190",
+      "requirements": [
+        "P2P-008"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-cross-runner-app-tcp.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404094190/artifacts/15879518142",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404094190/artifacts/15879308245"
+      ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-multipeer-discovery-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401225123",
+      "requirements": [
+        "P2P-006"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-multipeer-discovery-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401225123/artifacts/15880485120"
+      ]
+    },
+    {
+      "name": "macos-27-2-multipeer-container-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47403020131",
+      "requirements": [
+        "P2P-006"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-27-2-multipeer-container-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47403020131/artifacts/15879017945"
+      ]
+    },
+    {
+      "name": "android-api35-host-stale-package-index",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404111694",
+      "requirements": [
+        "P2P-007"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/android-api35-host-stale-package-index.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404111694/artifacts/15880042597"
+      ]
+    },
+    {
+      "name": "ubuntu-27-2-compose-pipeline-first-install-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401267596",
+      "requirements": [
+        "PERF-017"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-27-2-compose-pipeline-first-install-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401267596/artifacts/15880026053"
+      ]
     }
   ]
 }

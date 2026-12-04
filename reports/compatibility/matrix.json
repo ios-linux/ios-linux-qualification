@@ -1028,7 +1028,9 @@
       "security": "Private address and encrypted carrier",
       "recommendation": "Scoped technical pass",
       "licensing": "Formal production assessment deferred",
-      "evidence": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404094190"
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404094190"
+      ]
     },
     {
       "configuration": "Two iOS guests on one standard Ubuntu x86-64 runner",
@@ -1044,7 +1046,9 @@
       "security": "Isolated synthetic peer identities and payloads",
       "recommendation": "Use separate evidence for explicit TCP workloads",
       "licensing": "Formal production assessment deferred",
-      "evidence": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401225123"
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401225123"
+      ]
     }
   ]
 }
