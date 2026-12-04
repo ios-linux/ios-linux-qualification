@@ -12,3 +12,5 @@ The qualification workflows check out xcross v2.1.3 at `d618293e1ac349a82a0002ad
 The workflows publish the build logs, Mach-O metadata and synthetic observations.
 
 Select `xcross_app=simulator-cinterop` and `compose_app_jit=true` in the Ubuntu runtime workflow to build the local arm64 simulator C binding, link the original SwiftUI host and verify its call into Kotlin and C inside x86Sim. The staged Xcode SDK resolves the Kotlin compiler's platform queries.
+
+Select `xcross_app=simulator-objcinterop` and `compose_app_jit=true` on the runtime workflow to rebuild the original Objective-C class, generate a simulator KLIB containing its archive and call it through Swift and Kotlin. The verified sample returned 46 and passed the native Compose counter interaction. [Objective-C result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47334982968/artifacts/15842409100)

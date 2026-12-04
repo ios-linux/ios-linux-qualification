@@ -450,6 +450,83 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327927682",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325854792"
       ]
+    },
+    {
+      "configuration": "Ubuntu x86-64 xcross Objective-C interop",
+      "capability": "Call an original Objective-C class through Kotlin and Swift",
+      "qualification": "verified",
+      "toolchain": "Patched xcross v2.1.3 and x86Sim v0.11.0 with Xcode 27.2 inputs",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Privately staged simulator support from standard hosted macOS and Apple runtime fetched on Ubuntu with an additional staged simulator SDK",
+      "modifications": "Embed the arm64 Objective-C archive in the KLIB",
+      "limitations": "One original static Objective-C class",
+      "performance": "Install 9.12 s. Launch 3.60 s.",
+      "reliability": "The app returned 46 through the Objective-C call and registered the Compose tap.",
+      "security": "Published evidence contains synthetic observations and metadata.",
+      "recommendation": "Scoped standard-runner qualification",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47334982968",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327927682"
+      ]
+    },
+    {
+      "configuration": "Ubuntu x86-64 with patched ui-test-actions",
+      "capability": "Reject a takeover mutation and return the native incremental diff",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 and patched ui-test-actions",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Privately staged simulator support from standard hosted macOS and Apple runtime fetched on Ubuntu",
+      "modifications": "Use the foreground application ID from x86Sim in the snapshot engine",
+      "limitations": "Authenticated loopback UIKit fixture",
+      "performance": "13.392 s to quiet settle in one native interaction.",
+      "reliability": "The action was fenced during takeover. The release allowed the exact counter change.",
+      "security": "Published evidence contains synthetic observations and metadata.",
+      "recommendation": "Scoped standard-runner qualification",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339254951",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339170001"
+      ]
+    },
+    {
+      "configuration": "Four standard Ubuntu x86-64 runners with one guest each",
+      "capability": "Complete all four coordinated native UIKit interactions",
+      "qualification": "failed",
+      "toolchain": "x86Sim v0.11.0 with one Mesa renderer thread",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Privately staged simulator support from standard hosted macOS and Apple runtime fetched on Ubuntu",
+      "modifications": "One renderer thread per host plus bounded pre-start recovery",
+      "limitations": "Three of four interactions passed in the one-thread trial.",
+      "performance": "The two overlapping passes shared 352 ms of their interaction windows.",
+      "reliability": "The fourth app exited and the host logged a renderer fault.",
+      "security": "Published evidence contains synthetic observations and metadata.",
+      "recommendation": "Scoped standard-runner qualification",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337353297",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47334435479",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47330675226"
+      ]
+    },
+    {
+      "configuration": "Ubuntu x86-64 with single-thread Mesa",
+      "capability": "Observe the native counter for six minutes",
+      "qualification": "failed",
+      "toolchain": "x86Sim v0.11.0 with one Mesa renderer thread",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Privately staged simulator support from standard hosted macOS and Apple runtime fetched on Ubuntu",
+      "modifications": "Renew the CI hold lease and record snapshot timing stages",
+      "limitations": "The first failed native observation was at 180 seconds after a fixture SIGKILL.",
+      "performance": "The longest successful observation took 8.119 s. x86Sim reported 8.036 s.",
+      "reliability": "The Metal helper restarted after a llvmpipe fault.",
+      "security": "Published evidence contains synthetic observations and metadata.",
+      "recommendation": "Scoped standard-runner qualification",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337863829",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47335107383"
+      ]
     }
   ]
 }
