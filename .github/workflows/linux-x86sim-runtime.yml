@@ -14,6 +14,10 @@ on:
         description: Exercise Ubuntu Mesa's software Vulkan driver and record guest diagnostics
         type: boolean
         default: false
+      early_frame_capture:
+        description: Inspect the guest framebuffer ring during startup
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -122,6 +126,7 @@ jobs:
         shell: bash
         env:
           PRETRANSLATE: ${{ inputs.pretranslate }}
+          EARLY_FRAME_CAPTURE: ${{ inputs.early_frame_capture }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           restrict=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
@@ -140,7 +145,20 @@ jobs:
           /usr/bin/time -p x86sim device create --model 'iPhone 17 Pro' "$device" 2>&1 | tee "$evidence/create.txt"
           x86sim fidelity "$device" fast
           /usr/bin/time -p timeout 300 x86sim start "$device" --wait 120 2>&1 | tee "$evidence/boot.txt"
-          /usr/bin/time -p timeout 620 x86sim --phone "$device" wait home 600 2>&1 | tee "$evidence/home.txt"
+          home_budget=600
+          if [[ "$EARLY_FRAME_CAPTURE" == true ]]; then
+            home_budget=250
+            bash scripts/qualification/x86sim-frame-ring.sh "$device" "$evidence" &
+            observer=$!
+            home_result=0
+            /usr/bin/time -p timeout 270 x86sim --phone "$device" wait home "$home_budget" \
+              2>&1 | tee "$evidence/home.txt" || home_result=$?
+            wait "$observer" || true
+            test "$home_result" -eq 0
+          else
+            /usr/bin/time -p timeout 620 x86sim --phone "$device" wait home "$home_budget" \
+              2>&1 | tee "$evidence/home.txt"
+          fi
           echo "device=$device" >> "$GITHUB_OUTPUT"
       - name: Verify the booted device and observe a native app
         shell: bash
