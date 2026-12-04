@@ -13,9 +13,20 @@ sim=(x86sim --phone "$device")
   launch_env=(--env "QUALIFICATION_NONCE=$nonce")
   if [[ "${XCODE_ASSET_CATALOG:-false}" == true ]]; then
     launch_env+=(--env QUALIFICATION_ASSET_CATALOG=1)
+    installed=$("${sim[@]}" get_app_container "$bundle" app)
+    test -s "$installed/Assets.car"
+    cmp "$product/Assets.car" "$installed/Assets.car"
+    shasum -a 256 "$installed/Assets.car" > "$evidence/installed-asset-output.txt"
   fi
-  /usr/bin/time -p "${sim[@]}" launch "${launch_env[@]}" "$bundle"
-  "${sim[@]}" wait-for 'SwiftUI reference' --timeout 120
+  /usr/bin/time -p "${sim[@]}" launch --oslog "${launch_env[@]}" "$bundle"
+  if ! "${sim[@]}" wait-for 'SwiftUI reference' --timeout 120; then
+    timeout 15 "${sim[@]}" app-state "$bundle" > "$evidence/initial-app-state.txt" 2>&1 || true
+    timeout 15 "${sim[@]}" logs "$bundle" > "$evidence/initial-app.log" 2>&1 || true
+    timeout 15 "${sim[@]}" screenshot "$evidence/initial-launch-failure.png" || true
+    [[ "${XCODE_ASSET_CATALOG:-false}" == true ]]
+    timeout 45 "${sim[@]}" launch --terminate-running-process --oslog "${launch_env[@]}" "$bundle"
+    "${sim[@]}" wait-for 'SwiftUI reference' --timeout 75
+  fi
   "${sim[@]}" wait-for 'Count: 0' --timeout 30
   container=$("${sim[@]}" get_app_container "$bundle" data)
   grep -Fx "swiftui-view-task-executed:$nonce" "$container/Documents/qualification.txt" |
