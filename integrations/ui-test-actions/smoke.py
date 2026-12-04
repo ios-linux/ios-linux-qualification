@@ -38,13 +38,12 @@ except HTTPError as error:
         raise
 
 with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
-    capabilities = ui.capabilities()
+    driver = ui.device_info()["result"]["driver"]["name"]
     before = set(values(ui.inspect(force_refresh=True)))
     if "SwiftUI reference" not in before or "Count: 0" not in before:
         raise RuntimeError("The expected native labels were absent before interaction")
-    axe_detected = any("axe" in value.lower() for value in values(capabilities))
-    if not axe_detected:
-        raise RuntimeError("Capabilities did not identify the configured native AXe backend")
+    if driver != "ios_axe":
+        raise RuntimeError("The device did not report the configured native AXe backend")
     start = time.monotonic()
     ui.click(selector={"label": "Increment"})
     for _ in range(12):
@@ -59,7 +58,7 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
 report = {
     "transport": "local",
     "unauthenticated_status": unauthenticated_status,
-    "native_ax_backend": "AXe",
+    "native_ax_backend": driver,
     "before": "Count: 0",
     "after": "Count: 1",
     "action_to_observation_seconds": transition_seconds,
