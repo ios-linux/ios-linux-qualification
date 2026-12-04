@@ -74,7 +74,7 @@ on:
       swiftpm_tests:
         description: Run SwiftPM tests (true), runner failure cases, or build and run an Xcode container
         type: choice
-        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, cancellation, kmp-development, kmp-precompiled, kmp-precompiled-xcode, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
+        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, cancellation, xcuitest-development, kmp-development, kmp-precompiled, kmp-precompiled-xcode, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -434,6 +434,11 @@ jobs:
           fi
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup toolchain --mode full \
             2>&1 | tee "$RUNNER_TEMP/runtime-evidence/swiftpm-toolchain.log"
+      - name: Build the original XCUITest suite on Ubuntu with x86Sim Swift Build
+        if: inputs.swiftpm_tests == 'xcuitest-development' && steps.swiftpm-toolchain.outcome == 'success'
+        id: xcuitest-development-build
+        timeout-minutes: 18
+        run: bash scripts/qualification/x86sim-xcuitest-build.sh "$RUNNER_TEMP/runtime-evidence"
       - name: Build the selected Xcode container with the x86Sim development toolchain
         if: startsWith(inputs.swiftpm_tests, 'xcode-') && steps.swiftpm-toolchain.outcome == 'success'
         id: x86sim-project-build
@@ -718,7 +723,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
-          X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') || inputs.swiftpm_tests == 'cancellation' || inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' }}
+          X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') || inputs.swiftpm_tests == 'cancellation' || inputs.swiftpm_tests == 'xcuitest-development' || inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
           COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.xcross_app != 'false' && inputs.compose_app_jit == 'benchmark' }}
@@ -765,7 +770,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && inputs.swiftpm_tests != 'xcuitest-development' && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -986,7 +991,7 @@ jobs:
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence/xcross-keyboard" "$(command -v x86sim)" compose-keyboard
       - name: Supply the LLVM tools x86Sim uses to thin XCTest support
-        if: "!cancelled() && (inputs.hybrid_xcuitest || inputs.swiftpm_tests == 'true' || inputs.swiftpm_tests == 'failure-modes' || inputs.swiftpm_tests == 'guarded-selection' || inputs.swiftpm_tests == 'parallel-coverage' || inputs.swiftpm_tests == 'cancellation') && steps.sim.outcome == 'success'"
+        if: "!cancelled() && (inputs.hybrid_xcuitest || steps.xcuitest-development-build.outcome == 'success' || inputs.swiftpm_tests == 'true' || inputs.swiftpm_tests == 'failure-modes' || inputs.swiftpm_tests == 'guarded-selection' || inputs.swiftpm_tests == 'parallel-coverage' || inputs.swiftpm_tests == 'cancellation') && steps.sim.outcome == 'success'"
         id: xctest-llvm
         shell: bash
         run: |
@@ -998,7 +1003,7 @@ jobs:
           "$bin/llvm-lipo" --version
           echo "$bin" >> "$GITHUB_PATH"
       - name: Verify XCUITest accessibility and injected failure on the Ubuntu guest
-        if: "!cancelled() && inputs.hybrid_xcuitest && steps.xctest-llvm.outcome == 'success'"
+        if: "!cancelled() && (inputs.hybrid_xcuitest || steps.xcuitest-development-build.outcome == 'success') && steps.xctest-llvm.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-xcuitest.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
@@ -1232,7 +1237,7 @@ jobs:
           evidence="$RUNNER_TEMP/runtime-evidence"
           mkdir -p "$evidence"
           { date -u; df -h / /mnt; free -m; } > "$evidence/finish.txt"
-          rm -rf "$RUNNER_TEMP/simulator-input" "$RUNNER_TEMP/xctest-input" /mnt/qualification/Xcode.app
+          rm -rf "$RUNNER_TEMP/simulator-input" "$RUNNER_TEMP/xctest-input" "$RUNNER_TEMP/xcuitest-development" /mnt/qualification/Xcode.app
           sudo journalctl -k -n 300 --no-pager |
             awk 'tolower($0) ~ /out of memory|oom-kill|segfault|apparmor|killed process/' > "$evidence/kernel-events.txt"
           if command -v x86sim >/dev/null && x86sim device path qualification >/dev/null 2>&1; then
