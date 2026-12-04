@@ -34,6 +34,10 @@ on:
         description: Build the independent xtool SwiftUI app on Ubuntu, then run it in the x86Sim guest
         type: boolean
         default: false
+      warm_restart:
+        description: Time three warm restarts and verify the app container persists
+        type: boolean
+        default: false
       boot_experiment:
         description: Use the stock boot path or isolate a startup control
         type: choice
@@ -43,7 +47,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.hybrid_compose }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.hybrid_compose }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.warm_restart }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -290,6 +294,12 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Verify warm restart timing and original app data persistence
+        if: "!cancelled() && inputs.warm_restart && steps.uikit.outcome == 'success'"
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+          BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
+        run: bash scripts/qualification/x86sim-warm-restart.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Collect runtime diagnostics and capacity after the attempt
         if: always()
         shell: bash

@@ -484,6 +484,14 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/ui-test-actions-ubuntu-native-guest.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47271433611/artifacts/15812471528"]
+    },
+    {
+      "name": "macos-ios-27-2-iphone17-pro-reference",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272544874",
+      "requirements": ["SIM-003", "PERF-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-27-2-iphone17-pro-reference.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272544874/artifacts/15812496446"]
     }
   ]
 }
