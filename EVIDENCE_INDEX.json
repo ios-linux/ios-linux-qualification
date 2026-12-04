@@ -3611,6 +3611,56 @@
       ]
     },
     {
+      "name": "android-api35-ios-27-2-adb-reverse-tcp",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47420420965",
+      "requirements": [
+        "P2P-007"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/android-api35-ios-27-2-adb-reverse-tcp.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47420420965/artifacts/15890256976"
+      ]
+    },
+    {
+      "name": "x86sim-iphone-native-taps-reusing-action-tree",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47420420613",
+      "requirements": [
+        "PERF-012",
+        "UIA-022"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-iphone-native-taps-reusing-action-tree.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47420420613/artifacts/15890292589"
+      ]
+    },
+    {
+      "name": "x86sim-ipad-native-tap-reusing-action-tree",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47420422589",
+      "requirements": [
+        "UIA-022"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ipad-native-tap-reusing-action-tree.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47420422589/artifacts/15889188430"
+      ]
+    },
+    {
+      "name": "ubuntu-standard-runner-compressed-swap-inventory",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47423675819",
+      "requirements": [
+        "ENV-009"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-standard-runner-compressed-swap-inventory.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47423675819/artifacts/15888078262",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47423675819/artifacts/15888682609"
+      ]
+    },
+    {
       "name": "ios-27-2-linux-to-apple-tcp-overlay",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47417637815",
       "requirements": [
