@@ -78,6 +78,14 @@ void qualificationStartPeerDiscovery(NSString *documents);
 @interface UISwipeGestureRecognizer : UIGestureRecognizer
 @end
 
+@interface UITapGestureRecognizer : UIGestureRecognizer
+- (void)setNumberOfTapsRequired:(NSUInteger)taps;
+@end
+
+@interface UIPinchGestureRecognizer : UIGestureRecognizer
+- (CGFloat)scale;
+@end
+
 @interface UIPanGestureRecognizer : UIGestureRecognizer
 - (CGPoint)translationInView:(UIView *)view;
 @end
@@ -109,6 +117,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 #endif
 #if QUALIFICATION_UI_DRAG
 @property(nonatomic, strong) UILabel *dragStatus;
+#endif
+#if QUALIFICATION_UI_MULTITOUCH
+@property(nonatomic, strong) UILabel *touchStatus;
 #endif
 @end
 
@@ -159,6 +170,18 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     [self.dragStatus addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragged:)]];
     [content addSubview:self.dragStatus];
 #endif
+#if QUALIFICATION_UI_MULTITOUCH
+    self.touchStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 380, bounds.size.width - 56, 128)];
+    [self.touchStatus setText:@"Touch ready"];
+    [self.touchStatus setAccessibilityIdentifier:@"touch-surface"];
+    [self.touchStatus setBackgroundColor:[UIColor lightGrayColor]];
+    [self.touchStatus setUserInteractionEnabled:YES];
+    UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTapped:)];
+    [doubleTap setNumberOfTapsRequired:2];
+    [self.touchStatus addGestureRecognizer:doubleTap];
+    [self.touchStatus addGestureRecognizer:[[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(pinched:)]];
+    [content addSubview:self.touchStatus];
+#endif
     [controller setView:content];
     [self.window setRootViewController:controller];
     [self.window makeKeyAndVisible];
@@ -199,6 +222,18 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 - (void)dragged:(UIPanGestureRecognizer *)recognizer {
     if ([recognizer state] == 3 && [recognizer translationInView:self.dragStatus].x > 60) {
         [self.dragStatus setText:@"Drag completed"];
+    }
+}
+#endif
+
+#if QUALIFICATION_UI_MULTITOUCH
+- (void)doubleTapped:(UITapGestureRecognizer *)recognizer {
+    [self.touchStatus setText:@"Double tap recognized"];
+}
+
+- (void)pinched:(UIPinchGestureRecognizer *)recognizer {
+    if ([recognizer state] == 3 && [recognizer scale] > 1.4) {
+        [self.touchStatus setText:@"Pinch spread recognized"];
     }
 }
 #endif

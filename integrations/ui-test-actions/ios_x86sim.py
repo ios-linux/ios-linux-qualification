@@ -8,12 +8,15 @@ import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
-from time import monotonic
+from time import monotonic, sleep
 
 from contract import CommandError
 
-CAPABILITIES = frozenset(("device.info", "tree.snapshot", "pointer.click", "pointer.swipe", "pointer.long_press", "pointer.drag",
-                          "keyboard.press", "text.insert", "app.launch", "app.terminate"))
+CAPABILITIES = frozenset((
+    "device.info", "tree.snapshot", "pointer.click", "pointer.double_tap", "pointer.swipe",
+    "pointer.long_press", "pointer.drag", "pointer.pinch", "keyboard.press", "text.insert",
+    "app.launch", "app.terminate",
+))
 
 
 class X86Sim:
@@ -173,12 +176,16 @@ class X86Sim:
                     "capabilities": sorted(CAPABILITIES)}
         if command == "tree.snapshot":
             return self._tree(params)
-        if command == "pointer.click":
-            if (params.get("button", "left") != "left" or params.get("count", 1) != 1
-                    or params.get("hold_ms", 0)):
-                raise CommandError("invalid_arguments", "x86Sim pointer.click currently supports a single tap.")
+        if command in ("pointer.click", "pointer.double_tap"):
+            count = 2 if command == "pointer.double_tap" else params.get("count", 1)
+            if params.get("button", "left") != "left" or count not in (1, 2) or params.get("hold_ms", 0):
+                raise CommandError("invalid_arguments", "x86Sim supports one or two taps without custom holds.")
             x, y = params["x"], params["y"]
-            self._run("tap", *self._pixels(x, y))
+            point = self._pixels(x, y)
+            self._run("tap", *point)
+            if count == 2:
+                sleep(params.get("interval_ms", 60) / 1000)
+                self._run("tap", *point)
             return {"ok": True, "x": x, "y": y}
         if command == "pointer.swipe":
             if "steps" in params:
@@ -186,6 +193,19 @@ class X86Sim:
             start = self._pixels(params["x"], params["y"])
             end = self._pixels(params["end_x"], params["end_y"])
             self._run("swipe", *start, *end, str(params.get("duration_ms", 400)))
+            return {"ok": True}
+        if command == "pointer.pinch":
+            x, y, end_x, end_y = (params[name] for name in ("x", "y", "end_x", "end_y"))
+            start_px, _ = self._pixels(x, y)
+            end_px, _ = self._pixels(end_x, end_y)
+            center_x = self.viewport[0] // 2
+            if y != end_y or (x - center_x) * (end_x - center_x) <= 0 or x == end_x:
+                raise CommandError("invalid_arguments", "x86Sim pinch requires a horizontal movement on one side of the screen center.")
+            center_px, center_y_px = self._pixels(center_x, y)
+            start_radius = str(abs(int(start_px) - int(center_px)))
+            end_radius = str(abs(int(end_px) - int(center_px)))
+            self._run("pinch", center_px, center_y_px, start_radius, end_radius,
+                      str(max(100, params.get("duration_ms", 500))))
             return {"ok": True}
         if command == "pointer.drag":
             if (params.get("button", "left") != "left" or params.get("end_hold_ms", 0)

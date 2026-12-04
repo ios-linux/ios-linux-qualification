@@ -32,9 +32,9 @@ on:
         type: boolean
         default: false
       ui_latency:
-        description: Measure UI latency on one runner (true) or four independent cold runners (4-cold), or verify gestures, drag, keyboard, recording, or idle stability
+        description: Measure UI latency or verify gestures, drag, multitouch, keyboard, recording, or idle stability
         type: choice
-        options: ['false', 'true', 4-cold, gestures, drag, keyboard, recording, soak]
+        options: ['false', 'true', 4-cold, gestures, drag, multitouch, keyboard, recording, soak]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -478,6 +478,7 @@ jobs:
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
           UI_TEST_VERIFY_DRAG: ${{ inputs.ui_latency == 'drag' }}
+          UI_TEST_VERIFY_MULTITOUCH: ${{ inputs.ui_latency == 'multitouch' }}
           UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify the x86Sim-built SwiftUI project in the guest
@@ -536,6 +537,7 @@ jobs:
           UI_TEST_VERIFY_SOAK: ${{ inputs.ui_latency == 'soak' }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
           UI_TEST_VERIFY_DRAG: ${{ inputs.ui_latency == 'drag' }}
+          UI_TEST_VERIFY_MULTITOUCH: ${{ inputs.ui_latency == 'multitouch' }}
           UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
           UI_TEST_FRESH_INSTALL: ${{ inputs.distributed == '3-fresh' }}
           UI_TEST_FOREGROUND_READY: ${{ env.WARM_DISTRIBUTED }}

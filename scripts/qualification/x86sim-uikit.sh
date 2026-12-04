@@ -36,6 +36,9 @@ fi
   if [[ "${UI_TEST_VERIFY_DRAG:-false}" == true ]]; then
     compile_flags+=(-DQUALIFICATION_UI_DRAG=1)
   fi
+  if [[ "${UI_TEST_VERIFY_MULTITOUCH:-false}" == true ]]; then
+    compile_flags+=(-DQUALIFICATION_UI_MULTITOUCH=1)
+  fi
   if [[ "${UI_TEST_VERIFY_KEYBOARD:-false}" == true ]]; then
     compile_flags+=(-DQUALIFICATION_UI_KEYBOARD=1)
   fi

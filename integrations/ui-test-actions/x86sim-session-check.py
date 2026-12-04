@@ -309,6 +309,28 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
             "before": drag["label"], "after": changed_drag["label"], "source": "native accessibility",
         }, indent=2) + "\n")
         (evidence / "drag-final.png").write_bytes(ui.screenshot())
+    if os.environ.get("UI_TEST_VERIFY_MULTITOUCH") == "true":
+        surface = wait_for_fixture_node(ui, app["id"], "touch-surface", "Touch ready")
+        bounds = surface["bounds"]
+        center = bounds["x"] + bounds["width"] // 2
+        y = bounds["y"] + bounds["height"] // 2
+        ui.action("pointer.click", {"x": center, "y": y, "settle": "off"})
+        time.sleep(0.4)
+        wait_for_fixture_node(ui, app["id"], "touch-surface", "Touch ready")
+        ui.action("pointer.double_tap", {"x": center, "y": y, "settle": "off"})
+        double_tap = wait_for_fixture_node(ui, app["id"], "touch-surface", "Double tap recognized")
+        result_path = evidence / "multitouch-results.json"
+        results = {"single_tap_did_not_trigger_double_tap": True, "double_tap": double_tap["label"]}
+        result_path.write_text(json.dumps(results, indent=2) + "\n")
+        ui.action("pointer.pinch", {
+            "x": center + bounds["width"] // 8, "y": y,
+            "end_x": center + bounds["width"] // 3, "end_y": y,
+            "duration_ms": 600, "settle": "off",
+        })
+        pinch = wait_for_fixture_node(ui, app["id"], "touch-surface", "Pinch spread recognized")
+        results["pinch"] = pinch["label"]
+        result_path.write_text(json.dumps(results, indent=2) + "\n")
+        (evidence / "multitouch-final.png").write_bytes(ui.screenshot())
     if os.environ.get("UI_TEST_VERIFY_SOAK") == "true":
         verify_idle_state(ui, app["id"])
     ui.close_session()
