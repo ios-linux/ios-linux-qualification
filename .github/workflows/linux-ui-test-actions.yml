@@ -53,6 +53,7 @@ jobs:
         env:
           UI_TEST_IOS_SECURE_FIELD_IDS: reference-password
           UI_TEST_VERIFY_SESSION_CONTROL: 'true'
+          UI_TEST_VERIFY_LIFECYCLE_API: 'true'
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh qualification \
             "$RUNNER_TEMP/uita-contract" "$PWD/fixtures/ui-test-actions/x86sim-cli-fixture" cli-fixture

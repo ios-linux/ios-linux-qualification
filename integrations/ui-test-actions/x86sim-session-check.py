@@ -316,13 +316,13 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         checked_action(ui, "app.launch", {**app, "timeout_ms": 50000}, 60, diagnostics)
     else:
         if verify_lifecycle:
-            initial_status = ui.action("app.status", app)["result"]
+            initial_status = checked_action(ui, "app.status", app, 25, diagnostics)["result"]
         checked_action(ui, "app.terminate", app, 65, diagnostics)
         if verify_lifecycle:
-            stopped_status = ui.action("app.status", app)["result"]
+            stopped_status = checked_action(ui, "app.status", app, 25, diagnostics)["result"]
         checked_action(ui, "app.launch", app, 40, diagnostics)
         if verify_lifecycle:
-            restarted_status = ui.action("app.status", app)["result"]
+            restarted_status = checked_action(ui, "app.status", app, 25, diagnostics)["result"]
             (evidence / "lifecycle-app-status.json").write_text(json.dumps({
                 "initial": initial_status, "stopped": stopped_status, "restarted": restarted_status,
             }, indent=2) + "\n")

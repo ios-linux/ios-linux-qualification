@@ -85,7 +85,7 @@ else
   PYTHONPATH="$upstream" "$python" integrations/ui-test-actions/x86sim-session-check.py "$work" "$evidence" "$mode" || status=$?
   if ((status != 0)); then
     if [[ "$mode" == real-ios-guest && -s "$evidence/uita-lifecycle-error.json" ]]; then
-      timeout 15 "$driver" --phone "$device" app-state "$UI_TEST_APP_IDS" \
+      timeout 15 "$driver" --phone "$device" app-state "$UI_TEST_APP_IDS" --json \
         > "$evidence/uita-lifecycle-app-state.txt" 2>&1 || true
     fi
     if [[ "$mode" == compose-keyboard ]]; then

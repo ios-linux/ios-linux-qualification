@@ -11,6 +11,7 @@ from PIL import Image
 state = Path(os.environ["QUALIFICATION_X86SIM_FIXTURE_STATE"])
 keyboard_state = state.with_name("fake-keyboard")
 keyboard_focus = state.with_name("fake-keyboard-focus")
+process_state = state.with_name("fake-process")
 phone, device, command, *args = sys.argv[1:]
 assert phone == "--phone" and device == "qualification"
 count = int(state.read_text()) if state.exists() else 0
@@ -43,6 +44,13 @@ if command == "snapshot":
             *([system] if count > 0 else []),
         ],
     }))
+elif command == "app-state":
+    assert args == [app, "--json"], args
+    pid = int(process_state.read_text()) if process_state.exists() else 121
+    print(json.dumps({"schema": 1, "phone": device, "apps": [{
+        "bundle_id": app, "installed": True, "running": pid > 0,
+        "processes": [{"pid": pid}] if pid else [],
+    }]}))
 elif command == "screenshot":
     Image.new("RGB", (800, 1600), (255, 20 + count, 0)).save(args[0])
 elif command == "tap":
@@ -71,10 +79,12 @@ elif command == "key":
     keyboard_state.write_text("Submitted: Synthetic sample")
 elif command == "launch":
     assert args == [app]
+    process_state.write_text("248")
     state.write_text("0")
     keyboard_state.unlink(missing_ok=True)
     keyboard_focus.unlink(missing_ok=True)
 elif command == "terminate":
     assert args == [app]
+    process_state.write_text("0")
 else:
     raise AssertionError(command)

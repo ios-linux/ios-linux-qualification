@@ -154,14 +154,18 @@ class X86Sim:
 
     def _app_status(self, app_id):
         try:
-            status, = json.loads(self._run("app-state", app_id, "--json", timeout=15))
+            response = json.loads(self._run("app-state", app_id, "--json", timeout=15))
+            if response["schema"] != 1 or response["phone"] != self.device:
+                raise ValueError("unsupported x86Sim application state envelope")
+            status, = response["apps"]
             installed, running = status["installed"], status["running"]
             pids = [process["pid"] for process in status.get("processes", [])]
             if (status["bundle_id"] != app_id or type(installed) is not bool or type(running) is not bool
                     or any(type(pid) is not int or pid <= 0 for pid in pids) or running != bool(pids)):
                 raise ValueError("unsupported x86Sim application state")
         except (ValueError, KeyError, TypeError):
-            raise CommandError("backend_failed", "x86Sim returned an invalid application state.", 503) from None
+            raise CommandError("backend_failed", "x86Sim returned an invalid application state.", 503,
+                               details={"operation": "app-state", "backend_reason": "invalid_app_state"}) from None
         return {"id": app_id, "installed": installed, "running": running, "process_ids": pids}
 
     def _pixels(self, x, y):
