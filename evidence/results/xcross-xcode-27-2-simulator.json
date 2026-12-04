@@ -9,5 +9,14 @@
   "build_command": "xcross compose build --framework --target-platform simulator --verbose",
   "build_exit_code": 1,
   "build_rejection_seconds": 0.01,
-  "error": "Compose iOS simulator builds are supported only on macOS."
+  "error": "Compose iOS simulator builds are supported only on macOS.",
+  "separate_iphone_target_run": {
+    "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47261461788/job/144801672498",
+    "build_command": "xcross compose build --framework",
+    "build_exit_code": 0,
+    "build_wall_seconds": 602.39,
+    "output": "build/xcross-ios/ComposeProbe.framework/ComposeProbe",
+    "file_format": "static ar archive",
+    "workflow_review": "The file check expected a standalone Mach-O executable. The framework command exited successfully."
+  }
 }
