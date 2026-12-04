@@ -975,6 +975,44 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388217113",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47387373707"
       ]
+    },
+    {
+      "configuration": "Four co-resident guests on standard Ubuntu",
+      "capability": "Verify application container isolation and native authenticated interaction in four simultaneous guests",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 software compositor; patched ui-test-actions",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "One standard four-vCPU Ubuntu runner and signed simulator components",
+      "modifications": "13 GiB shared slice, 5 GiB admission floor and bounded wait",
+      "limitations": "One UIKit workload with the guest slice at its memory cap",
+      "performance": "458.036 ms shared tap-to-state interval; 32m 31s job occupancy",
+      "reliability": "Four separate data containers, native count changes and screenshots passed",
+      "security": "Authenticated loopback sessions and independent bundle containers",
+      "recommendation": "Four guests qualified for this fixture",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390747396"
+      ]
+    },
+    {
+      "configuration": "Twelve synchronized standard Ubuntu jobs",
+      "capability": "Pass twelve independent authenticated native UIKit interactions",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 software compositor; patched ui-test-actions",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "One iPhone 17 Pro guest per standard x86-64 runner and signed simulator components",
+      "modifications": "Bounded native readiness preflight and common release",
+      "limitations": "One complete passing run. These sessions exercise separate runner-local apps.",
+      "performance": "207.102 ms common tap-to-state overlap; 22m 25s elapsed; 276 rounded runner minutes",
+      "reliability": "Twelve passed in the measured retry. The first run passed nine.",
+      "security": "Authenticated runner-local control and verified input receipt",
+      "recommendation": "Twelve-runner fanout qualified for this fixture",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47394778019",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47399157912",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471"
+      ]
     }
   ]
 }
