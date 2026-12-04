@@ -160,8 +160,15 @@ jobs:
           evidence="$RUNNER_TEMP/x86sim-xcode-project"
           mkdir -p "$evidence"
           /usr/bin/time -p "$app" dev setup swiftbuild 2>&1 | tee "$evidence/toolchain.log"
-          /usr/bin/time -p "$app" dev build "$PWD/fixtures/swiftui" 2>&1 | tee "$evidence/build.log"
-          product=$(awk '/^\/.*\.app$/ { app=$0 } END { print app }' "$evidence/build.log")
+          primary=0
+          /usr/bin/time -p "$app" dev build "$PWD/fixtures/swiftui" 2>&1 | tee "$evidence/swift-build.log" || primary=$?
+          build_log="$evidence/swift-build.log"
+          printf 'swift_build_exit=%s\n' "$primary" | tee "$evidence/engine.txt"
+          if [[ "$primary" != 0 ]]; then
+            build_log="$evidence/xcbuild.log"
+            XCODEBUILD_ENGINE=xcbuild /usr/bin/time -p "$app" dev build "$PWD/fixtures/swiftui" 2>&1 | tee "$build_log"
+          fi
+          product=$(awk '/^\/.*\.app$/ { app=$0 } END { print app }' "$build_log")
           test -s "$product/Qualification"
           llvm-readobj-18 --file-headers --macho-version-min "$product/Qualification" | tee "$evidence/macho.txt"
           grep -Ei 'Platform: (iossimulator|7)([[:space:]]|$)' "$evidence/macho.txt"

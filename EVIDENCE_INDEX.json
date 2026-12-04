@@ -564,6 +564,14 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/x86sim-ubuntu-two-devices.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47273665924/artifacts/15814381264"]
+    },
+    {
+      "name": "x86sim-swift-build-original-xcode-project",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47276486414",
+      "requirements": ["XSM-002", "XSM-005"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-xcode-project-swift-build.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47276486414/artifacts/15814730076"]
     }
   ]
 }
