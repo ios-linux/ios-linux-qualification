@@ -6,7 +6,13 @@ mkdir -p "$evidence"
 tool_dir=$(mktemp -d "$RUNNER_TEMP/gradle-tool.XXXXXX")
 trap 'rm -rf "$tool_dir"' EXIT
 frame_check="$tool_dir/compose-frame-check"
-if [[ -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" && -z "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
+if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
+  bash scripts/qualification/prepare-compose-resources.sh | tee "$evidence/fixture-font-sha256.txt"
+  export ORG_GRADLE_PROJECT_qualificationResources=true
+  python3 -m venv "$tool_dir/images"
+  export REFERENCE_RESOURCE_PYTHON="$tool_dir/images/bin/python"
+  "$REFERENCE_RESOURCE_PYTHON" -m pip --disable-pip-version-check install Pillow==12.1.1
+elif [[ -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" && -z "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
   xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check" 2>&1 | tee "$evidence/frame-check-build.log"
 fi
 export GRADLE_USER_HOME="$tool_dir/home"
@@ -114,10 +120,19 @@ if [[ "${COMPOSE_CINTEROP:-false}" == true ]]; then
   export REFERENCE_SWIFT_CINTEROP=true
 fi
 
+tasks=(:shared:linkDebugFrameworkIosSimulatorArm64)
+host=ComposeHost.swift
+marker=compose-effect-executed
+if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
+  tasks+=(:shared:iosSimulatorArm64AggregateResources)
+  host=ComposeResourceHost.swift
+  marker=compose-resource-bytes-verified
+  export REFERENCE_RESOURCE_DIR="$PWD/fixtures/compose/shared/build/kotlin-multiplatform-resources/aggregated-resources/iosSimulatorArm64"
+fi
 {
   set -x
   /usr/bin/time -lp "$gradle" --project-dir fixtures/compose --no-daemon --max-workers=2 \
-    --console=plain --info :shared:linkDebugFrameworkIosSimulatorArm64
+    --console=plain --info "${tasks[@]}"
 } 2>&1 | tee "$evidence/framework-build.log"
 
 framework_dir="$PWD/fixtures/compose/shared/build/bin/iosSimulatorArm64/debugFramework"
@@ -133,7 +148,7 @@ fi
   shasum -a 256 "$framework/ComposeProbe" "$framework/Headers/ComposeProbe.h"
 } | tee "$evidence/framework.txt"
 
-env REFERENCE_SWIFT_SOURCE=fixtures/compose/ComposeHost.swift \
-  REFERENCE_MARKER=compose-effect-executed REFERENCE_FRAMEWORK_DIR="$framework_dir" \
+env REFERENCE_SWIFT_SOURCE="fixtures/compose/$host" \
+  REFERENCE_MARKER="$marker" REFERENCE_FRAMEWORK_DIR="$framework_dir" \
   REFERENCE_FRAME_CHECK="$frame_check" \
   bash scripts/qualification/macos-reference.sh

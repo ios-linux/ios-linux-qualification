@@ -12,7 +12,9 @@ fixture_run=${COMPOSE_FIXTURE_RUN:-$GITHUB_RUN_ID}
 [[ "$fixture_run" =~ ^[0-9]+$ ]]
 inspect_installed_app=false
 initial_frame=before
-if [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
+if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
+  initial_frame=resources
+elif [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
   export SIMCTL_CHILD_QUALIFICATION_COMPOSE_INTERACTION=1
   initial_frame=animation-idle
 fi
@@ -103,13 +105,23 @@ check_interaction() {
   [[ "$render_status" == 0 ]]
   if [[ "$expect_marker" == true ]]; then
     test -n "$data_root"
-    grep -Fx compose-effect-executed "$data_root/Documents/qualification.txt" |
+    expected_marker=compose-effect-executed
+    if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
+      expected_marker=compose-resource-bytes-verified
+    fi
+    grep -Fx "$expected_marker" "$data_root/Documents/qualification.txt" |
       tee "$evidence/compose-startup-marker.txt"
     if [[ "${COMPOSE_CINTEROP:-false}" == true ]]; then
       [[ "${interop_result:-}" == 42 ]]
     fi
   fi
 
+  if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
+    check_interaction 'Bundled Compose resource text' resource-string
+    check_interaction 'Bundled two-color image' resource-image
+    check_interaction 'Bundled resource bytes verified' resource-bytes
+    exit 0
+  fi
   if [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
     check_interaction 'Scroll row 1' scroll-before
     read -r width height < <("$work/.venv/bin/python" -c \

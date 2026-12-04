@@ -18,9 +18,9 @@
 @@ -141,4 +141,8 @@
        // _findCompilerRtDarwinDir there for the exact layout/rationale).
        if (compilerRt != null) ...['-Xlinker', compilerRt],
-+      if (toolchain.host is LinuxHostInterface &&
++      if (toolchain.target.host is LinuxHostInterface &&
 +          toolchain.target.konanTarget == 'ios_simulator_arm64' &&
-+          toolchain.host.environment.values['XCROSS_SIMULATOR_LINKER_SIGNING'] == '1')
++          toolchain.target.host.environment.values['XCROSS_SIMULATOR_LINKER_SIGNING'] == '1')
 +        ...['-Xlinker', '-adhoc_codesign'],
        '-Xlinker',
        '-dead_strip',

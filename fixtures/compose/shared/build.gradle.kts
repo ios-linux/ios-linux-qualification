@@ -7,6 +7,7 @@ plugins {
 val qualificationCInterop = providers.gradleProperty("qualificationCInterop").orNull == "true"
 val qualificationCInteropKlib = providers.gradleProperty("qualificationCInteropKlib").orNull
 val qualificationComposeUiTest = providers.gradleProperty("qualificationComposeUiTest").orNull == "true"
+val qualificationResources = providers.gradleProperty("qualificationResources").orNull == "true"
 
 kotlin {
     jvm("desktop")
@@ -33,6 +34,7 @@ kotlin {
             implementation(compose.foundation)
             implementation(compose.runtime)
             implementation(compose.ui)
+            if (qualificationResources) implementation(compose.components.resources)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -44,6 +46,9 @@ kotlin {
             }
         }
         getByName("desktopMain").dependencies { implementation(compose.desktop.currentOs) }
+        if (qualificationResources) {
+            getByName("iosMain").kotlin.srcDir("src/qualificationResources/kotlin")
+        }
         if (qualificationCInterop) {
             getByName("iosArm64Main").kotlin.srcDir("src/qualificationInterop/kotlin")
             getByName("iosSimulatorArm64Main").kotlin.srcDir("src/qualificationInterop/kotlin")
@@ -54,6 +59,16 @@ kotlin {
                 dependencies { implementation(files(qualificationCInteropKlib)) }
             }
         }
+    }
+}
+
+if (qualificationResources) {
+    compose.resources {
+        packageOfResClass = "qualification.resources"
+        customDirectory(
+            sourceSetName = "commonMain",
+            directoryProvider = provider { layout.projectDirectory.dir("src/qualificationResources/composeResources") },
+        )
     }
 }
 

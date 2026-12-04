@@ -76,6 +76,15 @@ if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
   codesign --display --entitlements - "$app/Qualification" > "$evidence/storage-entitlements.plist" 2>/dev/null || true
 fi
 
+if [[ -n "${REFERENCE_RESOURCE_DIR:-}" ]]; then
+  resources="$REFERENCE_RESOURCE_DIR/composeResources/qualification.resources"
+  test -s "$resources/drawable/qualification_badge.xml"
+  test -s "$resources/font/qualification_marker.ttf"
+  test -s "$resources/files/qualification.txt"
+  find "$resources" -type f -exec shasum -a 256 {} + | tee "$evidence/compose-resource-hashes.txt"
+  cp -R "$REFERENCE_RESOURCE_DIR" "$app/compose-resources"
+fi
+
 if [[ -n "${REFERENCE_EXPORT_DIR:-}" ]]; then
   # Only the original app binary and its Info.plist leave the build job.
   mkdir -p "$REFERENCE_EXPORT_DIR"
@@ -195,11 +204,16 @@ if [[ "${REFERENCE_WARM_RESTART:-false}" == true ]]; then
 fi
 
 if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
-  frame_check="${REFERENCE_FRAME_CHECK:?Compose frame checker is required}"
+  frame_check=("${REFERENCE_FRAME_CHECK:?Compose frame checker is required}")
+  frame_args=()
+  if [[ -n "${REFERENCE_RESOURCE_DIR:-}" ]]; then
+    frame_check=("${REFERENCE_RESOURCE_PYTHON:?}" scripts/qualification/compose-frame-check.py)
+    frame_args=(resources)
+  fi
   matched=0
   for (( attempt=1; attempt<=8; attempt++ )); do
     xcrun simctl io "$device" screenshot "$evidence/fixture.png"
-    if "$frame_check" "$evidence/fixture.png" | tee -a "$evidence/render.txt"; then
+    if "${frame_check[@]}" "$evidence/fixture.png" "${frame_args[@]}" | tee -a "$evidence/render.txt"; then
       matched=1
       break
     fi

@@ -58,9 +58,9 @@ on:
         type: boolean
         default: false
       compose_app_jit:
-        description: Skip the Compose AOT-cache update (true), with extended gestures and animation in interaction mode
+        description: Skip the Compose AOT-cache update, with optional interaction or bundled resource checks
         type: choice
-        options: ['false', 'true', interaction]
+        options: ['false', 'true', interaction, resources]
         default: 'false'
       compose_fixture_run:
         description: Reuse the synthetic fixture artifact from a prior job in this repository
@@ -117,6 +117,32 @@ concurrency:
   group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
   cancel-in-progress: false
 jobs:
+  compose-resources-reference:
+    if: inputs.compose_app_jit == 'resources'
+    runs-on: xcode-27
+    timeout-minutes: 24
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      REFERENCE_RUNTIME_BUILD: 24B8117
+      REFERENCE_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
+      REFERENCE_BUNDLE_ID: org.ioslinuxqualification.compose
+      COMPOSE_RESOURCE_TEST: 'true'
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Build and exercise the matched Compose resource fixture on macOS
+        run: |
+          xcodebuild -version | grep -Fx 'Build version 27B52'
+          bash scripts/qualification/macos-compose.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: matched-macos-compose-resource-observations
+          path: |
+            ${{ runner.temp }}/compose-evidence
+            ${{ runner.temp }}/reference-evidence
+          if-no-files-found: error
   compose-fixture:
     if: inputs.hybrid_compose && inputs.compose_fixture_run == ''
     runs-on: xcode-27
@@ -301,8 +327,9 @@ jobs:
           TOOL: xcross
           XCROSS_TARGET: ${{ inputs.xcross_app == 'simulator' && 'simulator' || 'iphone' }}
           XCROSS_PRODUCT: app
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || inputs.compose_app_jit == 'resources' }}
           XCROSS_SIMULATOR_LINKER_SIGNING: ${{ inputs.xcross_app == 'simulator' && '1' || '0' }}
+          COMPOSE_RESOURCE_TEST: ${{ inputs.compose_app_jit == 'resources' }}
         run: |
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
@@ -311,6 +338,9 @@ jobs:
             cp "$RUNNER_TEMP/xcross-simulator-load-commands.txt" "$RUNNER_TEMP/runtime-evidence/"
           else
             cp "$RUNNER_TEMP/build-products.txt" "$RUNNER_TEMP/runtime-evidence/xcross-device-macho.txt"
+          fi
+          if [[ "$COMPOSE_RESOURCE_TEST" == true ]]; then
+            cp "$RUNNER_TEMP/compose-resource-hashes.txt" "$RUNNER_TEMP/runtime-evidence/"
           fi
       - name: Install the Ubuntu Mesa software Vulkan driver
         if: inputs.software_vulkan
@@ -496,7 +526,8 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' }}
+          COMPOSE_RESOURCE_TEST: ${{ inputs.compose_app_jit == 'resources' }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || inputs.compose_app_jit == 'resources' }}
           XCROSS_OUTPUT: ${{ inputs.xcross_app == 'simulator' && 'xcross-ios-simulator' || 'xcross-ios' }}
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \

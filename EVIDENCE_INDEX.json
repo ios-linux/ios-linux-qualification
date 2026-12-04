@@ -1173,6 +1173,25 @@
       "repository_evidence": "evidence/results/xcross-ubuntu-direct-simulator-framework.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47312076723/artifacts/15829926497"],
       "scope": "The expanded Kotlin/Native overlay produced the original Compose framework directly for arm64 iOS Simulator. This was a static framework build."
+    },
+    {
+      "name": "macos-ios-27-2-storage-with-default-signing",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47314778948",
+      "requirements": ["FWK-002", "FWK-005"],
+      "qualification": "partial",
+      "verified_requirements": ["FWK-005"],
+      "repository_evidence": "evidence/results/macos-ios-27-2-storage-unconfigured-keychain.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47314778948/artifacts/15831028018"],
+      "scope": "The file, preferences, SQLite and CryptoKit checks passed. The fixture used linker ad-hoc signing without explicit Keychain configuration and returned the same -34018 Keychain status as the Ubuntu run."
+    },
+    {
+      "name": "ubuntu-xcross-direct-app-dart-host-type-diagnostic",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47314801917",
+      "requirements": ["XCR-008"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-direct-simulator-app-dart-host-type-failure.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47314801917/artifacts/15831033132"],
+      "scope": "The downstream patch referenced the environment on the wrong Dart host interface. Application build and execution did not start."
     }
   ]
 }

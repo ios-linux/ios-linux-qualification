@@ -1,9 +1,32 @@
 """Verify that a device screenshot contains the expected Compose state color."""
 
 import sys
+from itertools import groupby
 
 from PIL import Image
 
+
+if sys.argv[2] == "resources":
+    with Image.open(sys.argv[1]) as screenshot:
+        sample = screenshot.convert("RGB").resize((160, 160))
+    pixels = sample.load()
+
+    def similar(pixel, expected):
+        return all(abs(actual - wanted) <= 14 for actual, wanted in zip(pixel, expected))
+
+    for name, color in {"badge_left": (237, 42, 155), "badge_right": (25, 188, 219)}.items():
+        matching_pixels = sum(similar(pixels[x, y], color) for x in range(160) for y in range(160))
+        print(f"{name}_pixels={matching_pixels}")
+        if matching_pixels < 380:
+            raise SystemExit(f"Too few pixels for the bundled image's {name}")
+
+    glyph = (49, 135, 25)
+    glyph_columns = [sum(similar(pixels[x, y], glyph) for y in range(160)) >= 8 for x in range(160)]
+    glyph_bars = [sum(1 for _ in run) for filled, run in groupby(glyph_columns) if filled]
+    print(f"font_glyph_bar_widths={glyph_bars}")
+    if len(glyph_bars) != 3 or min(glyph_bars) < 2:
+        raise SystemExit("The bundled font did not draw its three-bar glyph")
+    sys.exit(0)
 
 expected, coverage = {
     "before": ((133, 209, 178), 0.6),

@@ -48,6 +48,10 @@ case "$TOOL" in
     fi
     "$xcross" --version
     /usr/bin/time -v timeout 180 "$xcross" sdk install "$app"
+    if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
+      bash scripts/qualification/prepare-compose-resources.sh
+      export ORG_GRADLE_PROJECT_qualificationResources=true
+    fi
     cd fixtures/compose
     if [[ "${XCROSS_SWIFT_HOST:-false}" == true ]]; then
       [[ "$XCROSS_PRODUCT" == app ]]
@@ -57,12 +61,16 @@ case "$TOOL" in
         *) exit 2 ;;
       esac
       mkdir -p iosApp/QualificationHost "shared/src/$host_sources/kotlin/qualification"
-      cp ComposeHost.swift iosApp/QualificationHost/
+      host=ComposeHost.swift
+      if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
+        host=ComposeResourceHost.swift
+      fi
+      cp "$host" iosApp/QualificationHost/
       cp SwiftHostInfo.plist iosApp/Info.plist
       # v2.1.3 prefers Kotlin sources discovered under iosMain when both hosts are present.
       mv shared/src/iosMain/kotlin/qualification/ComposeReference.kt \
         "shared/src/$host_sources/kotlin/qualification/"
-      printf 'xcross_host=SwiftUI from original ComposeHost.swift\n'
+      printf 'xcross_host=SwiftUI from %s\n' "$host"
     fi
     if [[ "${XCROSS_CINTEROP:-false}" == true ]]; then
       test "$XCROSS_PRODUCT" = framework
@@ -104,6 +112,13 @@ print(info["CFBundleExecutable"])
 PYTHON
   )
   test -s "$product/$executable"
+  if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
+    resources="$product/compose-resources/composeResources/qualification.resources"
+    test -s "$resources/drawable/qualification_badge.xml"
+    test -s "$resources/font/qualification_marker.ttf"
+    test -s "$resources/files/qualification.txt"
+    find "$resources" -type f -exec shasum -a 256 {} + | tee "$RUNNER_TEMP/compose-resource-hashes.txt"
+  fi
   file "$product/$executable"
   llvm-readobj-18 --file-headers --macho-version-min "$product/$executable" |
     tee "$RUNNER_TEMP/build-products.txt"
