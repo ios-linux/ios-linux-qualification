@@ -152,9 +152,15 @@ private final class FrameworksProbe: NSObject, ObservableObject, WKNavigationDel
         var errors: [String: String] = [:]
     }
 
-    let video = Bundle.main.url(forResource: "qualification-video", withExtension: "mp4")
-        .map(QualificationVideo.init(url:))
+    private(set) lazy var video: QualificationVideo? = loadVideo()
     @Published private(set) var results = Results()
+
+    private func loadVideo() -> QualificationVideo? {
+        guard let url = Bundle.main.url(forResource: "qualification-video", withExtension: "mp4") else {
+            return nil
+        }
+        return QualificationVideo(url: url)
+    }
 
     func exerciseVideo() async {
         guard let video, results.video == nil else { return }
