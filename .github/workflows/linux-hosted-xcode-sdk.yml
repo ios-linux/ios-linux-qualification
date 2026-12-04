@@ -1,0 +1,77 @@
+name: Public Ubuntu build with hosted Xcode SDK inputs
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [xtool, xcross, x86sim-dev]
+    env:
+      TOOL: ${{ matrix.tool }}
+    steps:
+      - name: Fetch and verify the short-lived SDK handoff
+        shell: bash
+        env:
+          SDK_HANDOFF_URL: ${{ secrets.XCODE_SDK_HANDOFF_URL }}
+        run: |
+          : "${SDK_HANDOFF_URL:?No short-lived SDK handoff configured}"
+          umask 077
+          input=$(mktemp -d "$RUNNER_TEMP/sdk-input.XXXXXX")
+          trap 'rm -rf "$input"' EXIT
+          curl --silent --show-error --fail --proto '=https' --max-time 120 \
+            --output "$input/artifact.zip" --url "$SDK_HANDOFF_URL"
+          cd "$input"
+          unzip -q artifact.zip xcode-sdk-input.tar.zst sdk.sha256
+          sha256sum --check sdk.sha256
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /mnt/qualification
+          mkdir /mnt/qualification/Xcode.app
+          /usr/bin/time -p tar --zstd -xf xcode-sdk-input.tar.zst -C /mnt/qualification/Xcode.app
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Select Swift 6.4.3 for Linux
+        shell: bash
+        run: |
+          if swift --version | grep -q '^Swift version 6\.4\.3 '; then
+            exit 0
+          fi
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 https://download.swift.org/swiftly/linux/swiftly-x86_64.tar.gz -o swiftly.tar.gz
+          tar -xzf swiftly.tar.gz
+          ./swiftly init --skip-install --quiet-shell-followup --assume-yes
+          source "$HOME/.local/share/swiftly/env.sh"
+          swiftly install --use 6.4.3
+          echo "$HOME/.local/share/swiftly/bin" >> "$GITHUB_PATH"
+      - name: Import the installed Xcode SDK and build the selected fixture
+        if: matrix.tool != 'x86sim-dev'
+        shell: bash
+        run: bash scripts/qualification/hosted-xcode-sdk-build.sh
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        if: matrix.tool == 'x86sim-dev'
+        with:
+          repository: x86sim/x86sim
+          ref: 253294d6ad1b5229e86a62ac814f9c9d5d3422de
+          path: .deps/x86sim
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Import the SDK and verify the x86Sim development toolchain
+        if: matrix.tool == 'x86sim-dev'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SDK_SRC: /mnt/qualification
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libimobiledevice-dev libssl-dev libusb-1.0-0-dev liblzma-dev
+          export X86SIM_CI_DIR="$RUNNER_TEMP/x86sim-ci"
+          .deps/x86sim/ci/x86sim-ci.sh install v0.10.2
+          app="$X86SIM_CI_DIR/appimage/AppRun"
+          /usr/bin/time -v "$app" dev setup toolchain --mode full
+          "$app" dev status
+          /usr/bin/time -v "$app" dev setup verify
