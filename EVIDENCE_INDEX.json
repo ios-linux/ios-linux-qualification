@@ -690,6 +690,15 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47283672030/artifacts/15816638351"
       ],
       "scope": "Both independent guest and client tests passed. Runner 2 timed out waiting for runner 1 to publish readiness."
+    },
+    {
+      "name": "hybrid-compose-swift-kotlin-cinterop-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47285627445",
+      "requirements": ["KMP-003", "KMP-005"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-hybrid-compose-cinterop-runtime.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47285627445/artifacts/15818363139"],
+      "scope": "The Swift caller and C binding were built on hosted macOS. Ubuntu verified the returned value and native Compose interaction."
     }
   ]
 }

@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -16,13 +16,13 @@ import androidx.compose.ui.graphics.Color
 
 @Composable
 fun ProbeContent() {
-    var count by remember { mutableIntStateOf(42) }
+    var state by remember { mutableStateOf(ProbeState()) }
     Box(
         modifier = Modifier.fillMaxSize()
-            .background(if (count == 42) Color(0xFF85D1B2) else Color(0xFFDA916C))
-            .clickable { count++ },
+            .background(if (state.isInitial) Color(0xFF85D1B2) else Color(0xFFDA916C))
+            .clickable { state = state.incremented() },
         contentAlignment = Alignment.Center,
     ) {
-        BasicText("Compose reference $count")
+        BasicText(state.label)
     }
 }

@@ -62,6 +62,10 @@ on:
         description: Build and run the original Swift package's XCTest and Swift Testing cases on the Ubuntu guest
         type: boolean
         default: false
+      kmp_test_fixture_run:
+        description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
+        type: string
+        default: ''
       xtool_app:
         description: Build the independent xtool SwiftUI app on Ubuntu, then run it in the x86Sim guest
         type: boolean
@@ -87,7 +91,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -432,6 +436,28 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-swiftpm-tests.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/swiftpm"
+      - name: Run the original Kotlin Native tests in the Ubuntu iOS guest
+        if: "!cancelled() && inputs.kmp_test_fixture_run != '' && steps.sim.outcome == 'success'"
+        timeout-minutes: 7
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+          FIXTURE_RUN: ${{ inputs.kmp_test_fixture_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$FIXTURE_RUN" =~ ^[0-9]+$ ]]
+          work=$(mktemp -d "$RUNNER_TEMP/kmp-test.XXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          gh run download "$FIXTURE_RUN" --repo "$GITHUB_REPOSITORY" --name synthetic-kmp-ios-tests --dir "$work"
+          (cd "$work" && sha256sum -c kmp-test.sha256)
+          file="$work/QualificationKotlinTests.kexe"
+          chmod 755 "$file"
+          evidence="$RUNNER_TEMP/runtime-evidence/kmp-tests"
+          mkdir -p "$evidence"
+          printf 'fixture_run=%s\n' "$FIXTURE_RUN" > "$evidence/provenance.txt"
+          llvm-readobj-18 --file-headers --macho-version-min "$file" | tee "$evidence/macho.txt"
+          grep -Ei 'Platform: (iossimulator|7)([[:space:]]|$)' "$evidence/macho.txt"
+          bash scripts/qualification/kmp-native-test.sh "$evidence" \
+            timeout 150 x86sim --phone "$DEVICE" spawn --timeout 120 "$file"
       - name: Select Swift for the combined xtool and x86Sim workflow
         if: "!cancelled() && inputs.xtool_app && steps.sim.outcome == 'success'"
         id: xtool-swift

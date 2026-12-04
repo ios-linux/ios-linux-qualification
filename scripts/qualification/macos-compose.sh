@@ -6,7 +6,7 @@ mkdir -p "$evidence"
 tool_dir=$(mktemp -d "$RUNNER_TEMP/gradle-tool.XXXXXX")
 trap 'rm -rf "$tool_dir"' EXIT
 frame_check="$tool_dir/compose-frame-check"
-if [[ -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" ]]; then
+if [[ -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" && -z "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
   xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check" 2>&1 | tee "$evidence/frame-check-build.log"
 fi
 export GRADLE_USER_HOME="$tool_dir/home"
@@ -32,6 +32,38 @@ printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
 unzip -q "$archive" -d "$tool_dir"
 
 gradle="$tool_dir/gradle-$version/bin/gradle"
+if [[ -n "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
+  mkdir -p "$REFERENCE_KMP_TEST_DIR"
+  xcodebuild -version | grep -Fx 'Build version 27B52'
+  /usr/bin/time -lp "$gradle" --project-dir fixtures/compose --no-daemon --max-workers=2 --console=plain \
+    :shared:linkDebugTestIosSimulatorArm64 2>&1 | tee "$evidence/native-test-build.log"
+  executable=$(find fixtures/compose/shared/build/bin/iosSimulatorArm64/debugTest \
+    -maxdepth 1 -name '*.kexe' -type f -print -quit)
+  test -s "$executable"
+  runner="$REFERENCE_KMP_TEST_DIR/QualificationKotlinTests.kexe"
+  install -m 755 "$executable" "$runner"
+  [[ "$(xcrun lipo -archs "$runner")" == arm64 ]]
+  xcrun vtool -show-build "$runner" | tee "$evidence/native-test-macho.log"
+  grep -E 'platform[[:space:]]+IOSSIMULATOR' "$evidence/native-test-macho.log"
+  xcrun otool -L "$runner" > "$evidence/native-test-dependencies.log"
+  (cd "$REFERENCE_KMP_TEST_DIR" && shasum -a 256 QualificationKotlinTests.kexe > kmp-test.sha256)
+
+  runtime=$(xcrun simctl list runtimes available --json \
+    | jq -er '.runtimes[] | select(.buildversion == "24B8117" and (.identifier | contains("iOS"))) | .identifier')
+  device=$(xcrun simctl create QualificationKmpTest com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")
+  finish_kmp() {
+    xcrun simctl shutdown "$device" || true
+    xcrun simctl delete "$device" || true
+    rm -rf "$tool_dir"
+  }
+  trap finish_kmp EXIT
+  printf 'runtime=%s\ndevice_type=iPhone 17 Pro\n' "$runtime" > "$evidence/native-test-runtime.txt"
+  xcrun simctl boot "$device"
+  xcrun simctl bootstatus "$device" -b
+  bash scripts/qualification/kmp-native-test.sh "$evidence/native-tests" xcrun simctl spawn "$device" "$runner"
+  exit 0
+fi
+
 if [[ -n "${REFERENCE_CINTEROP_DIR:-}" ]]; then
   ORG_GRADLE_PROJECT_qualificationCInterop=true /usr/bin/time -lp "$gradle" \
     --project-dir fixtures/compose --no-daemon --max-workers=2 --console=plain \

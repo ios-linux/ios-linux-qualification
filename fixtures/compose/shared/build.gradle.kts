@@ -32,6 +32,9 @@ kotlin {
             implementation(compose.runtime)
             implementation(compose.ui)
         }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
         getByName("desktopMain").dependencies { implementation(compose.desktop.currentOs) }
         if (qualificationCInterop) {
             getByName("iosArm64Main").kotlin.srcDir("src/qualificationInterop/kotlin")
