@@ -31,7 +31,7 @@ except HTTPError as error:
     if unauthenticated_status not in (401, 403):
         raise
 
-def wait_for_label(ui, expected):
+def wait_for_label(ui, expected, *, present=True):
     deadline = time.monotonic() + 35
     while time.monotonic() < deadline:
         try:
@@ -41,10 +41,11 @@ def wait_for_label(ui, expected):
                 raise
             time.sleep(0.5)
             continue
-        if label_present(observation.get("result", {}), expected):
+        if observation.get("result") and label_present(observation["result"], expected) == present:
             return observation
         time.sleep(0.25)
-    raise RuntimeError(f"The expected native label {expected!r} was absent")
+    state = "absent" if present else "still visible"
+    raise RuntimeError(f"The native label {expected!r} was {state}")
 
 
 def seed_compose_pasteboard(ui, sample):
@@ -75,6 +76,16 @@ def exercise_compose_keyboard(ui):
     try:
         ui.click(selector={"label": "Compose input"}, settle="off")
         focused = wait_for_label(ui, "Compose input")["result"]
+        keyboard_hint = "Speed up your typing by sliding your finger across the letters to compose a word."
+        if label_present(focused, keyboard_hint):
+            (evidence / "keyboard-onboarding-tree.json").write_text(json.dumps(focused, indent=2) + "\n")
+            (evidence / "keyboard-onboarding.png").write_bytes(ui.screenshot())
+            ui.click(selector={"label": "Continue", "role": "button"}, settle="off")
+            wait_for_label(ui, keyboard_hint, present=False)
+            ui.click(selector={"label": "Compose input"}, settle="off")
+            focused = wait_for_label(ui, "Compose input")["result"]
+            if label_present(focused, keyboard_hint):
+                raise RuntimeError("The simulator keyboard onboarding still overlays the Compose fixture")
         (evidence / "keyboard-focus-tree.json").write_text(json.dumps(focused, indent=2) + "\n")
         (evidence / "keyboard-focus.png").write_bytes(ui.screenshot())
         try:

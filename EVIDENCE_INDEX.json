@@ -2724,6 +2724,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47366592823/artifacts/15857581754"
       ]
+    },
+    {
+      "name": "macos-compose-command-v-field-empty",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47365212473",
+      "requirements": [
+        "CMP-023"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-command-v-field-empty.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47365212473/artifacts/15858867085"
+      ]
     }
   ]
 }
