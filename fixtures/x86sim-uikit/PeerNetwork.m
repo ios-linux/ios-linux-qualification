@@ -75,7 +75,7 @@ static NSString *exchange(int fd, NSString *token, NSUInteger round, BOOL host) 
     return nil;
 }
 
-static NSString *hostSession(int listener, struct sockaddr_in address, NSString *directory, NSString *token) {
+static NSString *hostSession(int listener, struct sockaddr_in address, NSString *directory, NSString *token, NSUInteger rounds) {
     socklen_t length = sizeof(address);
     if (bind(listener, (struct sockaddr *)&address, length) != 0
         || listen(listener, 2) != 0
@@ -83,7 +83,7 @@ static NSString *hostSession(int listener, struct sockaddr_in address, NSString 
         return socketError(@"bind/listen/getsockname");
     }
     writeMarker(directory, @"peer-ready.txt", [NSString stringWithFormat:@"%u\n", ntohs(address.sin_port)]);
-    for (NSUInteger round = 1; round <= 2; round++) {
+    for (NSUInteger round = 1; round <= rounds; round++) {
         struct pollfd state = { .fd = listener, .events = POLLIN };
         int ready = poll(&state, 1, 90000);
         if (ready == 0) {
@@ -105,8 +105,10 @@ static NSString *hostSession(int listener, struct sockaddr_in address, NSString 
     return nil;
 }
 
-static NSString *joinSession(struct sockaddr_in address, NSString *token) {
-    for (NSUInteger round = 1; round <= 2; round++) {
+static NSString *joinSession(struct sockaddr_in address, NSString *token, NSUInteger firstRound,
+                             NSUInteger rounds, NSMutableArray<NSDictionary *> *timings) {
+    for (NSUInteger round = firstRound; round < firstRound + rounds; round++) {
+        NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
         int connection = openSocket();
         if (connection < 0) {
             return socketError(@"socket");
@@ -117,6 +119,8 @@ static NSString *joinSession(struct sockaddr_in address, NSString *token) {
         if (error) {
             return error;
         }
+        NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - started;
+        [timings addObject:@{@"round": @(round), @"connect_and_exchange_ms": @(elapsed * 1000.0)}];
     }
     return nil;
 }
@@ -130,6 +134,10 @@ void qualificationStartPeerNetwork(NSString *directory) {
     NSString *token = environment[@"QUALIFICATION_PEER_TOKEN"];
     BOOL host = [role isEqualToString:@"host"];
     NSInteger port = environment[@"QUALIFICATION_PEER_PORT"].integerValue;
+    NSInteger firstRound = environment[@"QUALIFICATION_PEER_FIRST_ROUND"]
+        ? environment[@"QUALIFICATION_PEER_FIRST_ROUND"].integerValue : 1;
+    NSInteger rounds = environment[@"QUALIFICATION_PEER_ROUNDS"]
+        ? environment[@"QUALIFICATION_PEER_ROUNDS"].integerValue : 2;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
             NSString *error = nil;
@@ -140,21 +148,33 @@ void qualificationStartPeerNetwork(NSString *directory) {
                 .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
             };
             BOOL validJoin = [role isEqualToString:@"join"] && port >= 1 && port <= UINT16_MAX;
-            if (token.length != 32 || (!host && !validJoin)) {
-                error = @"invalid role, token or port";
+            BOOL validRounds = firstRound >= 1 && firstRound <= 16 && rounds >= 1 && rounds <= 16
+                && firstRound + rounds <= 17 && (!host || firstRound == 1);
+            if (token.length != 32 || (!host && !validJoin) || !validRounds) {
+                error = @"invalid role, token, port or round range";
             } else if (host) {
                 int listener = openSocket();
                 if (listener < 0) {
                     error = socketError(@"socket");
                 } else {
-                    error = hostSession(listener, address, directory, token);
+                    error = hostSession(listener, address, directory, token, (NSUInteger)rounds);
                     close(listener);
                 }
             } else {
-                error = joinSession(address, token);
+                NSMutableArray<NSDictionary *> *timings = [NSMutableArray array];
+                error = joinSession(address, token, (NSUInteger)firstRound, (NSUInteger)rounds, timings);
+                if (!error) {
+                    NSDictionary *summary = @{@"pid": @(NSProcessInfo.processInfo.processIdentifier),
+                                              @"samples": timings};
+                    NSData *metrics = [NSJSONSerialization dataWithJSONObject:summary options:0 error:NULL];
+                    NSString *metricsPath = [directory stringByAppendingPathComponent:@"peer-timings.json"];
+                    if (![metrics writeToFile:metricsPath atomically:YES]) {
+                        error = @"could not write client timing evidence";
+                    }
+                }
             }
             NSString *result = error ? [NSString stringWithFormat:@"%@ failed: %@\n", role, error]
-                                     : [NSString stringWithFormat:@"%@ passed rounds=2\n", role];
+                                     : [NSString stringWithFormat:@"%@ passed rounds=%ld\n", role, (long)rounds];
             writeMarker(directory, @"peer-result.txt", result);
         }
     });

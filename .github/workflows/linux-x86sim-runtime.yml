@@ -41,9 +41,9 @@ on:
         type: boolean
         default: false
       peer_network:
-        description: Verify direct TCP (true) or Bonjour discovery (bonjour) between guests
+        description: Verify direct TCP, TCP recovery across a client restart, or Bonjour discovery between guests
         type: choice
-        options: ['false', 'true', bonjour]
+        options: ['false', 'true', reconnect, bonjour]
         default: 'false'
       peer_staged_boot:
         description: Cold boot the peer without the primary guest, then restart the primary
@@ -464,7 +464,7 @@ jobs:
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          PEER_NETWORK: ${{ inputs.peer_network == 'true' }}
+          PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
@@ -535,9 +535,10 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
           PARALLEL_UI: ${{ inputs.parallel_ui }}
-          PEER_NETWORK: ${{ inputs.peer_network == 'true' }}
+          PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           PEER_STAGED_BOOT: ${{ inputs.peer_staged_boot }}
+          PEER_RECONNECT: ${{ inputs.peer_network == 'reconnect' }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify Compose rendering and native interaction on the Ubuntu guest

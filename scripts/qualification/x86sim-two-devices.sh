@@ -28,7 +28,7 @@ cleanup() {
 unset SIMFB_RING SIMFB_RING_LINUX
 export X86SIM_NO_AUTO_AOT=1
 case "$BOOT_EXPERIMENT" in
-  no-watchdog) export A64_BOOTWATCH=0 ;;
+  no-watchdog|v0.11.0-no-watchdog) export A64_BOOTWATCH=0 ;;
   extended-watchdog) export A64_STALL_NOFRAME=420 ;;
   signal-bootstrap) export A64_BOOTSTRAP_DONE=1 ;;
 esac
