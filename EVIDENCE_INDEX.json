@@ -845,6 +845,31 @@
       "repository_evidence": "evidence/results/x86sim-swiftpm-ios-logic-tests.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47291817411/artifacts/15821874607"],
       "scope": "Ubuntu compiled and ran both original Swift test frameworks against the private simulator SDK and platform test support."
+    },
+    {
+      "name": "ubuntu-x86sim-actual-secure-field-redaction",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47294952563",
+      "requirements": ["UIA-002", "UIA-009"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-secure-field.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47294952563/artifacts/15822043013"]
+    },
+    {
+      "name": "ubuntu-x86sim-clone-orphan-sleep",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295071128",
+      "requirements": ["SIM-002", "MULTI-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-clone-orphan-sleep.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295071128/artifacts/15821638429"]
+    },
+    {
+      "name": "ubuntu-ui-test-actions-ocr-exclusion-contract",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47297008641",
+      "requirements": ["UIA-002"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ocr-exclusion-contract.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47297008641/artifacts/15822980424"],
+      "scope": "The patched authenticated client filtered an OCR-tagged node at the synthetic CLI boundary."
     }
   ]
 }
