@@ -34,11 +34,15 @@ on:
         description: Verify an HTTPS response and the default trust failure on the matched simulator
         type: boolean
         default: false
+      mixed:
+        description: Build and run the original Swift, Objective-C and C++ fixture
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   reference:
-    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks && !inputs.network && !inputs.assets) || inputs.warm_restart || inputs.ui_latency || inputs.assets"
+    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks && !inputs.network && !inputs.mixed && !inputs.assets) || inputs.warm_restart || inputs.ui_latency || inputs.assets"
     runs-on: xcode-27
     timeout-minutes: ${{ (inputs.warm_restart || inputs.ui_latency) && 30 || 18 }}
     steps:
@@ -98,7 +102,7 @@ jobs:
           path: ${{ runner.temp }}/reference-evidence
           if-no-files-found: warn
   storage:
-    if: inputs.storage || inputs.storage_core_data || inputs.frameworks || inputs.network
+    if: inputs.storage || inputs.storage_core_data || inputs.frameworks || inputs.network || inputs.mixed
     runs-on: xcode-27
     timeout-minutes: 18
     env:
@@ -109,6 +113,7 @@ jobs:
       REFERENCE_KEYCHAIN_ENTITLEMENTS: ${{ inputs.storage && !inputs.frameworks && inputs.storage_entitled && 'fixtures/xtool-probe/KeychainSimulator.entitlements' || '' }}
       REFERENCE_SYSTEM_FRAMEWORKS: ${{ inputs.frameworks }}
       REFERENCE_NETWORK: ${{ inputs.network }}
+      REFERENCE_MIXED_SOURCE: ${{ inputs.mixed }}
       REFERENCE_BUNDLE_ID: org.ioslinuxqualification.xtool
       REFERENCE_RUNTIME_BUILD: 24B8117
       REFERENCE_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
@@ -123,6 +128,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: ${{ inputs.network && 'macos-xcode-27-network-observations' || inputs.frameworks && 'macos-xcode-27-framework-observations' || 'macos-xcode-27-storage-observations' }}
+          name: ${{ inputs.mixed && 'macos-xcode-27-mixed-source-observations' || inputs.network && 'macos-xcode-27-network-observations' || inputs.frameworks && 'macos-xcode-27-framework-observations' || 'macos-xcode-27-storage-observations' }}
           path: ${{ runner.temp }}/reference-evidence
           if-no-files-found: error

@@ -72,6 +72,24 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
       shasum -a 256 "$network_source" | tee "$evidence/https-source.txt"
       swift_args+=(-D QUALIFICATION_NETWORK "$network_source" -framework Security)
     fi
+    if [[ "${REFERENCE_MIXED_SOURCE:-false}" == true ]]; then
+      native="$PWD/fixtures/xtool-probe/Sources/QualificationNative"
+      mkdir "$workspace/include"
+      cp "$native/include/QualificationNative.h" "$workspace/include/"
+      cat > "$workspace/include/module.modulemap" <<'MODULE'
+module QualificationNative {
+    header "QualificationNative.h"
+    export *
+}
+MODULE
+      shasum -a 256 "$native/NativeBridge.m" "$native/NativeProduct.cpp" \
+        "$native/include/QualificationNative.h" | tee "$evidence/mixed-native-source.txt"
+      /usr/bin/time -lp xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator \
+        -isysroot "$sdk" -I"$workspace/include" -fobjc-arc -c "$native/NativeBridge.m" -o "$workspace/native.o"
+      /usr/bin/time -lp xcrun --sdk iphonesimulator clang++ -target arm64-apple-ios17.0-simulator \
+        -isysroot "$sdk" -c "$native/NativeProduct.cpp" -o "$workspace/product.o"
+      swift_args+=(-I "$workspace/include" "$workspace/native.o" "$workspace/product.o" -lc++)
+    fi
     if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
       swift_args+=(-F "$REFERENCE_FRAMEWORK_DIR" -framework ComposeProbe -Xlinker -ObjC)
     fi
@@ -208,6 +226,16 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   fi
   marker=$(cat "$data_root/Documents/qualification.txt")
   [[ "$marker" == "$expected_marker" ]]
+  if [[ "${REFERENCE_MIXED_SOURCE:-false}" == true ]]; then
+    for ((attempt = 0; attempt < 15; attempt++)); do
+      [[ ! -s "$data_root/Documents/qualification-native-value.txt" ]] || break
+      sleep 1
+    done
+    grep -Fx 42 "$data_root/Documents/qualification-native-value.txt" | tee "$evidence/mixed-native-value.txt"
+    xcrun nm "$app/Qualification" |
+      grep -E ' [Tt] _qualification(NativeValue|CppProduct)$' > "$evidence/mixed-symbols.txt"
+    test "$(wc -l < "$evidence/mixed-symbols.txt")" -eq 2
+  fi
   if [[ "${REFERENCE_ASSET_CATALOG:-false}" == true ]]; then
     jq -e 'select(. == [32, 128, 224, 255])' "$data_root/Documents/qualification-asset-rgba.json" |
       tee "$evidence/asset-runtime-rgba.json"
