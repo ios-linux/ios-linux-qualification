@@ -468,6 +468,14 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/xcross-xcode-27-2-iphone-app.json",
       "artifacts": []
+    },
+    {
+      "name": "x86sim-xcode-27-2-bootstrap-signal-watchdog-diagnosis",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270538575",
+      "requirements": ["XSM-003", "SIM-002"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-xcode-27-2-watchdog-diagnosis.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270538575/artifacts/15812105847"]
     }
   ]
 }

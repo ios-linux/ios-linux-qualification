@@ -33,7 +33,7 @@ on:
       boot_experiment:
         description: Use the stock boot path or isolate a startup control
         type: choice
-        options: [stock, no-watchdog, signal-bootstrap]
+        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap]
         default: stock
 permissions:
   contents: read
@@ -184,6 +184,7 @@ jobs:
           export X86SIM_NO_AUTO_AOT=1
           case "$BOOT_EXPERIMENT" in
             no-watchdog) export A64_BOOTWATCH=0 ;;
+            extended-watchdog) export A64_STALL_NOFRAME=420 ;;
             signal-bootstrap) export A64_BOOTSTRAP_DONE=1 ;;
           esac
           printf '%s\n' "$BOOT_EXPERIMENT" > "$evidence/boot-experiment.txt"

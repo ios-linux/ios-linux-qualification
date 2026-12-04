@@ -16,3 +16,5 @@ Formal licensing, commercial assessment, and adoption decisions belong to a sepa
 [Milestones](https://github.com/ios-linux/ios-linux-qualification/milestones) · [Requirements](REQUIREMENTS_TRACEABILITY.csv)
 
 The component-based Xcode 27.2 route uses the hosted macOS ARM64 `xcode-27` image to stage Apple inputs in private Actions. The public qualification jobs consume those inputs on standard Ubuntu through an expiring Actions secret. [Acquisition and evidence](reports/research/xcode-input.md)
+
+The first Ubuntu runtime reached iOS 27.2 home and passed the native UIKit interaction with the watchdog disabled. The next gates are repeat boot, native `ui-test-actions` and XCUITest, original Compose rendering, two-device isolation and matched runtime timing. [Section checklist](QUALIFICATION_CHECKPOINT.md) · [Upstream findings](reports/research/upstream-triage.md)
