@@ -10,6 +10,19 @@ sim=(x86sim --phone "$device")
 
 {
   /usr/bin/time -p env X86SIM_APP_AOT=0 "${sim[@]}" install "$product"
+  if [[ "${XCODE_INTERFACE_BUILDER:-false}" == true ]]; then
+    installed=$("${sim[@]}" get_app_container "$bundle" app)
+    bash scripts/qualification/check-interface-builder-package.sh "$installed" "$evidence/installed-resources.txt"
+    cmp "$evidence/built-resources.txt" "$evidence/installed-resources.txt"
+    "${sim[@]}" launch --oslog "$bundle"
+    trap 'timeout 15 "${sim[@]}" screenshot "$evidence/interface-builder.png" || true' EXIT
+    "${sim[@]}" wait-for 'Storyboard decoded' --timeout 90
+    "${sim[@]}" wait-for 'XIB decoded' --timeout 30
+    "${sim[@]}" snapshot --json > "$evidence/interface-builder-tree.json"
+    jq -e --arg app "$bundle" '[.elements[] | select(.app == $app and (.ocr | not)) | .label]
+      | index("Storyboard decoded") != null and index("XIB decoded") != null' "$evidence/interface-builder-tree.json"
+    exit 0
+  fi
   if [[ "${XCODE_NETWORK:-false}" == true ]]; then
     bash scripts/qualification/https-evidence.sh x86sim "$device" "$bundle" "$evidence"
     exit 0

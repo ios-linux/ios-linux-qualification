@@ -1,0 +1,33 @@
+name: macOS iOS 27.2 Interface Builder reference
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interface-builder:
+    runs-on: xcode-27
+    timeout-minutes: 18
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ui-test-actions/ui-test-actions
+          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          path: .deps/ui-test-actions
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13.17'
+          architecture: arm64
+      - name: Build, install and read the original storyboard and XIB
+        run: bash scripts/qualification/macos-interface-builder.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-interface-builder-observations
+          path: ${{ runner.temp }}/interface-builder-evidence
+          if-no-files-found: error

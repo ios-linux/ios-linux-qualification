@@ -129,6 +129,15 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
         exercise_share_extension(ui)
         ui.close_session()
         sys.exit(0)
+    if os.environ.get("UI_TEST_FIXTURE") == "interface-builder":
+        wait_for_label(ui, "Storyboard decoded")
+        observed = wait_for_label(ui, "XIB decoded")
+        if not label_present(observed, "Storyboard decoded"):
+            raise RuntimeError("The two decoded resources were not visible together")
+        (evidence / "interface-builder-tree.json").write_text(json.dumps(observed, indent=2) + "\n")
+        (evidence / "interface-builder.png").write_bytes(ui.screenshot())
+        ui.close_session()
+        sys.exit(0)
     uikit = os.environ.get("UI_TEST_FIXTURE") == "uikit"
     initial, changed = ("Qualification count: 0", "Qualification count: 1") if uikit else ("Count: 0", "Count: 1")
     reference = "Increment" if uikit else "SwiftUI reference"

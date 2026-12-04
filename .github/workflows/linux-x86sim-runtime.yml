@@ -73,7 +73,7 @@ on:
       swiftpm_tests:
         description: Run SwiftPM tests (true), runner failure cases, or build and run an Xcode container
         type: choice
-        options: ['false', 'true', failure-modes, guarded-selection, xcode-project, xcode-workspace, xcode-assets, xcode-network, xcode-extension, xcode-extension-script]
+        options: ['false', 'true', failure-modes, guarded-selection, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -290,7 +290,8 @@ jobs:
         if: startsWith(inputs.swiftpm_tests, 'xcode-') && steps.swiftpm-toolchain.outcome == 'success'
         id: x86sim-project-build
         env:
-          XCODE_FIXTURE: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') && 'share-extension' || inputs.swiftpm_tests == 'xcode-workspace' && 'swiftui-workspace' || 'swiftui' }}
+          XCODE_FIXTURE: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') && 'share-extension' || inputs.swiftpm_tests == 'xcode-interface-builder' && 'interface-builder' || inputs.swiftpm_tests == 'xcode-workspace' && 'swiftui-workspace' || 'swiftui' }}
+          XCODE_INTERFACE_BUILDER: ${{ inputs.swiftpm_tests == 'xcode-interface-builder' }}
           XCODE_ASSET_CATALOG: ${{ inputs.swiftpm_tests == 'xcode-assets' }}
           XCODE_NETWORK: ${{ inputs.swiftpm_tests == 'xcode-network' }}
           XCODE_SHARE_EXTENSION: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') }}
@@ -307,6 +308,9 @@ jobs:
             python3 scripts/qualification/prepare-xcode-share-project.py "$fixture" "$evidence"
           fi
           bash scripts/qualification/x86sim-project-build.sh "$evidence" "$fixture"
+          if [[ "$XCODE_INTERFACE_BUILDER" == true ]]; then
+            bash scripts/qualification/check-interface-builder-package.sh "$(<"$evidence/app-path.txt")" "$evidence/built-resources.txt"
+          fi
           if [[ "$XCODE_SHARE_EXTENSION" == true ]]; then
             bash scripts/qualification/check-share-extension-package.sh "$(<"$evidence/app-path.txt")" "$evidence"
           fi
@@ -539,6 +543,7 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           XCODE_ASSET_CATALOG: ${{ inputs.swiftpm_tests == 'xcode-assets' }}
+          XCODE_INTERFACE_BUILDER: ${{ inputs.swiftpm_tests == 'xcode-interface-builder' }}
           XCODE_NETWORK: ${{ inputs.swiftpm_tests == 'xcode-network' }}
           XCODE_SHARE_EXTENSION: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') }}
         run: bash scripts/qualification/x86sim-project-runtime.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/x86sim-project"
