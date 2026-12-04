@@ -20,6 +20,8 @@ Standard Ubuntu built and ran native UIKit, SwiftUI and the xcross Compose scene
 
 The [smoke timings](evidence/results/smoke-timings.csv) are one observation per stage and target. The SwiftUI compile took 10.97 seconds, simulator boot took 107 seconds, install took 136 seconds, and launch through the app marker took 53 seconds. A comparable cold/warm benchmark requires equivalent workloads and repeat runs.
 
+The targeted Compose soft-keyboard path verified exact text and Return on Ubuntu. Three separate Ubuntu guests passed the coordinated authenticated counter test with a bounded pre-start recovery. [Compose result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47330430060/artifacts/15841885539) · [Three-runner result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47330675226)
+
 ## Current Ubuntu tool experiments
 
 The new x86Sim v0.11.0 release passed the standard Ubuntu boot, native UIKit and authenticated `ui-test-actions` workload with iOS 27.2. It reached Home in 228.23 seconds and returned 15 native observations with a 139.5 ms median. The separate integrated development retry registered the staged Xcode 27.2 SDK and used xcbuild after Swift Build failed at CreateBuildOperation. The resulting SwiftUI app verified its launch marker and native counter tap. [Runtime evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320753729/artifacts/15834316709) · [Initial development failure](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47322083206/artifacts/15837265164) · [Development and SwiftUI evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47324313972/artifacts/15837643286)
