@@ -588,6 +588,14 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/x86sim-ubuntu-xcuitest-swiftui-interaction.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277343954/artifacts/15814248407"]
+    },
+    {
+      "name": "xcross-ubuntu-prebuilt-cinterop-framework",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47278151623",
+      "requirements": ["KMP-003", "KMP-004", "XCR-002"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-ubuntu-prebuilt-cinterop.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47278151623/artifacts/15814835092"]
     }
   ]
 }
