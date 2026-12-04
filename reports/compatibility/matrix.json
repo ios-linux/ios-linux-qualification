@@ -581,6 +581,24 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339630062"
       ]
+    },
+    {
+      "configuration": "Ubuntu x86-64 xtool before x86Sim guest boot",
+      "capability": "Build, install and verify the original URLSession HTTPS workload",
+      "qualification": "verified",
+      "toolchain": "xtool 1.24.0; x86Sim v0.11.0; Xcode 27.2 staged SDK",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private hosted macOS SDK and simulator component preparation; bundled Mesa CPU Vulkan",
+      "modifications": "Build before guest boot and record first install status",
+      "limitations": "One synthetic endpoint and ephemeral CA; Mach-O SDK field reports 17.0",
+      "performance": "xtool build report 78.89 s; first install 76.71 s",
+      "reliability": "One end-to-end passing run after a previous installer timeout",
+      "security": "Default trust rejected, exact synthetic response verified using explicit fixture trust",
+      "recommendation": "Technical proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47346920973"
+      ]
     }
   ]
 }

@@ -5,9 +5,9 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
-import struct
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -91,12 +91,17 @@ def exercise_compose_keyboard(ui):
 
 
 def read_share_sheet_text(screenshot):
-    tsv = subprocess.check_output(
-        ["tesseract", str(screenshot), "stdout", "-l", "eng", "--psm", "11", "tsv"],
-        text=True, timeout=20,
-    )
-    with screenshot.open("rb") as stream:
-        width, height = struct.unpack(">II", stream.read(24)[16:24])
+    from PIL import Image
+
+    with Image.open(screenshot) as frame, TemporaryDirectory(prefix="share-ocr-") as work:
+        enlarged = frame.resize((frame.width * 3, frame.height * 3), Image.Resampling.LANCZOS)
+        source = Path(work) / "enlarged.png"
+        enlarged.save(source)
+        width, height = enlarged.size
+        tsv = subprocess.check_output(
+            ["tesseract", str(source), "stdout", "-l", "eng", "--psm", "11", "tsv"],
+            text=True, timeout=20,
+        )
     lines = {}
     for word in csv.DictReader(StringIO(tsv), delimiter="\t"):
         if word["level"] == "5" and word["text"].strip():
@@ -127,8 +132,19 @@ def exercise_share_extension(ui):
             labels = read_share_sheet_text(screenshot)
             ocr.write_text(json.dumps(labels, indent=2) + "\n")
             matches = [item for item in labels if item["text"] == label]
-            if len(matches) == 1 and (anchor is None or any(item["text"] == anchor for item in labels)):
-                return matches[0]
+            anchored = anchor is None or any(item["text"] == anchor for item in labels)
+            if len(matches) == 1 and anchored:
+                return {**matches[0], "source": "tesseract_ocr"}
+            if anchored and label == "Qualification":
+                left = [item for item in labels if item["text"] == "Reminders"]
+                right = [item for item in labels if item["text"] == "More"]
+                if len(left) == len(right) == 1:
+                    first, last = left[0], right[0]
+                    if (0.30 < last["x"] - first["x"] < 0.60
+                            and abs(last["y"] - first["y"]) < 0.02):
+                        return {"x": (first["x"] + last["x"]) / 2,
+                                "y": (first["y"] + last["y"]) / 2,
+                                "source": "tesseract_ocr_neighboring_labels"}
             time.sleep(0.5)
         raise RuntimeError(f"The system sheet screenshot did not show {label!r}")
 
@@ -139,7 +155,7 @@ def exercise_share_extension(ui):
         viewport = ui.device_info()["result"]["viewport"]
         point = {"x": round(target["x"] * viewport["width"]),
                  "y": round((target["y"] - 0.05) * viewport["height"])}
-        (evidence / "share-target.json").write_text(json.dumps({"source": "tesseract_ocr", **point}) + "\n")
+        (evidence / "share-target.json").write_text(json.dumps({"source": target["source"], **point}) + "\n")
         ui.action("pointer.click", {**point, "settle": "off"})
         observe_label("Extension received synthetic text", "share-extension")
     finally:

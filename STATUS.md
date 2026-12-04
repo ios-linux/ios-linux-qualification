@@ -2,6 +2,8 @@
 
 Standard Ubuntu built and ran native UIKit, SwiftUI and the xcross Compose scene host on iOS 27.2 with privately staged Xcode components. It verified native automation, SwiftPM tests and two-guest TCP. The checkpoint tracks the remaining reliability, test coverage, framework and concurrency experiments. [Checklist](QUALIFICATION_CHECKPOINT.md) · [Compatibility matrix](reports/compatibility/initial.md)
 
+The xtool and x86Sim developer builds both passed the original HTTPS fixture on Ubuntu. xcross passed two pinned third-party xxHash vectors in the running Compose app. Four-runner reliability and the Share extension's payload delivery are open. [xtool HTTPS](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47346920973/artifacts/15848662677) · [x86Sim developer HTTPS](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339817311/artifacts/15846563845) · [xcross interop](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339630062/artifacts/15845877754)
+
 | Configuration | Verified outcome | Evidence |
 | --- | --- | --- |
 | Standard Ubuntu x86-64, Ubuntu ARM64, and macOS ARM64 | Runner inventories collected. Both Ubuntu jobs recorded failed unprivileged user namespace probes. Vulkan was unmeasured because the tool was absent. | [Inventory run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240235768) |
