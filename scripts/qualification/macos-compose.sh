@@ -12,7 +12,8 @@ if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
   python3 -m venv "$tool_dir/images"
   export REFERENCE_RESOURCE_PYTHON="$tool_dir/images/bin/python"
   "$REFERENCE_RESOURCE_PYTHON" -m pip --disable-pip-version-check install Pillow==12.1.1
-elif [[ -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" && -z "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
+elif [[ -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" && -z "${REFERENCE_KMP_TEST_DIR:-}" &&
+        -z "${REFERENCE_FRAMEWORK_EXPORT_DIR:-}" ]]; then
   xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check" 2>&1 | tee "$evidence/frame-check-build.log"
 fi
 export GRADLE_USER_HOME="$tool_dir/home"
@@ -147,6 +148,31 @@ fi
   xcrun lipo -info "$framework/ComposeProbe"
   shasum -a 256 "$framework/ComposeProbe" "$framework/Headers/ComposeProbe.h"
 } | tee "$evidence/framework.txt"
+
+if [[ -n "${REFERENCE_FRAMEWORK_EXPORT_DIR:-}" ]]; then
+  export_dir="$REFERENCE_FRAMEWORK_EXPORT_DIR"
+  product="$tool_dir/ComposeProbe.xcframework"
+  mkdir -p "$export_dir"
+  [[ "$(xcrun lipo -archs "$framework/ComposeProbe")" == arm64 ]]
+  xcrun xcodebuild -create-xcframework -framework "$framework" -output "$product"
+  variant="$product/ios-arm64-simulator/ComposeProbe.framework"
+  # Archive only the generated Kotlin binary, header and module metadata.
+  deliverable="$tool_dir/export/ComposeProbe.xcframework"
+  clean_framework="$deliverable/ios-arm64-simulator/ComposeProbe.framework"
+  mkdir -p "$clean_framework/Headers" "$clean_framework/Modules"
+  install -m 644 "$product/Info.plist" "$deliverable/Info.plist"
+  install -m 644 "$variant/ComposeProbe" "$variant/Info.plist" "$clean_framework/"
+  install -m 644 "$variant/Headers/ComposeProbe.h" "$clean_framework/Headers/"
+  install -m 644 "$variant/Modules/module.modulemap" "$clean_framework/Modules/"
+  /usr/bin/time -lp tar -czf "$export_dir/ComposeProbe.tar.gz" -C "$tool_dir/export" ComposeProbe.xcframework
+  cp "$evidence/toolchain.txt" "$export_dir/framework-producer.txt"
+  (
+    cd "$export_dir"
+    shasum -a 256 ComposeProbe.tar.gz framework-producer.txt > framework.sha256
+    wc -c ComposeProbe.tar.gz
+  ) | tee "$evidence/framework-archive-size.txt"
+  exit 0
+fi
 
 env REFERENCE_SWIFT_SOURCE="fixtures/compose/$host" \
   REFERENCE_MARKER="$marker" REFERENCE_FRAMEWORK_DIR="$framework_dir" \

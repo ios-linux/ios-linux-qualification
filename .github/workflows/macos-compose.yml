@@ -26,13 +26,17 @@ on:
         description: Verify Compose light and dark appearance, safe areas and Dynamic Type
         type: boolean
         default: false
+      framework_only:
+        description: Export the original Kotlin simulator framework for the Ubuntu Swift link trial
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   compose:
-    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.appearance) && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.appearance || inputs.framework_only) && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
@@ -51,6 +55,7 @@ jobs:
           python-version: '3.13.17'
           architecture: arm64
       - name: Build source into an iOS framework and link the Swift host
+        if: '!inputs.framework_only'
         env:
           COMPOSE_KEYBOARD_TEST: ${{ inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut }}
           COMPOSE_APPEARANCE_TEST: ${{ inputs.appearance }}
@@ -71,6 +76,20 @@ jobs:
             export PIP_ONLY_BINARY=Pillow
           fi
           bash scripts/qualification/macos-compose.sh
+      - name: Build and export only the original Kotlin simulator framework
+        if: inputs.framework_only
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+        run: |
+          xcodebuild -version | grep -Fx 'Build version 27B52'
+          REFERENCE_FRAMEWORK_EXPORT_DIR="$RUNNER_TEMP/compose-framework" bash scripts/qualification/macos-compose.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.framework_only
+        with:
+          name: synthetic-compose-simulator-framework
+          path: ${{ runner.temp }}/compose-framework
+          retention-days: 3
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

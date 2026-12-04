@@ -63,7 +63,7 @@ on:
         options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode]
         default: 'false'
       compose_fixture_run:
-        description: Reuse the synthetic fixture artifact from a prior job in this repository
+        description: Reuse the synthetic Compose app or the precompiled Kotlin framework from a prior run
         type: string
         default: ''
       hybrid_xcuitest:
@@ -73,7 +73,7 @@ on:
       swiftpm_tests:
         description: Run SwiftPM tests (true), runner failure cases, or build and run an Xcode container
         type: choice
-        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, kmp-development, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
+        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, kmp-development, kmp-precompiled, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -327,11 +327,22 @@ jobs:
             test -x "$tool"
             bash scripts/qualification/compile-swiftui-color-catalog.sh "$(<"$evidence/app-path.txt")" "$evidence" "$tool"
           fi
-      - name: Build the original Compose source with x86Sim development tooling
-        if: inputs.swiftpm_tests == 'kmp-development' && steps.swiftpm-toolchain.outcome == 'success'
+      - name: Link the original Compose host with x86Sim development tooling
+        if: startsWith(inputs.swiftpm_tests, 'kmp-') && steps.swiftpm-toolchain.outcome == 'success'
         id: x86sim-kmp
         timeout-minutes: 23
-        run: bash scripts/qualification/x86sim-kmp-build.sh "$RUNNER_TEMP/runtime-evidence/x86sim-kmp"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRECOMPILED_FRAMEWORK: ${{ inputs.swiftpm_tests == 'kmp-precompiled' }}
+          COMPOSE_FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
+        run: |
+          evidence="$RUNNER_TEMP/runtime-evidence/x86sim-kmp"
+          if [[ "$PRECOMPILED_FRAMEWORK" == true ]]; then
+            : "${COMPOSE_FIXTURE_RUN:?Provide the successful macOS framework producer run}"
+            bash scripts/qualification/x86sim-kmp-build.sh "$evidence" "$COMPOSE_FIXTURE_RUN"
+          else
+            bash scripts/qualification/x86sim-kmp-build.sh "$evidence"
+          fi
       - name: Extract the signed package with x86Sim
         if: inputs.component_package
         shell: bash
@@ -529,7 +540,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
-          X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || inputs.swiftpm_tests == 'kmp-development' }}
+          X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
@@ -566,7 +577,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && inputs.swiftpm_tests != 'kmp-development' && inputs.xtool_app != 'mixed' && inputs.xtool_app != 'frameworks' && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.xtool_app != 'mixed' && inputs.xtool_app != 'frameworks' && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
