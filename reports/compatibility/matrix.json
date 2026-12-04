@@ -675,6 +675,61 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357225145",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47350828833"
       ]
+    },
+    {
+      "configuration": "Six standard Ubuntu x86-64 runners with software compositing",
+      "capability": "Synchronize six isolated native UIKit interactions and screenshots",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 with Metal disabled",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private hosted macOS simulator support and the Apple runtime fetched on Ubuntu",
+      "modifications": "One guest per runner with a cross-job native-readiness barrier",
+      "limitations": "One six-runner sample. Host density and larger counts use independent experiments.",
+      "performance": "Tap to state 239–304 ms with 223 ms of common overlap",
+      "reliability": "Six guests verified the counter tap and captured a screenshot.",
+      "security": "Runner-local authenticated sessions with synthetic input",
+      "recommendation": "Use the same workload for the eight-runner trial",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055"
+      ]
+    },
+    {
+      "configuration": "Standard Ubuntu and macOS ARM64 Core Location",
+      "capability": "Respect denied permission and deliver two exact injected locations after authorization",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 and Xcode 27.2 (27B52)",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private hosted macOS simulator support for Ubuntu and native CoreSimulator for Apple",
+      "modifications": "Original UIKit fixture requests Core Location and records app-received coordinates",
+      "limitations": "Two fixed synthetic coordinates in one session on each host",
+      "performance": "Ubuntu 0.3313 and 0.8651 s / Apple 4.3064 and 1.0165 s",
+      "reliability": "Both permission checks and both app callbacks passed on both hosts.",
+      "security": "Fixed synthetic coordinates",
+      "recommendation": "Scoped native framework pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47364018231",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47361542711"
+      ]
+    },
+    {
+      "configuration": "Standard Ubuntu software-composited runtime soak",
+      "capability": "Verify authenticated native app state over 30 minutes",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 with Metal disabled",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private hosted macOS simulator support and the Apple runtime fetched on Ubuntu",
+      "modifications": "Renew session lease and observe native state at 30-second intervals",
+      "limitations": "One guest and one 30-minute interval for the original UIKit app",
+      "performance": "Median 42.635 ms and maximum 259.84 ms backend time",
+      "reliability": "All 60 native observations passed.",
+      "security": "Authenticated loopback connection and synthetic state",
+      "recommendation": "Repeat for longer intervals and with other qualified workloads",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357382475"
+      ]
     }
   ]
 }

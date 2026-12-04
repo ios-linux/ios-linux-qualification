@@ -5,10 +5,10 @@ The first target is Xcode 27.2 (27B52), which includes the iOS 27.2 SDK and Swif
 | Tool | Selected stable release | Xcode input |
 | --- | --- | --- |
 | xtool | 1.24.0 | Its pinned installation guide names Xcode 27.1. Test 27.2 first and use 27.1 only if the 27.2 attempt identifies a version-specific failure. xtool 2.0.0-beta.2 is a prerelease. |
-| x86Sim | v0.10.2 | The runtime download is separate. On standard Ubuntu the upstream setup check also requires SimulatorHID and CoreSimulatorBridge. The Linux extractor accepts the Apple-signed XcodeSystemResources.pkg directly. |
+| x86Sim | v0.11.0 | The runtime download is separate. On standard Ubuntu the upstream setup check also requires SimulatorHID and CoreSimulatorBridge. The Linux extractor accepts the Apple-signed XcodeSystemResources.pkg directly. |
 | xcross | v2.1.3 | The installer accepts Xcode.xip or an extracted Xcode.app input and assembles its SDK against the Swift toolchain selected on the runner. |
 
-[xtool installation guide](https://github.com/xtool-org/xtool/blob/1.24.0/Documentation/xtool.docc/Installation-Linux.md) · [x86Sim release](https://github.com/x86sim/x86sim/releases/tag/v0.10.2) · [xcross prerequisites](https://github.com/arxdeus/xcross/tree/v2.1.3#requirements)
+[xtool installation guide](https://github.com/xtool-org/xtool/blob/1.24.0/Documentation/xtool.docc/Installation-Linux.md) · [x86Sim release](https://github.com/x86sim/x86sim/releases/tag/v0.11.0) · [xcross prerequisites](https://github.com/arxdeus/xcross/tree/v2.1.3#requirements)
 
 ## Use installed Xcode 27.2 for component preparation
 

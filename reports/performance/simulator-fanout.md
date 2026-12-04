@@ -52,3 +52,5 @@ The 14-minute barrier retry synchronized all four software-composited iOS 27.2 g
 | 4 | 350 ms | 0.191 s |
 
 The four tap-to-state windows shared 238 ms. The complete interaction windows, including screenshots, shared 374 ms. Trials at six, eight and twelve guests track higher counts separately.
+
+Six standard Ubuntu runners repeated the same UIKit workload with software compositing. Every guest had separate host identity and passed the authenticated native tap. The six tap-to-state times ranged from 239 to 304 ms, with 223 ms of common overlap. The full interaction and screenshot intervals shared 333 ms. At the end of the workload all six hosts had at least 10,687 MiB of available memory. These are post-workload samples with one guest per host. [Run and screenshots](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055) · [Six-runner samples](../../evidence/results/x86sim-six-software-guests-authenticated-overlap.json)

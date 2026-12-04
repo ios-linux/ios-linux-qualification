@@ -2683,6 +2683,35 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357382475/artifacts/15854479548"
       ]
+    },
+    {
+      "name": "x86sim-six-software-guests-authenticated-overlap",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055",
+      "requirements": [
+        "MULTI-013"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-six-software-guests-authenticated-overlap.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055/artifacts/15858165464",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055/artifacts/15857170944",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055/artifacts/15857370677",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055/artifacts/15858205368",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055/artifacts/15857725209",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055/artifacts/15857740838"
+      ]
+    },
+    {
+      "name": "ubuntu-location-permission-and-coordinates",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47364018231",
+      "requirements": [
+        "FWK-015"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-location-permission-and-coordinates.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47364018231/artifacts/15854874792"
+      ]
     }
   ]
 }
