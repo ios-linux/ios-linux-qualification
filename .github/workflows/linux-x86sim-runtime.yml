@@ -846,7 +846,7 @@ jobs:
           XCODE_SHARE_EXTENSION: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') }}
         run: bash scripts/qualification/x86sim-project-runtime.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/x86sim-project"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || inputs.ui_latency == 'secure-role' || (inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))) && steps.sim.outcome == 'success'))"
+        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || inputs.ui_latency == 'secure-role' || inputs.compose_app_jit == 'hybrid-two-runners' || (inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))) && steps.sim.outcome == 'success'))"
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
@@ -982,10 +982,15 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           RUNNER_SLOT: ${{ matrix.slot }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence/hybrid-compose-session"
           mkdir -p "$evidence"
-          printf 'runner_slot=%s\nrunner_name=%s\n' "$RUNNER_SLOT" "$RUNNER_NAME" > "$evidence/runner-slot.txt"
+          runner_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            | jq -er --arg job "runtime (runner $RUNNER_SLOT)" '.jobs[] | select(.name == $job and .runner_id > 0) | .runner_id')
+          runner_hash=$(printf '%s' "$runner_id" | sha256sum | cut -d ' ' -f 1)
+          printf 'runner_slot=%s\nrunner_id_sha256=%s\n' "$RUNNER_SLOT" "$runner_hash" > "$evidence/runner-slot.txt"
+          unset GH_TOKEN
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" "$evidence" \
             "$(command -v x86sim)" compose-counter
       - name: Install the xcross app with x86Sim and verify Compose interaction
