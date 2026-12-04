@@ -79,15 +79,15 @@ One matched authenticated UIKit session per host verified the native counter and
 | Warm native snapshot p50 under 100 ms | 238.2 ms across 75 forced observations in five completed v0.11.0 sessions. A separate six-minute single-guest workload had a 47.5 ms median. | Missed in the repeated dataset. |
 | Warm native snapshot p95 under 250 ms | 4,865.2 ms with nearest-rank p95 across the same 75 observations. | Missed. |
 | Lookup in a loaded native tree p50 under 20 ms | The observed p50 was 0.562 microseconds for 100 scans of the fixture's six-node tree. | Met for this loaded tree. |
-| Tap command dispatch p50 under 100 ms | One client response took 615.7 ms with automatic settle disabled. | Repeated isolated dispatch measurements pending. |
+| Tap command dispatch p50 under 100 ms | With settling disabled, the median authenticated response was 235.401 ms for native selectors and 170.274 ms for coordinates in one five-tap sample per route. | Both API-response medians exceeded 100 ms. Internal dispatch time remains unmeasured. |
 | Warm screenshot capture p50 under 300 ms | The median full screenshot request, including receipt by the client, was 269.9 ms across five sessions. | Full request met the timing budget. Capture-only distribution remains unmeasured. |
-| Warm application launch p50 under 3 s | One previous launch command took 0.72 s and its startup marker appeared after 4 s. | Pending for repeated warm launches. |
+| Warm application launch p50 under 3 s | The median authenticated response across five new Ubuntu app processes was 1.367 s. Median native readiness was 5.081 s. | The launch response met the budget. Native readiness exceeded it. |
 | Cold simulator ready p50 under 60 s | Median Home wait was 228.23 s across five standard Ubuntu sessions, before the workload assertions. | Missed even at the earlier Home endpoint. |
-| Concurrent UI sessions on at least six devices | Two co-resident guests passed isolated sessions. Three separate runners passed the coordinated workload with partial overlap. Four-runner stability is open. | Six-device target open. |
+| Concurrent UI sessions on at least six devices | Six distinct standard Ubuntu runners passed native sessions in one software-composited trial with 223 ms of common tap-to-state overlap. Two co-resident guests passed separately. | Distributed six-device target met for this workload. Same-host density remains open. |
 | Extended multiplayer at twelve devices | Two peers exchanged checked TCP messages across a client restart. Cross-guest Bonjour discovery timed out. | Twelve-device target open. |
 | Complete UI test workflow improves on macOS | Matched individual UI operations and build timing exist. A complete matched pipeline with failure and retry cost is still open. | Pending. |
 
-The target assessments use the repeated matching dataset where available and retain one-run observations separately. [Repeated native samples](../../evidence/results/ios-27-2-repeated-native-runtime-timing.json) · [Four-runner progression](simulator-fanout.md) · [TCP restart evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47326874816/artifacts/15838182854)
+The target assessments use the repeated matching dataset where available and retain one-run observations separately. [Repeated native samples](../../evidence/results/ios-27-2-repeated-native-runtime-timing.json) · [Distributed-device progression](simulator-fanout.md) · [TCP restart evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47326874816/artifacts/15838182854)
 
 ## Matched build stages with SDK 27.2
 
