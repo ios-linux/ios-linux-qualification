@@ -146,7 +146,6 @@ jobs:
             jq -e 'any(.saved[]; .id == "ci-base")'
           echo same-runner-pinned-cli > "$evidence/base-origin.txt"
           bash scripts/qualification/x86sim-wait-pool-admission.sh "$evidence/pool-admission-wait.txt"
-          printf '%s\n' "$X86SIM_CI_DIR/bin" >> "$GITHUB_PATH"
       - name: Prepare a saved state and boot a device with the official action
         id: sim
         continue-on-error: true
@@ -156,7 +155,7 @@ jobs:
           X86SIM_MAX_LOAD: ${{ inputs.system_darling && !inputs.prepare_before_action && '6x' || '2x' }}
           X86SIM_TOTAL_MEM_MAX: ${{ (inputs.system_darling || inputs.prepare_before_action) && '13G' || '' }}
         with:
-          version: ${{ inputs.prepare_before_action && 'installed' || steps.prepare.outputs.appimage }}
+          version: ${{ steps.prepare.outputs.appimage }}
           runtime: '24B8117'
           model: iPhone 17 Pro
           devices: '1'
