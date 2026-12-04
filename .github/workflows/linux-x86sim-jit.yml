@@ -8,14 +8,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
-      - uses: actions/checkout@f548e57e544e1ff5e4a46bf1e1b8685f8e4a348a
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: x86sim/x86sim
           ref: 253294d6ad1b5229e86a62ac814f9c9d5d3422de
           path: x86sim
           persist-credentials: false
           sparse-checkout: tests/arm64/frint
-      - uses: actions/checkout@f548e57e544e1ff5e4a46bf1e1b8685f8e4a348a
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: x86sim/dynarmic
           ref: 4c0aa65e585cb94cef7cd0a0b77824dcd6a5256b
