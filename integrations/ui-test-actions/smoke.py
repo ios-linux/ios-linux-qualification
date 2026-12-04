@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
+from agent import ClientError
 from ui_sdk import LiveUI
 
 from observation_benchmark import benchmark_observations, label_present
@@ -43,7 +44,14 @@ def exercise_compose_keyboard(ui):
     wait_for_label(ui, "Compose keyboard probe")
     try:
         ui.click(selector={"label": "Compose input"}, settle="off")
-        focused = ui.action("tree.snapshot", {"scope": "active"})["result"]
+        for attempt in range(3):
+            try:
+                focused = ui.action("tree.snapshot", {"scope": "active", "force_refresh": True})["result"]
+                break
+            except ClientError as error:
+                if error.status != 504 or error.code != "driver_timeout" or attempt == 2:
+                    raise
+                time.sleep(0.5)
         (evidence / "keyboard-focus-tree.json").write_text(json.dumps(focused, indent=2) + "\n")
         (evidence / "keyboard-focus.png").write_bytes(ui.screenshot())
         ui.action("text.insert", {"text": sample, "method": "native", "settle": "off"}, timeout=45)
