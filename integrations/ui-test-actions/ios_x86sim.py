@@ -100,6 +100,7 @@ class X86Sim:
                 "focused": element.get("focused", False),
                 "selected": element.get("selected", False),
                 "owner_app": element.get("app", ""),
+                "accessibility_id": "" if secure else element.get("id", ""),
             })
         limit = params.get("limit", 2500)
         return {"nodes": nodes[:limit], "truncated": len(nodes) > limit, "performance": {"engine": "x86sim_ax"}}

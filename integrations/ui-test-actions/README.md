@@ -1,0 +1,23 @@
+# ui-test-actions on Linux with x86Sim
+
+The integration applies a downstream patch to ui-test-actions commit `bdb80c8cb288f839b4ca06f45271f320b7fff1f4`. The pinned iOS session validates Darwin before backend selection. Its usual native iOS path opens CoreSimulator, calls `xcrun simctl`, and starts AXe or an XCTest backend. The patch selects a dedicated Linux driver and bypasses that macOS-specific initialization for the new driver alone.
+
+On a standard Ubuntu Actions runner, check out the pinned source under `.deps/ui-test-actions` and provision and boot x86Sim. Install the synthetic UIKit fixture before starting the session. From the qualification checkout, execute:
+
+```bash
+bash integrations/ui-test-actions/x86sim-session.sh qualification \
+  "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
+```
+
+The harness applies the patch, copies the driver into the ephemeral checkout, creates a Python virtual environment, and starts an authenticated loopback session. The upstream session installs its pinned Pillow dependency. The driver uses x86Sim for screenshots, native accessibility snapshots, taps, launch and termination. It validates snapshot schema and screenshot geometry, projects UIKit points to display pixels for touch, and redacts secure fields before HTTP responses. The session takes a preselected device name and a comma-separated bundle allowlist. Existing sandbox and device ownership are managed by the calling workflow.
+
+| Scope | Verification |
+| --- | --- |
+| HTTP/authentication, outside-bundle rejection, screenshot resize, AX mapping, touch coordinate scaling, lifecycle | Run the Ubuntu contract workflow against the synthetic CLI boundary. The real upstream session and local HTTP client execute in this test. |
+| Install, launch, UIKit rendering, native Apple AX and tap state change | The runtime workflow runs the actual x86Sim executable after the guest reaches a usable home screen. Requires a qualified guest. |
+| Discovery, multi-device isolation and concurrency | Explicit selection is implemented. Runtime qualification and comparison remain open. |
+| Full AX traits and hierarchy, SwiftUI and Compose semantics, precision/recall, secure text on a real fixture | Open. The CLI reports a flat native snapshot for this adapter. |
+| Additional gestures, text entry, keyboard, remote transport, recording, takeover, timeouts and recovery matrix | Open. Only the implemented capabilities are advertised. |
+| Native macOS comparison, alternate x86Sim direct/MCP/XCTest transports, production compatibility | Existing macOS baseline is recorded. Matched Linux comparisons require genuine runtime sessions. |
+
+The synthetic CLI boundary is a test fixture. A passing fixture result establishes the session and driver contract. Use `real-ios-guest` evidence for claims about iOS execution.

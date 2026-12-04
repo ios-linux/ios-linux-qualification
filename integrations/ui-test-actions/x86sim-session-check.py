@@ -39,7 +39,7 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     try:
         ui.action("app.launch", {"id": "org.example.outside"})
     except ClientError as error:
-        assert "outside UI_TEST_APP_IDS" in str(error)
+        assert str(error) == "HTTP 403 (app_not_allowed)"
     else:
         raise AssertionError("App allowlist was not enforced")
     app = {"id": "org.ioslinuxqualification.reference"}
