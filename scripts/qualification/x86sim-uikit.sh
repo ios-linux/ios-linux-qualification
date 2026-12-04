@@ -52,6 +52,29 @@ fi
     timeout 30 x86sim --phone "$device" listapps --json | jq -e --arg bundle "$bundle" 'has($bundle)'
     exit 0
   fi
+  if [[ "${WARM_DISTRIBUTED:-false}" == true ]]; then
+    foreground_ready=false
+    for attempt in 1 2; do
+      printf 'foreground_attempt=%s time=%s\n' "$attempt" "$(date -u +%FT%TZ)"
+      if timeout 65 x86sim --phone "$device" launch --oslog --terminate-running-process "$bundle" &&
+          timeout 100 x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 90; then
+        foreground_ready=true
+        break
+      fi
+      timeout 15 x86sim --phone "$device" app-state "$bundle" > "$evidence/fanout-launch-state-$attempt.txt" || true
+      timeout 20 x86sim --phone "$device" screenshot "$evidence/fanout-launch-failure-$attempt.png" || true
+    done
+    [[ "$foreground_ready" == true ]]
+    data_root=$(timeout 25 x86sim --phone "$device" get_app_container "$bundle" data)
+    grep -Fx 'uikit-app-started' "$data_root/Documents/qualification.txt"
+    timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/fanout-foreground-ready.json"
+    jq -e --arg bundle "$bundle" '
+      .front[0] == $bundle and
+      any(.elements[]; .app == $bundle and .label == "Qualification count: 0"
+          and (.ocr | not) and (.offscreen | not) and (.covered | not))
+    ' "$evidence/fanout-foreground-ready.json" >/dev/null
+    exit 0
+  fi
   launch_start=$SECONDS
   /usr/bin/time -p x86sim --phone "$device" launch "$bundle"
   data_root=$(x86sim --phone "$device" get_app_container "$bundle" data)

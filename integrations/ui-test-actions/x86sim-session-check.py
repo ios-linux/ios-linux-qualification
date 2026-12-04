@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import time
@@ -91,12 +92,17 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         raise AssertionError("App allowlist was not enforced")
     app = {"id": "org.ioslinuxqualification.reference"}
     diagnostics = evidence / "uita-lifecycle-error.json"
-    if os.environ.get("UI_TEST_FRESH_INSTALL") == "true":
+    foreground_ready = os.environ.get("UI_TEST_FOREGROUND_READY") == "true"
+    if foreground_ready:
+        target_unix = int(os.environ["UI_TEST_FANOUT_START_UNIX"])
+        time.sleep(max(0, target_unix - time.time()))
+    elif os.environ.get("UI_TEST_FRESH_INSTALL") == "true":
         checked_action(ui, "app.launch", {**app, "timeout_ms": 50000}, 60, diagnostics)
     else:
         checked_action(ui, "app.terminate", app, 65, diagnostics)
         checked_action(ui, "app.launch", app, 40, diagnostics)
     before = wait_for_count(ui, 0)
+    interaction_started = datetime.now(timezone.utc)
     start = time.monotonic()
     ui.click(selector={"label": "Increment"}, settle="off")
     after = wait_for_count(ui, 1)
@@ -110,6 +116,14 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     screenshot = ui.screenshot()
     screenshot_seconds = round(time.monotonic() - start, 4)
     (evidence / "uita-ios-after.png").write_bytes(screenshot)
+    if foreground_ready:
+        (evidence / "uita-fanout-interval.json").write_text(json.dumps({
+            "earliest_start_utc": datetime.fromtimestamp(target_unix, timezone.utc).isoformat(),
+            "started_utc": interaction_started.isoformat(),
+            "finished_utc": datetime.now(timezone.utc).isoformat(),
+            "tap_seconds": transition_seconds,
+            "screenshot_seconds": screenshot_seconds,
+        }, indent=2) + "\n")
     if mode == "cli-fixture" or os.environ.get("UI_TEST_VERIFY_GESTURES") == "true":
         ready = wait_for_fixture_node(ui, app["id"], "gesture-surface", "Gesture ready")
         bounds = ready["bounds"]
