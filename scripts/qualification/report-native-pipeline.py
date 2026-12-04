@@ -1,5 +1,6 @@
-"""Measure hosted workflow intervals for the verified native UIKit cohort."""
+"""Measure hosted workflow intervals for native UIKit and Compose observations."""
 
+from hashlib import sha256
 import json
 import math
 import os
@@ -7,6 +8,7 @@ from datetime import datetime
 from functools import lru_cache
 from html import escape
 from pathlib import Path
+import re
 from statistics import median
 import subprocess
 import sys
@@ -22,17 +24,19 @@ def seconds(first, last):
     return int((datetime.fromisoformat(last) - datetime.fromisoformat(first)).total_seconds())
 
 
-def job_record(platform, sample, success):
+def job_record(platform, sample, success, *, compose=False):
     run_id = sample["run"]
     workflow = github(f"runs/{run_id}")
     slot = sample.get("slot")
-    name = "reference" if platform == "macos" else "runtime" if slot is None else f"runtime (runner {slot})"
+    name = ("compose" if compose else "reference") if platform == "macos" else (
+        "runtime" if slot is None else f"runtime (runner {slot})")
     job, = (item for item in github(f"runs/{run_id}/jobs?per_page=100")["jobs"] if item["name"] == name)
     expected = "success" if success else "failure"
     if job["conclusion"] != expected:
         raise RuntimeError(f"{run_id} {name}: {job['conclusion']!r}, expected {expected!r}")
     steps = [step for step in job["steps"] if step["started_at"] and step["completed_at"] and step["conclusion"] != "skipped"]
-    labels = ("Run the same UIKit source", "Exercise the patched ui-test-actions session")
+    labels = ("Build source into an iOS framework", "Verify the matched Compose native tap") if compose else (
+        "Run the same UIKit source", "Exercise the patched ui-test-actions session")
     workload, = (step for step in steps if step["name"].startswith(labels))
     if success and (workload["conclusion"] != "success" or len(sample["forced_observation_seconds"]) != 15):
         raise RuntimeError(f"{run_id} {name} lacks the matched native workload")
@@ -67,7 +71,7 @@ def summarize(success, failed):
     }
 
 
-def chart(results, destination):
+def chart(results, destination, caption):
     summaries = {platform: values["summary"] for platform, values in results.items()}
     metrics = {
         "median_success_queue_seconds": "Queue to assigned job",
@@ -88,25 +92,74 @@ def chart(results, destination):
 <style>body{font:1rem/1.6 system-ui;max-width:55rem;margin:4rem auto;padding:0 1.5rem}h1{line-height:1.1}
 h2{font-size:1.12rem;margin-top:2rem}ul{padding:0}li{display:grid;grid-template-columns:8rem 1fr 6rem;
 gap:.8rem;align-items:center;margin:.4rem 0}meter{width:100%;height:1.1rem;accent-color:#126e53}</style>
-<h1>Hosted iOS native pipeline timing</h1><p>Medians from five verified jobs per host. Each chart row has its own scale.
-The Ubuntu jobs include runtime download and SDK receipt. Prior component preparation is recorded separately.
-The Apple cohort had two additional failed jobs during client setup.</p>""" + "\n".join(lines) + "\n</html>\n")
+<h1>Hosted iOS native pipeline timing</h1><p>""" + escape(caption) + """ Each chart section has its own scale.
+The Ubuntu jobs include runtime download and SDK receipt. Prior component preparation is recorded separately.</p>"""
+                           + "\n".join(lines) + "\n</html>\n")
 
 
-source = Path("evidence/results/ios-27-2-repeated-native-runtime-timing.json")
-cohort = json.loads(source.read_text())
-results = {}
-for platform in ("ubuntu", "macos"):
-    attempts = cohort[platform]
-    passed = [job_record(platform, sample, True) for sample in attempts["sessions"]]
-    failed = [job_record(platform, sample, False) for sample in attempts.get("failed_attempts", [])]
-    results[platform] = {"summary": summarize(passed, failed), "successful_jobs": passed, "failed_jobs": failed}
+def paired_compose(root, runs):
+    layout = {
+        "ubuntu": ("x86sim-runtime-observations", "compose-pipeline-source.sha256", "xcross-pipeline"),
+        "macos": ("macos-compose-reference", "compose-evidence/compose-pipeline-source.sha256", "reference-evidence"),
+    }
+    data = {}
+    manifests = []
+    for platform, run in zip(layout, runs):
+        name, sources, evidence = layout[platform]
+        root_dir = root / platform
+        manifests.append((root_dir / sources).read_bytes())
+        if not manifests[-1]:
+            raise RuntimeError(f"Missing source checksum list for {run}")
+        files = root_dir / evidence
+        report = json.loads((files / "compose-pipeline-verification.json").read_text())
+        if report["native_counter"] != [42, 43] or report["pixel_checks"] != ["before", "after"]:
+            raise RuntimeError(f"Run {run} did not verify both original Compose states")
+        pixels = {}
+        for state in report["pixel_checks"]:
+            observation = (files / f"compose-{state}-pixels.txt").read_text()
+            counted = re.search(rf"^compose_{state}_background_matches=(\d+)/400$", observation, re.MULTILINE)
+            if not counted or not 240 <= int(counted[1]) <= 400:
+                raise RuntimeError(f"Run {run} has no passing {state} pixel sample")
+            with (files / f"compose-{state}.png").open("rb") as image:
+                if image.read(8) != b"\x89PNG\r\n\x1a\n":
+                    raise RuntimeError(f"Run {run} did not produce the {state} PNG")
+            pixels[state] = int(counted[1])
+        workflow = github(f"runs/{run}")
+        if workflow["conclusion"] != "success":
+            raise RuntimeError(f"Run {run} did not complete successfully")
+        artifact, = (item for item in github(f"runs/{run}/artifacts")["artifacts"]
+                     if item["name"] == name and not item["expired"])
+        sample = {**report, "run": run, "artifact": f"{workflow['html_url']}/artifacts/{artifact['id']}"}
+        result = job_record(platform, sample, True, compose=True)
+        result["native_timings"] = report
+        result["matching_pixels_out_of_400"] = pixels
+        data[platform] = {"summary": summarize([result], []), "successful_jobs": [result], "failed_jobs": []}
+    if manifests[0] != manifests[1]:
+        raise RuntimeError("The original Compose source manifests differ")
+    return data, sha256(manifests[0]).hexdigest()
 
 destination = Path(sys.argv[1])
 destination.mkdir(parents=True, exist_ok=True)
-record = {"workload": cohort["workload"], "cohort_source": str(source), "analysis_run": os.environ["GITHUB_RUN_ID"],
-          "scope": "Observed dispatch and job windows from the recorded fixture cohort. The job windows exclude prior private preparation.",
-          "platforms": results}
+if len(sys.argv) > 2:
+    results, source_hash = paired_compose(Path(sys.argv[2]), sys.argv[3:5])
+    record = {
+        "workload": "Original Compose Kotlin and Swift app, native 42-to-43 transition, two checked frames and 15 observations",
+        "source_manifest_sha256": source_hash,
+    }
+    caption = "One verified Compose source-to-native interaction job per host."
+else:
+    source = Path("evidence/results/ios-27-2-repeated-native-runtime-timing.json")
+    cohort = json.loads(source.read_text())
+    results = {}
+    for platform in ("ubuntu", "macos"):
+        attempts = cohort[platform]
+        passed = [job_record(platform, sample, True) for sample in attempts["sessions"]]
+        failed = [job_record(platform, sample, False) for sample in attempts.get("failed_attempts", [])]
+        results[platform] = {"summary": summarize(passed, failed), "successful_jobs": passed, "failed_jobs": failed}
+    record = {"workload": cohort["workload"], "cohort_source": str(source)}
+    caption = "Medians from five verified UIKit jobs per host. Two additional Apple setups failed."
+record.update(analysis_run=os.environ["GITHUB_RUN_ID"], platforms=results,
+              scope="Observed dispatch and job windows. The job windows exclude prior private preparation.")
 (destination / "native-pipeline.json").write_text(json.dumps(record, indent=2) + "\n")
-chart(results, destination / "native-pipeline.html")
+chart(results, destination / "native-pipeline.html", caption)
 print(json.dumps({platform: values["summary"] for platform, values in results.items()}, indent=2))
