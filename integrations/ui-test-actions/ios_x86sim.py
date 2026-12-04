@@ -17,6 +17,32 @@ CAPABILITIES = frozenset((
     "pointer.long_press", "pointer.drag", "pointer.pinch", "keyboard.press", "text.insert",
     "app.launch", "app.terminate", "app.status",
 ))
+ANCESTOR_ID = re.compile(r"(?:^|\s)#([A-Za-z0-9_.:-]{1,128})$")
+
+
+def _native_metadata(element):
+    more = element.get("more")
+    if not isinstance(more, dict):
+        return {}
+    traits = more.get("traits_all")
+    path = more.get("path")
+    metadata = {}
+    if isinstance(traits, list):
+        metadata["traits"] = [trait[:64] for trait in traits[:64] if isinstance(trait, str)]
+    if isinstance(path, list):
+        ancestors = []
+        for entry in path[:12]:
+            if not isinstance(entry, str) or not entry.strip():
+                continue
+            # SIMAX provides a class, an optional quoted label, and an optional identifier.
+            # Preserve structural metadata without copying free-form ancestor labels.
+            ancestor = {"class": entry.split(maxsplit=1)[0][:128]}
+            identifier = ANCESTOR_ID.search(entry)
+            if identifier:
+                ancestor["accessibility_id"] = identifier[1]
+            ancestors.append(ancestor)
+        metadata["ancestor_path"] = ancestors
+    return metadata
 
 
 class X86Sim:
@@ -38,6 +64,7 @@ class X86Sim:
         self.target_text = text_mode == "software-targeted"
         secure_ids = os.environ.get("UI_TEST_IOS_SECURE_FIELD_IDS", "")
         self.secure_field_ids = frozenset(item.strip() for item in secure_ids.split(",") if item.strip())
+        self.native_details = os.environ.get("UI_TEST_IOS_X86SIM_NATIVE_DETAILS") == "1"
         self.viewport = None
         self.capture_size = None
 
@@ -63,9 +90,10 @@ class X86Sim:
                                details=details) from None
         return result.stdout
 
-    def _snapshot(self):
+    def _snapshot(self, *, native_details=False):
         try:
-            data = json.loads(self._run("snapshot", "--json"))
+            command = "ax-inspect" if native_details else "snapshot"
+            data = json.loads(self._run(command, "--json"))
             width, height = data["screen"]
             if (data["schema"] != 1 or data.get("platform", "ios") != "ios"
                     or not isinstance(data["elements"], list)
@@ -97,7 +125,7 @@ class X86Sim:
 
     def _tree(self, params):
         started = monotonic()
-        snapshot = self._snapshot()
+        snapshot = self._snapshot(native_details=self.native_details)
         cli_and_parse_ms = round((monotonic() - started) * 1000, 2)
         nodes = []
         excluded_ocr_nodes = 0
@@ -118,7 +146,7 @@ class X86Sim:
                 and element.get("layer") not in ("system", "status")
             ):
                 continue
-            nodes.append({
+            node = {
                 "id": element["ref"],
                 "role": {"securefield": "textfield"}.get(role, role),
                 "label": "Secure field" if secure else element.get("label", ""),
@@ -131,14 +159,19 @@ class X86Sim:
                 "selected": element.get("selected", False),
                 "owner_app": application,
                 "accessibility_id": "" if secure else element.get("id", ""),
-            })
+            }
+            if self.native_details and application in self.app_ids and not secure:
+                metadata = _native_metadata(element)
+                if metadata:
+                    node["native"] = metadata
+            nodes.append(node)
         limit = params.get("limit", 2500)
         return {
             "nodes": nodes[:limit],
             "truncated": len(nodes) > limit,
             "foreground_app": front[0] if front else "",
             "performance": {
-                "engine": "x86sim_ax",
+                "engine": "x86sim_ax_inspect" if self.native_details else "x86sim_ax",
                 "excluded_ocr_nodes": excluded_ocr_nodes,
                 "x86sim_cli_and_parse_ms": cli_and_parse_ms,
                 "x86sim_reported_ms": snapshot.get("ms"),

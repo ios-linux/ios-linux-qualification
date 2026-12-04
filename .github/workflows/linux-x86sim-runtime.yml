@@ -35,7 +35,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, location, recording, stability, or session control
         type: choice
-        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, 6-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, accessibility, secure-role, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
+        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, 6-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, accessibility, accessibility-detailed, secure-role, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -805,10 +805,10 @@ jobs:
           UI_TEST_VERIFY_DRAG: ${{ inputs.ui_latency == 'drag' }}
           UI_TEST_VERIFY_MULTITOUCH: ${{ inputs.ui_latency == 'multitouch' }}
           UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
-          UI_TEST_VERIFY_ACCESSIBILITY: ${{ inputs.ui_latency == 'accessibility' }}
+          UI_TEST_VERIFY_ACCESSIBILITY: ${{ startsWith(inputs.ui_latency, 'accessibility') }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify UIKit disabled and hidden state, traits and container ancestry
-        if: "!cancelled() && inputs.ui_latency == 'accessibility' && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && startsWith(inputs.ui_latency, 'accessibility') && steps.uikit.outcome == 'success'"
         timeout-minutes: 5
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -913,6 +913,7 @@ jobs:
         if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && inputs.peer_network != 'concurrent' && !startsWith(inputs.peer_network, 'overlay') && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != 'background' && inputs.ui_latency != 'private-remote' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
+          UI_TEST_IOS_X86SIM_NATIVE_DETAILS: ${{ inputs.ui_latency == 'accessibility-detailed' && '1' || '0' }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
           UI_TEST_MEASURE_TAPS: ${{ inputs.ui_latency == 'repeated-taps' }}
           UI_TEST_MEASURE_LAUNCHES: ${{ inputs.ui_latency == 'repeated-launches' }}
@@ -936,13 +937,23 @@ jobs:
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
       - name: Verify the disabled native button and hidden child through ui-test-actions
-        if: "!cancelled() && inputs.ui_latency == 'accessibility' && steps.uita.outcome == 'success'"
+        if: "!cancelled() && startsWith(inputs.ui_latency, 'accessibility') && steps.uita.outcome == 'success'"
         run: |
           jq -e --arg bundle org.ioslinuxqualification.reference '
             .result.foreground_app == $bundle and
             ([.result.nodes[] | select(.owner_app == $bundle and .accessibility_id == "qualification-disabled")] |
               length == 1 and .[0].role == "button" and .[0].enabled == false and .[0].visible == true) and
             all(.result.nodes[]; .owner_app != $bundle or .accessibility_id != "qualification-hidden")
+          ' "$RUNNER_TEMP/runtime-evidence/uita-ios-before.json"
+      - name: Verify authenticated native accessibility metadata on the original disabled button
+        if: "!cancelled() && inputs.ui_latency == 'accessibility-detailed' && steps.uita.outcome == 'success'"
+        run: |
+          jq -e --arg bundle org.ioslinuxqualification.reference '
+            .result.performance.engine == "x86sim_ax_inspect" and
+            all(.result.nodes[]; .owner_app == $bundle or (has("native") | not)) and
+            ([.result.nodes[] | select(.owner_app == $bundle and .accessibility_id == "qualification-disabled")] |
+              length == 1 and (.[0].native.traits | index("notEnabled") != null) and
+              any(.[0].native.ancestor_path[]; . == {class: "UIView", accessibility_id: "qualification-group"}))
           ' "$RUNNER_TEMP/runtime-evidence/uita-ios-before.json"
       - name: Verify two simultaneous iOS devices and isolated native UI state
         if: "!cancelled() && inputs.peer_network != 'android' && inputs.peer_network != 'concurrent' && !startsWith(inputs.peer_network, 'overlay') && (inputs.two_devices || inputs.parallel_ui || inputs.ui_latency == '2-matched' || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
