@@ -32,3 +32,7 @@ installed=$(xcrun simctl get_app_container "$device" "$bundle" app)
 bash scripts/qualification/check-share-extension-package.sh "$installed" "$evidence/installed"
 xcrun simctl launch "$device" "$bundle" | tee "$evidence/launch.txt"
 xcrun simctl io "$device" screenshot "$evidence/host.png"
+if [[ "${REFERENCE_SHARE_EXTENSION_UI:-false}" == true ]]; then
+  UI_TEST_FIXTURE=share-extension UI_TEST_AXE_SERVE=0 PIP_ONLY_BINARY=Pillow \
+    bash integrations/ui-test-actions/loopback.sh "$device" "$bundle" "$evidence"
+fi

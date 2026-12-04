@@ -60,12 +60,31 @@ def exercise_compose_keyboard(ui):
     }, indent=2) + "\n")
 
 
+def exercise_share_extension(ui):
+    wait_for_label(ui, "Share fixture ready")
+    try:
+        ui.click(selector={"label": "Share synthetic sample"}, settle="off")
+        sheet = wait_for_label(ui, "Qualification Share")
+        (evidence / "share-sheet-tree.json").write_text(json.dumps(sheet, indent=2) + "\n")
+        ui.click(selector={"label": "Qualification Share"}, settle="off")
+        received = wait_for_label(ui, "Extension received synthetic text")
+        (evidence / "share-extension-tree.json").write_text(json.dumps(received, indent=2) + "\n")
+    finally:
+        (evidence / "share-final-tree.json").write_text(
+            json.dumps(ui.inspect(force_refresh=True), indent=2) + "\n")
+        (evidence / "share-final.png").write_bytes(ui.screenshot())
+
+
 with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     driver = ui.device_info()["result"]["driver"]["name"]
     if driver != "ios_axe":
         raise RuntimeError("The device did not report the configured native AXe backend")
     if os.environ.get("UI_TEST_FIXTURE") == "compose-keyboard":
         exercise_compose_keyboard(ui)
+        ui.close_session()
+        sys.exit(0)
+    if os.environ.get("UI_TEST_FIXTURE") == "share-extension":
+        exercise_share_extension(ui)
         ui.close_session()
         sys.exit(0)
     uikit = os.environ.get("UI_TEST_FIXTURE") == "uikit"
