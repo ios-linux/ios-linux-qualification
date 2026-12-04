@@ -15,7 +15,7 @@ from urllib.request import urlopen
 from agent import ClientError
 from ui_sdk import LiveUI
 
-from observation_benchmark import benchmark_observations, label_present
+from observation_benchmark import benchmark_loaded_label, benchmark_observations, label_present
 
 control, evidence = map(Path, sys.argv[1:3])
 mode = sys.argv[3]
@@ -368,11 +368,15 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         } for node in feedback["diff"]["modified"])
     else:
         ui.click(selector={"label": "Increment"}, settle="off")
+    tap_response_seconds = round(time.monotonic() - start, 4)
     after = wait_for_count(ui, 1)
     transition_seconds = round(time.monotonic() - start, 3)
     observations = None
     if mode == "real-ios-guest" and os.environ.get("UI_TEST_MEASURE_OBSERVATIONS") == "true":
         observations = benchmark_observations(ui, "Qualification count: 1")
+        observations.update(benchmark_loaded_label(before, "Increment"))
+        observations["tap_response_seconds"] = tap_response_seconds
+        observations["tap_settle_disabled"] = not verify_session_control
     (evidence / "uita-ios-before.json").write_text(json.dumps(before, indent=2) + "\n")
     (evidence / "uita-ios-after.json").write_text(json.dumps(after, indent=2) + "\n")
     start = time.monotonic()

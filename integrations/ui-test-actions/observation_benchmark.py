@@ -1,7 +1,7 @@
 """Measure fresh native observations through the same authenticated API."""
 
 from statistics import median
-from time import monotonic
+from time import monotonic, perf_counter_ns
 
 
 def label_present(record, label):
@@ -10,6 +10,23 @@ def label_present(record, label):
     if isinstance(record, list):
         return any(label_present(item, label) for item in record)
     return record == label
+
+
+def benchmark_loaded_label(observation, label):
+    nodes = observation["result"]["nodes"]
+    samples = []
+    for _ in range(100):
+        started = perf_counter_ns()
+        target = next(node for node in nodes if node.get("label") == label)
+        samples.append(perf_counter_ns() - started)
+        if not target.get("bounds"):
+            raise RuntimeError(f"The native record for {label!r} had no bounds")
+    return {
+        "loaded_tree_lookup": "Exact label scan in the native tree already returned to the client",
+        "loaded_tree_lookup_node_count": len(nodes),
+        "loaded_tree_lookup_samples": len(samples),
+        "loaded_tree_lookup_p50_ms": round(median(samples) / 1_000_000, 6),
+    }
 
 
 def benchmark_observations(ui, expected_label):

@@ -67,3 +67,20 @@ The first instrumented v0.11.0 Ubuntu run passed 15 fresh native observations in
 The one-thread Mesa idle trial captured an 8.119-second native observation. The backend timed 8.114 seconds and x86Sim reported 8.036 seconds. Two other slow observations recorded 4.621 and 5.704 seconds within x86Sim. The host's Metal helper restarted after a renderer fault. The app stopped before the 180-second sample. [Stage and failure observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337863829/artifacts/15844307890)
 
 The AppImage's bundled Mesa 26.2.5 CPU driver, with one llvmpipe thread, retained native counter state in all 12 observations through 360 seconds. The median was 47.5 ms and the maximum was 286 ms, including at most 46 ms reported inside x86Sim. This was one successful run. [Bundled driver, timestamps, and final screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47341538823/artifacts/15845792561)
+
+## Original performance targets
+
+| Target | Ubuntu evidence | Outcome |
+| --- | --- | --- |
+| Warm native snapshot p50 under 100 ms | 238.2 ms across 75 forced observations in five completed v0.11.0 sessions. A separate six-minute single-guest workload had a 47.5 ms median. | Missed in the repeated dataset. |
+| Warm native snapshot p95 under 250 ms | 4,865.2 ms with nearest-rank p95 across the same 75 observations. | Missed. |
+| Lookup in a loaded native tree p50 under 20 ms | The instrumented trial times a client-side exact label lookup after tree receipt. | Pending. |
+| Tap command dispatch p50 under 100 ms | The existing 2.203 s median measures the full tap-to-state transition. The new trial adds command response time with automatic settle disabled. | Pending for the requested boundary. |
+| Warm screenshot capture p50 under 300 ms | The median full screenshot request, including receipt by the client, was 269.9 ms across five sessions. | Full request met the timing budget. Capture-only distribution remains unmeasured. |
+| Warm application launch p50 under 3 s | One previous launch command took 0.72 s and its startup marker appeared after 4 s. | Pending for repeated warm launches. |
+| Cold simulator ready p50 under 60 s | Median Home wait was 228.23 s across five standard Ubuntu sessions, before the workload assertions. | Missed even at the earlier Home endpoint. |
+| Concurrent UI sessions on at least six devices | Two co-resident guests passed isolated sessions. Three separate runners passed the coordinated workload with partial overlap. Four-runner stability is open. | Six-device target open. |
+| Extended multiplayer at twelve devices | Two peers exchanged checked TCP messages across a client restart. Cross-guest Bonjour discovery timed out. | Twelve-device target open. |
+| Complete UI test workflow improves on macOS | Matched individual UI operations and build timing exist. A complete matched pipeline with failure and retry cost is still open. | Pending. |
+
+The target assessments use the repeated matching dataset where available and retain one-run observations separately. [Repeated native samples](../../evidence/results/ios-27-2-repeated-native-runtime-timing.json) · [Four-runner progression](simulator-fanout.md) · [TCP restart evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47326874816/artifacts/15838182854)

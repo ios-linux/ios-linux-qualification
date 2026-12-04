@@ -16,7 +16,7 @@ from urllib.request import urlopen
 from agent import ClientError
 from ui_sdk import LiveUI
 
-from observation_benchmark import benchmark_observations, label_present
+from observation_benchmark import benchmark_loaded_label, benchmark_observations, label_present
 
 control, evidence = map(Path, sys.argv[1:])
 connection = control / "connection.json"
@@ -36,7 +36,13 @@ except HTTPError as error:
 def wait_for_label(ui, expected):
     deadline = time.monotonic() + 35
     while time.monotonic() < deadline:
-        observation = ui.inspect(force_refresh=True)
+        try:
+            observation = ui.inspect(force_refresh=True)
+        except ClientError as error:
+            if error.status != 504 or error.code != "driver_timeout":
+                raise
+            time.sleep(0.5)
+            continue
         if label_present(observation, expected):
             return observation
         time.sleep(0.25)
@@ -197,6 +203,7 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     start = time.monotonic()
     click_options = {"settle": "off"} if uikit else {}
     ui.click(selector={"label": "Increment"}, **click_options)
+    tap_response_seconds = round(time.monotonic() - start, 4)
     wait_for_label(ui, changed)
     transition_seconds = round(time.monotonic() - start, 3)
     observations = benchmark_observations(ui, changed)
@@ -211,8 +218,11 @@ report = {
     "native_ax_backend": driver,
     "before": initial,
     "after": changed,
+    "tap_response_seconds": tap_response_seconds,
+    "tap_settle_disabled": uikit,
     "action_to_observation_seconds": transition_seconds,
     "screenshot_seconds": screenshot_seconds,
+    **benchmark_loaded_label(before, "Increment"),
     **observations,
 }
 (evidence / "ui-test-actions.json").write_text(json.dumps(report, indent=2) + "\n")

@@ -2204,6 +2204,54 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47345102369/artifacts/15847389511",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47345102369/artifacts/15849226157"
       ]
+    },
+    {
+      "name": "x86sim-bundled-mesa-thirty-minute-soak-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47348928643",
+      "requirements": [
+        "REL-008"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-bundled-mesa-thirty-minute-soak-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47348928643/artifacts/15850124505"
+      ]
+    },
+    {
+      "name": "macos-xcode-incremental-benchmark-debug-dylib",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47351223281",
+      "requirements": [
+        "PERF-004"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-xcode-incremental-benchmark-debug-dylib.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47351223281/artifacts/15849593298"
+      ]
+    },
+    {
+      "name": "macos-compose-clipboard-readiness-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47349258517",
+      "requirements": [
+        "CMP-017"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-clipboard-readiness-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47349258517/artifacts/15849033499"
+      ]
+    },
+    {
+      "name": "macos-share-extension-ocr-split-label",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47348905965",
+      "requirements": [
+        "SDK-009"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-share-extension-ocr-split-label.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47348905965/artifacts/15848922636"
+      ]
     }
   ]
 }
