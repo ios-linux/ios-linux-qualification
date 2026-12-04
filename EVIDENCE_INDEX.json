@@ -400,6 +400,19 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/xcross-xcode-27-2-simulator.json",
       "artifacts": []
+    },
+    {
+      "name": "uikit-build-benchmark-xcode-27-2",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47266010284",
+      "requirements": [
+        "PERF-001"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/uikit-build-benchmark-xcode-27-2.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47266010284/artifacts/15808802044",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47266010284/artifacts/15808997514"
+      ]
     }
   ]
 }
