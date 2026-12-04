@@ -1,5 +1,7 @@
 # Initial compatibility and adoption
 
+This report records the initial probes. The [current qualification status](../../STATUS.md) includes the Xcode 27.2 input handoff and the completed Ubuntu builds.
+
 | Capability | Standard Ubuntu | Standard macOS ARM64 |
 | --- | --- | --- |
 | Objective-C compile-only Mach-O | Verified with Clang 18 on x86-64 and ARM64 | Outside this specific probe |

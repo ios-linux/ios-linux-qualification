@@ -4,7 +4,7 @@ This project evaluates xtool, x86Sim and xcross independently for iOS builds, si
 
 [Current status](STATUS.md) · [GitHub Actions](https://github.com/ios-linux/ios-linux-qualification/actions) · [Requirements](REQUIREMENTS_TRACEABILITY.csv) · [Evidence index](EVIDENCE_INDEX.json) · [Issues](https://github.com/ios-linux/ios-linux-qualification/issues)
 
-The workflows inventory Ubuntu and macOS runners, compile and verify SDK-free Objective-C and Kotlin/Native artifacts on Ubuntu, inspect candidate release assets, and exercise synthetic SwiftUI and accessibility fixtures on macOS ARM64. The first macOS experiment uses GitHub's runner image and a public fixture. The matched runtime and production baselines require separate evidence.
+The public workflows build synthetic iOS code on Ubuntu and run the macOS ARM64 reference. A short hosted macOS job prepares selected Xcode 27.2 files for private transfer. Ubuntu fetches the iOS 27.2 runtime directly from Apple. [Input acquisition](reports/research/xcode-input.md)
 
 Start with [Reproducibility](REPRODUCIBILITY.md). See the [architecture and upstream paths](ARCHITECTURE.md), [benchmark methodology](BENCHMARK_METHODOLOGY.md), and [wave plan](ROADMAP.md).
 
