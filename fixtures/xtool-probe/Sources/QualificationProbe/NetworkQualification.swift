@@ -1,4 +1,5 @@
 #if QUALIFICATION_NETWORK
+import Darwin
 import Foundation
 import Security
 import SwiftUI
@@ -10,6 +11,19 @@ struct NetworkQualificationView: View {
         Text(status)
             .accessibilityIdentifier("https-status")
             .task {
+                let udpPort = ProcessInfo.processInfo.environment["QUALIFICATION_UDP_PORT"]
+                if let udpPort, let port = UInt16(udpPort), port > 0 {
+                    status = "UDP datagrams pending"
+                    let trial = await Task.detached { UDPQualification.exchange(port: port) }.value
+                    status = trial.verified ? "UDP datagrams verified" : "UDP verification failed"
+                    do {
+                        try JSONEncoder().encode(trial).write(
+                            to: URL.documentsDirectory.appendingPathComponent("qualification-udp.json"), options: .atomic)
+                    } catch {
+                        print("Unable to write UDP result: \(error)")
+                    }
+                    return
+                }
                 let result = await NetworkQualification.exercise()
                 status = result["verified"] as? Bool == true ? "HTTPS response verified" : "HTTPS verification failed"
                 do {
@@ -20,6 +34,70 @@ struct NetworkQualificationView: View {
                     print("Unable to write HTTPS result: \(error)")
                 }
             }
+    }
+}
+
+private enum UDPQualification {
+    struct Exchange: Encodable, Sendable {
+        let bytes: Int
+        let seconds: Double
+    }
+
+    struct Result: Encodable, Sendable {
+        var verified = false
+        var exchanges: [Exchange] = []
+        var failure: String?
+    }
+
+    static func exchange(port: UInt16) -> Result {
+        var result = Result()
+        let descriptor = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard descriptor >= 0 else {
+            result.failure = "socket errno=\(errno)"
+            return result
+        }
+        defer { Darwin.close(descriptor) }
+        var remote = sockaddr_in()
+        remote.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        remote.sin_family = sa_family_t(AF_INET)
+        remote.sin_port = port.bigEndian
+        inet_pton(AF_INET, "127.0.0.1", &remote.sin_addr)
+        let connected = withUnsafePointer(to: &remote) { address in
+            address.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connected == 0 else {
+            result.failure = "connect errno=\(errno)"
+            return result
+        }
+        let clock = ContinuousClock()
+        for (index, size) in [16, 240, 1200].enumerated() {
+            let request = [UInt8](repeating: UInt8(40 + index), count: size)
+            let started = clock.now
+            let sent = request.withUnsafeBytes { Darwin.send(descriptor, $0.baseAddress, $0.count, 0) }
+            guard sent == size else {
+                result.failure = "send index=\(index) bytes=\(sent) errno=\(errno)"
+                return result
+            }
+            var pollData = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            let ready = Darwin.poll(&pollData, 1, 8_000)
+            guard ready == 1 else {
+                result.failure = ready == 0 ? "timeout index=\(index)" : "poll index=\(index) errno=\(errno)"
+                return result
+            }
+            var reply = [UInt8](repeating: 0, count: 1_201)
+            let received = reply.withUnsafeMutableBytes { Darwin.recv(descriptor, $0.baseAddress, $0.count, 0) }
+            guard received == size, reply.prefix(received).allSatisfy({ $0 == UInt8(70 + index) }) else {
+                result.failure = "receive index=\(index) bytes=\(received) errno=\(errno)"
+                return result
+            }
+            let elapsed = started.duration(to: clock.now).components
+            result.exchanges.append(Exchange(bytes: size,
+                                             seconds: Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18))
+        }
+        result.verified = true
+        return result
     }
 }
 

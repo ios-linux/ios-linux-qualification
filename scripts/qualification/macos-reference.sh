@@ -227,7 +227,11 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
     exit 0
   fi
   if [[ "${REFERENCE_NETWORK:-false}" == true ]]; then
-    bash scripts/qualification/https-evidence.sh macos "$device" "$bundle_id" "$evidence"
+    if [[ "${QUALIFICATION_UDP:-false}" == true ]]; then
+      bash scripts/qualification/udp-evidence.sh macos "$device" "$bundle_id" "$evidence"
+    else
+      bash scripts/qualification/https-evidence.sh macos "$device" "$bundle_id" "$evidence"
+    fi
     exit 0
   fi
   if [[ "${REFERENCE_SYSTEM_FRAMEWORKS:-false}" == true ]]; then

@@ -68,7 +68,11 @@ fi
 {
   if [[ "${QUALIFICATION_NETWORK_SOURCE:-false}" == true ]]; then
     install_network_fixture
-    bash scripts/qualification/https-evidence.sh x86sim "$device" "$bundle" "$evidence"
+    if [[ "${QUALIFICATION_UDP:-false}" == true ]]; then
+      bash scripts/qualification/udp-evidence.sh x86sim "$device" "$bundle" "$evidence"
+    else
+      bash scripts/qualification/https-evidence.sh x86sim "$device" "$bundle" "$evidence"
+    fi
     exit 0
   fi
   /usr/bin/time -p x86sim --phone "$device" install "$app"
