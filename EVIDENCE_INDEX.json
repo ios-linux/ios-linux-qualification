@@ -1433,6 +1433,47 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325575337/artifacts/15837593877"
       ],
       "scope": "Four independent cold Ubuntu jobs and the earlier solo v0.11.0 trial all passed 15 fresh observations and the native state transition. The paired timing report states the stage boundaries and preserves setup failures."
+    },
+    {
+      "name": "ubuntu-ios-27-2-xtool-keychain-section-v0-11",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325852614",
+      "qualification": "verified",
+      "requirements": [
+        "FWK-002",
+        "FWK-004",
+        "FWK-006"
+      ],
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-xtool-keychain-section-v0-11.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325852614/artifacts/15838237001"
+      ],
+      "scope": "The simulator entitlement section was present. x86Sim v0.11.0 launched both app processes, which verified Keychain insertion and exact relaunch readback. The matched macOS reference passed earlier."
+    },
+    {
+      "name": "xcross-ubuntu-compose-software-keyboard-backend-error",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47324920533",
+      "qualification": "failed",
+      "requirements": [
+        "CMP-009"
+      ],
+      "repository_evidence": "evidence/results/xcross-ubuntu-compose-software-keyboard-backend-error.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47324920533/artifacts/15838072200"
+      ],
+      "scope": "The arm64 simulator Compose app rendered and the original field reported visible native focus. Software text insertion returned HTTP 503 wrapping a CLI error. The app value remained empty and the test never reached Return."
+    },
+    {
+      "name": "macos-ios-27-2-core-data-relaunch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47328432130",
+      "qualification": "verified",
+      "requirements": [
+        "FWK-010"
+      ],
+      "repository_evidence": "evidence/results/macos-ios-27-2-core-data-relaunch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47328432130/artifacts/15839495742"
+      ],
+      "scope": "The programmatic Core Data SQLite store re-opened in a different process and returned the exact two persisted values."
     }
   ]
 }
