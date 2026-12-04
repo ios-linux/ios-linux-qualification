@@ -44,7 +44,15 @@ observe() {
 
 "${display[@]}" appearance light
 "${display[@]}" content_size large
-observe light '.dark == false and .layout == "portrait" and .title_height_px > 0' || status=1
+if ! observe light '.dark == false and .layout == "portrait" and .title_height_px > 0'; then
+  if [[ "$host" == x86sim ]]; then
+    timeout 15 x86sim --phone "$device" app-state "$bundle" > "$evidence/compose-appearance-app-state.txt" 2>&1 || true
+    timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/compose-appearance-native-tree.json" 2>&1 || true
+    timeout 15 x86sim --phone "$device" logs "$bundle" > "$evidence/compose-appearance-app.log" 2>&1 || true
+  fi
+  printf 'No matching light-mode layout was observed in %s.\n' "$state" >&2
+  exit 1
+fi
 baseline_height=$(jq -er '.title_height_px' "$evidence/compose-appearance-light.json")
 jq -e '(.top_dp + .bottom_dp + .left_dp + .right_dp) > 0' "$evidence/compose-appearance-light.json" |
   tee "$evidence/compose-safe-area-check.txt" || status=1

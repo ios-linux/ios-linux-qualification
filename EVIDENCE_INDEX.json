@@ -2595,6 +2595,43 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357225145/artifacts/15854972101"
       ]
+    },
+    {
+      "name": "x86sim-parallel-xctest-overlap",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47355002993",
+      "requirements": [
+        "TST-017"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-parallel-xctest-overlap.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47355002993/artifacts/15855629577"
+      ]
+    },
+    {
+      "name": "xtool-2-beta-sdk-27-2-builds",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362455917",
+      "requirements": [
+        "XTL-010"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xtool-2-beta-sdk-27-2-builds.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362455917/artifacts/15856595261"
+      ]
+    },
+    {
+      "name": "xcross-compose-appearance-renderer-fault",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47356791967",
+      "requirements": [
+        "CMP-019",
+        "CMP-020"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/xcross-compose-appearance-renderer-fault.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47356791967/artifacts/15855699824"
+      ]
     }
   ]
 }
