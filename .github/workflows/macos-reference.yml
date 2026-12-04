@@ -1,12 +1,6 @@
 name: macOS simulator reference
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - .github/workflows/macos-reference.yml
-      - fixtures/swiftui/QualificationApp.swift
-      - fixtures/swiftui/Info.plist
-      - scripts/qualification/macos-reference.sh
 
 permissions:
   contents: read

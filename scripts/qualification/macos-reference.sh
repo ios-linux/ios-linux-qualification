@@ -31,6 +31,9 @@ trap cleanup EXIT
 } | tee "$evidence/provenance.txt"
 
 cp fixtures/swiftui/Info.plist "$app/"
+if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
+  /usr/libexec/PlistBuddy -c 'Add :CADisableMinimumFrameDurationOnPhone bool true' "$app/Info.plist"
+fi
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
 {

@@ -10,3 +10,5 @@ This is a self-review of the published qualification evidence.
 - Keep proprietary Apple component acquisition, private source, device provisioning and credential workflows gated separately. Early source and package inspection can proceed. [Apple preflight](../licensing/apple-components.md)
 
 [Evidence index](../../EVIDENCE_INDEX.json) · [Requirements](../../REQUIREMENTS_TRACEABILITY.csv)
+
+The Compose fixture initially omitted `CADisableMinimumFrameDurationOnPhone` from its application plist. JetBrains documents this property as required for iOS rendering. The assembly now sets it for the Compose host, and the live frame check determines whether the correction is sufficient. [JetBrains UIKit integration](https://kotlinlang.org/docs/multiplatform/compose-uikit-integration.html)

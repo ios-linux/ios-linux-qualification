@@ -21,3 +21,11 @@ JetBrains documents stock Linux x86-64 support for Apple-target KLIB output with
 ## x86Sim development mode without Xcode
 
 The pinned omarchy-apple-dev dependency describes handwritten headers and a no-Xcode mode that derives link stubs from a device's system libraries or an Apple firmware download. That still needs a component-specific authorization review before acquiring or extracting the required proprietary files. The candidate remains separate from the fully SDK-free Clang object probe. [Pinned no-Xcode mode documentation](https://github.com/x86sim/omarchy-apple-dev/blob/3de456a9051f96bc77766532ebcd90080238d61e/sdk-free/README.md)
+
+## Rendering and simulator constraints
+
+At the inspected x86Sim revision, the upstream architecture describes an ARM64 Apple simulator runtime hosted via Darling on Linux x86-64, with dynarmic-based translation and host graphics translated through Metal-to-Vulkan components. A CPU/lavapipe mode and limited Metal-disabled fallback are documented. Neither is equivalent to a verified Compose rendering path. The documented default runtime is iOS 27.2 (24B8117), which differs from the recorded iOS 26.2 and 26.5 macOS synthetic controls. [Architecture](https://github.com/x86sim/x86sim/blob/253294d6ad1b5229e86a62ac814f9c9d5d3422de/docs/ARCHITECTURE.md) · [Metal rendering](https://github.com/x86sim/x86sim/blob/253294d6ad1b5229e86a62ac814f9c9d5d3422de/docs/METAL.md)
+
+For KMP, the x86Sim development dependency scripts use Gradle-produced KLIBs and a modified or unofficial Kotlin/Native compiler distribution, depending on host. The final linker needs the Darwin SDK and additional target runtime files. The resulting framework remains independent of x86Sim runtime boot. The macOS controls here cannot verify the dependency's Linux source-to-binary claims. [KMP build script](https://github.com/x86sim/omarchy-apple-dev/blob/3de456a9051f96bc77766532ebcd90080238d61e/kmp/build-framework.sh)
+
+xcross's inspected Compose simulator capability includes a macOS implementation and an unsupported host policy. Treat a Linux device framework path, simulator assembly and execution as separate checks. [Unsupported host implementation](https://github.com/arxdeus/xcross/blob/299dd2b3ef0380705dcc98f3c6a3b6bc30656121/packages/xcross/lib/src/host/shared/runtime/unsupported_compose_simulator_capability.dart)
