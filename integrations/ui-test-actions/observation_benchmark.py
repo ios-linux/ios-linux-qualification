@@ -146,9 +146,11 @@ def native_counter_visible(observation, bundle):
 
 def wait_for_stable_native_state(bundle, evidence, observe):
     started = monotonic()
+    deadline = started + 900
+    maximum_load = 4 * (os.cpu_count() or 1)
     consecutive = 0
     with (evidence / "uita-ios-idle-preflight.jsonl").open("w") as samples:
-        while monotonic() - started < 300:
+        while monotonic() < deadline:
             observation_started = monotonic()
             record = {"matched": False}
             try:
@@ -162,18 +164,19 @@ def wait_for_stable_native_state(bundle, evidence, observe):
                 record.update(error_code=error.code, error_status=error.status)
             now = monotonic()
             duration = now - observation_started
-            consecutive = consecutive + 1 if record["matched"] and duration <= 10 else 0
+            load = os.getloadavg()[0]
+            consecutive = consecutive + 1 if record["matched"] and duration <= 10 and load <= maximum_load else 0
             record.update(elapsed_seconds=round(now - started, 3),
                           observation_seconds=round(duration, 3),
-                          host_load_1m=os.getloadavg()[0], consecutive=consecutive)
+                          host_load_1m=load, host_load_limit=maximum_load, consecutive=consecutive)
             samples.write(json.dumps(record) + "\n")
             samples.flush()
             if record.get("error_status") == 410:
                 raise RuntimeError("The authenticated session ended during native stabilization")
-            if consecutive == 3 and now - started <= 300:
+            if consecutive == 3 and now <= deadline:
                 return
-            sleep(max(0, min(started + 300, observation_started + 20) - now))
-    raise RuntimeError("Three consecutive native counter checks did not stabilize within 300 seconds")
+            sleep(max(0, min(deadline, observation_started + 20) - now))
+    raise RuntimeError("Three consecutive native counter and host load checks did not stabilize within 900 seconds")
 
 
 def benchmark_idle_state(ui, bundle, duration, evidence, observe, *, complete_series=False):

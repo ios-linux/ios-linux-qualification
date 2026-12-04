@@ -3500,6 +3500,19 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406984125/artifacts/15881672124"
       ]
+    },
+    {
+      "name": "macos-27-2-instrumented-30-minute-soak-four-timeouts",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47402377573",
+      "requirements": [
+        "REL-015",
+        "REL-016"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-27-2-instrumented-30-minute-soak-four-timeouts.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47402377573/artifacts/15880424007"
+      ]
     }
   ]
 }

@@ -27,7 +27,7 @@ on:
         type: boolean
         default: false
       soak_stabilize:
-        description: With soak enabled, require three bounded native readiness observations before the timer starts
+        description: With soak enabled, verify native readiness on a settled runner before starting the warm trial
         type: boolean
         default: false
       axe_one_shot:
@@ -141,7 +141,7 @@ jobs:
   reference:
     if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks && !inputs.hardware_inventory && !inputs.video && !inputs.network && !inputs.network_websocket && !inputs.network_udp && !inputs.mixed && !inputs.assets && !inputs.share_extension && !inputs.share_extension_ui) || inputs.warm_restart || inputs.ui_latency || inputs.soak || inputs.assets || inputs.background_probe"
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.soak && 50 || (inputs.warm_restart || inputs.ui_latency) && 30 || 18 }}
+    timeout-minutes: ${{ (inputs.soak && inputs.soak_stabilize) && 75 || inputs.soak && 50 || (inputs.warm_restart || inputs.ui_latency) && 30 || 18 }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -182,7 +182,7 @@ jobs:
           UI_TEST_SOAK_STABILIZE: ${{ inputs.soak_stabilize }}
           UI_TEST_MACOS_STARTUP_TIMEOUT: ${{ (inputs.background_probe || inputs.soak_stabilize) && '180' || '90' }}
           UI_TEST_AXE_SERVE: ${{ inputs.axe_one_shot && '0' || '1' }}
-          UI_TEST_SESSION_MINUTES: ${{ (inputs.soak && inputs.soak_stabilize) && '43' || inputs.soak && '36' || (inputs.repeated_taps || inputs.repeated_launches || inputs.screenshot_timings) && '8' || '3' }}
+          UI_TEST_SESSION_MINUTES: ${{ (inputs.soak && inputs.soak_stabilize) && '58' || inputs.soak && '36' || (inputs.repeated_taps || inputs.repeated_launches || inputs.screenshot_timings) && '8' || '3' }}
           PIP_ONLY_BINARY: Pillow
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
