@@ -191,6 +191,32 @@ def verify_recording(ui, bounds, before_png, after_png):
     (evidence / "uita-ios-recording.json").write_text(json.dumps(info, indent=2) + "\n")
 
 
+
+def verify_idle_state(ui, bundle):
+    started = time.monotonic()
+    samples_path = evidence / "uita-ios-idle-samples.jsonl"
+    with samples_path.open("w") as samples:
+        for scheduled in range(30, 361, 30):
+            time.sleep(max(0, started + scheduled - time.monotonic()))
+            observation_started = time.monotonic()
+            observation = checked_action(ui, "tree.snapshot", {"scope": "active"}, 40,
+                                         evidence / "uita-idle-diagnostics.json")["result"]
+            observed = any(node["owner_app"] == bundle and node["label"] == "Qualification count: 1"
+                           and node["visible"] for node in observation["nodes"])
+            samples.write(json.dumps({
+                "scheduled_seconds": scheduled,
+                "elapsed_seconds": round(time.monotonic() - started, 3),
+                "observation_seconds": round(time.monotonic() - observation_started, 3),
+                "native_count_1_visible": observed,
+            }) + "\n")
+            samples.flush()
+            if not observed:
+                (evidence / "uita-ios-idle-failure-tree.json").write_text(json.dumps(observation, indent=2) + "\n")
+                raise AssertionError("The original native count did not persist during idle sampling")
+    (evidence / "uita-ios-idle-final.png").write_bytes(ui.screenshot())
+
+
+
 with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     device = ui.device_info()["result"]
     assert device["driver"]["name"] == "ios_x86sim"
@@ -269,6 +295,8 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         (evidence / "gesture-final.png").write_bytes(ui.screenshot())
     if mode == "cli-fixture" or os.environ.get("UI_TEST_VERIFY_KEYBOARD") == "true":
         exercise_keyboard(ui, app["id"])
+    if os.environ.get("UI_TEST_VERIFY_SOAK") == "true":
+        verify_idle_state(ui, app["id"])
     ui.close_session()
 
 if observations:

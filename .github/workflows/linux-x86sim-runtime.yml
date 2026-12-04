@@ -32,9 +32,9 @@ on:
         type: boolean
         default: false
       ui_latency:
-        description: Measure UI latency on one runner (true) or four independent cold runners (4-cold), or verify gestures, keyboard, or recording
+        description: Measure UI latency on one runner (true) or four independent cold runners (4-cold), or verify gestures, keyboard, recording, or idle stability
         type: choice
-        options: ['false', 'true', 4-cold, gestures, keyboard, recording]
+        options: ['false', 'true', 4-cold, gestures, keyboard, recording, soak]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -523,6 +523,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
           UI_TEST_VERIFY_RECORDING: ${{ inputs.ui_latency == 'recording' }}
+          UI_TEST_VERIFY_SOAK: ${{ inputs.ui_latency == 'soak' }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
           UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
           UI_TEST_FRESH_INSTALL: ${{ inputs.distributed == '3-fresh' }}

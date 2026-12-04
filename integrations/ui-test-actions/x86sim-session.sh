@@ -40,6 +40,9 @@ print(hashlib.sha256(token.encode()).hexdigest())
 PY
 )
 export UI_TEST_TARGET=ios UI_TEST_TRANSPORT=local UI_TEST_DURATION=3 UI_TEST_STARTUP_TIMEOUT=120
+if [[ "${UI_TEST_VERIFY_SOAK:-false}" == true ]]; then
+  export UI_TEST_DURATION=12
+fi
 export UI_TEST_IOS_X86SIM="$driver" UI_TEST_DEVICE="$device"
 export UI_TEST_DEVICE_ISOLATION=1
 export UI_TEST_APP_IDS=org.ioslinuxqualification.reference
