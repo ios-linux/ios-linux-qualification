@@ -3963,6 +3963,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47430714473/artifacts/15893464961"
       ]
+    },
+    {
+      "name": "macos-original-compose-ios-x64-release-framework",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431631662",
+      "requirements": [
+        "KMP-018"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-original-compose-ios-x64-release-framework.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431631662/artifacts/15892629790"
+      ]
     }
   ]
 }
