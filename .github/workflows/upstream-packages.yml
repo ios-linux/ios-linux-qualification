@@ -61,15 +61,16 @@ jobs:
           if [[ "$filename" == *.AppImage ]]; then
             if command -v unsquashfs >/dev/null; then
               unsquashfs_bin=$(command -v unsquashfs)
+              dpkg-query -W squashfs-tools > "$EVIDENCE/archive-tool.txt"
             else
               (
                 cd "$WORK"
                 apt-get download squashfs-tools
+                dpkg-deb --field squashfs-tools_*.deb Package Version > "$EVIDENCE/archive-tool.txt"
                 dpkg-deb --extract squashfs-tools_*.deb squashfs-tools
               )
               unsquashfs_bin="$WORK/squashfs-tools/usr/bin/unsquashfs"
             fi
-            "$unsquashfs_bin" -version | tee "$EVIDENCE/archive-tool.txt"
             offset=$(python3 scripts/provenance/appimage-offset.py "$asset")
             "$unsquashfs_bin" -offset "$offset" -ls "$asset" > "$EVIDENCE/paths.txt"
             printf 'unsquashfs_bin=%s\noffset=%s\n' "$unsquashfs_bin" "$offset" >> "$GITHUB_ENV"

@@ -36,7 +36,7 @@ for entry in index["runs"]:
 
 for row in rows:
     item = row["id"]
-    require(re.fullmatch(r"[A-Z]+-\d{3}", item), f"Invalid requirement identifier {item}")
+    require(re.fullmatch(r"[A-Z][0-9A-Z]*-\d{3}", item), f"Invalid requirement identifier {item}")
     require(row["issue"].startswith(issue_prefix), f"Missing repository issue for {item}")
     require(bool(row["acceptance"]), f"Missing acceptance criteria for {item}")
     for dependency in filter(None, (part.strip() for part in row["dependencies"].split(";"))):
