@@ -279,6 +279,11 @@ jobs:
         env:
           SDK_SRC: /mnt/qualification
         run: |
+          if [[ "$X86SIM_RELEASE" == v0.11.0 ]]; then
+            test -d "$SDK_SRC/Xcode.app/Contents/Developer"
+            mkdir -p "$HOME/xcode-apple-sdk-src"
+            ln -s "$SDK_SRC/Xcode.app" "$HOME/xcode-apple-sdk-src/Xcode.app"
+          fi
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup toolchain --mode full \
             2>&1 | tee "$RUNNER_TEMP/runtime-evidence/swiftpm-toolchain.log"
       - name: Build the original Xcode project with the x86Sim development toolchain

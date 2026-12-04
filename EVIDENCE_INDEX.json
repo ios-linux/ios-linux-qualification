@@ -1296,6 +1296,34 @@
       "repository_evidence": "evidence/results/x86sim-0-11-0-ubuntu-ios-27-2-runtime.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320753729/artifacts/15834316709"],
       "scope": "The pinned new release passed runtime setup, native UIKit startup and authenticated automation on the standard Ubuntu runner."
+    },
+    {
+      "name": "x86sim-0-11-0-development-sdk-discovery-change",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47322083206",
+      "requirements": ["XSM-009"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-0-11-0-development-sdk-discovery.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47322083206/artifacts/15837265164"],
+      "scope": "The integrated setup installed tools and stopped at SDK registration. The new Rust implementation reads a distinct default source app path."
+    },
+    {
+      "name": "ubuntu-ios-27-2-authenticated-compose-native-focus-without-text-delivery",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318960125",
+      "requirements": ["CMP-009"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-ubuntu-compose-keyboard-hardware-no-text.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318960125/artifacts/15836635562"],
+      "scope": "The Ubuntu-built Compose app rendered and exposed a focused native text field. The hardware input request succeeded at the client boundary and the app-owned value remained empty."
+    },
+    {
+      "name": "ubuntu-ios-27-2-pretranslation-and-native-interaction",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320057449",
+      "requirements": ["PERF-003", "PERF-004"],
+      "qualification": "partial",
+      "verified_requirements": ["PERF-004"],
+      "repository_evidence": "evidence/results/x86sim-ubuntu-boot-with-bounded-pretranslation.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320057449/artifacts/15837310280"],
+      "scope": "The bounded pretranslation variant produced an AOT image, reached Home, passed native UIKit interaction and measured elapsed stages. It did not demonstrate a faster cold result in this sample."
     }
   ]
 }
