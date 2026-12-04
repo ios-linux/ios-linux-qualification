@@ -28,14 +28,16 @@ fun main() = application {
             thread(name = "fixture-observer", isDaemon = true) {
                 try {
                     val evidence = Path.of(System.getenv("COMPOSE_EVIDENCE"))
-                    val robot = Robot()
+                    val robot = Robot().apply { autoDelay = 50 }
                     val bounds = java.util.concurrent.FutureTask {
+                        frame.toFront()
+                        frame.requestFocus()
                         val content = frame.contentPane
                         Rectangle(content.locationOnScreen, content.size)
                     }
                     java.awt.EventQueue.invokeAndWait(bounds)
                     val rect = bounds.get()
-                    val probe = Point(rect.x + rect.width / 4, rect.y + rect.height / 4)
+                    val probe = Point(rect.x + rect.width / 2, rect.y + rect.height / 3)
                     waitForColor(robot, probe, Color(0x85D1B2))
                     ImageIO.write(robot.createScreenCapture(rect), "png", evidence.resolve("before.png").toFile())
                     robot.mouseMove(probe.x, probe.y)

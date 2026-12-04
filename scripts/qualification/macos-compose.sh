@@ -22,8 +22,8 @@ digest=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531
   java -version
   xcodebuild -version
   sysctl hw.ncpu hw.memsize
-  shasum -a 256 fixtures/compose/build.gradle.kts fixtures/compose/settings.gradle.kts fixtures/compose/gradle.properties \
-    fixtures/compose/src/iosMain/kotlin/qualification/ComposeReference.kt
+  shasum -a 256 fixtures/compose/shared/build.gradle.kts fixtures/compose/settings.gradle.kts fixtures/compose/gradle.properties \
+    fixtures/compose/shared/src/iosMain/kotlin/qualification/ComposeReference.kt
 } 2>&1 | tee "$evidence/toolchain.txt"
 curl --fail --silent --show-error --location --retry 2 --max-time 180 --output "$archive" "$url"
 printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
@@ -33,10 +33,10 @@ gradle="$tool_dir/gradle-$version/bin/gradle"
 {
   set -x
   /usr/bin/time -lp "$gradle" --project-dir fixtures/compose --no-daemon --max-workers=2 \
-    --console=plain --info linkDebugFrameworkIosSimulatorArm64
+    --console=plain --info :shared:linkDebugFrameworkIosSimulatorArm64
 } 2>&1 | tee "$evidence/framework-build.log"
 
-framework_dir="$PWD/fixtures/compose/build/bin/iosSimulatorArm64/debugFramework"
+framework_dir="$PWD/fixtures/compose/shared/build/bin/iosSimulatorArm64/debugFramework"
 framework="$framework_dir/ComposeProbe.framework"
 test -s "$framework/ComposeProbe"
 test -s "$framework/Headers/ComposeProbe.h"

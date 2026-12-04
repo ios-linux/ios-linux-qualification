@@ -22,12 +22,17 @@ jobs:
           printf 'commit=%s\nimage=%s\n' "$GITHUB_SHA" "${ImageVersion:-unknown}"
           java -version
           command -v xvfb-run
+          if ! command -v openbox >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends openbox
+          fi
+          export SKIKO_RENDER_API=SOFTWARE
           archive="$RUNNER_TEMP/gradle.zip"
           curl -fsSL --retry 2 --max-time 150 https://services.gradle.org/distributions/gradle-8.14.3-bin.zip -o "$archive"
           printf '%s  %s\n' bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531 "$archive" | sha256sum -c
           unzip -q "$archive" -d "$RUNNER_TEMP"
           /usr/bin/time -v xvfb-run -a -s '-screen 0 1024x768x24' \
-            "$RUNNER_TEMP/gradle-8.14.3/bin/gradle" --project-dir fixtures/compose --no-daemon --max-workers=2 --console=plain run
+            bash -c 'openbox & until xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; do sleep 0.2; done; exec "$@"' _             "$RUNNER_TEMP/gradle-8.14.3/bin/gradle" --project-dir fixtures/compose --no-daemon --max-workers=2 --console=plain :shared:run
           test -s "$COMPOSE_EVIDENCE/before.png"
           test -s "$COMPOSE_EVIDENCE/after.png"
           cat "$COMPOSE_EVIDENCE/interaction.txt"
