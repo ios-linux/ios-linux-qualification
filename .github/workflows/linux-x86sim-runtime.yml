@@ -72,9 +72,9 @@ on:
         type: boolean
         default: false
       swiftpm_tests:
-        description: Run SwiftPM tests (true), runner failure cases, or build and run an Xcode container
+        description: Run SwiftPM, XCUITest or Kotlin source tests, or build and run an Xcode container
         type: choice
-        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, cancellation, xcuitest-development, kmp-development, kmp-precompiled, kmp-precompiled-xcode, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
+        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, cancellation, xcuitest-development, kmp-development, kmp-source-tests, kmp-precompiled, kmp-precompiled-xcode, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -501,6 +501,11 @@ jobs:
           else
             bash scripts/qualification/x86sim-kmp-build.sh "$evidence"
           fi
+      - name: Compile and link the original Kotlin and Compose test source on Ubuntu
+        if: inputs.swiftpm_tests == 'kmp-source-tests' && steps.x86sim-kmp.outcome == 'success'
+        id: kmp-source-tests
+        timeout-minutes: 18
+        run: bash scripts/qualification/x86sim-kmp-tests-build.sh
       - name: Extract the signed package with x86Sim
         if: inputs.component_package != 'false'
         shell: bash
@@ -1049,6 +1054,22 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-swiftpm-parallel.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/swiftpm-parallel"
+      - name: Verify the Ubuntu-built Kotlin and Compose tests in the iOS guest
+        if: "!cancelled() && steps.kmp-source-tests.outcome == 'success' && steps.sim.outcome == 'success'"
+        timeout-minutes: 12
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: |
+          evidence="$RUNNER_TEMP/runtime-evidence/kmp-source-tests"
+          (cd "$RUNNER_TEMP" && sha256sum -c "$evidence/test-executable.sha256")
+          result=0
+          for suite in logic compose-ui; do
+            KMP_TEST_SUITE="$suite" KMP_COMPOSE_INTERACTION_EXPECTED=true \
+              bash scripts/qualification/kmp-native-test.sh "$evidence/$suite" \
+              timeout 150 x86sim --phone "$DEVICE" spawn --timeout 120 "$RUNNER_TEMP/QualificationKotlinTests.kexe" ||
+              result=1
+          done
+          exit "$result"
       - name: Run the original Kotlin Native tests in the Ubuntu iOS guest
         if: "!cancelled() && inputs.kmp_test_fixture_run != '' && steps.sim.outcome == 'success'"
         timeout-minutes: 7
