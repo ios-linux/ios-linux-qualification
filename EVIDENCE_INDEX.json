@@ -1287,6 +1287,15 @@
       "repository_evidence": "evidence/results/ubuntu-ios-27-2-webkit-pasteboard-audio.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47319609278/artifacts/15831994545"],
       "scope": "xtool built the original SwiftUI framework fixture on Ubuntu. x86Sim and Apple's simulator both verified the local WebKit DOM update, named pasteboard and simulated audio playback progress."
+    },
+    {
+      "name": "x86sim-0-11-0-ubuntu-ios-27-2-boot-and-authenticated-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320753729",
+      "requirements": ["XSM-008"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-0-11-0-ubuntu-ios-27-2-runtime.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320753729/artifacts/15834316709"],
+      "scope": "The pinned new release passed runtime setup, native UIKit startup and authenticated automation on the standard Ubuntu runner."
     }
   ]
 }

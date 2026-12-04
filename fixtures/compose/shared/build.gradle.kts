@@ -6,6 +6,7 @@ plugins {
 
 val qualificationCInterop = providers.gradleProperty("qualificationCInterop").orNull == "true"
 val qualificationCInteropKlib = providers.gradleProperty("qualificationCInteropKlib").orNull
+val qualificationCInteropSourceSet = providers.gradleProperty("qualificationCInteropSourceSet").orElse("iosArm64Main")
 val qualificationComposeUiTest = providers.gradleProperty("qualificationComposeUiTest").orNull == "true"
 val qualificationResources = providers.gradleProperty("qualificationResources").orNull == "true"
 
@@ -55,7 +56,7 @@ kotlin {
             getByName("iosSimulatorArm64Main").kotlin.srcDir("src/qualificationInterop/kotlin")
         }
         if (qualificationCInteropKlib != null) {
-            getByName("iosArm64Main").apply {
+            getByName(qualificationCInteropSourceSet.get()).apply {
                 kotlin.srcDir("src/qualificationInterop/kotlin")
                 dependencies { implementation(files(qualificationCInteropKlib)) }
             }

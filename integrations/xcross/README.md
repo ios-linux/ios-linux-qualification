@@ -7,5 +7,6 @@ The qualification workflows check out xcross v2.1.3 at `d618293e1ac349a82a0002ad
   The corrected host lookup and direct simulator app passed on Ubuntu. [Build and guest artifacts](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47316608374/artifacts/15833362678)
 
 - Use `xcross_app=true` and `compose_app_jit=resources` in the runtime workflow to compare bundled Compose resources. Both jobs create the original font from source on the runner. Ubuntu builds the iPhone app with xcross and runs its converted simulator app. macOS builds and runs the matching simulator fixture. The screenshot check requires both vector colors and the custom glyph's three visible bars.
+- Use `tool=xcross` and `xcross_product=simulator-framework-local-cinterop` in the hosted SDK build workflow to generate the binding with the standalone cinterop driver after xcross setup. The build uses the generated KLIB when linking the simulator framework and checks for the Swift-facing `qualificationCSeed()` export.
 
 The workflows publish the build logs, Mach-O metadata and synthetic observations.

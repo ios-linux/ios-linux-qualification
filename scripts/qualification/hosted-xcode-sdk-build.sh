@@ -81,6 +81,15 @@ case "$TOOL" in
       fi
     fi
     /usr/bin/time -v timeout 480 "$xcross" compose setup --verbose
+    if [[ "${XCROSS_LOCAL_SIMULATOR_CINTEROP:-false}" == true ]]; then
+      [[ "$XCROSS_TARGET" == simulator && "$XCROSS_PRODUCT" == framework ]]
+      simulator_sdk="$app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk"
+      binding="$RUNNER_TEMP/qualificationNative"
+      bash "$GITHUB_WORKSPACE/scripts/qualification/xcross-simulator-cinterop.sh" "$simulator_sdk" "$binding"
+      export XCROSS_CINTEROP=true XCROSS_CINTEROP_KLIB="$binding.klib"
+      export ORG_GRADLE_PROJECT_qualificationCInteropKlib="$XCROSS_CINTEROP_KLIB"
+      export ORG_GRADLE_PROJECT_qualificationCInteropSourceSet=iosSimulatorArm64Main
+    fi
     if [[ "$XCROSS_PRODUCT" == app ]]; then
       if [[ "$XCROSS_TARGET" == simulator ]]; then
         [[ "${XCROSS_SWIFT_HOST:-false}" == true && "${XCROSS_SIMULATOR_LINKER_SIGNING:-0}" == 1 ]]

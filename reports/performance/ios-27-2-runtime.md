@@ -30,6 +30,10 @@ Four independent sessions used iPhone 17 Pro, iOS 27.2 build `24B8117`, the same
 
 An earlier Ubuntu run skipped the solo client timing after the optional Settings check failed, then hit a 600.87-second second-device wait. The completed solo runs time the native client independently of Settings. Five independent successful sessions per host remain open. [Earlier Ubuntu failure](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47282304430/artifacts/15817607535)
 
+## x86Sim v0.11.0
+
+The new release passed the same authenticated UIKit workload with the watchdog disabled on one standard Ubuntu runner. Home wait took 228.23 seconds. The median of 15 fresh native observations was 139.5 ms, and the slowest was 271.3 ms. Tap through observed state change took 2.063 seconds, and screenshot capture took 201.8 ms. Treat the v0.11.0 timings as one sample until repeated. [New release observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320753729/artifacts/15834316709)
+
 ## Two co-resident Ubuntu guests
 
 Both authenticated sessions started concurrently after the peer's staged cold boot and the primary's warm restart. Each changed its own count from 0 to 1 and completed 15 fresh native observations and a screenshot. The host load average reached 26.26 with both guests running. The capture records per-session durations. Exact overlap of the observation windows remains unmeasured. [Two-guest timing evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306071709/artifacts/15827314775)

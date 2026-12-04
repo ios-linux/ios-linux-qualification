@@ -16,7 +16,7 @@ on:
         description: Produce the framework, iPhone app, or test a simulator framework with the source patch
         type: choice
         default: framework
-        options: [framework, app, simulator-framework-source, simulator-framework-stock-klib, simulator-framework-overlay]
+        options: [framework, app, simulator-framework-source, simulator-framework-stock-klib, simulator-framework-overlay, simulator-framework-local-cinterop]
       xcross_cinterop:
         description: Build the original Compose framework with a local C header and exported Kotlin call
         type: boolean
@@ -64,7 +64,8 @@ jobs:
       TOOL: ${{ matrix.tool == 'xtool-arm64' && 'xtool' || matrix.tool }}
       XCROSS_TARGET: ${{ startsWith(inputs.xcross_product, 'simulator-framework-') && 'simulator' || inputs.xcross_target }}
       XCROSS_PRODUCT: ${{ startsWith(inputs.xcross_product, 'simulator-framework-') && 'framework' || inputs.xcross_product }}
-      XCROSS_CINTEROP: ${{ inputs.xcross_cinterop || inputs.xcross_prebuilt_cinterop }}
+      XCROSS_CINTEROP: ${{ inputs.xcross_product != 'simulator-framework-local-cinterop' && (inputs.xcross_cinterop || inputs.xcross_prebuilt_cinterop) }}
+      XCROSS_LOCAL_SIMULATOR_CINTEROP: ${{ inputs.xcross_product == 'simulator-framework-local-cinterop' }}
     steps:
       - name: Fetch and verify the short-lived SDK handoff
         shell: bash
@@ -117,7 +118,7 @@ jobs:
         shell: bash
         env:
           USE_STOCK_KLIB_COMPILER: ${{ inputs.xcross_product != 'simulator-framework-source' }}
-          USE_SIMULATOR_OVERLAY: ${{ inputs.xcross_product == 'simulator-framework-overlay' }}
+          USE_SIMULATOR_OVERLAY: ${{ inputs.xcross_product == 'simulator-framework-overlay' || inputs.xcross_product == 'simulator-framework-local-cinterop' }}
         run: bash scripts/qualification/build-patched-xcross.sh "$RUNNER_TEMP/xcross-simulator-evidence"
       - name: Receive and verify the original prebuilt C interop KLIB
         if: matrix.tool == 'xcross' && inputs.xcross_prebuilt_cinterop
