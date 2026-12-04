@@ -84,9 +84,7 @@ static NSString *const Confirmation = @"room-confirmed:8";
     [self.browser stopBrowsingForPeers];
 }
 
-- (void)start {
-    self.events = [NSMutableArray new];
-    self.started = NSProcessInfo.processInfo.systemUptime;
+- (void)startDiscovery {
     MCPeerID *identity = [[MCPeerID alloc] initWithDisplayName:[self displayNameForRole:self.role]];
     self.session = [[MCSession alloc] initWithPeer:identity securityIdentity:nil encryptionPreference:MCEncryptionRequired];
     self.session.delegate = self;
@@ -104,6 +102,30 @@ static NSString *const Confirmation = @"room-confirmed:8";
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         [self finish:@"timed-out"];
     });
+}
+
+- (void)waitForStartFile:(NSString *)path {
+    NSString *value = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+    if ([value isEqualToString:self.room]) {
+        [self startDiscovery];
+    } else if (NSProcessInfo.processInfo.systemUptime - self.started >= 720) {
+        [self finish:@"start-file-timeout"];
+    } else {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 4), dispatch_get_main_queue(), ^{
+            [self waitForStartFile:path];
+        });
+    }
+}
+
+- (void)startWhenBothGuestsReady:(BOOL)wait {
+    self.events = [NSMutableArray new];
+    self.started = NSProcessInfo.processInfo.systemUptime;
+    if (wait) {
+        [self record:@"ready-for-discovery"];
+        [self waitForStartFile:[self.documents stringByAppendingPathComponent:@"multipeer-start.txt"]];
+    } else {
+        [self startDiscovery];
+    }
 }
 
 - (void)browser:(MCNearbyServiceBrowser *)browser foundPeer:(MCPeerID *)peer
@@ -205,6 +227,6 @@ id qualificationStartMultipeer(NSString *documents, void (^showStatus)(NSString 
     probe.role = role;
     probe.room = room;
     probe.showStatus = showStatus;
-    [probe start];
+    [probe startWhenBothGuestsReady:[environment[@"QUALIFICATION_MULTIPEER_WAIT_FOR_START"] isEqualToString:@"1"]];
     return probe;
 }

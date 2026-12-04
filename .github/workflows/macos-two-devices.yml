@@ -32,7 +32,7 @@ jobs:
   multipeer:
     if: inputs.multipeer
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       REFERENCE_INFO_PLIST: fixtures/x86sim-uikit/Info.plist

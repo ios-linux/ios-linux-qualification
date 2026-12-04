@@ -239,6 +239,7 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
     xcrun simctl install "$peer" "$app"
     peer_container=$(xcrun simctl get_app_container "$peer" "$bundle_id" data)
     test -d "$peer_container"
+    xcrun simctl shutdown "$peer"
     start=$SECONDS
     xcrun simctl boot "$device"
     xcrun simctl bootstatus "$device" -b

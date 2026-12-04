@@ -6,7 +6,7 @@ evidence=$2
 work=$(mktemp -d "$RUNNER_TEMP/x86sim-uikit.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 source="$PWD/.deps/x86sim/build/sdk"
-runtime="$X86SIM_DATA/runtimes/ios-27.2-24B8117-arm64"
+runtime="$X86SIM_DATA/runtimes/${QUALIFICATION_IOS_RUNTIME_DIR:-ios-27.2-24B8117-arm64}"
 sdk="$work/iPhoneSimulator.sdk"
 test -d "$runtime"
 if [[ "${CLONE_ERASE_ONLY:-false}" == true ]]; then

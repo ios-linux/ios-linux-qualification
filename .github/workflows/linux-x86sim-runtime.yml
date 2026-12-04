@@ -109,7 +109,7 @@ on:
       boot_experiment:
         description: Compare pinned x86Sim releases, startup settings and the alternate iPad model
         type: choice
-        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog, v0.11.0-no-watchdog-one-render-thread, v0.11.0-no-watchdog-bundled-lavapipe, v0.11.0-no-watchdog-software-compositing, v0.11.0-no-watchdog-ipad-mini]
+        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog, v0.11.0-no-watchdog-one-render-thread, v0.11.0-no-watchdog-bundled-lavapipe, v0.11.0-no-watchdog-software-compositing, v0.11.0-no-watchdog-ipad-mini, v0.11.0-no-watchdog-ios-27-0]
         default: stock
 permissions:
   contents: read
@@ -237,6 +237,8 @@ jobs:
     env:
       COMPOSE_RESOURCE_TEST: ${{ startsWith(inputs.compose_app_jit, 'resources') }}
       X86SIM_RELEASE: ${{ startsWith(inputs.boot_experiment, 'v0.11.0-') && 'v0.11.0' || 'v0.10.2' }}
+      QUALIFICATION_IOS_BUILD: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' && '24A434' || '24B8117' }}
+      QUALIFICATION_IOS_RUNTIME_DIR: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' && 'ios-27.0-24A434-arm64' || 'ios-27.2-24B8117-arm64' }}
       FRESH_DISTRIBUTED: ${{ inputs.distributed == '3-fresh' }}
       WARM_DISTRIBUTED: ${{ inputs.distributed == '3-ready' || endsWith(inputs.distributed, '-recover') }}
       FANOUT_FIXTURE_STATE: ${{ inputs.distributed == '3-fresh' && 'installed' || (inputs.distributed == '3-ready' || endsWith(inputs.distributed, '-recover')) && 'native-ready' || 'interacted' }}
@@ -467,12 +469,15 @@ jobs:
             --retry 2 --max-time 900 --output "$archive" --url "$XCODE_XIP_URL"
           [[ "$(head -c 4 "$archive")" == 'xar!' ]]
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup sdk --xip "$archive"
-      - name: Fetch and unpack the iOS 27.2 runtime
+      - name: Fetch and unpack the iOS ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' && '27.0' || '27.2' }} runtime
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           python3 scripts/qualification/observe-runner-resources.py "$evidence/runtime-fetch-resources.csv" /mnt/x86sim \
-            bash scripts/qualification/x86sim-fetch-runtime.sh "$evidence"
+            bash scripts/qualification/x86sim-fetch-runtime.sh "$evidence" "$QUALIFICATION_IOS_BUILD"
+          if [[ "$QUALIFICATION_IOS_BUILD" == 24A434 ]]; then
+            x86sim device runtimes > "$evidence/installed-runtimes.txt"
+          fi
       - name: Select Linux Swift and LLVM for the combined xcross workflow
         if: inputs.xcross_app != 'false'
         shell: bash
@@ -604,13 +609,17 @@ jobs:
           fi
           device=qualification
           model='iPhone 17 Pro'
+          runtime_options=()
+          if [[ "$QUALIFICATION_IOS_BUILD" == 24A434 ]]; then
+            runtime_options=(--ios "$QUALIFICATION_IOS_BUILD")
+          fi
           if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-ipad-mini ]]; then
             model='iPad mini (A17 Pro)'
             x86sim device models | awk '/^iPad mini \(A17 Pro\)|^iPhone 17 Pro +iPhone/' > "$evidence/device-models.txt"
             grep -E '^iPad mini \(A17 Pro\) +iPad16,2 +1488x2266 @2x$' "$evidence/device-models.txt"
             grep -E '^iPhone 17 Pro +iPhone18,1 +1206x2622 @3x$' "$evidence/device-models.txt"
           fi
-          /usr/bin/time -p x86sim device create --model "$model" "$device" 2>&1 | tee "$evidence/create.txt"
+          /usr/bin/time -p x86sim device create --model "$model" "${runtime_options[@]}" "$device" 2>&1 | tee "$evidence/create.txt"
           if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-bundled-lavapipe ]]; then
             x86sim --phone "$device" gpu set cpu | tee "$evidence/selected-gpu.txt"
           fi
@@ -656,7 +665,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
-          X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') || inputs.swiftpm_tests == 'cancellation' }}
+          X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') || inputs.swiftpm_tests == 'cancellation' || inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
           COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.xcross_app != 'false' && inputs.compose_app_jit == 'benchmark' }}
@@ -681,6 +690,10 @@ jobs:
             x86sim --phone "$DEVICE" gpu list --json > "$evidence/x86sim-effective-gpu.json"
           fi
           x86sim device list | tee "$evidence/devices.txt"
+          if [[ "$QUALIFICATION_IOS_BUILD" == 24A434 ]]; then
+            grep -E "^iOS +27\.0 +24A434 " "$evidence/installed-runtimes.txt"
+            grep -E "^device-a64-$DEVICE +iPhone 17 Pro +[0-9]+x[0-9]+ +iOS +27\.0 " "$evidence/devices.txt"
+          fi
           x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
           if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true ||
                 "$QUALIFICATION_MIXED_SOURCE" == true || "$FRESH_DISTRIBUTED" == true || "$WARM_DISTRIBUTED" == true ||

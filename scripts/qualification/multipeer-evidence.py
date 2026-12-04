@@ -25,8 +25,13 @@ def simulator(device, *arguments, env=None, timeout=35):
     with (evidence / f"multipeer-{role}-commands.log").open("a") as log:
         log.write(f"{arguments[0]}\n")
         log.flush()
-        result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                env=env, timeout=timeout)
+        try:
+            result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    env=env, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            partial = (error.stdout or b"").decode(errors="replace")
+            log.write(f"{partial}\ntimeout_seconds={timeout}\n")
+            raise
         log.write(f"{result.stdout}\nexit={result.returncode}\n")
         result.check_returncode()
     return result.stdout.strip()
@@ -39,6 +44,7 @@ def launch(role):
     settings = {"QUALIFICATION_MULTIPEER_ROLE": role, "QUALIFICATION_MULTIPEER_ROOM": room}
     if backend == "macos":
         environment.update({f"SIMCTL_CHILD_{key}": value for key, value in settings.items()})
+        environment["SIMCTL_CHILD_QUALIFICATION_MULTIPEER_WAIT_FOR_START"] = "1"
     else:
         for key, value in settings.items():
             flags.extend(("--env", f"{key}={value}"))
@@ -65,22 +71,54 @@ def read(role):
     return json.loads(marker.read_text()) if marker.is_file() else None
 
 
+def wait_for_first_event(role):
+    deadline = monotonic() + 75
+    while monotonic() < deadline:
+        record = read(role)
+        if record:
+            return record["events"][0]["event"]
+        sleep(0.5)
+    raise RuntimeError(f"The {role} started without publishing an application observation")
+
+
+def record_host_capacity(stage):
+    with (evidence / f"macos-capacity-{stage}.txt").open("w") as log:
+        for command in (["uptime"], ["sysctl", "hw.ncpu", "hw.memsize"], ["vm_stat"]):
+            try:
+                subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=8)
+            except subprocess.TimeoutExpired:
+                log.write(f"{command[0]} timed out\n")
+
+
 if not containers:
     containers = [simulator(device, "get_app_container", bundle, "data") for device in devices.values()]
 paths = {role: Path(container) / "Documents" / "multipeer-result.json"
          for role, container in zip(devices, containers, strict=True)}
 assert paths["host"] != paths["join"], "Guests share the same data container"
+start_files = {role: path.with_name("multipeer-start.txt") for role, path in paths.items()}
 for path in paths.values():
+    path.unlink(missing_ok=True)
+for path in start_files.values():
     path.unlink(missing_ok=True)
 
 try:
+    if backend == "macos":
+        record_host_capacity("before-host")
     launch("host")
-    deadline = monotonic() + 45
-    while not read("host") and monotonic() < deadline:
-        sleep(0.5)
-    if not read("host"):
-        raise RuntimeError("The host started without publishing an application observation")
+    first_event = wait_for_first_event("host")
+    if backend == "macos":
+        assert first_event == "ready-for-discovery", first_event
+        (evidence / "macos-host-ready-before-peer.json").write_text(json.dumps(read("host"), indent=2) + "\n")
+        record_host_capacity("before-peer")
+        simulator(guest, "boot", timeout=150)
+        simulator(guest, "bootstatus", "-b", timeout=360)
+        record_host_capacity("after-peer-boot")
     launch("join")
+    if backend == "macos":
+        first_event = wait_for_first_event("join")
+        assert first_event == "ready-for-discovery", first_event
+        for path in start_files.values():
+            path.write_text(room)
     deadline = monotonic() + 100
     while monotonic() < deadline:
         if all((read(role) or {}).get("terminal") for role in devices):

@@ -3537,6 +3537,42 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410879112/artifacts/15883221233"
       ]
+    },
+    {
+      "name": "macos-27-2-multipeer-launch-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47409447444",
+      "requirements": [
+        "P2P-006"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-27-2-multipeer-launch-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47409447444/artifacts/15883072004"
+      ]
+    },
+    {
+      "name": "macos-27-2-xctest-sigint-cleanup-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410490040",
+      "requirements": [
+        "TST-018"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-27-2-xctest-sigint-cleanup-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410490040/artifacts/15883287831"
+      ]
+    },
+    {
+      "name": "x86sim-authenticated-iphone-and-ipad-logical-tap",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410514514",
+      "requirements": [
+        "UIA-022"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-authenticated-iphone-and-ipad-logical-tap.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410514514/artifacts/15883890080"
+      ]
     }
   ]
 }

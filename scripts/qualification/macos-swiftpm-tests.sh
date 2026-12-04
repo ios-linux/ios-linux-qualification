@@ -32,12 +32,14 @@ xcodebuild -list -json > "$evidence/schemes.json"
 args=(-scheme QualificationLogic -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath "$work/derived" -parallel-testing-enabled NO)
 if [[ "${QUALIFICATION_XCTEST_CANCELLATION:-false}" == true ]]; then
-  python3 "$GITHUB_WORKSPACE/scripts/qualification/interrupt-running-xctest.py" "$evidence" \
+  /usr/bin/time -p xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$evidence/build-for-testing.log"
+  QUALIFICATION_XCTEST_INTERRUPT_GRACE_SECONDS=120 \
+    python3 "$GITHUB_WORKSPACE/scripts/qualification/interrupt-running-xctest.py" "$evidence" \
     xcodebuild "${args[@]}" -only-testing:QualificationLogicTests/RunnerFailureTests/testFixtureExceedsAllowance \
-    -resultBundlePath "$work/interrupted.xcresult" test
+    -resultBundlePath "$work/interrupted.xcresult" test-without-building
   /usr/bin/time -p xcodebuild "${args[@]}" \
     -only-testing:QualificationLogicTests/XCTestCounter/testCounterAdvancesWithXCTest \
-    -resultBundlePath "$work/recovery.xcresult" test 2>&1 | tee "$evidence/recovery.log"
+    -resultBundlePath "$work/recovery.xcresult" test-without-building 2>&1 | tee "$evidence/recovery.log"
   xcrun xcresulttool get test-results tests --path "$work/recovery.xcresult" > "$evidence/recovery.json"
   jq -e '[.. | objects | select(.nodeType == "Test Case")] |
     length == 1 and (.[0] | (.name | contains("testCounterAdvancesWithXCTest")) and .result == "Passed")' \
