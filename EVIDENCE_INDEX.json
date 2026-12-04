@@ -4231,6 +4231,42 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47445823338/artifacts/15900909308"
       ]
+    },
+    {
+      "name": "ubuntu-x86sim-six-guest-save-launchd-retry",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447197442",
+      "requirements": [
+        "MULTI-025"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-six-guest-save-launchd-retry.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447197442/artifacts/15901344344"
+      ]
+    },
+    {
+      "name": "macos-27-2-xcuitest-failure-attachment",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447862892",
+      "requirements": [
+        "TST-022"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-27-2-xcuitest-failure-attachment.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447862892/artifacts/15901835906"
+      ]
+    },
+    {
+      "name": "ubuntu-x86sim-cold-composite-pool-wait",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447188368",
+      "requirements": [
+        "SIM-009"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-cold-composite-pool-wait.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447188368/artifacts/15902510329"
+      ]
     }
   ]
 }
