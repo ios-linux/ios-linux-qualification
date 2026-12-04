@@ -58,13 +58,10 @@ on:
         type: boolean
         default: false
       compose_app_jit:
-        description: Skip the Compose app installation AOT-cache update and capture launch diagnostics
-        type: boolean
-        default: false
-      compose_interaction:
-        description: Exercise original Compose scrolling, dialog and an animation in the selected app
-        type: boolean
-        default: false
+        description: Skip the Compose AOT-cache update (true), with extended gestures and animation in interaction mode
+        type: choice
+        options: ['false', 'true', interaction]
+        default: 'false'
       compose_fixture_run:
         description: Reuse the synthetic fixture artifact from a prior job in this repository
         type: string
@@ -116,7 +113,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.compose_interaction }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -455,16 +452,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMPOSE_FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
           COMPOSE_CINTEROP: ${{ inputs.compose_cinterop }}
-          COMPOSE_APP_JIT: ${{ inputs.compose_app_jit }}
-          COMPOSE_INTERACTION: ${{ inputs.compose_interaction }}
+          COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
+          COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Install the xcross iPhone app through x86Sim conversion and verify Compose interaction
         if: "!cancelled() && steps.xcross-build.outcome == 'success' && steps.sim.outcome == 'success'"
         timeout-minutes: 12
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          COMPOSE_APP_JIT: ${{ inputs.compose_app_jit }}
-          COMPOSE_INTERACTION: ${{ inputs.compose_interaction }}
+          COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
+          COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
           XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host }}
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
