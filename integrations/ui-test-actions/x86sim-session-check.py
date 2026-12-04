@@ -69,10 +69,39 @@ def focus_keyboard_field(ui, bundle, evidence_file):
     bounds = wait_for_fixture_node(ui, bundle, "keyboard-input")["bounds"]
     ui.action("pointer.click", {"x": bounds["x"] + bounds["width"] // 2,
                                 "y": bounds["y"] + bounds["height"] // 2, "settle": "off"})
-    focused = wait_for_fixture_node(ui, bundle, "keyboard-input", focused=True)
+    try:
+        focused = wait_for_fixture_node(ui, bundle, "keyboard-input", focused=True)
+    except AssertionError:
+        tree = ui.action("tree.snapshot", {"scope": "active"})["result"]
+        evidence_file.with_name(evidence_file.stem + "-missing-tree.json").write_text(
+            json.dumps(tree, indent=2) + "\n")
+        raise
     evidence_file.write_text(json.dumps({
         name: focused[name] for name in ("accessibility_id", "owner_app", "role", "focused")
     }, indent=2) + "\n")
+
+
+def exercise_keyboard(ui, bundle):
+    entry = {"text": "Synthetic sample", "method": "native", "settle": "off"}
+    try:
+        ui.action("text.insert", entry)
+    except ClientError as error:
+        assert str(error) == "HTTP 422 (element_not_actionable)"
+    else:
+        raise AssertionError("The x86Sim driver accepted text without text-field focus")
+    focus_keyboard_field(ui, bundle, evidence / "keyboard-focus.json")
+    checked_action(ui, "text.insert", entry, 40, evidence / "keyboard-error.json")
+    typed = wait_for_fixture_node(ui, bundle, "keyboard-status", "Typed: Synthetic sample")
+    (evidence / "keyboard-typed.json").write_text(json.dumps({"label": typed["label"]}) + "\n")
+    (evidence / "keyboard-typed.png").write_bytes(ui.screenshot())
+    focus_keyboard_field(ui, bundle, evidence / "keyboard-refocus.json")
+    checked_action(ui, "keyboard.press", {"keys": ["return"], "settle": "off"},
+                   40, evidence / "keyboard-error.json")
+    submitted = wait_for_fixture_node(ui, bundle, "keyboard-status", "Submitted: Synthetic sample")
+    (evidence / "keyboard-results.json").write_text(json.dumps({
+        "typed": typed["label"], "return_pressed": submitted["label"], "no_focus_rejected": True,
+    }, indent=2) + "\n")
+    (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
 
 
 with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
@@ -90,6 +119,11 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         assert str(error) == "HTTP 403 (app_not_allowed)"
     else:
         raise AssertionError("App allowlist was not enforced")
+    if mode == "compose-keyboard":
+        (evidence / "keyboard-initial-tree.json").write_text(json.dumps(tree, indent=2) + "\n")
+        exercise_keyboard(ui, "org.ioslinuxqualification.compose")
+        ui.close_session()
+        sys.exit(0)
     app = {"id": "org.ioslinuxqualification.reference"}
     diagnostics = evidence / "uita-lifecycle-error.json"
     foreground_ready = os.environ.get("UI_TEST_FOREGROUND_READY") == "true"
@@ -139,26 +173,7 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         }, indent=2) + "\n")
         (evidence / "gesture-final.png").write_bytes(ui.screenshot())
     if mode == "cli-fixture" or os.environ.get("UI_TEST_VERIFY_KEYBOARD") == "true":
-        entry = {"text": "Synthetic sample", "method": "native", "settle": "off"}
-        try:
-            ui.action("text.insert", entry)
-        except ClientError as error:
-            assert str(error) == "HTTP 422 (element_not_actionable)"
-        else:
-            raise AssertionError("The x86Sim driver accepted text without text-field focus")
-        focus_keyboard_field(ui, app["id"], evidence / "keyboard-focus.json")
-        checked_action(ui, "text.insert", entry, 40, evidence / "keyboard-error.json")
-        typed = wait_for_fixture_node(ui, app["id"], "keyboard-status", "Typed: Synthetic sample")
-        (evidence / "keyboard-typed.json").write_text(json.dumps({"label": typed["label"]}) + "\n")
-        (evidence / "keyboard-typed.png").write_bytes(ui.screenshot())
-        focus_keyboard_field(ui, app["id"], evidence / "keyboard-refocus.json")
-        checked_action(ui, "keyboard.press", {"keys": ["return"], "settle": "off"},
-                       40, evidence / "keyboard-error.json")
-        submitted = wait_for_fixture_node(ui, app["id"], "keyboard-status", "Submitted: Synthetic sample")
-        (evidence / "keyboard-results.json").write_text(json.dumps({
-            "typed": typed["label"], "return_pressed": submitted["label"], "no_focus_rejected": True,
-        }, indent=2) + "\n")
-        (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
+        exercise_keyboard(ui, app["id"])
     ui.close_session()
 
 if observations:

@@ -48,6 +48,8 @@ if [[ "$mode" == secure-field ]]; then
   export UI_TEST_APP_IDS=org.ioslinuxqualification.xtool
   export UI_TEST_IOS_SECURE_FIELD_IDS=reference-password
   export SIMCTL_CHILD_QUALIFICATION_SECURE_SAMPLE=fixture-secret-value
+elif [[ "$mode" == compose-keyboard ]]; then
+  export UI_TEST_APP_IDS=org.ioslinuxqualification.compose
 fi
 "$python" -u "$upstream/session.py" "$work" > "$work/server.log" 2>&1 &
 session=$!
@@ -69,6 +71,10 @@ else
     if [[ "$mode" == real-ios-guest && -s "$evidence/uita-lifecycle-error.json" ]]; then
       timeout 15 "$driver" --phone "$device" app-state "$UI_TEST_APP_IDS" \
         > "$evidence/uita-lifecycle-app-state.txt" 2>&1 || true
+    fi
+    if [[ "$mode" == compose-keyboard ]]; then
+      timeout 20 "$driver" --phone "$device" snapshot --json > "$evidence/keyboard-failure-guest.json" || true
+      timeout 20 "$driver" --phone "$device" screenshot "$evidence/keyboard-failure-guest.png" || true
     fi
     exit "$status"
   fi

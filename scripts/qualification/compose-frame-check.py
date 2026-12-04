@@ -33,6 +33,7 @@ expected, coverage = {
     "after": ((218, 145, 108), 0.6),
     "animation-idle": ((97, 55, 168), 0.035),
     "animation-completed": ((27, 139, 225), 0.035),
+    "keyboard": ((230, 239, 239), 0.55),
 }[sys.argv[2]]
 with Image.open(sys.argv[1]) as screenshot:
     pixels = list(screenshot.convert("RGB").resize((20, 20)).getdata())

@@ -14,6 +14,9 @@ inspect_installed_app=false
 initial_frame=before
 if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
   initial_frame=resources
+elif [[ "${COMPOSE_KEYBOARD_TEST:-false}" == true ]]; then
+  export SIMCTL_CHILD_QUALIFICATION_COMPOSE_KEYBOARD=1
+  initial_frame=keyboard
 elif [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
   export SIMCTL_CHILD_QUALIFICATION_COMPOSE_INTERACTION=1
   initial_frame=animation-idle
@@ -120,6 +123,10 @@ check_interaction() {
     check_interaction 'Bundled Compose resource text' resource-string
     check_interaction 'Bundled two-color image' resource-image
     check_interaction 'Bundled resource bytes verified' resource-bytes
+    exit 0
+  fi
+  if [[ "${COMPOSE_KEYBOARD_TEST:-false}" == true ]]; then
+    check_interaction 'Compose keyboard probe' keyboard-ready
     exit 0
   fi
   if [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then

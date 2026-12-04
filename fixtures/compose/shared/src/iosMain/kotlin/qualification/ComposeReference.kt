@@ -12,6 +12,12 @@ fun makeReferenceController(onComposed: () -> Unit): UIViewController = makeCont
 fun makeInteractiveController(onComposed: () -> Unit): UIViewController = makeController(true, onComposed)
 
 @OptIn(ExperimentalForeignApi::class)
+fun makeKeyboardController(onComposed: () -> Unit): UIViewController = ComposeUIViewController {
+    KeyboardProbe()
+    LaunchedEffect(Unit) { onComposed() }
+}
+
+@OptIn(ExperimentalForeignApi::class)
 private fun makeController(interactive: Boolean, onComposed: () -> Unit): UIViewController = ComposeUIViewController {
     if (interactive) InteractionProbe() else ProbeContent()
     LaunchedEffect(Unit) { onComposed() }

@@ -21,6 +21,9 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
                 print("Unable to write Compose qualification marker: \(error)")
             }
         }
+        if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_KEYBOARD"] == "1" {
+            return ComposeReferenceKt.makeKeyboardController { onComposed() }
+        }
         if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_INTERACTION"] == "1" {
             return ComposeReferenceKt.makeInteractiveController { onComposed() }
         }

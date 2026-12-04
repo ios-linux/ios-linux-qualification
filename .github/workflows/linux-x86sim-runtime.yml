@@ -58,9 +58,9 @@ on:
         type: boolean
         default: false
       compose_app_jit:
-        description: Skip the Compose AOT-cache update, with optional interaction or bundled resource checks
+        description: Skip the Compose AOT-cache update, with optional interaction, resource, or keyboard checks
         type: choice
-        options: ['false', 'true', interaction, resources]
+        options: ['false', 'true', interaction, resources, keyboard]
         default: 'false'
       compose_fixture_run:
         description: Reuse the synthetic fixture artifact from a prior job in this repository
@@ -329,7 +329,7 @@ jobs:
           TOOL: xcross
           XCROSS_TARGET: ${{ inputs.xcross_app == 'simulator' && 'simulator' || 'iphone' }}
           XCROSS_PRODUCT: app
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || inputs.compose_app_jit == 'resources' }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || inputs.compose_app_jit == 'resources' || inputs.compose_app_jit == 'keyboard' }}
           XCROSS_SIMULATOR_LINKER_SIGNING: ${{ inputs.xcross_app == 'simulator' && '1' || '0' }}
           COMPOSE_RESOURCE_TEST: ${{ inputs.compose_app_jit == 'resources' }}
         run: |
@@ -411,6 +411,7 @@ jobs:
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
           X86SIM_PROJECT_RUNTIME: ${{ inputs.swiftpm_tests == 'xcode-project' }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
+          COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && inputs.compose_app_jit == 'keyboard' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           test -n "$DEVICE"
@@ -418,7 +419,8 @@ jobs:
           x86sim device list | tee "$evidence/devices.txt"
           x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
           if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true ||
-                "$QUALIFICATION_MIXED_SOURCE" == true || "$FRESH_DISTRIBUTED" == true || "$WARM_DISTRIBUTED" == true ]]; then
+                "$QUALIFICATION_MIXED_SOURCE" == true || "$FRESH_DISTRIBUTED" == true || "$WARM_DISTRIBUTED" == true ||
+                "$COMPOSE_KEYBOARD_TEST" == true ]]; then
             exit 0
           fi
           /usr/bin/time -p x86sim --phone "$DEVICE" launch com.apple.Preferences 2>&1 | tee "$evidence/settings-launch.txt"
@@ -428,7 +430,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && inputs.swiftpm_tests != 'xcode-project' && inputs.xtool_app != 'mixed'"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && inputs.swiftpm_tests != 'xcode-project' && inputs.xtool_app != 'mixed' && !(inputs.xcross_app != 'false' && inputs.compose_app_jit == 'keyboard')"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -445,7 +447,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-project-runtime.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/x86sim-project"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || (inputs.ui_secure_field && steps.sim.outcome == 'success'))"
+        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || (inputs.xcross_app != 'false' && inputs.compose_app_jit == 'keyboard')) && steps.sim.outcome == 'success'))"
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
@@ -520,6 +522,7 @@ jobs:
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Install the xcross app with x86Sim and verify Compose interaction
+        id: xcross-runtime
         if: "!cancelled() && steps.xcross-build.outcome == 'success' && steps.sim.outcome == 'success'"
         timeout-minutes: 12
         env:
@@ -527,11 +530,20 @@ jobs:
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
           COMPOSE_RESOURCE_TEST: ${{ inputs.compose_app_jit == 'resources' }}
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || inputs.compose_app_jit == 'resources' }}
+          COMPOSE_KEYBOARD_TEST: ${{ inputs.compose_app_jit == 'keyboard' }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || inputs.compose_app_jit == 'resources' || inputs.compose_app_jit == 'keyboard' }}
           XCROSS_OUTPUT: ${{ inputs.xcross_app == 'simulator' && 'xcross-ios-simulator' || 'xcross-ios' }}
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/$XCROSS_OUTPUT/ComposeQualification.app"
+      - name: Exercise the Compose text field through the patched native client
+        if: "!cancelled() && inputs.compose_app_jit == 'keyboard' && steps.xcross-runtime.outcome == 'success'"
+        timeout-minutes: 8
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: |
+          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
+            "$RUNNER_TEMP/runtime-evidence/xcross-keyboard" "$(command -v x86sim)" compose-keyboard
       - name: Supply the LLVM tools x86Sim uses to thin XCTest support
         if: "!cancelled() && (inputs.hybrid_xcuitest || inputs.swiftpm_tests == 'true' || inputs.swiftpm_tests == 'failure-modes') && steps.sim.outcome == 'success'"
         id: xctest-llvm
