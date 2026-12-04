@@ -1391,6 +1391,19 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47323464290/artifacts/15835204409"
       ],
       "scope": "All three guests reached readiness. The third app exited with SIGKILL 69.77 seconds before the scheduled action. The other two passed with nonoverlapping action-to-screenshot intervals."
+    },
+    {
+      "name": "xcross-ubuntu-local-simulator-cinterop-framework",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325854792",
+      "qualification": "verified",
+      "requirements": [
+        "KMP-006"
+      ],
+      "repository_evidence": "evidence/results/xcross-ubuntu-local-simulator-cinterop-framework.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325854792/artifacts/15837412731"
+      ],
+      "scope": "The original C header generated an arm64 iOS Simulator KLIB on Ubuntu. xcross linked the local binding into the static Compose framework and exported the original C seed to Swift."
     }
   ]
 }

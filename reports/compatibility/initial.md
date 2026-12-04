@@ -22,7 +22,7 @@ Ubuntu performed the verified native builds and execution. The SDK and selected 
 | Decision | Current evidence |
 | --- | --- |
 | Linux iOS build coverage | Swift, SwiftUI, Objective-C and UIKit simulator binaries were built from source on Ubuntu. The original Xcode project and workspace linked through x86Sim's xcbuild fallback using privately staged SDK inputs. Wider project compatibility remains open. |
-| Linux final KMP and Compose products | xcross produced the arm64 iPhone app and the direct arm64 simulator app from the original Kotlin source and SwiftUI scene host. x86Sim verified their rendering and native interaction. Local C interop and stock Kotlin/Native final Apple executable support on Linux remain open. |
+| Linux final KMP and Compose products | xcross produced the arm64 iPhone app and the direct arm64 simulator app from the original Kotlin source and SwiftUI scene host. x86Sim verified their rendering and native interaction. The original local C interop KLIB built and linked into the simulator framework on Ubuntu. The Ubuntu-built app with the binding is a separate runtime experiment. [C interop build evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325854792/artifacts/15837412731) |
 | Artifact and release scope | Valid simulator metadata and execution were observed in the passing native app runs. xcross produced an arm64 iPhone-target build. Stock iPhone installation, physical signing, and distribution archives are deferred. |
 | Linux CI replacement | The tests qualify a synthetic subset of PR jobs. Repeated full-pipeline timing, reliability, actual workload cost, and larger simulator counts remain open. Production verification and release decisions are deferred. |
 

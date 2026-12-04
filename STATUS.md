@@ -31,6 +31,8 @@ The new x86Sim v0.11.0 release passed the standard Ubuntu boot, native UIKit and
 
 The original Compose resource app built on Ubuntu in 568.53 seconds. It verified the bundled string and raw bytes, and its screenshot contained both vector colors and all three bars of the custom glyph. The app used the iPhone build target and x86Sim converted it at installation. The same resource fixture passed separately on macOS. [Ubuntu observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47321539687/artifacts/15834674130) · [macOS observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318027416/artifacts/15833126651) · [Ubuntu framebuffer](evidence/screenshots/ubuntu-ios-27-2-compose-resources.png)
 
+Ubuntu generated the original Kotlin/Native C binding in 9.25 seconds. xcross linked the local KLIB into a static arm64 iOS Simulator framework in 496.28 seconds and exposed its seed function to Swift. The runner-local SDK adapter resolved the staged Xcode paths. [Build evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325854792/artifacts/15837412731)
+
 ## Xcode 27.2 acquisition
 
 - The Apple archive endpoint redirected anonymous Ubuntu requests to the unauthorized page. The macOS ARM64 `xcode-27` preview runner supplied installable Apple inputs from Xcode 27.2 build 27B52. [Metadata probe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769)
