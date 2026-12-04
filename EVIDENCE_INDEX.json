@@ -827,6 +827,15 @@
       "qualification": "partial",
       "repository_evidence": "evidence/results/x86sim-peer-staged-boot-tap-timeout.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290926358/artifacts/15821748665"]
+    },
+    {
+      "name": "macos-kmp-ios-tests-with-source-symbolication-disabled",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47293580533",
+      "requirements": ["TST-006", "TST-008"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-kmp-ios-native-tests-noop-source-info.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47293580533/artifacts/15821768748"],
+      "scope": "The macOS reference passed the two positive cases and observed the completed injected failure. The Ubuntu guest diagnostic uses the same rebuilt binary."
     }
   ]
 }
