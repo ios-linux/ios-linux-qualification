@@ -34,6 +34,16 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
         if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_KEYBOARD"] == "1" {
             return ComposeReferenceKt.makeKeyboardController { onComposed() }
         }
+        if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_APPEARANCE"] == "1" {
+            return ComposeReferenceKt.makeAppearanceController(onComposed: onComposed, onStateChanged: { state in
+                do {
+                    try state.write(to: URL.documentsDirectory.appendingPathComponent("compose-appearance.json"),
+                                    atomically: true, encoding: .utf8)
+                } catch {
+                    print("Unable to save Compose appearance state: \(error)")
+                }
+            })
+        }
         if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_INTERACTION"] == "1" {
             return ComposeReferenceKt.makeInteractiveController { onComposed() }
         }
@@ -47,7 +57,11 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
 struct ComposeReferenceApp: App {
     var body: some Scene {
         WindowGroup {
-            ComposeReferenceView()
+            if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_APPEARANCE"] == "1" {
+                ComposeReferenceView().ignoresSafeArea()
+            } else {
+                ComposeReferenceView()
+            }
         }
     }
 }

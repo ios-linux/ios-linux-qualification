@@ -18,6 +18,13 @@ fun makeKeyboardController(onComposed: () -> Unit): UIViewController = ComposeUI
 }
 
 @OptIn(ExperimentalForeignApi::class)
+fun makeAppearanceController(onComposed: () -> Unit, onStateChanged: (String) -> Unit): UIViewController =
+    ComposeUIViewController {
+        AppearanceProbe(onStateChanged)
+        LaunchedEffect(Unit) { onComposed() }
+    }
+
+@OptIn(ExperimentalForeignApi::class)
 private fun makeController(interactive: Boolean, onComposed: () -> Unit): UIViewController = ComposeUIViewController {
     if (interactive) InteractionProbe() else ProbeContent()
     LaunchedEffect(Unit) { onComposed() }

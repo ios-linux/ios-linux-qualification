@@ -14,13 +14,17 @@ on:
         description: Verify the same Unicode Compose fixture using the AXe clipboard route
         type: boolean
         default: false
+      appearance:
+        description: Verify Compose light and dark appearance, safe areas and Dynamic Type
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   compose:
-    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard) && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.appearance) && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
@@ -41,19 +45,22 @@ jobs:
       - name: Build source into an iOS framework and link the Swift host
         env:
           COMPOSE_KEYBOARD_TEST: ${{ inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard }}
+          COMPOSE_APPEARANCE_TEST: ${{ inputs.appearance }}
           UI_TEST_KEYBOARD_UNICODE: ${{ inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard }}
           UI_TEST_KEYBOARD_METHOD: ${{ inputs.keyboard_unicode_clipboard && 'clipboard' || 'native' }}
           UI_TEST_AXE_SERVE: ${{ (inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard) && '0' || '1' }}
           UI_TEST_SESSION_MINUTES: ${{ (inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard) && '8' || '3' }}
         run: |
-          if [[ "$COMPOSE_KEYBOARD_TEST" == true ]]; then
+          if [[ "$COMPOSE_KEYBOARD_TEST" == true || "$COMPOSE_APPEARANCE_TEST" == true ]]; then
             export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
             export REFERENCE_RUNTIME_BUILD=24B8117
             export REFERENCE_DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
             export REFERENCE_BUNDLE_ID=org.ioslinuxqualification.compose
+            xcodebuild -version | grep -Fx 'Build version 27B52'
+          fi
+          if [[ "$COMPOSE_KEYBOARD_TEST" == true ]]; then
             export REFERENCE_RUN_UI_TEST_ACTIONS=1 UI_TEST_FIXTURE=compose-keyboard
             export PIP_ONLY_BINARY=Pillow
-            xcodebuild -version | grep -Fx 'Build version 27B52'
           fi
           bash scripts/qualification/macos-compose.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

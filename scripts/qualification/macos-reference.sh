@@ -201,6 +201,8 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   start=$SECONDS
   if [[ "${COMPOSE_KEYBOARD_TEST:-false}" == true ]]; then
     SIMCTL_CHILD_QUALIFICATION_COMPOSE_KEYBOARD=1 xcrun simctl launch "$device" "$bundle_id"
+  elif [[ "${COMPOSE_APPEARANCE_TEST:-false}" == true ]]; then
+    SIMCTL_CHILD_QUALIFICATION_COMPOSE_APPEARANCE=1 xcrun simctl launch "$device" "$bundle_id"
   elif [[ "${REFERENCE_ASSET_CATALOG:-false}" == true ]]; then
     SIMCTL_CHILD_QUALIFICATION_ASSET_CATALOG=1 xcrun simctl launch "$device" "$bundle_id"
   elif [[ -n "${REFERENCE_NONCE:-}" ]]; then
@@ -209,6 +211,10 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
     xcrun simctl launch "$device" "$bundle_id"
   fi
   data_root=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
+  if [[ "${COMPOSE_APPEARANCE_TEST:-false}" == true ]]; then
+    bash scripts/qualification/compose-appearance-evidence.sh macos "$device" "$bundle_id" "$data_root" "$evidence"
+    exit 0
+  fi
   container_digest=$(printf '%s' "$data_root" | shasum -a 256)
   printf 'data_container_id_sha256=%s\n' "${container_digest%% *}"
   for (( attempt=1; attempt<=30; attempt++ )); do

@@ -17,6 +17,8 @@ if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
 elif [[ "${COMPOSE_KEYBOARD_TEST:-false}" == true ]]; then
   export SIMCTL_CHILD_QUALIFICATION_COMPOSE_KEYBOARD=1
   initial_frame=keyboard
+elif [[ "${COMPOSE_APPEARANCE_TEST:-false}" == true ]]; then
+  export SIMCTL_CHILD_QUALIFICATION_COMPOSE_APPEARANCE=1
 elif [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
   export SIMCTL_CHILD_QUALIFICATION_COMPOSE_INTERACTION=1
   initial_frame=animation-idle
@@ -87,6 +89,11 @@ check_interaction() {
   fi
   /usr/bin/time -p x86sim --phone "$device" launch --oslog "$bundle"
   x86sim --phone "$device" app-state "$bundle" | tee "$evidence/compose-launch-state.txt"
+  if [[ "${COMPOSE_APPEARANCE_TEST:-false}" == true ]]; then
+    data_root=$(x86sim --phone "$device" get_app_container "$bundle" data)
+    bash scripts/qualification/compose-appearance-evidence.sh x86sim "$device" "$bundle" "$data_root" "$evidence"
+    exit 0
+  fi
   render_status=0
   verify_frame "$initial_frame" || render_status=$?
   timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/compose-before.json" || true

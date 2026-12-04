@@ -60,7 +60,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction, resource, or keyboard checks
         type: choice
-        options: ['false', 'true', interaction, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode]
+        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode]
         default: 'false'
       compose_fixture_run:
         description: Reuse the synthetic fixture artifact from a prior job in this repository
@@ -645,6 +645,7 @@ jobs:
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
           COMPOSE_KEYBOARD_TEST: ${{ startsWith(inputs.compose_app_jit, 'keyboard') }}
+          COMPOSE_APPEARANCE_TEST: ${{ inputs.compose_app_jit == 'appearance' }}
           XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
           XCROSS_OUTPUT: ${{ startsWith(inputs.xcross_app, 'simulator') && 'xcross-ios-simulator' || 'xcross-ios' }}
           COMPOSE_CINTEROP: ${{ inputs.xcross_app == 'simulator-cinterop' }}
