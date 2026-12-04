@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import time
 from urllib.error import HTTPError
@@ -70,17 +71,40 @@ def exercise_compose_keyboard(ui):
 
 def exercise_share_extension(ui):
     wait_for_label(ui, "Share fixture ready")
+
+    def observe_label(label, filename, anchor=None):
+        screenshot = evidence / f"{filename}.png"
+        ocr = evidence / f"{filename}-ocr.json"
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            screenshot.write_bytes(ui.screenshot())
+            observation = subprocess.check_output(
+                [os.environ["QUALIFICATION_SHARE_OCR"], str(screenshot)], timeout=15)
+            ocr.write_bytes(observation)
+            labels = json.loads(observation)
+            matches = [item for item in labels if item["text"] == label]
+            if len(matches) == 1 and (anchor is None or any(item["text"] == anchor for item in labels)):
+                return matches[0]
+            time.sleep(0.5)
+        raise RuntimeError(f"The system sheet screenshot did not show {label!r}")
+
     try:
         ui.click(selector={"label": "Share synthetic sample"}, settle="off")
-        sheet = wait_for_label(ui, "Qualification Share")
-        (evidence / "share-sheet-tree.json").write_text(json.dumps(sheet, indent=2) + "\n")
-        ui.click(selector={"label": "Qualification Share"}, settle="off")
-        received = wait_for_label(ui, "Extension received synthetic text")
-        (evidence / "share-extension-tree.json").write_text(json.dumps(received, indent=2) + "\n")
+        # AXe's app tree omits the remote sheet. Select the containing app by its rendered name.
+        target = observe_label("Qualification", "share-sheet", anchor="Qualification share sample")
+        viewport = ui.device_info()["result"]["viewport"]
+        point = {"x": round(target["x"] * viewport["width"]),
+                 "y": round((target["y"] - 0.05) * viewport["height"])}
+        (evidence / "share-target.json").write_text(json.dumps({"source": "vision_ocr", **point}) + "\n")
+        ui.action("pointer.click", {**point, "settle": "off"})
+        observe_label("Extension received synthetic text", "share-extension")
     finally:
-        (evidence / "share-final-tree.json").write_text(
-            json.dumps(ui.inspect(force_refresh=True), indent=2) + "\n")
-        (evidence / "share-final.png").write_bytes(ui.screenshot())
+        try:
+            (evidence / "share-final-tree.json").write_text(
+                json.dumps(ui.inspect(force_refresh=True), indent=2) + "\n")
+        except ClientError as error:
+            (evidence / "share-final-tree-error.json").write_text(
+                json.dumps({"status": error.status, "code": error.code}) + "\n")
 
 
 with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
