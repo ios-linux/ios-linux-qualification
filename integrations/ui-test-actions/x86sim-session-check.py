@@ -49,6 +49,21 @@ def wait_for_fixture_node(ui, bundle, identifier, label=None, *, focused=False):
         time.sleep(0.25)
     raise AssertionError(f"The native node {identifier!r} never reached the requested state {label!r}")
 
+
+def checked_action(ui, command, params, timeout_seconds, diagnostics):
+    started = time.monotonic()
+    try:
+        return ui.action(command, params, timeout=timeout_seconds)
+    except ClientError as error:
+        details = error.details if isinstance(error.details, dict) else {}
+        diagnostics.write_text(json.dumps({
+            "command": command, "status": error.status, "code": error.code,
+            "failure": details.get("failure"),
+            "elapsed_seconds": round(time.monotonic() - started, 3),
+        }, indent=2) + "\n")
+        raise
+
+
 with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     device = ui.device_info()["result"]
     assert device["driver"]["name"] == "ios_x86sim"
@@ -66,17 +81,7 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         raise AssertionError("App allowlist was not enforced")
     app = {"id": "org.ioslinuxqualification.reference"}
     for command, timeout_seconds in (("app.terminate", 65), ("app.launch", 40)):
-        lifecycle_start = time.monotonic()
-        try:
-            ui.action(command, app, timeout=timeout_seconds)
-        except ClientError as error:
-            details = error.details if isinstance(error.details, dict) else {}
-            (evidence / "uita-lifecycle-error.json").write_text(json.dumps({
-                "command": command, "status": error.status, "code": error.code,
-                "failure": details.get("failure"),
-                "elapsed_seconds": round(time.monotonic() - lifecycle_start, 3),
-            }, indent=2) + "\n")
-            raise
+        checked_action(ui, command, app, timeout_seconds, evidence / "uita-lifecycle-error.json")
     before = wait_for_count(ui, 0)
     start = time.monotonic()
     ui.click(selector={"label": "Increment"}, settle="off")
@@ -117,10 +122,14 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         bounds = field["bounds"]
         ui.action("pointer.click", {"x": bounds["x"] + bounds["width"] // 2,
                                     "y": bounds["y"] + bounds["height"] // 2, "settle": "off"})
-        wait_for_fixture_node(ui, app["id"], "keyboard-input", focused=True)
-        ui.action("text.insert", entry)
+        focused = wait_for_fixture_node(ui, app["id"], "keyboard-input", focused=True)
+        (evidence / "keyboard-focus.json").write_text(json.dumps({
+            name: focused[name] for name in ("accessibility_id", "owner_app", "role", "focused")
+        }, indent=2) + "\n")
+        checked_action(ui, "text.insert", entry, 40, evidence / "keyboard-error.json")
         typed = wait_for_fixture_node(ui, app["id"], "keyboard-status", "Typed: Synthetic sample")
-        ui.action("keyboard.press", {"keys": ["return"], "settle": "off"})
+        checked_action(ui, "keyboard.press", {"keys": ["return"], "settle": "off"},
+                       40, evidence / "keyboard-error.json")
         submitted = wait_for_fixture_node(ui, app["id"], "keyboard-status", "Submitted: Synthetic sample")
         (evidence / "keyboard-results.json").write_text(json.dumps({
             "typed": typed["label"], "return_pressed": submitted["label"], "no_focus_rejected": True,

@@ -50,7 +50,12 @@ for label, case, diagnostic in (
         for item in root.findall(".//testcase"):
             if item.get("name") == case and any(result.tag in ("failure", "error") for result in item):
                 classified = re.search(diagnostic, ET.tostring(item, encoding="unicode"), re.IGNORECASE) is not None
-    started = f"QUALIFICATION_XCTEST_{label.upper()}_STARTED" in (directory / f"{label}.log").read_text()
+    runner_output = (directory / f"{label}.log").read_text()
+    started = re.search(
+        rf"^Test Case '-\[[^\]]+ {re.escape(case)}\]' started\.$",
+        runner_output,
+        re.MULTILINE,
+    ) is not None
     passed = exits[f"{label}_exit"] == "1" and classified and started
     print(f"{label}: {'verified' if passed else 'unverified'}, exit={exits[f'{label}_exit']}, test_started={started}, classified_in_junit={classified}")
     verified &= passed
@@ -59,7 +64,7 @@ filename = directory / "empty.xml"
 case_count = len(ET.parse(filename).getroot().findall(".//testcase")) if filename.exists() else 0
 empty_result = (directory / "empty.log").read_text()
 empty_diagnostic = re.search(
-    r"no (matching |selected )?tests|executed 0 tests|0 tests? (ran|executed)|not a member of the specified",
+    r"no test matched|no matching tests|no selected tests",
     empty_result,
     re.IGNORECASE,
 ) is not None

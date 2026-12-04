@@ -53,12 +53,12 @@ elif command == "long-press":
     assert args == ["140 300", "--ms", "800", "--after", "none"], args
     assert count == 2
     state.write_text("3")
-elif command == "type":
-    assert args == ["Synthetic sample", "--after", "none"], args
+elif command == "text":
+    assert args == ["Synthetic sample"], args
     assert keyboard_state.read_text() == "Keyboard focused"
     keyboard_state.write_text("Typed: Synthetic sample")
 elif command == "key":
-    assert args == ["return", "--after", "none"], args
+    assert args == ["40"], args
     assert keyboard_state.read_text() == "Typed: Synthetic sample"
     keyboard_state.write_text("Submitted: Synthetic sample")
 elif command == "launch":

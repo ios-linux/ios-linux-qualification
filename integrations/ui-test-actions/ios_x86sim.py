@@ -179,13 +179,13 @@ class X86Sim:
                     or not re.fullmatch(r"[ -~]{1,256}", entry) or entry.startswith("-")):
                 raise CommandError("invalid_arguments", "This x86Sim route supports appending non-sensitive printable text.")
             self._focused_plain_text()
-            self._run("type", entry, "--after", "none")
+            self._run("text", entry)
             return {"ok": True}
         if command == "keyboard.press":
             if params["keys"] not in (["return"], ["enter"]):
                 raise CommandError("invalid_arguments", "This x86Sim route supports the Return key.")
             self._focused_plain_text()
-            self._run("key", "return", "--after", "none")
+            self._run("key", "40")  # USB HID keyboard usage for Return.
             return {"ok": True}
         if command in ("app.launch", "app.terminate"):
             app_id = params["id"]
