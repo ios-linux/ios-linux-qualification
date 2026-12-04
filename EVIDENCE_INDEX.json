@@ -2372,6 +2372,93 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352493268/artifacts/15852415842"
       ]
+    },
+    {
+      "name": "macos-ios-27-2-share-extension-typed-payload",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47354601267",
+      "requirements": [
+        "SDK-009"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-27-2-share-extension-typed-payload.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47354601267/artifacts/15851312554"
+      ]
+    },
+    {
+      "name": "x86sim-share-sheet-coordinate-drift",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47350828833",
+      "requirements": [
+        "SDK-014"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-share-sheet-coordinate-drift.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47350828833/artifacts/15853316404"
+      ]
+    },
+    {
+      "name": "xcross-compose-kotlin-archive-maven-rate-limit",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47354277385",
+      "requirements": [
+        "CMP-020"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-compose-kotlin-archive-maven-rate-limit.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47354277385/artifacts/15852161910"
+      ]
+    },
+    {
+      "name": "macos-compose-clipboard-command-returned-empty-field",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352467468",
+      "requirements": [
+        "CMP-021"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-clipboard-command-returned-empty-field.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352467468/artifacts/15851091825"
+      ]
+    },
+    {
+      "name": "x86sim-xcode-incremental-appimage-dispatch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47354280279",
+      "requirements": [
+        "PERF-011"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-xcode-incremental-appimage-dispatch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47354280279/artifacts/15853078532"
+      ]
+    },
+    {
+      "name": "x86sim-default-mesa-second-soak-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352020719",
+      "requirements": [
+        "REL-009"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-default-mesa-second-soak-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352020719/artifacts/15852281785"
+      ]
+    },
+    {
+      "name": "x86sim-four-software-compositing-guests",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47353251342",
+      "requirements": [
+        "MULTI-011"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-four-software-compositing-guests.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47353251342/artifacts/15852348343",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47353251342/artifacts/15851988271",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47353251342/artifacts/15851943404",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47353251342/artifacts/15852012498"
+      ]
     }
   ]
 }
