@@ -25,11 +25,11 @@ trap 'rm -rf "$work"' EXIT
   done
 
   jq -s -e '
-    if map(.slot) == [1, 2] and (map(.host_hash) | unique | length) == 2
+    if map(.slot) == [1, 2] and (map(.runner_hash) | unique | length) == 2
        and (map(.source_hash) | unique | length) == 1
        and all(.[]; .authenticated_client == true)
     then .
-    else error("Expected distinct hosts and the same verified app fixture")
+    else error("Expected distinct assigned runners and the same verified app fixture")
     end
   ' "$work/1/fanout-ready.json" "$work/2/fanout-ready.json" | tee "$evidence/distributed-readiness.json"
 

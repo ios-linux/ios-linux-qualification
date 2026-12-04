@@ -10,6 +10,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$evidence"
 fixture_run=${COMPOSE_FIXTURE_RUN:-$GITHUB_RUN_ID}
 [[ "$fixture_run" =~ ^[0-9]+$ ]]
+device_build=false
 
 verify_frame() {
   local state=$1
@@ -40,7 +41,8 @@ verify_frame() {
     expect_marker=true
   else
     printf 'fixture_producer_run=%s\n' "$GITHUB_RUN_ID"
-    expect_marker=false
+    device_build=true
+    expect_marker=${XCROSS_SWIFT_HOST:-false}
   fi
   executable=$(python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["CFBundleExecutable"])' \
     "$app/Info.plist")
@@ -54,7 +56,7 @@ verify_frame() {
     export X86SIM_APP_AOT=0
   fi
   /usr/bin/time -p x86sim --phone "$device" install "$app"
-  if [[ "$expect_marker" == false ]]; then
+  if [[ "$device_build" == true ]]; then
     installed=$(x86sim --phone "$device" get_app_container "$bundle" app)
     llvm-readobj-18 --macho-version-min "$installed/$executable" |
       tee "$evidence/xcross-installed-macho.txt"

@@ -708,6 +708,30 @@
       "repository_evidence": "evidence/results/x86sim-ubuntu-uikit-latency.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286227923/artifacts/15817229794"],
       "scope": "One native session with an authenticated interaction, 15 fresh observations and one screenshot."
+    },
+    {
+      "name": "macos-original-kotlin-native-ios-tests",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47288125515",
+      "requirements": ["TST-001", "TST-006"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-kmp-ios-native-tests.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47288125515/artifacts/15818696778"]
+    },
+    {
+      "name": "xcross-ios-27-uikit-scene-launch-assertion",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47285949720",
+      "requirements": ["XCR-002", "CMP-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-generated-host-scene-assertion.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47285949720/artifacts/15819031120"]
+    },
+    {
+      "name": "macos-swift-testing-package-identity-collision",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47287341560",
+      "requirements": ["TST-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-swiftpm-testing-package-collision.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47287341560/artifacts/15819352248"]
     }
   ]
 }

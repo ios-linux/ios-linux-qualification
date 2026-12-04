@@ -78,6 +78,10 @@ on:
         description: Compile the xcross iPhone app on Ubuntu and test x86Sim's documented device-app conversion
         type: boolean
         default: false
+      xcross_swift_host:
+        description: Use xcross's SwiftUI host discovery for the original Kotlin and Compose fixture
+        type: boolean
+        default: false
       warm_restart:
         description: Time three warm restarts and verify the app container persists
         type: boolean
@@ -95,7 +99,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -260,6 +264,7 @@ jobs:
           TOOL: xcross
           XCROSS_TARGET: iphone
           XCROSS_PRODUCT: app
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host }}
         run: |
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
@@ -367,12 +372,15 @@ jobs:
         if: "!cancelled() && inputs.distributed && steps.uita.outcome == 'success'"
         env:
           SLOT: ${{ matrix.slot }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          host_hash=$(hostname | sha256sum | cut -d ' ' -f 1)
+          runner_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            | jq -er --arg job "runtime (runner $SLOT)" '.jobs[] | select(.name == $job and .runner_id > 0) | .runner_id')
+          runner_hash=$(printf '%s' "$runner_id" | sha256sum | cut -d ' ' -f 1)
           source_hash=$(sha256sum fixtures/x86sim-uikit/Main.m | cut -d ' ' -f 1)
-          jq -n --argjson slot "$SLOT" --arg host "$host_hash" --arg source "$source_hash" \
+          jq -n --argjson slot "$SLOT" --arg runner "$runner_hash" --arg source "$source_hash" \
             --arg observed "$(date -u +%FT%TZ)" \
-            '{slot: $slot, host_hash: $host, source_hash: $source, guest_ready_at: $observed,
+            '{slot: $slot, runner_hash: $runner, source_hash: $source, guest_ready_at: $observed,
               authenticated_client: true}' > "$RUNNER_TEMP/fanout-ready.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: fanout-upload
@@ -414,6 +422,7 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host }}
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/xcross-ios/ComposeQualification.app"

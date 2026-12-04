@@ -34,6 +34,16 @@ case "$TOOL" in
     "$xcross" --version
     /usr/bin/time -v timeout 180 "$xcross" sdk install "$app"
     cd fixtures/compose
+    if [[ "${XCROSS_SWIFT_HOST:-false}" == true ]]; then
+      [[ "$XCROSS_PRODUCT" == app && "$XCROSS_TARGET" == iphone ]]
+      mkdir -p iosApp/QualificationHost shared/src/iosArm64Main/kotlin/qualification
+      cp ComposeHost.swift iosApp/QualificationHost/
+      cp SwiftHostInfo.plist iosApp/Info.plist
+      # v2.1.3 prefers Kotlin sources discovered under iosMain when both hosts are present.
+      mv shared/src/iosMain/kotlin/qualification/ComposeReference.kt \
+        shared/src/iosArm64Main/kotlin/qualification/
+      printf 'xcross_host=SwiftUI from original ComposeHost.swift\n'
+    fi
     if [[ "${XCROSS_CINTEROP:-false}" == true ]]; then
       test "$XCROSS_PRODUCT" = framework
       if [[ -n "${XCROSS_CINTEROP_KLIB:-}" ]]; then

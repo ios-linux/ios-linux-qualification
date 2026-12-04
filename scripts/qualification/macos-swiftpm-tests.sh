@@ -22,7 +22,7 @@ printf 'runtime=%s\ndevice_type=iPhone 17 Pro\n' "$runtime" > "$evidence/runtime
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
 
-cd fixtures/swift-testing
+cd fixtures/swift-logic-tests
 shasum -a 256 Package.swift Sources/QualificationLogic/*.swift Tests/QualificationLogicTests/*.swift \
   > "$evidence/source.txt"
 xcodebuild -list -json > "$evidence/schemes.json"

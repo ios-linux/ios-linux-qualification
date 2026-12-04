@@ -4,7 +4,7 @@ set -euo pipefail
 device=$1
 evidence=$2
 platform=/mnt/qualification/Xcode.app/Contents/Developer/Platforms
-fixture="$PWD/fixtures/swift-testing"
+fixture="$PWD/fixtures/swift-logic-tests"
 selector='QualificationLogicTests/SwiftTestingCounter/injectedFailure()'
 work=$(mktemp -d "$RUNNER_TEMP/swiftpm-tests.XXXXXX")
 trap 'rm -rf "$work"' EXIT
