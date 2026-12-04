@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "runs": [
+    {
+      "name": "runner-inventory",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240235768",
+      "requirements": [
+        "ENV-001",
+        "ENV-002",
+        "ENV-003"
+      ],
+      "qualification": "pending"
+    },
+    {
+      "name": "macos-simulator-reference",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240239909",
+      "requirements": [
+        "SIM-001"
+      ],
+      "qualification": "pending"
+    },
+    {
+      "name": "linux-sdk-free-object-feasibility",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240243894",
+      "requirements": [
+        "SDK-001"
+      ],
+      "qualification": "pending"
+    }
+  ]
+}
