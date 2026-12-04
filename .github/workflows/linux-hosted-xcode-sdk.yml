@@ -6,7 +6,7 @@ on:
         description: Tool to exercise with the staged SDK
         type: choice
         default: all
-        options: [all, xtool, xtool-arm64, xcross, x86sim-dev, uikit-benchmark]
+        options: [all, xtool, xtool-arm64, xtool-beta, xcross, x86sim-dev, uikit-benchmark]
       xtool_network:
         description: Build the original HTTPS fixture with xtool before any simulator is started
         type: boolean
@@ -207,6 +207,17 @@ jobs:
           name: xtool-ubuntu-arm64-observations
           path: ${{ runner.temp }}/xtool-arm64-evidence
           if-no-files-found: error
+      - name: Qualify the xtool beta on the matched Swift package and Xcode project
+        if: matrix.tool == 'xtool-beta'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/qualification/xtool-beta-build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && matrix.tool == 'xtool-beta'
+        with:
+          name: xtool-beta-simulator-build-evidence
+          path: ${{ runner.temp }}/xtool-beta-evidence
+          if-no-files-found: warn
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         if: matrix.tool == 'x86sim-dev'
         with:
