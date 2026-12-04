@@ -748,6 +748,100 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47364248114"
       ]
+    },
+    {
+      "configuration": "Ubuntu with xcross using runner Mesa",
+      "capability": "Compose themes, Dynamic Type, safe areas and native landscape layout",
+      "qualification": "verified",
+      "toolchain": "xcross v2.1.3 and x86Sim v0.11.0",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private Xcode 27.2 inputs and the xcross simulator compiler overlay",
+      "modifications": "Use Mesa shipped on the runner for the appearance trial",
+      "limitations": "One original Compose workload. Earlier bundled lavapipe run recorded a renderer fault.",
+      "performance": "Build step 550 s, install 16.18 s, launch 3.97 s",
+      "reliability": "All four appearance phases passed.",
+      "security": "Synthetic app and screenshots",
+      "recommendation": "Scoped Compose appearance pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47377760209",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47356791967"
+      ]
+    },
+    {
+      "configuration": "Ubuntu simulated Face ID",
+      "capability": "Exercise unenrolled state, enrollment and successful LAContext authentication",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 simulator biometric commands",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Original UIKit app and private simulator support",
+      "modifications": "Use the software compositor and scripted Face ID enrollment",
+      "limitations": "Synthetic simulator match in one guest. Apple baseline still reported unenrolled.",
+      "performance": "3.2597 s from request observation to callback, including capture",
+      "reliability": "Exact native availability and match were observed.",
+      "security": "Synthetic Face ID simulation",
+      "recommendation": "Scoped native framework pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379981786",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47376505837"
+      ]
+    },
+    {
+      "configuration": "macOS ARM64 using one-shot AXe",
+      "capability": "Type and submit the exact original Unicode sample in the Compose field",
+      "qualification": "verified",
+      "toolchain": "Xcode 27.2 and AXe v2.1.1",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Original Kotlin and Swift app and native simulator backend",
+      "modifications": "Select the displayed Paste confirmation after Command-V",
+      "limitations": "The coordinates target the visible system menu in this fixture.",
+      "performance": "One cold app session",
+      "reliability": "The typed and submitted values matched exactly.",
+      "security": "Fixed synthetic clipboard text and local authentication",
+      "recommendation": "Scoped keyboard pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379317443"
+      ]
+    },
+    {
+      "configuration": "One standard Ubuntu x86-64 runner with three guests",
+      "capability": "Verify app-state isolation and simultaneous authenticated native interaction",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 with software compositing",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private hosted macOS simulator support and Apple runtime download",
+      "modifications": "Set a 13 GiB slice cap and wait for the third admission transient",
+      "limitations": "Four CPUs and one sample. Shared slice peak was 12.42 GiB.",
+      "performance": "357 ms common tap-to-state overlap",
+      "reliability": "All three isolated counters and screenshots passed.",
+      "security": "Independent runner-local authenticated clients",
+      "recommendation": "Scoped same-runner density pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379798478"
+      ]
+    },
+    {
+      "configuration": "Standard hosted macOS and Ubuntu with an encrypted private registry",
+      "capability": "Transfer selected Xcode components to multiple hosted Ubuntu receivers",
+      "qualification": "verified",
+      "toolchain": "Xcode 27.2, GitHub Container registry, ORAS and age 1.4.0",
+      "runtime": "Component handoff stage",
+      "dependencies": "Standard public-repository Actions and a private encrypted package",
+      "modifications": "Verify private visibility, use immutable digest and a temporary age identity",
+      "limitations": "This verifies setup and transfer. Build and guest outcomes have separate rows.",
+      "performance": "Three independent receivers verified one encrypted package",
+      "reliability": "Each receiver verified the Apple component and SDK checksums. Temporary credentials and package were removed.",
+      "security": "Private ciphertext, anonymous denial, job-scoped decryption and read-only package access",
+      "recommendation": "Available component preparation path",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47382802244",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383468366",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47384129983"
+      ]
     }
   ]
 }
