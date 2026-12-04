@@ -51,6 +51,11 @@ fi
     sources+=(fixtures/x86sim-uikit/LocationProbe.m)
     frameworks+=(-framework CoreLocation)
   fi
+  if [[ "${QUALIFICATION_NOTIFICATIONS:-false}" == true ]]; then
+    compile_flags+=(-DQUALIFICATION_UI_NOTIFICATIONS=1)
+    sources+=(fixtures/x86sim-uikit/NotificationProbe.m)
+    frameworks+=(-framework UserNotifications)
+  fi
   for fixture_source in "${sources[@]}"; do
     object="$work/$(basename "$fixture_source" .m).o"
     /usr/bin/time -v clang-18 "${compile_flags[@]}" -c "$fixture_source" -o "$object"
@@ -65,6 +70,10 @@ fi
   /usr/bin/time -p x86sim --phone "$device" install "$app"
   if [[ "${QUALIFICATION_LOCATION:-false}" == true ]]; then
     python3 scripts/qualification/location-evidence.py x86sim "$device" "$bundle" "$evidence"
+    exit 0
+  fi
+  if [[ "${QUALIFICATION_NOTIFICATIONS:-false}" == true ]]; then
+    python3 scripts/qualification/notification-evidence.py x86sim "$device" "$bundle" "$evidence"
     exit 0
   fi
   if [[ "${FRESH_DISTRIBUTED:-false}" == true ]]; then

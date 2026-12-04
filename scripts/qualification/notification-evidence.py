@@ -1,0 +1,81 @@
+"""Verify native delivery of a local notification and a simulator-injected push."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+from time import monotonic, sleep
+
+
+platform, device, bundle, output = sys.argv[1:]
+evidence = Path(output) / "notifications"
+evidence.mkdir(parents=True, exist_ok=True)
+
+
+def simulator(command, *arguments):
+    if platform == "macos":
+        argv = ["xcrun", "simctl", command, device, *arguments]
+    else:
+        argv = ["x86sim", "--phone", device, command, *arguments]
+    result = subprocess.run(argv, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45)
+    with (evidence / "commands.log").open("a") as log:
+        log.write(" ".join(argv) + "\n" + result.stdout)
+    result.check_returncode()
+    return result.stdout.strip()
+
+
+def screenshot(name):
+    path = str(evidence / f"{name}.png")
+    if platform == "macos":
+        simulator("io", "screenshot", path)
+    else:
+        simulator("screenshot", path)
+
+
+def read_state(name):
+    path = data / f"notification-{name}.json"
+    deadline = monotonic() + 45
+    while monotonic() < deadline:
+        if path.is_file():
+            return json.loads(path.read_text())
+        sleep(0.2)
+    raise TimeoutError(f"The original app did not record the {name} notification stage")
+
+
+data = Path(simulator("get_app_container", bundle, "data")) / "Documents"
+started = monotonic()
+try:
+    simulator("launch", bundle)
+    authorization = read_state("authorization")
+    assert authorization == {"before": 0, "after": 3, "granted": True, "error": ""}, authorization
+    assert read_state("local-schedule") == {"error": ""}
+    local = read_state("local")
+    local_delivery_seconds = monotonic() - started
+    assert local == {"title": "Qualification local", "body": "Synthetic local notification", "remote": False,
+                     "trigger": "none", "nonce": "qualification-local-001"}, local
+    screenshot("local")
+    assert not (data / "notification-push.json").exists()
+
+    payload = evidence / "fixture-push.apns"
+    title, body, nonce = "Qualification push", "Synthetic simulator push", "qualification-push-002"
+    payload.write_text(json.dumps({"aps": {"alert": {"title": title, "body": body}}, "nonce": nonce}) + "\n")
+    started = monotonic()
+    simulator("push", bundle, str(payload))
+    remote = read_state("push")
+    push_delivery_seconds = monotonic() - started
+    assert remote == {"title": title, "body": body, "remote": True, "trigger": "UNPushNotificationTrigger",
+                      "nonce": nonce}, remote
+    (evidence / "timings.json").write_text(json.dumps({
+        "local_from_launch_seconds": round(local_delivery_seconds, 4),
+        "push_from_injection_seconds": round(push_delivery_seconds, 4),
+    }, indent=2) + "\n")
+    screenshot("push")
+except Exception:
+    try:
+        screenshot("failure")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    raise
+finally:
+    for path in data.glob("notification-*.json"):
+        (evidence / path.name).write_bytes(path.read_bytes())

@@ -51,6 +51,9 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     if [[ "${REFERENCE_LOCATION:-false}" == true ]]; then
       objc_inputs+=(-framework CoreLocation -DQUALIFICATION_UI_LOCATION=1 fixtures/x86sim-uikit/LocationProbe.m)
     fi
+    if [[ "${REFERENCE_NOTIFICATIONS:-false}" == true ]]; then
+      objc_inputs+=(-framework UserNotifications -DQUALIFICATION_UI_NOTIFICATIONS=1 fixtures/x86sim-uikit/NotificationProbe.m)
+    fi
     /usr/bin/time -lp xcrun --sdk iphonesimulator clang -isysroot "$sdk" \
       -target arm64-apple-ios17.0-simulator -fobjc-arc \
       "-DQUALIFICATION_UI_REPEATED_TAPS=$repeated_taps" "${objc_inputs[@]}" -o "$app/Qualification"
@@ -195,6 +198,10 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   printf 'install_wall_seconds=%s\n' "$((SECONDS - start))"
   if [[ "${REFERENCE_LOCATION:-false}" == true ]]; then
     python3 scripts/qualification/location-evidence.py macos "$device" "$bundle_id" "$evidence"
+    exit 0
+  fi
+  if [[ "${REFERENCE_NOTIFICATIONS:-false}" == true ]]; then
+    python3 scripts/qualification/notification-evidence.py macos "$device" "$bundle_id" "$evidence"
     exit 0
   fi
   if [[ "${REFERENCE_NETWORK:-false}" == true ]]; then

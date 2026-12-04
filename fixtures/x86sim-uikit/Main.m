@@ -10,6 +10,9 @@ void qualificationStartPeerDiscovery(NSString *documents);
 #if QUALIFICATION_UI_LOCATION
 id qualificationStartLocation(NSString *documents, void (^showStatus)(NSString *));
 #endif
+#if QUALIFICATION_UI_NOTIFICATIONS
+id qualificationStartNotifications(NSString *documents, void (^showStatus)(NSString *));
+#endif
 
 #if __has_include(<UIKit/UIKit.h>)
 #import <UIKit/UIKit.h>
@@ -118,6 +121,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 #if QUALIFICATION_UI_LOCATION
 @property(nonatomic, strong) id locationProbe;
 #endif
+#if QUALIFICATION_UI_NOTIFICATIONS
+@property(nonatomic, strong) id notificationProbe;
+#endif
 #if QUALIFICATION_UI_KEYBOARD
 @property(nonatomic, strong) UILabel *keyboardStatus;
 #endif
@@ -206,6 +212,15 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     [content addSubview:locationStatus];
     self.locationProbe = qualificationStartLocation(documents, ^(NSString *status) {
         [locationStatus setText:status];
+    });
+#endif
+#if QUALIFICATION_UI_NOTIFICATIONS
+    UILabel *notificationStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 308, bounds.size.width - 56, 48)];
+    [notificationStatus setText:@"Waiting for notifications"];
+    [notificationStatus setAccessibilityIdentifier:@"qualification-notification"];
+    [content addSubview:notificationStatus];
+    self.notificationProbe = qualificationStartNotifications(documents, ^(NSString *status) {
+        [notificationStatus setText:status];
     });
 #endif
 #if QUALIFICATION_PEER_NETWORK
