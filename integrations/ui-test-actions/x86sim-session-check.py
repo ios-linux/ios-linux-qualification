@@ -285,13 +285,18 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
             "settle": "normal", "settle_timeout_ms": 15000,
             "return_diff": True, "return_snapshot": "full",
         })["result"]
+        previous = before["result"]
         (evidence / "session-control-results.json").write_text(json.dumps({
             "mutation_during_takeover": 423, "native_count_during_takeover": 0,
+            "pre_release_foreground_app": previous.get("foreground_app"),
             "post_release_action": feedback,
         }, indent=2) + "\n")
         assert feedback["settle"]["settled"] is True and feedback["diff"]["mode"] == "diff"
+        assert previous["foreground_app"] == feedback["snapshot"]["foreground_app"] == app["id"]
         assert label_present(feedback["snapshot"], "Qualification count: 1")
-        assert "Qualification count: 1" in json.dumps(feedback["diff"])
+        assert any(node["changes"].get("label") == {
+            "before": "Qualification count: 0", "after": "Qualification count: 1",
+        } for node in feedback["diff"]["modified"])
     else:
         ui.click(selector={"label": "Increment"}, settle="off")
     after = wait_for_count(ui, 1)

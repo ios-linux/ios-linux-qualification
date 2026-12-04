@@ -19,10 +19,14 @@ if command == "snapshot":
     assert args == ["--json"]
     gesture = ("Gesture ready", "Gesture swiped", "Gesture long pressed")[max(0, count - 1)]
     keyboard = keyboard_state.read_text() if keyboard_state.exists() else "Keyboard ready"
+    system = {"ref": "e9", "role": "text", "label": "12:00", "frame": [2, 2, 36, 14],
+              "layer": "status", "app": "com.apple.springboard"}
     print(json.dumps({
         "schema": 1, "platform": "ios", "screen": [400, 800], "front": [app],
         "elements": [
-            {"ref": "e1", "role": "text", "label": f"Qualification count: {min(count, 1)}", "frame": [20, 20, 240, 30], "app": app},
+            *([system] if count == 0 else []),
+            {"ref": "e1", "role": "text", "label": f"Qualification count: {min(count, 1)}",
+             "id": "qualification-count", "frame": [20, 20, 240, 30], "app": app},
             {"ref": "e2", "role": "button", "label": "Increment", "frame": [20, 60, 120, 40], "app": app},
             {"ref": "e3", "role": "securefield", "label": "fixture-secret-value", "value": "fixture-secret-value",
              "frame": [20, 100, 160, 35], "app": app},
@@ -36,6 +40,7 @@ if command == "snapshot":
              "frame": [40, 350, 210, 44], "app": app, "focused": keyboard_focus.exists()},
             {"ref": "e8", "role": "text", "label": keyboard, "id": "keyboard-status",
              "frame": [40, 400, 210, 44], "app": app},
+            *([system] if count > 0 else []),
         ],
     }))
 elif command == "screenshot":

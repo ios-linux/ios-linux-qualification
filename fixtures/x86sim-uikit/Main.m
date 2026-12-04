@@ -132,6 +132,7 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     [content setBackgroundColor:[UIColor whiteColor]];
     self.count = [[UILabel alloc] initWithFrame:CGRectMake(28, 120, 280, 56)];
     [self.count setText:@"Qualification count: 0"];
+    [self.count setAccessibilityIdentifier:@"qualification-count"];
     [content addSubview:self.count];
     UIButton *increment = [UIButton buttonWithType:1]; // UIButtonTypeSystem
     [increment setFrame:CGRectMake(24, 200, 190, 60)];

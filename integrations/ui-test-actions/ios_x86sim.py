@@ -136,6 +136,7 @@ class X86Sim:
         return {
             "nodes": nodes[:limit],
             "truncated": len(nodes) > limit,
+            "foreground_app": front[0] if front else "",
             "performance": {
                 "engine": "x86sim_ax",
                 "excluded_ocr_nodes": excluded_ocr_nodes,
