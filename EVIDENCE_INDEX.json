@@ -3939,6 +3939,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47428973390/artifacts/15893472886"
       ]
+    },
+    {
+      "name": "ubuntu-x86sim-source-xcuitest-create-build-operation",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47429495507",
+      "requirements": [
+        "TST-019"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-source-xcuitest-create-build-operation.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47429495507/artifacts/15892943818"
+      ]
     }
   ]
 }
