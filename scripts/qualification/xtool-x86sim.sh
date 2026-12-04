@@ -7,6 +7,27 @@ bundle=org.ioslinuxqualification.xtool
 app="$PWD/fixtures/xtool-probe/xtool/QualificationProbe.app"
 entitlements="$PWD/fixtures/xtool-probe/KeychainSimulator.entitlements"
 
+install_network_fixture() {
+  local install_status=0
+  /usr/bin/time -p x86sim --phone "$device" install "$app" || install_status=$?
+  printf 'first_install_exit=%s\n' "$install_status" | tee "$evidence/xtool-network-install-status.txt"
+  ((install_status != 0)) || return 0
+
+  local openurl="$X86SIM_DATA/var/device-a64-$device/data/var/log/x86sim-openurl.log"
+  if [[ -r "$openurl" ]]; then
+    grep -F -e "$bundle" -e 'install:' "$openurl" | tail -40 > "$evidence/xtool-network-openurl.txt" || true
+  fi
+  timeout 25 x86sim --phone "$device" app-state "$bundle" --json > "$evidence/xtool-network-install-state.json" || true
+  timeout 20 x86sim --phone "$device" screenshot "$evidence/xtool-network-install.png" || true
+  timeout 35 x86sim --phone "$device" snapshot --json > "$evidence/xtool-network-install-tree.json" || return "$install_status"
+  jq -e '.schema == 1 and .screen[0] > 0' "$evidence/xtool-network-install-tree.json" > /dev/null || return "$install_status"
+
+  local retry_status=0
+  /usr/bin/time -p x86sim --phone "$device" install "$app" || retry_status=$?
+  printf 'retry_install_exit=%s\n' "$retry_status" | tee -a "$evidence/xtool-network-install-status.txt"
+  return "$retry_status"
+}
+
 if [[ "${UI_SECURE_FIELD:-false}" == true || "${QUALIFICATION_MIXED_SOURCE:-false}" == true ||
       "${QUALIFICATION_STORAGE_SOURCE:-false}" == true || "${QUALIFICATION_FRAMEWORKS_SOURCE:-false}" == true ||
       "${QUALIFICATION_NETWORK_SOURCE:-false}" == true ]]; then
@@ -41,11 +62,12 @@ if [[ "${QUALIFICATION_MIXED_SOURCE:-false}" == true ]]; then
   llvm-objdump-18 --macho --dylibs-used "$app/QualificationProbe" > "$evidence/mixed-dylibs.txt"
 fi
 {
-  /usr/bin/time -p x86sim --phone "$device" install "$app"
   if [[ "${QUALIFICATION_NETWORK_SOURCE:-false}" == true ]]; then
+    install_network_fixture
     bash scripts/qualification/https-evidence.sh x86sim "$device" "$bundle" "$evidence"
     exit 0
   fi
+  /usr/bin/time -p x86sim --phone "$device" install "$app"
   if [[ "${QUALIFICATION_FRAMEWORKS_SOURCE:-false}" == true ]]; then
     bash scripts/qualification/frameworks-evidence.sh x86sim "$device" "$bundle" "$evidence"
     exit 0
