@@ -4037,6 +4037,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47433928548/artifacts/15894092060"
       ]
+    },
+    {
+      "name": "macos-27-2-two-authenticated-axe-sessions",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47435081203",
+      "requirements": [
+        "UIA-024"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-27-2-two-authenticated-axe-sessions.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47435081203/artifacts/15893758958"
+      ]
     }
   ]
 }
