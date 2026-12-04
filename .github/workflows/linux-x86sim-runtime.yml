@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: x86sim-runtime
+  group: x86sim-runtime-${{ inputs.pretranslate }}
   cancel-in-progress: false
 jobs:
   runtime:
@@ -122,7 +122,7 @@ jobs:
           cat "$evidence/setup-check.txt"
           export X86SIM_NO_AUTO_AOT=1
           if [[ "$PRETRANSLATE" == true ]]; then
-            /usr/bin/time -p timeout 1800 "$X86SIM_CI_DIR/appimage/AppRun" aot update \
+            /usr/bin/time -p timeout 1800 "$X86SIM_CI_DIR/appimage/AppRun" aot update --scope all --budget 2048 --workers 3 \
               2>&1 | tee "$evidence/pretranslate.txt"
           fi
           device=qualification
