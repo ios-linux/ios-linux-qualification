@@ -895,6 +895,26 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/x86sim-two-guest-loopback-tcp.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295464997/artifacts/15822719752"]
+    },
+    {
+      "name": "ubuntu-distributed-extended-watchdog-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47294566111",
+      "requirements": ["MULTI-001", "XSM-003"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-distributed-extended-watchdog-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47294566111/artifacts/15823362256",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47294566111/artifacts/15821129992"
+      ]
+    },
+    {
+      "name": "ubuntu-ui-test-actions-gesture-contract",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47298345479",
+      "requirements": ["UIA-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-gesture-contract.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47298345479/artifacts/15823485741"],
+      "scope": "The swipe and long-press CLI translations and authenticated responses passed at the synthetic boundary."
     }
   ]
 }
