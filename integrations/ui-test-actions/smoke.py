@@ -41,7 +41,7 @@ def wait_for_label(ui, expected):
                 raise
             time.sleep(0.5)
             continue
-        if label_present(observation, expected):
+        if label_present(observation.get("result", {}), expected):
             return observation
         time.sleep(0.25)
     raise RuntimeError(f"The expected native label {expected!r} was absent")
@@ -49,10 +49,11 @@ def wait_for_label(ui, expected):
 
 def paste_compose_text(ui, sample, focused):
     ui.action("clipboard.set", {"text": sample})
-    if ui.action("clipboard.get", {})["result"]["text"] != sample:
+    if ui.action("clipboard.get", {}).get("result", {}).get("text") != sample:
         raise RuntimeError("The simulator pasteboard did not return the original UTF-8 text")
     (evidence / "keyboard-pasteboard.txt").write_text(sample + "\n")
-    field, = [node for node in focused["nodes"] if node.get("label") == "Compose input" and node.get("visible")]
+    field, = [node for node in focused["nodes"] if node.get("accessibility_id") == "keyboard-input"
+              and node.get("visible") and node.get("properties", {}).get("editable")]
     bounds = field["bounds"]
     ui.action("pointer.long_press", {"x": bounds["x"] + bounds["width"] // 2,
                                     "y": bounds["y"] + bounds["height"] // 2,
@@ -69,14 +70,7 @@ def exercise_compose_keyboard(ui):
     wait_for_label(ui, "Compose keyboard probe")
     try:
         ui.click(selector={"label": "Compose input"}, settle="off")
-        for attempt in range(3):
-            try:
-                focused = ui.action("tree.snapshot", {"scope": "active", "force_refresh": True})["result"]
-                break
-            except ClientError as error:
-                if error.status != 504 or error.code != "driver_timeout" or attempt == 2:
-                    raise
-                time.sleep(0.5)
+        focused = wait_for_label(ui, "Compose input")["result"]
         (evidence / "keyboard-focus-tree.json").write_text(json.dumps(focused, indent=2) + "\n")
         (evidence / "keyboard-focus.png").write_bytes(ui.screenshot())
         try:
