@@ -10,10 +10,14 @@ on:
         description: Prepare an AOT image before the device boots
         type: boolean
         default: false
+      software_vulkan:
+        description: Exercise Ubuntu Mesa's software Vulkan driver and record guest diagnostics
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}
   cancel-in-progress: false
 jobs:
   runtime:
@@ -106,6 +110,13 @@ jobs:
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           /usr/bin/time -p x86sim runtime fetch 24B8117 2>&1 | tee "$evidence/runtime-fetch.txt"
+      - name: Install the Ubuntu Mesa software Vulkan driver
+        if: inputs.software_vulkan
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
+          vulkaninfo --summary 2>&1 | tee "$RUNNER_TEMP/runtime-evidence/vulkan.txt"
       - name: Attempt documented device creation and boot
         id: sim
         shell: bash
@@ -160,6 +171,8 @@ jobs:
           mkdir -p "$evidence"
           { date -u; df -h / /mnt; free -m; } > "$evidence/finish.txt"
           rm -rf "$RUNNER_TEMP/simulator-input"
+          sudo journalctl -k -n 300 --no-pager |
+            awk 'tolower($0) ~ /out of memory|oom-kill|segfault|apparmor|killed process/' > "$evidence/kernel-events.txt"
           if command -v x86sim >/dev/null && x86sim device path qualification >/dev/null 2>&1; then
             timeout 15 x86sim --phone qualification logs > "$evidence/device-log-index.txt" 2>&1 || true
             for label in com.apple.SpringBoard com.apple.backboardd com.apple.CoreSimulator.bridge \
