@@ -28,7 +28,10 @@ for entry in index["runs"]:
     require(re.fullmatch(re.escape(run_prefix) + r"\d+", url), f"Invalid run URL: {url}")
     for item in entry["requirements"]:
         require(item in by_id, f"Untracked requirement {item} in {url}")
-    if entry["qualification"] == "verified":
+    verified_requirements = entry.get("verified_requirements", [])
+    require(set(verified_requirements) <= set(entry["requirements"]),
+            f"Verified requirement missing from run scope in {url}")
+    if entry["qualification"] == "verified" or verified_requirements:
         output = Path(entry["repository_evidence"])
         require(output.is_relative_to("evidence") and output.is_file(), f"Missing durable evidence {output}")
         for artifact in entry["artifacts"]:
@@ -46,7 +49,8 @@ for row in rows:
     if row["qualification"] == "verified":
         run = by_run.get(row["actions_run"])
         require(run is not None and item in run["requirements"], f"Unindexed qualification for {item}")
-        require(run["qualification"] == "verified", f"Run has not verified {item}")
+        require(run["qualification"] == "verified" or item in run.get("verified_requirements", []),
+                f"Run has not verified {item}")
         require(run["repository_evidence"] == row["evidence"], f"Evidence mismatch for {item}")
 
 matrix_path = Path("reports/compatibility")

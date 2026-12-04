@@ -41,6 +41,11 @@ struct QualificationApp: App {
                         let seeded = documents.appendingPathComponent("qualification-secure-seeded.txt")
                         try "\(samplePassword.utf8.count)\n".write(to: seeded, atomically: true, encoding: .utf8)
                     }
+                    #if QUALIFICATION_STORAGE
+                    if let phase = ProcessInfo.processInfo.environment["QUALIFICATION_STORAGE_PHASE"] {
+                        try await StorageQualification.record(in: documents, phase: phase)
+                    }
+                    #endif
                 } catch {
                     print("Unable to write qualification marker: \(error)")
                 }

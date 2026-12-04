@@ -6,7 +6,8 @@ evidence=$2
 bundle=org.ioslinuxqualification.xtool
 app="$PWD/fixtures/xtool-probe/xtool/QualificationProbe.app"
 
-if [[ "${UI_SECURE_FIELD:-false}" == true || "${QUALIFICATION_MIXED_SOURCE:-false}" == true ]]; then
+if [[ "${UI_SECURE_FIELD:-false}" == true || "${QUALIFICATION_MIXED_SOURCE:-false}" == true ||
+      "${QUALIFICATION_STORAGE_SOURCE:-false}" == true ]]; then
   export X86SIM_APP_AOT=0
 fi
 TOOL=xtool bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 | tee "$evidence/xtool-build.log"
@@ -20,6 +21,11 @@ if [[ "${QUALIFICATION_MIXED_SOURCE:-false}" == true ]]; then
 fi
 {
   /usr/bin/time -p x86sim --phone "$device" install "$app"
+  if [[ "${QUALIFICATION_STORAGE_SOURCE:-false}" == true ]]; then
+    data_root=$(timeout 30 x86sim --phone "$device" get_app_container "$bundle" data)
+    bash scripts/qualification/storage-evidence.sh x86sim "$device" "$bundle" "$data_root" "$evidence"
+    exit 0
+  fi
   if [[ "${QUALIFICATION_MIXED_SOURCE:-false}" == true ]]; then
     /usr/bin/time -p x86sim --phone "$device" launch --oslog "$bundle"
     timeout 15 x86sim --phone "$device" app-state "$bundle" > "$evidence/mixed-launch-state.txt" 2>&1 || true

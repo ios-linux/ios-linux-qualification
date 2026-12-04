@@ -1060,6 +1060,7 @@
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301257962",
       "requirements": ["TST-001", "TST-012", "TST-013"],
       "qualification": "partial",
+      "verified_requirements": ["TST-012"],
       "repository_evidence": "evidence/results/x86sim-swiftpm-crash-timeout-and-empty-filter.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301257962/artifacts/15827470443"],
       "scope": "XCTest crash and timeout each exited 1 and had distinct JUnit diagnostics. An empty filter emitted a diagnostic and exited 0."

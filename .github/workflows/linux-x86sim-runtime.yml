@@ -80,9 +80,9 @@ on:
         type: string
         default: ''
       xtool_app:
-        description: Run the original xtool app (true) or its mixed Swift, Objective-C and C++ variant (mixed)
+        description: Run the xtool app (true), mixed source (mixed), or the iOS storage and persistence fixture (storage)
         type: choice
-        options: ['false', 'true', mixed]
+        options: ['false', 'true', mixed, storage]
         default: 'false'
       xcross_app:
         description: Compile the xcross iPhone app on Ubuntu and test x86Sim's documented device-app conversion
@@ -538,6 +538,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
+          QUALIFICATION_STORAGE_SOURCE: ${{ inputs.xtool_app == 'storage' }}
         run: bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify the seeded secure field through the patched native client
         if: "!cancelled() && inputs.ui_secure_field && steps.xtool-app-runtime.outcome == 'success'"

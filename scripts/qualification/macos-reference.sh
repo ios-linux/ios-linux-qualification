@@ -52,6 +52,10 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     if [[ "${REFERENCE_SWIFT_CINTEROP:-false}" == true ]]; then
       swift_args+=(-D QUALIFICATION_CINTEROP_RUNTIME)
     fi
+    if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
+      swift_args+=(-D QUALIFICATION_STORAGE "$(dirname "$source_file")/StorageQualification.swift"
+                   -framework Security -lsqlite3)
+    fi
     if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
       swift_args+=(-F "$REFERENCE_FRAMEWORK_DIR" -framework ComposeProbe -Xlinker -ObjC)
     fi
@@ -124,6 +128,11 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   start=$SECONDS
   xcrun simctl install "$device" "$app"
   printf 'install_wall_seconds=%s\n' "$((SECONDS - start))"
+  if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
+    data_root=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
+    bash scripts/qualification/storage-evidence.sh macos "$device" "$bundle_id" "$data_root" "$evidence"
+    exit 0
+  fi
   start=$SECONDS
   if [[ -n "${REFERENCE_NONCE:-}" ]]; then
     SIMCTL_CHILD_QUALIFICATION_NONCE="$REFERENCE_NONCE" xcrun simctl launch "$device" "$bundle_id"
