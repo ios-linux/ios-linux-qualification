@@ -2640,7 +2640,7 @@
       "name": "macos-location-permission-and-coordinates",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47361542711",
       "requirements": [
-        "FWK-012"
+        "FWK-014"
       ],
       "qualification": "verified",
       "repository_evidence": "evidence/results/macos-location-permission-and-coordinates.json",
