@@ -7,8 +7,12 @@ runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 ring="$runtime_dir/x86sim-a64-$device-simfb.ring"
 app="$X86SIM_CI_DIR/appimage/AppRun"
 ctl() {
-  env SHELL=/bin/bash "$app" shell -c \
-    'exec "$X86SIM_APP/tools/launcher/target/release/x86sim-ctl" "$@"' x86sim-ring "$@"
+  if [[ "${X86SIM_RELEASE:-}" == v0.11.0 ]]; then
+    x86sim ctl "$@"
+  else
+    env SHELL=/bin/bash "$app" shell -c \
+      'exec "$X86SIM_APP/tools/launcher/target/release/x86sim-ctl" "$@"' x86sim-ring "$@"
+  fi
 }
 stop_at=$((SECONDS + ${FRAME_OBSERVE_SECONDS:-240}))
 captured=0

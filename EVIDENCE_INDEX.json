@@ -1224,6 +1224,16 @@
       "repository_evidence": "evidence/results/macos-ios-27-2-storage-explicit-keychain-group.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47317635740/artifacts/15831812494"],
       "scope": "The matched Apple simulator verified exact bytes after insert and after relaunch with the explicit fixture group. The Ubuntu result is a separate run."
+    },
+    {
+      "name": "macos-ios-27-2-webkit-pasteboard-and-audio",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47319586957",
+      "requirements": ["FWK-008", "FWK-009"],
+      "qualification": "partial",
+      "verified_requirements": ["FWK-009"],
+      "repository_evidence": "evidence/results/macos-ios-27-2-webkit-pasteboard-audio.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47319586957/artifacts/15833805404"],
+      "scope": "The matched Apple simulator passed the three native framework assertions. The Ubuntu run is separate."
     }
   ]
 }

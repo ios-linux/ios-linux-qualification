@@ -106,9 +106,9 @@ on:
         type: boolean
         default: false
       boot_experiment:
-        description: Use the stock boot path or isolate a startup control
+        description: Use the default release or compare the pinned v0.11.0 watchdog-disabled boot
         type: choice
-        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap]
+        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-no-watchdog]
         default: stock
 permissions:
   contents: read
@@ -168,6 +168,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.swiftpm_tests != 'false') && 75 || 60 }}
     env:
+      X86SIM_RELEASE: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog' && 'v0.11.0' || 'v0.10.2' }}
       FRESH_DISTRIBUTED: ${{ inputs.distributed == '3-fresh' }}
       WARM_DISTRIBUTED: ${{ inputs.distributed == '3-ready' }}
       FANOUT_FIXTURE_STATE: ${{ inputs.distributed == '3-fresh' && 'installed' || inputs.distributed == '3-ready' && 'native-ready' || 'interacted' }}
@@ -226,7 +227,7 @@ jobs:
         uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: x86sim/x86sim
-          ref: 253294d6ad1b5229e86a62ac814f9c9d5d3422de
+          ref: ${{ env.X86SIM_RELEASE == 'v0.11.0' && 'fad3d771930c05f526d7c92d43740f1eb3d3cb24' || '253294d6ad1b5229e86a62ac814f9c9d5d3422de' }}
           path: .deps/x86sim
           sparse-checkout: |
             ci
@@ -246,7 +247,23 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: .deps/x86sim/ci/x86sim-ci.sh install v0.10.2
+        run: |
+          source=".deps/x86sim"
+          evidence="$RUNNER_TEMP/runtime-evidence"
+          printf 'release=%s\nsource_commit=%s\n' "$X86SIM_RELEASE" "$(git -C "$source" rev-parse HEAD)" \
+            > "$evidence/x86sim-release.txt"
+          if [[ "$X86SIM_RELEASE" == v0.11.0 ]]; then
+            asset=x86sim-0.11.0-x86_64.AppImage
+            curl -fsSL --retry 3 --max-time 300 \
+              "https://github.com/x86sim/x86sim/releases/download/$X86SIM_RELEASE/$asset" \
+              -o "$RUNNER_TEMP/$asset"
+            (cd "$RUNNER_TEMP" && sha256sum -c "$GITHUB_WORKSPACE/manifests/x86sim-0.11.0.sha256") \
+              | tee -a "$evidence/x86sim-release.txt"
+            "$source/ci/x86sim-ci.sh" install "$RUNNER_TEMP/$asset"
+            rm "$RUNNER_TEMP/$asset"
+          else
+            "$source/ci/x86sim-ci.sh" install "$X86SIM_RELEASE"
+          fi
       - name: Select Swift for the x86Sim development toolchain
         if: inputs.swiftpm_tests != 'false'
         run: bash scripts/setup/swift-linux.sh
@@ -273,9 +290,14 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/simulator-input"
           trap 'rm -rf "$RUNNER_TEMP/simulator-input"' EXIT
-          /usr/bin/time -p env SHELL=/bin/bash "$X86SIM_CI_DIR/appimage/AppRun" shell -c \
-            'exec "$X86SIM_APP/tools/launcher/target/release/x86sim-ctl" xip applesim "$1" --out "$X86SIM_APPLESIM"' \
-            x86sim-package "$PWD/XcodeSystemResources.pkg" 2>&1 | tee "$RUNNER_TEMP/runtime-evidence/package-extraction.txt"
+          if [[ "$X86SIM_RELEASE" == v0.11.0 ]]; then
+            /usr/bin/time -p x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM" \
+              2>&1 | tee "$RUNNER_TEMP/runtime-evidence/package-extraction.txt"
+          else
+            /usr/bin/time -p env SHELL=/bin/bash "$X86SIM_CI_DIR/appimage/AppRun" shell -c \
+              'exec "$X86SIM_APP/tools/launcher/target/release/x86sim-ctl" xip applesim "$1" --out "$X86SIM_APPLESIM"' \
+              x86sim-package "$PWD/XcodeSystemResources.pkg" 2>&1 | tee "$RUNNER_TEMP/runtime-evidence/package-extraction.txt"
+          fi
       - name: Supply Xcode simulator components when the archive is available
         if: '!inputs.component_package && github.ref == ''refs/heads/main'''
         shell: bash
@@ -369,7 +391,7 @@ jobs:
           cat "$evidence/setup-check.txt"
           export X86SIM_NO_AUTO_AOT=1
           case "$BOOT_EXPERIMENT" in
-            no-watchdog) export A64_BOOTWATCH=0 ;;
+            no-watchdog|v0.11.0-no-watchdog) export A64_BOOTWATCH=0 ;;
             extended-watchdog) export A64_STALL_NOFRAME=420 ;;
             signal-bootstrap) export A64_BOOTSTRAP_DONE=1 ;;
           esac
