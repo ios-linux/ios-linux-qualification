@@ -63,5 +63,25 @@
     "host_home_wait_seconds": 600.19,
     "host_home_wait_result": "no frame",
     "terminal_status": "qualification is not running (no launchd_sim of it)"
+  },
+  "explicit_framebuffer_capture": {
+    "run": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47266758744",
+    "runtime_fetch_seconds": 242.92,
+    "png_count": 8,
+    "dimensions_px": [
+      804,
+      1748
+    ],
+    "first_ring_observation_seconds_after_start": 36,
+    "last_ring_observation_seconds_after_start": 182,
+    "first_absent_observation_after_frames_seconds_after_start": 194,
+    "first_png_sequence": 67,
+    "last_png_sequence": 4438,
+    "last_sampled_sequence": 5681,
+    "screen_contents": "Apple boot logo and a partially filled progress bar",
+    "home_wait_seconds": 250.17,
+    "home_wait_result": "no frame",
+    "terminal_status": "qualification is not running (no launchd_sim of it)",
+    "screenshot": "evidence/screenshots/x86sim-linux-ios-27-2-boot-progress.png"
   }
 }

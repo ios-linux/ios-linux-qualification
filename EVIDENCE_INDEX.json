@@ -427,6 +427,19 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47264259188/artifacts/15808986441"
       ]
+    },
+    {
+      "name": "x86sim-xcode-27-2-framebuffer-capture",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47266758744",
+      "requirements": [
+        "XSM-003",
+        "SIM-002"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-xcode-27-2-component-boot.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47266758744/artifacts/15810145153"
+      ]
     }
   ]
 }

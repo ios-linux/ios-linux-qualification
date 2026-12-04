@@ -16,7 +16,9 @@ set +e
 while (( SECONDS < stop_at )); do
   if [[ -s "$ring" ]]; then
     printf '\n%s ring=%s\n' "$(date -u +%FT%TZ)" "$ring"
-    ctl framecheck "$ring" stats
+    if stats=$(ctl framecheck "$ring" stats); then
+      jq -c '{seq, dark, bright, sat}' <<< "$stats"
+    fi
     if (( captured < 8 )); then
       name=$(printf 'guest-frame-%02d.png' "$((captured + 1))")
       if ctl fb2png "$ring" "$evidence/$name"; then
