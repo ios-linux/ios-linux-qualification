@@ -767,6 +767,14 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/x86sim-swiftpm-testing-package-collision.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47287489025/artifacts/15820410173"]
+    },
+    {
+      "name": "ubuntu-secure-field-counter-precondition",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47289093381",
+      "requirements": ["UIA-002"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-secure-field-counter-precondition.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47289093381/artifacts/15819019789"]
     }
   ]
 }

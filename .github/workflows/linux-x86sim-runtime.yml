@@ -341,13 +341,14 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
+          UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           test -n "$DEVICE"
           date -u '+device_ready=%Y-%m-%dT%H:%M:%SZ' | tee "$evidence/ready.txt"
           x86sim device list | tee "$evidence/devices.txt"
           x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
-          if [[ "$CLONE_ERASE_ONLY" == true ]]; then
+          if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true ]]; then
             exit 0
           fi
           /usr/bin/time -p x86sim --phone "$DEVICE" launch com.apple.Preferences 2>&1 | tee "$evidence/settings-launch.txt"
@@ -357,7 +358,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success'"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -486,7 +487,7 @@ jobs:
           bash scripts/qualification/kmp-native-test.sh "$evidence" \
             timeout 150 x86sim --phone "$DEVICE" spawn --timeout 120 "$file"
       - name: Select Swift for the combined xtool and x86Sim workflow
-        if: "!cancelled() && inputs.xtool_app && steps.sim.outcome == 'success'"
+        if: "!cancelled() && (inputs.xtool_app || inputs.ui_secure_field) && steps.sim.outcome == 'success'"
         id: xtool-swift
         run: bash scripts/setup/swift-linux.sh
       - name: Build with xtool and verify SwiftUI accessibility in x86Sim
@@ -494,6 +495,7 @@ jobs:
         if: "!cancelled() && steps.xtool-swift.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
+          UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
         run: bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify the seeded secure field through the patched native client
         if: "!cancelled() && inputs.ui_secure_field && steps.xtool-app-runtime.outcome == 'success'"
