@@ -68,6 +68,23 @@ def checked_action(ui, command, params, timeout_seconds, diagnostics):
         raise
 
 
+def recover_foreground_before_start(ui, app, start_unix, diagnostics):
+    while time.time() + 12 < start_unix:
+        observed = ui.action("tree.snapshot", {"scope": "active"})["result"]
+        if not any(node["owner_app"] == app["id"] and node["visible"] for node in observed["nodes"]):
+            (evidence / "uita-fanout-before-recovery.json").write_text(json.dumps(observed, indent=2) + "\n")
+            recovery_start = datetime.now(timezone.utc)
+            checked_action(ui, "app.launch", {**app, "timeout_ms": 20000}, 25, diagnostics)
+            wait_for_count(ui, 0)
+            (evidence / "uita-fanout-recovery.json").write_text(json.dumps({
+                "start_utc": recovery_start.isoformat(),
+                "ready_utc": datetime.now(timezone.utc).isoformat(),
+                "recovered_count": 0,
+            }, indent=2) + "\n")
+            return
+        time.sleep(3)
+
+
 def focus_keyboard_field(ui, bundle, evidence_file):
     bounds = wait_for_fixture_node(ui, bundle, "keyboard-input")["bounds"]
     ui.action("pointer.click", {"x": bounds["x"] + bounds["width"] // 2,
@@ -133,6 +150,8 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     if foreground_ready:
         (evidence / "uita-fanout-preflight-tree.json").write_text(json.dumps(tree, indent=2) + "\n")
         target_unix = int(os.environ["UI_TEST_FANOUT_START_UNIX"])
+        if os.environ.get("UI_TEST_FANOUT_RECOVER") == "true":
+            recover_foreground_before_start(ui, app, target_unix, diagnostics)
         time.sleep(max(0, target_unix - time.time()))
     elif os.environ.get("UI_TEST_FRESH_INSTALL") == "true":
         checked_action(ui, "app.launch", {**app, "timeout_ms": 50000}, 60, diagnostics)

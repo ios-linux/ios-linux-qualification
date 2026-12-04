@@ -23,9 +23,9 @@ on:
         type: boolean
         default: false
       distributed:
-        description: Coordinate Ubuntu guests, including three fresh installs or three foreground-ready apps
+        description: Coordinate Ubuntu guests using fresh installs, foreground readiness, or one pre-start recovery
         type: choice
-        options: ['false', 'true', '3', '3-fresh', '3-ready']
+        options: ['false', 'true', '3', '3-fresh', '3-ready', '3-recover']
         default: 'false'
       parallel_ui:
         description: Run independent authenticated ui-test-actions sessions on two simultaneous guests
@@ -171,8 +171,8 @@ jobs:
       COMPOSE_RESOURCE_TEST: ${{ startsWith(inputs.compose_app_jit, 'resources') }}
       X86SIM_RELEASE: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog' && 'v0.11.0' || 'v0.10.2' }}
       FRESH_DISTRIBUTED: ${{ inputs.distributed == '3-fresh' }}
-      WARM_DISTRIBUTED: ${{ inputs.distributed == '3-ready' }}
-      FANOUT_FIXTURE_STATE: ${{ inputs.distributed == '3-fresh' && 'installed' || inputs.distributed == '3-ready' && 'native-ready' || 'interacted' }}
+      WARM_DISTRIBUTED: ${{ (inputs.distributed == '3-ready' || inputs.distributed == '3-recover') }}
+      FANOUT_FIXTURE_STATE: ${{ inputs.distributed == '3-fresh' && 'installed' || (inputs.distributed == '3-ready' || inputs.distributed == '3-recover') && 'native-ready' || 'interacted' }}
     strategy:
       fail-fast: false
       matrix:
@@ -524,8 +524,9 @@ jobs:
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
           UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
           UI_TEST_FRESH_INSTALL: ${{ inputs.distributed == '3-fresh' }}
-          UI_TEST_FOREGROUND_READY: ${{ inputs.distributed == '3-ready' }}
+          UI_TEST_FOREGROUND_READY: ${{ (inputs.distributed == '3-ready' || inputs.distributed == '3-recover') }}
           UI_TEST_FANOUT_START_UNIX: ${{ steps.fanout-barrier.outputs.start_unix }}
+          UI_TEST_FANOUT_RECOVER: ${{ inputs.distributed == '3-recover' }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
