@@ -85,7 +85,7 @@ One matched authenticated UIKit session per host verified the native counter and
 | Cold simulator ready p50 under 60 s | Median Home wait was 228.23 s across five standard Ubuntu sessions, before the workload assertions. | Missed even at the earlier Home endpoint. |
 | Concurrent UI sessions on at least six devices | Twelve distinct standard Ubuntu runners passed native sessions with 207.102 ms of common tap-to-state overlap. Four co-resident guests passed separately at the 13 GiB cap. | Distributed target met for the UIKit workload. |
 | Extended multiplayer at twelve devices | Twelve native actions synchronized across runners. Two co-resident peers exchanged checked TCP messages across a client restart. Cross-guest Bonjour discovery timed out. | Twelve-device in-app multiplayer remains open. |
-| Complete UI test workflow improves on macOS | Five successful jobs per host verified the same UIKit workload. Median elapsed time was 811 s on Ubuntu and 388 s on macOS ARM64. The single matched Compose pair took 1,800 s and 969 s, respectively. | macOS finished sooner for these UIKit and Compose workloads. Full XCUITest job comparison remains open. |
+| Complete UI test workflow improves on macOS | Five successful jobs per host verified the same UIKit workload. Median elapsed time was 811 s on Ubuntu and 388 s on macOS ARM64. The single matched Compose pair took 1,800 s and 969 s. The matched XCUITest pair took 909 s and 915 s and used a separate 137 s Apple preparation job for the Ubuntu hybrid path. | macOS finished sooner for the observed UIKit and Compose workloads. The matched XCUITest job windows were within six seconds, and their individual test command times varied substantially. |
 
 The target assessments use the repeated matching dataset where available and retain one-run observations separately. [Repeated native samples](../../evidence/results/ios-27-2-repeated-native-runtime-timing.json) · [Distributed-device progression](simulator-fanout.md) · [TCP restart evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47326874816/artifacts/15838182854) · [Matched job intervals](../../evidence/results/ios-27-2-native-uikit-pipeline.json)
 
@@ -184,3 +184,16 @@ Gradle framework compilation took 277.38 seconds, Swift host link took 10.34 sec
 | Pixel matches before and after, out of 400 | 340 and 340 | 339 and 337 |
 
 Both jobs verified the same fixture source manifest and native counter from 42 to 43. Ubuntu runtime download and unpack took 239 seconds, the xcross app build step took 753 seconds, and guest creation and boot took 401 seconds. The comparison includes one hosted job per platform and excludes the earlier private component preparation job. [Timing chart](native-compose-pipeline.html) · [Complete measurements](../../evidence/results/ios-27-2-native-compose-pipeline.json) · [Ubuntu screenshot](../../evidence/screenshots/ubuntu-27-2-matched-compose-after.png) · [macOS screenshot](../../evidence/screenshots/macos-27-2-matched-compose-after.png)
+
+## Matched SwiftUI XCUITest pipeline
+
+| Measurement | Ubuntu x86-64, x86Sim with Apple-built tests | macOS ARM64, Xcode |
+| --- | ---: | ---: |
+| Dispatch to job completion | 909 s | 915 s |
+| Job occupancy | 906 s | 911 s |
+| Passing interaction command | 54.26 s | 357.79 s |
+| Passing case body | 25.472 s | 293.455 s |
+| Expected failure command | 149.92 s | 36.61 s |
+| Expected failure case body | 0.902 s | 1.987 s |
+
+The hosted comparison checked identical fixture manifests and one executed test per command. Xcode built the Apple test products in 205.24 seconds in its reference job. A separate 137-second hosted Apple job built and packaged the Ubuntu test products with the private simulator support. The Ubuntu job also includes runtime acquisition and native UIKit preflight. Xcode's interaction logged a missing idle notification after the secure-field focus. There were 250.27 seconds between the wait-for-idle entry and the start of typing. An earlier Apple attempt passed the same case body in 29.847 seconds, before the workflow stopped at its banner check. These timings observe one complete pair and two distinct Apple interaction times. [Hosted comparison](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431679894/artifacts/15890719180) · [Timing chart](native-xcuitest-pipeline.html) · [Ubuntu JUnit](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47427631857/artifacts/15893456320) · [Apple case reports](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47428973390/artifacts/15893472886)

@@ -3903,6 +3903,42 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47426191877/artifacts/15893135783"
       ]
+    },
+    {
+      "name": "ios-27-2-native-xcuitest-pipeline",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431679894",
+      "requirements": [
+        "PERF-019"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-native-xcuitest-pipeline.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431679894/artifacts/15890719180"
+      ]
+    },
+    {
+      "name": "ios-27-2-ubuntu-hybrid-xcuitest-pipeline-cases",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47427631857",
+      "requirements": [
+        "PERF-019"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-native-xcuitest-pipeline.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47427631857/artifacts/15893456320"
+      ]
+    },
+    {
+      "name": "ios-27-2-apple-native-xcuitest-pipeline-cases",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47428973390",
+      "requirements": [
+        "PERF-019"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-native-xcuitest-pipeline.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47428973390/artifacts/15893472886"
+      ]
     }
   ]
 }
