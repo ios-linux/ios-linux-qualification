@@ -15,7 +15,7 @@ test -d "$runtime"
   bash scripts/setup/xtool-linker.sh "$work/toolset"
   app="$work/Qualification.app"
   mkdir -p "$app"
-  cp fixtures/swiftui/Info.plist "$app/"
+  cp fixtures/x86sim-uikit/Info.plist "$app/"
   /usr/bin/time -v clang-18 -target arm64-apple-ios17.0-simulator -isysroot "$sdk" -fobjc-arc \
     -c fixtures/x86sim-uikit/Main.m -o "$work/Main.o"
   /usr/bin/time -v "$work/toolset/bin/ld64.lld" -arch arm64 -platform_version ios-simulator 17.0 17.0 \

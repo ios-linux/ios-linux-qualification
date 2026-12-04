@@ -8,6 +8,7 @@ app="$workspace/Qualification.app"
 source_file="${REFERENCE_OBJC_SOURCE:-${REFERENCE_SWIFT_SOURCE:-fixtures/swiftui/QualificationApp.swift}}"
 expected_marker="${REFERENCE_MARKER:-swiftui-view-task-executed}"
 bundle_id=org.ioslinuxqualification.reference
+info_plist="${REFERENCE_INFO_PLIST:-fixtures/swiftui/Info.plist}"
 mkdir "$app"
 device=''
 cleanup() {
@@ -27,10 +28,10 @@ trap cleanup EXIT
   xcrun swiftc --version
   xcrun --sdk iphonesimulator --show-sdk-version
   xcrun --sdk iphonesimulator --show-sdk-build-version
-  shasum -a 256 "$source_file" fixtures/swiftui/Info.plist
+  shasum -a 256 "$source_file" "$info_plist"
 } | tee "$evidence/provenance.txt"
 
-cp fixtures/swiftui/Info.plist "$app/"
+cp "$info_plist" "$app/Info.plist"
 if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
   /usr/libexec/PlistBuddy -c 'Add :CADisableMinimumFrameDurationOnPhone bool true' "$app/Info.plist"
 fi
@@ -114,6 +115,13 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
     fi
     sleep 1
   done
+  if [[ ! -s "$data_root/Documents/qualification.txt" ]]; then
+    xcrun simctl spawn "$device" log show --last 2m --style compact --predicate \
+      'process == "Qualification"' > "$evidence/app-diagnostics.txt" || true
+    xcrun simctl io "$device" screenshot "$evidence/marker-missing.png" || true
+    printf '%s\n' 'The app did not create its expected runtime marker.' >&2
+    exit 1
+  fi
   marker=$(cat "$data_root/Documents/qualification.txt")
   [[ "$marker" == "$expected_marker" ]]
   printf 'marker=%s\nlaunch_to_marker_wall_seconds=%s\n' "$marker" "$((SECONDS - start))"

@@ -19,14 +19,20 @@
 - (void)setView:(UIView *)view;
 @end
 
+@class UIWindowScene;
+
 @interface UIWindow : UIView
+- (instancetype)initWithWindowScene:(UIWindowScene *)scene;
 - (void)setRootViewController:(UIViewController *)controller;
 - (void)makeKeyAndVisible;
 @end
 
 @interface UIScreen : NSObject
-+ (instancetype)mainScreen;
 - (CGRect)bounds;
+@end
+
+@interface UIWindowScene : UIResponder
+- (UIScreen *)screen;
 @end
 
 @interface UILabel : UIView
@@ -43,14 +49,20 @@
 extern int UIApplicationMain(int, char **, NSString *, NSString *);
 
 @interface QualificationDelegate : UIResponder
+@end
+
+@implementation QualificationDelegate
+@end
+
+@interface QualificationSceneDelegate : UIResponder
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) UILabel *count;
 @end
 
-@implementation QualificationDelegate
-- (BOOL)application:(id)application didFinishLaunchingWithOptions:(NSDictionary *)options {
-    CGRect bounds = [[UIScreen mainScreen] bounds];
-    self.window = [[UIWindow alloc] initWithFrame:bounds];
+@implementation QualificationSceneDelegate
+- (void)scene:(UIWindowScene *)scene willConnectToSession:(id)session options:(id)options {
+    CGRect bounds = [[scene screen] bounds];
+    self.window = [[UIWindow alloc] initWithWindowScene:scene];
     UIViewController *controller = [UIViewController new];
     UIView *content = [[UIView alloc] initWithFrame:bounds];
     [content setBackgroundColor:[UIColor whiteColor]];
@@ -68,7 +80,6 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     [@"uikit-app-started\n" writeToFile:[documents stringByAppendingPathComponent:@"qualification.txt"]
         atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    return YES;
 }
 
 - (void)increment:(id)sender {

@@ -15,6 +15,7 @@ jobs:
         shell: bash
         env:
           DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          REFERENCE_INFO_PLIST: fixtures/x86sim-uikit/Info.plist
           REFERENCE_OBJC_SOURCE: fixtures/x86sim-uikit/Main.m
           REFERENCE_MARKER: uikit-app-started
           REFERENCE_RUNTIME_BUILD: 24B8117
