@@ -915,6 +915,15 @@
       "repository_evidence": "evidence/results/ui-test-actions-ubuntu-gesture-contract.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47298345479/artifacts/15823485741"],
       "scope": "The swipe and long-press CLI translations and authenticated responses passed at the synthetic boundary."
+    },
+    {
+      "name": "ubuntu-ios-compose-semantics-test",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47298014036",
+      "requirements": ["TST-002", "TST-011"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ios-compose-semantics-test.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47298014036/artifacts/15823398039"],
+      "scope": "The checksum-verified test executable was built on hosted macOS. It exercised the Compose test semantics API on the Ubuntu iOS guest."
     }
   ]
 }

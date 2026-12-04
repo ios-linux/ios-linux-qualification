@@ -1,9 +1,14 @@
 // swift-tools-version: 6.0
+import Foundation
 import PackageDescription
+
+let useNativeSources = ProcessInfo.processInfo.environment["QUALIFICATION_MIXED_SOURCE"] == "true"
+let appDependencies: [Target.Dependency] = useNativeSources ? ["QualificationNative"] : []
+let nativeTargets: [Target] = useNativeSources ? [.target(name: "QualificationNative")] : []
 
 let package = Package(
     name: "QualificationProbe",
     platforms: [.iOS(.v17)],
     products: [.library(name: "QualificationProbe", targets: ["QualificationProbe"])],
-    targets: [.target(name: "QualificationProbe")]
+    targets: [.target(name: "QualificationProbe", dependencies: appDependencies)] + nativeTargets
 )

@@ -78,9 +78,10 @@ on:
         type: string
         default: ''
       xtool_app:
-        description: Build the independent xtool SwiftUI app on Ubuntu, then run it in the x86Sim guest
-        type: boolean
-        default: false
+        description: Run the original xtool app (true) or its mixed Swift, Objective-C and C++ variant (mixed)
+        type: choice
+        options: ['false', 'true', mixed]
+        default: 'false'
       xcross_app:
         description: Compile the xcross iPhone app on Ubuntu and test x86Sim's documented device-app conversion
         type: boolean
@@ -148,7 +149,7 @@ jobs:
         env:
           PACKAGE_HANDOFF_URL: ${{ secrets.XCODE_SIMULATOR_HANDOFF_URL }}
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
-          STAGE_SDK: ${{ inputs.xtool_app || inputs.ui_secure_field || inputs.xcross_app || inputs.swiftpm_tests != 'false' }}
+          STAGE_SDK: ${{ inputs.xtool_app != 'false' || inputs.ui_secure_field || inputs.xcross_app || inputs.swiftpm_tests != 'false' }}
         run: |
           : "${PACKAGE_HANDOFF_URL:?No short-lived component handoff configured}"
           umask 077
@@ -348,13 +349,14 @@ jobs:
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
           X86SIM_PROJECT_RUNTIME: ${{ inputs.swiftpm_tests == 'xcode-project' }}
+          QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           test -n "$DEVICE"
           date -u '+device_ready=%Y-%m-%dT%H:%M:%SZ' | tee "$evidence/ready.txt"
           x86sim device list | tee "$evidence/devices.txt"
           x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
-          if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true ]]; then
+          if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true || "$QUALIFICATION_MIXED_SOURCE" == true ]]; then
             exit 0
           fi
           /usr/bin/time -p x86sim --phone "$DEVICE" launch com.apple.Preferences 2>&1 | tee "$evidence/settings-launch.txt"
@@ -364,7 +366,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && inputs.swiftpm_tests != 'xcode-project'"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && inputs.swiftpm_tests != 'xcode-project' && inputs.xtool_app != 'mixed'"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -507,7 +509,7 @@ jobs:
           KMP_TEST_SUITE="$suite" bash scripts/qualification/kmp-native-test.sh "$evidence" \
             timeout 150 x86sim --phone "$DEVICE" spawn --timeout 120 "$file"
       - name: Select Swift for the combined xtool and x86Sim workflow
-        if: "!cancelled() && (inputs.xtool_app || inputs.ui_secure_field) && steps.sim.outcome == 'success'"
+        if: "!cancelled() && (inputs.xtool_app != 'false' || inputs.ui_secure_field) && steps.sim.outcome == 'success'"
         id: xtool-swift
         run: bash scripts/setup/swift-linux.sh
       - name: Build with xtool and verify SwiftUI accessibility in x86Sim
@@ -516,6 +518,7 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
+          QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
         run: bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify the seeded secure field through the patched native client
         if: "!cancelled() && inputs.ui_secure_field && steps.xtool-app-runtime.outcome == 'success'"

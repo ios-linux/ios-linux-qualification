@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(QualificationNative)
+import QualificationNative
+#endif
 
 @main
 struct QualificationApp: App {
@@ -26,6 +29,14 @@ struct QualificationApp: App {
                     let payload = nonce.map { "swiftui-view-task-executed:\($0)" }
                         ?? "swiftui-view-task-executed"
                     try (payload + "\n").write(to: marker, atomically: true, encoding: .utf8)
+                    #if canImport(QualificationNative)
+                    let nativeValue = qualificationNativeValue()
+                    try "\(nativeValue)\n".write(
+                        to: documents.appendingPathComponent("qualification-native-value.txt"),
+                        atomically: true,
+                        encoding: .utf8
+                    )
+                    #endif
                     if !samplePassword.isEmpty {
                         let seeded = documents.appendingPathComponent("qualification-secure-seeded.txt")
                         try "\(samplePassword.utf8.count)\n".write(to: seeded, atomically: true, encoding: .utf8)
