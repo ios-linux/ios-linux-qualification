@@ -3466,6 +3466,28 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406990792/artifacts/15881061271"
       ]
+    },
+    {
+      "name": "x86sim-official-action-remote-archive-setup-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47408878888",
+      "requirements": [
+        "SIM-006"
+      ],
+      "qualification": "failed",
+      "artifacts": [],
+      "repository_evidence": "evidence/results/x86sim-official-action-remote-archive-setup-failure.json"
+    },
+    {
+      "name": "x86sim-official-action-empty-aot-plan",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47409293488",
+      "requirements": [
+        "SIM-006"
+      ],
+      "qualification": "failed",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47409293488/artifacts/15882540854"
+      ],
+      "repository_evidence": "evidence/results/x86sim-official-action-empty-aot-plan.json"
     }
   ]
 }

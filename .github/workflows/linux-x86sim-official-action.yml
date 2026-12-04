@@ -19,6 +19,7 @@ jobs:
       X86SIM_DATA: /mnt/x86sim/data
       X86SIM_CACHE: /mnt/x86sim/cache
       X86SIM_APPLESIM: /mnt/x86sim/data/applesim
+      X86SIM_A64_JITCACHE_DIR: /mnt/x86sim/cache/jc-24B8117
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -78,7 +79,14 @@ jobs:
           /usr/bin/time -p "$X86SIM_CI_DIR/bin/x86sim" ctl xip applesim \
             "$RUNNER_TEMP/simulator-input/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM" \
             2>&1 | tee "$evidence/component-extraction.txt"
+          "$X86SIM_CI_DIR/bin/x86sim" aot config scope all >/dev/null
+          "$X86SIM_CI_DIR/bin/x86sim" aot config budget_mb 2048 | tee "$evidence/aot-config.json"
           printf 'appimage=%s\n' "$RUNNER_TEMP/$asset" >> "$GITHUB_OUTPUT"
+      - name: Install the runner's software Vulkan driver
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
+          vulkaninfo --summary > "$RUNNER_TEMP/official-action-evidence/vulkan.txt" 2>&1
       - name: Prepare a saved state and boot a device with the official action
         id: sim
         uses: ./.deps/x86sim
