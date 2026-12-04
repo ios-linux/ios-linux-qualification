@@ -112,8 +112,21 @@ case "$TOOL" in
     else
       product_args=(--framework)
     fi
-    /usr/bin/time -v timeout 1200 "$xcross" compose build "${product_args[@]}" \
-      --target-platform "$XCROSS_TARGET" --verbose
+    build_log="$RUNNER_TEMP/xcross-compose-attempt.log"
+    for attempt in 1 2; do
+      printf 'xcross_build_attempt=%s\n' "$attempt"
+      status=0
+      /usr/bin/time -v timeout 1200 "$xcross" compose build "${product_args[@]}" \
+        --target-platform "$XCROSS_TARGET" --verbose 2>&1 | tee "$build_log" || status=$?
+      if (( status == 0 )); then
+        break
+      fi
+      if (( attempt == 2 )) || ! grep -Fq 'Received status code 429 from server' "$build_log"; then
+        exit "$status"
+      fi
+      printf '%s\n' 'Gradle was rate limited during dependency resolution. Retrying in 60 seconds.'
+      sleep 60
+    done
     ;;
 esac
 if [[ "$TOOL" == xtool ]]; then

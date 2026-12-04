@@ -146,6 +146,10 @@ def paired_compose(root, runs):
             attempts = re.findall(r"^compose_install_attempt=(\d+)$", install_log, re.MULTILINE)
             if attempts:
                 result["compose_install_attempts"] = len(attempts)
+            build_log = (root_dir / "xcross-build.log").read_text()
+            build_attempts = re.findall(r"^xcross_build_attempt=(\d+)$", build_log, re.MULTILINE)
+            if build_attempts:
+                result["compose_build_attempts"] = len(build_attempts)
         data[platform] = result
     if manifests[0] != manifests[1]:
         raise RuntimeError("The original Compose source manifests differ")
