@@ -1,5 +1,6 @@
 """Exercise the patched session over its authenticated client API."""
 
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import json
 import os
@@ -234,6 +235,52 @@ def verify_takeover_pause(ui):
     finally:
         ui.action("takeover.release", {"hold_id": hold["hold_id"]})
 
+def verify_timeout_and_cancellation(ui):
+    absent = {"selector": {"label": "Qualification deliberately missing"}, "state": "present"}
+    started = time.monotonic()
+    try:
+        ui.action("element.wait", {**absent, "timeout_ms": 1200}, timeout=20)
+    except ClientError as error:
+        assert error.status == 404 and error.code == "element_not_found"
+        timeout_result = {"http": error.status, "code": error.code,
+                          "wall_seconds": round(time.monotonic() - started, 3)}
+    else:
+        raise AssertionError("The missing native element unexpectedly became visible")
+
+    request_id = "qualification-cancel-wait"
+
+    def pending_wait():
+        with LiveUI.open(connection, control / "token", timeout=25, retries=0) as client:
+            try:
+                client.action("element.wait", {**absent, "timeout_ms": 30000}, request_id=request_id, timeout=25)
+            except ClientError as error:
+                return {"http": error.status, "code": error.code}
+            raise AssertionError("The cancelled wait unexpectedly succeeded")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(pending_wait)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                entry = ui.action_status(request_id)
+            except ClientError as error:
+                if error.status != 404 or error.code != "action_not_found":
+                    raise
+            else:
+                if entry["state"] == "running":
+                    break
+            time.sleep(0.1)
+        else:
+            raise AssertionError("The native wait never reached the running state")
+        cancelled_at = time.monotonic()
+        (control / "stop").touch()
+        cancellation = pending.result(timeout=20)
+    cancellation["seconds_after_stop"] = round(time.monotonic() - cancelled_at, 3)
+    (evidence / "lifecycle-timeout-cancellation.json").write_text(json.dumps({
+        "missing_element": timeout_result, "cancelled_wait": cancellation, "ledger_state_at_cancel": "running",
+    }, indent=2) + "\n")
+    assert cancellation["http"] == 410 and cancellation["code"] == "session_ended"
+
 
 with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     device = ui.device_info()["result"]
@@ -257,6 +304,7 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         sys.exit(0)
     app = {"id": "org.ioslinuxqualification.reference"}
     diagnostics = evidence / "uita-lifecycle-error.json"
+    verify_lifecycle = os.environ.get("UI_TEST_VERIFY_LIFECYCLE_API") == "true"
     foreground_ready = os.environ.get("UI_TEST_FOREGROUND_READY") == "true"
     if foreground_ready:
         (evidence / "uita-fanout-preflight-tree.json").write_text(json.dumps(tree, indent=2) + "\n")
@@ -267,8 +315,20 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     elif os.environ.get("UI_TEST_FRESH_INSTALL") == "true":
         checked_action(ui, "app.launch", {**app, "timeout_ms": 50000}, 60, diagnostics)
     else:
+        if verify_lifecycle:
+            initial_status = ui.action("app.status", app)["result"]
         checked_action(ui, "app.terminate", app, 65, diagnostics)
+        if verify_lifecycle:
+            stopped_status = ui.action("app.status", app)["result"]
         checked_action(ui, "app.launch", app, 40, diagnostics)
+        if verify_lifecycle:
+            restarted_status = ui.action("app.status", app)["result"]
+            (evidence / "lifecycle-app-status.json").write_text(json.dumps({
+                "initial": initial_status, "stopped": stopped_status, "restarted": restarted_status,
+            }, indent=2) + "\n")
+            assert all(state["installed"] for state in (initial_status, stopped_status, restarted_status))
+            assert initial_status["running"] and not stopped_status["running"] and restarted_status["running"]
+            assert set(initial_status["process_ids"]).isdisjoint(restarted_status["process_ids"])
     before = wait_for_count(ui, 0)
     record = os.environ.get("UI_TEST_VERIFY_RECORDING") == "true"
     verify_session_control = os.environ.get("UI_TEST_VERIFY_SESSION_CONTROL") == "true"
@@ -374,7 +434,10 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         (evidence / "multitouch-final.png").write_bytes(ui.screenshot())
     if os.environ.get("UI_TEST_VERIFY_SOAK") == "true":
         verify_idle_state(ui, app["id"])
-    ui.close_session()
+    if verify_lifecycle:
+        verify_timeout_and_cancellation(ui)
+    else:
+        ui.close_session()
 
 if observations:
     (evidence / "ui-test-actions-timing.json").write_text(json.dumps({

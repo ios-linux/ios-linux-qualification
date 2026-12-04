@@ -34,7 +34,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, recording, idle stability, or session control
         type: choice
-        options: ['false', 'true', 4-cold, gestures, drag, multitouch, keyboard, recording, soak, session-control]
+        options: ['false', 'true', 4-cold, gestures, drag, multitouch, keyboard, recording, soak, session-control, lifecycle-api]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -554,6 +554,7 @@ jobs:
           UI_TEST_VERIFY_RECORDING: ${{ inputs.ui_latency == 'recording' }}
           UI_TEST_VERIFY_SOAK: ${{ inputs.ui_latency == 'soak' }}
           UI_TEST_VERIFY_SESSION_CONTROL: ${{ inputs.ui_latency == 'session-control' }}
+          UI_TEST_VERIFY_LIFECYCLE_API: ${{ inputs.ui_latency == 'lifecycle-api' }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
           UI_TEST_VERIFY_DRAG: ${{ inputs.ui_latency == 'drag' }}
           UI_TEST_VERIFY_MULTITOUCH: ${{ inputs.ui_latency == 'multitouch' }}

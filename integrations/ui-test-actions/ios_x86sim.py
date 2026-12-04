@@ -15,7 +15,7 @@ from contract import CommandError
 CAPABILITIES = frozenset((
     "device.info", "tree.snapshot", "pointer.click", "pointer.double_tap", "pointer.swipe",
     "pointer.long_press", "pointer.drag", "pointer.pinch", "keyboard.press", "text.insert",
-    "app.launch", "app.terminate",
+    "app.launch", "app.terminate", "app.status",
 ))
 
 
@@ -152,6 +152,18 @@ class X86Sim:
         if not (0 <= x < width and 0 <= y < height):
             raise CommandError("invalid_arguments", "The touch lies outside the x86Sim viewport.")
 
+    def _app_status(self, app_id):
+        try:
+            status, = json.loads(self._run("app-state", app_id, "--json", timeout=15))
+            installed, running = status["installed"], status["running"]
+            pids = [process["pid"] for process in status.get("processes", [])]
+            if (status["bundle_id"] != app_id or type(installed) is not bool or type(running) is not bool
+                    or any(type(pid) is not int or pid <= 0 for pid in pids) or running != bool(pids)):
+                raise ValueError("unsupported x86Sim application state")
+        except (ValueError, KeyError, TypeError):
+            raise CommandError("backend_failed", "x86Sim returned an invalid application state.", 503) from None
+        return {"id": app_id, "installed": installed, "running": running, "process_ids": pids}
+
     def _pixels(self, x, y):
         self._validate_point(x, y)
         width, height = self.viewport
@@ -246,10 +258,12 @@ class X86Sim:
             self._focused_plain_text()
             self._run("key", "40")  # USB HID keyboard usage for Return.
             return {"ok": True}
-        if command in ("app.launch", "app.terminate"):
+        if command in ("app.launch", "app.terminate", "app.status"):
             app_id = params["id"]
             if app_id not in self.app_ids:
                 raise CommandError("app_not_allowed", "The app is outside UI_TEST_APP_IDS.", 403)
+            if command == "app.status":
+                return self._app_status(app_id)
             if params.get("wait_ready"):
                 raise CommandError("invalid_arguments", "Use a separate native observation to verify app readiness.")
             timeout = 55 if command == "app.terminate" else params.get("timeout_ms", 30000) / 1000
