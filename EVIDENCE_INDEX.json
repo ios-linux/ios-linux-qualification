@@ -3951,6 +3951,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47429495507/artifacts/15892943818"
       ]
+    },
+    {
+      "name": "x86sim-official-action-system-darling-pool-load",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47430714473",
+      "requirements": [
+        "SIM-008"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-official-action-system-darling-pool-load.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47430714473/artifacts/15893464961"
+      ]
     }
   ]
 }
