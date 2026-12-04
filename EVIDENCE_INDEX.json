@@ -3062,6 +3062,79 @@
       "verified_requirements": [
         "MULTI-015"
       ]
+    },
+    {
+      "name": "ubuntu-precompiled-static-kotlin-compose-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383853842",
+      "requirements": [
+        "KMP-016"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-precompiled-static-kotlin-compose-runtime.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383853842/artifacts/15867399266"
+      ]
+    },
+    {
+      "name": "ubuntu-precompiled-dynamic-kotlin-compose-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383872527",
+      "requirements": [
+        "KMP-017"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-precompiled-dynamic-kotlin-compose-runtime.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383872527/artifacts/15866924226"
+      ]
+    },
+    {
+      "name": "matched-native-tls-websocket-exchange",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47386081587",
+      "requirements": [
+        "FWK-025"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/matched-native-tls-websocket-exchange.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47386081587/artifacts/15867204042"
+      ]
+    },
+    {
+      "name": "macos-native-udp-exchanges",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47387373707",
+      "requirements": [
+        "FWK-026"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-native-udp-exchanges.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47387373707/artifacts/15868887831"
+      ]
+    },
+    {
+      "name": "ubuntu-h264-retry-guest-app-sigkill",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383892272",
+      "requirements": [
+        "FWK-020",
+        "FWK-029"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-h264-retry-guest-app-sigkill.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383892272/artifacts/15869538293"
+      ]
+    },
+    {
+      "name": "macos-oneshot-axe-soak-partial-series",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385143637",
+      "requirements": [
+        "REL-013"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-oneshot-axe-soak-partial-series.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385143637/artifacts/15867158722"
+      ]
     }
   ]
 }

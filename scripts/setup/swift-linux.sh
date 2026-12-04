@@ -20,9 +20,8 @@ fingerprint=52BB7E3DE28A71BE22EC05FFEF80A866B47A981F
 download=(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2)
 "${download[@]}" --max-time 420 "$url" -o "$work/$archive"
 "${download[@]}" --max-time 45 "$url.sig" -o "$work/$archive.sig"
-"${download[@]}" --max-time 45 https://swift.org/keys/release-key-swift-6.x.asc -o "$work/release.asc"
 mkdir -m 700 "$work/keyring"
-gpg --batch --homedir "$work/keyring" --import "$work/release.asc"
+gpg --batch --homedir "$work/keyring" --import "$GITHUB_WORKSPACE/manifests/swift-6-release-key.asc"
 gpg --batch --homedir "$work/keyring" --status-fd 1 --verify "$work/$archive.sig" "$work/$archive" \
   > "$work/verification.txt"
 awk -v key="$fingerprint" '$2 == "VALIDSIG" && ($3 == key || $12 == key) { print; match_key=1 } END { exit !match_key }' \

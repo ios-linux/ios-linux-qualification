@@ -70,7 +70,10 @@ check_interaction() {
     app="$work/Qualification.app"
     expect_marker=true
   else
-    printf 'fixture_producer_run=%s\n' "$GITHUB_RUN_ID"
+    printf 'app_producer_run=%s\n' "$GITHUB_RUN_ID"
+    if [[ -n "${COMPOSE_FRAMEWORK_PRODUCER_RUN:-}" ]]; then
+      printf 'framework_producer_run=%s\n' "$COMPOSE_FRAMEWORK_PRODUCER_RUN"
+    fi
     inspect_installed_app=true
     expect_marker=${COMPOSE_REQUIRE_STARTUP_MARKER:-${XCROSS_SWIFT_HOST:-false}}
   fi

@@ -842,6 +842,63 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383468366",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47384129983"
       ]
+    },
+    {
+      "configuration": "Hosted macOS Kotlin and Ubuntu Swift, static Compose framework",
+      "capability": "Link the original Swift host against the unchanged static XCFramework and verify native Compose",
+      "qualification": "verified",
+      "toolchain": "Xcode 27.2, Kotlin/Native 2.2.21, x86Sim v0.11.0 xcbuild",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Standard macOS ARM64 framework producer; private Xcode inputs; Ubuntu x86-64",
+      "modifications": "Declare the static framework explicitly in the Xcode Frameworks phase",
+      "limitations": "Default Swift Build still failed. The separate xtool SwiftPM static link hit duplicate Skia symbols.",
+      "performance": "177.13 s macOS framework, 1.39 s transfer, 55.55 s Ubuntu Swift build and link",
+      "reliability": "One original app verified both frames and native counter from 42 to 43",
+      "security": "Component inputs privately transferred; original synthetic framework checksums verified",
+      "recommendation": "Hybrid proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383853842",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47378514112"
+      ]
+    },
+    {
+      "configuration": "Hosted macOS Kotlin and Ubuntu Swift, dynamic Compose framework",
+      "capability": "Link and embed the original simulator dylib and verify native Compose",
+      "qualification": "verified",
+      "toolchain": "Kotlin/Native 2.2.21, xtool bundled with x86Sim v0.11.0, Xcode 27.2",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Standard macOS ARM64 framework producer; private Xcode inputs; Ubuntu x86-64",
+      "modifications": "Link and embed the checksummed arm64 framework via its rpath",
+      "limitations": "One workload. App reports SDK 27.2 and the embedded Kotlin dylib reports SDK 26.0.",
+      "performance": "367.34 s macOS framework, 6.52 s transfer, 53.25 s Ubuntu Swift build and link",
+      "reliability": "One original app verified both frames and native counter from 42 to 43",
+      "security": "Component inputs privately transferred; original synthetic framework checksums verified",
+      "recommendation": "Hybrid proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383872527",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47381791898"
+      ]
+    },
+    {
+      "configuration": "Ubuntu and matched macOS native TLS WebSocket",
+      "capability": "Run the native URLSession HTTPS and WebSocket exchange with a private fixture CA",
+      "qualification": "verified",
+      "toolchain": "xtool, x86Sim v0.11.0, Xcode 27.2",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Standard Ubuntu x86-64 and macOS ARM64; runner-local TLS server",
+      "modifications": "Configure the application delegate to trust only the ephemeral fixture root after default trust rejection",
+      "limitations": "One synthetic runner-loopback exchange per host",
+      "performance": "302.37 ms Ubuntu and 51.20 ms macOS for the app-measured WebSocket exchange",
+      "reliability": "Both byte-exact exchanges and default trust rejection verified",
+      "security": "Standard default trust preserved; synthetic payload and ephemeral local CA",
+      "recommendation": "Scoped native framework pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47386081587",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385662670"
+      ]
     }
   ]
 }
