@@ -8,6 +8,12 @@ on:
       macos_compose_run:
         description: Successful Apple Compose pipeline run for a paired comparison
         type: string
+      ubuntu_xcuitest_run:
+        description: Successful Ubuntu XCUITest pipeline run for a paired comparison
+        type: string
+      macos_xcuitest_run:
+        description: Successful Apple XCUITest pipeline run for a paired comparison
+        type: string
 
 permissions:
   contents: read
@@ -22,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify the recorded cohorts and calculate hosted job intervals
-        if: inputs.ubuntu_compose_run == '' && inputs.macos_compose_run == ''
+        if: inputs.ubuntu_compose_run == '' && inputs.macos_compose_run == '' && inputs.ubuntu_xcuitest_run == '' && inputs.macos_xcuitest_run == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/qualification/report-native-pipeline.py "$RUNNER_TEMP/native-pipeline"
@@ -33,14 +39,29 @@ jobs:
           UBUNTU_COMPOSE_RUN: ${{ inputs.ubuntu_compose_run }}
           MACOS_COMPOSE_RUN: ${{ inputs.macos_compose_run }}
         run: |
+          [[ '${{ inputs.ubuntu_xcuitest_run == '' && inputs.macos_xcuitest_run == '' }}' == true ]]
           [[ "$UBUNTU_COMPOSE_RUN" =~ ^[1-9][0-9]*$ && "$MACOS_COMPOSE_RUN" =~ ^[1-9][0-9]*$ ]]
           input="$RUNNER_TEMP/compose-input"
           gh run download "$UBUNTU_COMPOSE_RUN" -R "$GITHUB_REPOSITORY" -n x86sim-runtime-observations -D "$input/ubuntu"
           gh run download "$MACOS_COMPOSE_RUN" -R "$GITHUB_REPOSITORY" -n macos-compose-reference -D "$input/macos"
           python3 scripts/qualification/report-native-pipeline.py "$RUNNER_TEMP/native-pipeline" \
             "$input" "$UBUNTU_COMPOSE_RUN" "$MACOS_COMPOSE_RUN"
+      - name: Verify the paired XCUITest workloads and measure their complete job intervals
+        if: inputs.ubuntu_xcuitest_run != '' || inputs.macos_xcuitest_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UBUNTU_XCUITEST_RUN: ${{ inputs.ubuntu_xcuitest_run }}
+          MACOS_XCUITEST_RUN: ${{ inputs.macos_xcuitest_run }}
+        run: |
+          [[ '${{ inputs.ubuntu_compose_run == '' && inputs.macos_compose_run == '' }}' == true ]]
+          [[ "$UBUNTU_XCUITEST_RUN" =~ ^[1-9][0-9]*$ && "$MACOS_XCUITEST_RUN" =~ ^[1-9][0-9]*$ ]]
+          input="$RUNNER_TEMP/xcuitest-input"
+          gh run download "$UBUNTU_XCUITEST_RUN" -R "$GITHUB_REPOSITORY" -n x86sim-runtime-observations -D "$input/ubuntu"
+          gh run download "$MACOS_XCUITEST_RUN" -R "$GITHUB_REPOSITORY" -n macos-native-accessibility -D "$input/macos"
+          python3 scripts/qualification/report-native-pipeline.py "$RUNNER_TEMP/native-pipeline" \
+            "$input" "$UBUNTU_XCUITEST_RUN" "$MACOS_XCUITEST_RUN" xcuitest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ${{ inputs.ubuntu_compose_run != '' && 'native-compose-pipeline-report' || 'native-uikit-pipeline-report' }}
+          name: ${{ inputs.ubuntu_xcuitest_run != '' && 'native-xcuitest-pipeline-report' || inputs.ubuntu_compose_run != '' && 'native-compose-pipeline-report' || 'native-uikit-pipeline-report' }}
           path: ${{ runner.temp }}/native-pipeline
           if-no-files-found: error

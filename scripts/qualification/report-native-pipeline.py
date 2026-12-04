@@ -1,4 +1,4 @@
-"""Measure hosted workflow intervals for native UIKit and Compose observations."""
+"""Measure hosted workflow intervals for UIKit, Compose and XCUITest workloads."""
 
 from hashlib import sha256
 import json
@@ -12,6 +12,7 @@ import re
 from statistics import median
 import subprocess
 import sys
+from xml.etree import ElementTree
 
 
 @lru_cache
@@ -24,22 +25,29 @@ def seconds(first, last):
     return int((datetime.fromisoformat(last) - datetime.fromisoformat(first)).total_seconds())
 
 
-def job_record(platform, sample, success, *, compose=False):
+def job_record(platform, sample, success, *, workload_kind="uikit"):
     run_id = sample["run"]
     workflow = github(f"runs/{run_id}")
     slot = sample.get("slot")
-    name = ("compose" if compose else "reference") if platform == "macos" else (
-        "runtime" if slot is None else f"runtime (runner {slot})")
+    if platform == "macos":
+        name = {"uikit": "reference", "compose": "compose", "xcuitest": "exercise-xcuitest"}[workload_kind]
+    else:
+        name = "runtime" if slot is None else f"runtime (runner {slot})"
     job, = (item for item in github(f"runs/{run_id}/jobs?per_page=100")["jobs"] if item["name"] == name)
     expected = "success" if success else "failure"
     if job["conclusion"] != expected:
         raise RuntimeError(f"{run_id} {name}: {job['conclusion']!r}, expected {expected!r}")
     steps = [step for step in job["steps"] if step["started_at"] and step["completed_at"] and step["conclusion"] != "skipped"]
-    labels = ("Build source into an iOS framework", "Verify the matched Compose native tap") if compose else (
-        "Run the same UIKit source", "Exercise the patched ui-test-actions session")
+    labels = {
+        "uikit": ("Run the same UIKit source", "Exercise the patched ui-test-actions session"),
+        "compose": ("Build source into an iOS framework", "Verify the matched Compose native tap"),
+        "xcuitest": ("Run an interaction test and verify injected failure", "Verify XCUITest accessibility"),
+    }[workload_kind]
     workload, = (step for step in steps if step["name"].startswith(labels))
-    if success and (workload["conclusion"] != "success" or len(sample["forced_observation_seconds"]) != 15):
+    if success and workload["conclusion"] != "success":
         raise RuntimeError(f"{run_id} {name} lacks the matched native workload")
+    if success and workload_kind != "xcuitest" and len(sample["forced_observation_seconds"]) != 15:
+        raise RuntimeError(f"{run_id} {name} lacks the 15 native observations")
     duration = seconds(job["started_at"], job["completed_at"])
     result = {
         "run": workflow["html_url"], "job": job["html_url"], "name": name,
@@ -52,9 +60,9 @@ def job_record(platform, sample, success, *, compose=False):
         "steps": [{"number": step["number"], "name": step["name"], "conclusion": step["conclusion"],
                    "seconds": seconds(step["started_at"], step["completed_at"])} for step in steps],
     }
-    if success:
+    if success and workload_kind != "xcuitest":
         result["verified_native_observations"] = len(sample["forced_observation_seconds"])
-    else:
+    if not success:
         result["failure_stage"] = sample["stage"]
         result["failure_message"] = sample["message"]
     return result
@@ -130,7 +138,7 @@ def paired_compose(root, runs):
         artifact, = (item for item in github(f"runs/{run}/artifacts")["artifacts"]
                      if item["name"] == name and not item["expired"])
         sample = {**report, "run": run, "artifact": f"{workflow['html_url']}/artifacts/{artifact['id']}"}
-        result = job_record(platform, sample, True, compose=True)
+        result = job_record(platform, sample, True, workload_kind="compose")
         result["native_timings"] = report
         result["matching_pixels_out_of_400"] = pixels
         if platform == "ubuntu":
@@ -143,9 +151,74 @@ def paired_compose(root, runs):
         raise RuntimeError("The original Compose source manifests differ")
     return data, sha256(manifests[0]).hexdigest()
 
+
+def logged_seconds(path):
+    value, = re.findall(r"^real ([0-9]+(?:\.[0-9]+)?)$", path.read_text(), re.MULTILINE)
+    return float(value)
+
+
+def apple_cases(node):
+    if isinstance(node, dict):
+        if node.get("nodeType") == "Test Case":
+            yield node
+        for child in node.values():
+            yield from apple_cases(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from apple_cases(child)
+
+
+def paired_xcuitest(root, runs):
+    data = {}
+    manifests = []
+    methods = {"pass": "testNativeAccessibilityAndInteraction", "fail": "testInjectedFailure"}
+    for platform, run in zip(("ubuntu", "macos"), runs):
+        directory = root / platform
+        manifests.append((directory / "xcuitest-source.sha256").read_bytes())
+        if not manifests[-1]:
+            raise RuntimeError(f"Missing XCUITest source checksum list for {run}")
+        timings = {}
+        for state, method in methods.items():
+            suffix = "success" if state == "pass" else "failure"
+            if platform == "macos":
+                case, = apple_cases(json.loads((directory / f"{state}-cases.json").read_text()))
+                correct = method in case["name"] and case["result"] == ("Passed" if state == "pass" else "Failed")
+                log = directory / f"{suffix}.log"
+            else:
+                report = ElementTree.parse(directory / f"xcuitest-{suffix}.xml")
+                case, = report.findall(".//testcase")
+                failure = case.find("failure")
+                correct = (method in case.attrib["name"] and case.find("skipped") is None
+                           and case.find("error") is None and (failure is None) == (state == "pass"))
+                log = directory / f"xcuitest-{suffix}.log"
+            if not correct or (state == "fail" and "QUALIFICATION_EXPECTED_FAILURE" not in log.read_text()):
+                raise RuntimeError(f"{run} did not verify the expected {state} verdict for {method}")
+            timings[f"{state}_command_seconds"] = logged_seconds(log)
+        if platform == "macos":
+            timings["build_for_testing_seconds"] = logged_seconds(directory / "build-for-testing.log")
+        workflow = github(f"runs/{run}")
+        name = "x86sim-runtime-observations" if platform == "ubuntu" else "macos-native-accessibility"
+        artifact, = (item for item in github(f"runs/{run}/artifacts")["artifacts"]
+                     if item["name"] == name and not item["expired"])
+        sample = {"run": run, "artifact": f"{workflow['html_url']}/artifacts/{artifact['id']}"}
+        result = job_record(platform, sample, True, workload_kind="xcuitest")
+        result["verified_case_commands"] = timings
+        data[platform] = {"summary": summarize([result], []), "successful_jobs": [result], "failed_jobs": []}
+    if manifests[0] != manifests[1]:
+        raise RuntimeError("The original XCUITest source manifests differ")
+    return data, sha256(manifests[0]).hexdigest()
+
+
 destination = Path(sys.argv[1])
 destination.mkdir(parents=True, exist_ok=True)
-if len(sys.argv) > 2:
+if len(sys.argv) > 5 and sys.argv[5] == "xcuitest":
+    results, source_hash = paired_xcuitest(Path(sys.argv[2]), sys.argv[3:5])
+    record = {
+        "workload": "Original SwiftUI XCUITest interaction and secure-field case followed by the expected injected failure",
+        "source_manifest_sha256": source_hash,
+    }
+    caption = "One verified XCUITest job per host using the matched iOS 27.2 runtime."
+elif len(sys.argv) > 2:
     results, source_hash = paired_compose(Path(sys.argv[2]), sys.argv[3:5])
     record = {
         "workload": "Original Compose Kotlin and Swift app, native 42-to-43 transition, two checked frames and 15 observations",
