@@ -1,5 +1,7 @@
 #if QUALIFICATION_FRAMEWORKS
 import AVFoundation
+import CoreVideo
+import QuartzCore
 import SwiftUI
 import UIKit
 import WebKit
@@ -16,6 +18,13 @@ struct FrameworksQualificationView: View {
             Text("Web content: \(probe.results.webKit)")
             QualificationWebView(probe: probe)
                 .frame(height: 270)
+            if let video = probe.video {
+                Text("Video: \(probe.results.video?.status ?? "pending")")
+                QualificationVideoSurface(player: video.player)
+                    .frame(height: 160)
+                    .accessibilityLabel("Synthetic color video")
+                    .task { await probe.exerciseVideo() }
+            }
         }
         .padding(20)
         .task { await probe.exerciseLocalServices() }
@@ -42,6 +51,95 @@ private struct QualificationWebView: UIViewRepresentable {
 }
 
 @MainActor
+private struct QualificationVideoSurface: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class Surface: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+    }
+
+    func makeUIView(context: Context) -> Surface {
+        let surface = Surface()
+        (surface.layer as? AVPlayerLayer)?.player = player
+        return surface
+    }
+
+    func updateUIView(_ uiView: Surface, context: Context) {}
+}
+
+@MainActor
+private final class QualificationVideo {
+    struct Frame: Encodable {
+        let color: String
+        let itemSeconds: Double
+        let elapsedSeconds: Double
+        let rgb: [Int]
+    }
+
+    struct Result: Encodable {
+        let status: String
+        let frames: [Frame]
+        let error: String?
+    }
+
+    let player: AVPlayer
+    private let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+    ])
+
+    init(url: URL) {
+        let item = AVPlayerItem(url: url)
+        item.add(output)
+        player = AVPlayer(playerItem: item)
+        player.isMuted = true
+    }
+
+    func exercise() async -> Result {
+        let started = CACurrentMediaTime()
+        var frames: [Frame] = []
+        player.play()
+        defer { player.pause() }
+        while !Task.isCancelled && CACurrentMediaTime() - started < 20 {
+            if let error = player.currentItem?.error {
+                let failure = error as NSError
+                return Result(status: "failed", frames: frames, error: "\(failure.domain):\(failure.code)")
+            }
+            let time = output.itemTime(forHostTime: CACurrentMediaTime())
+            if time.seconds.isFinite, output.hasNewPixelBuffer(forItemTime: time),
+               let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil),
+               let rgb = centerRGB(buffer) {
+                let expectsRed = frames.isEmpty
+                let dominant = expectsRed ? rgb[0] : rgb[1]
+                let other = expectsRed ? rgb[1] : rgb[0]
+                let previousTime = frames.last?.itemSeconds ?? -1
+                if time.seconds > previousTime && dominant > 125 && dominant > other + 60
+                    && dominant > rgb[2] + 60 {
+                    frames.append(Frame(color: expectsRed ? "red" : "green", itemSeconds: time.seconds,
+                                        elapsedSeconds: CACurrentMediaTime() - started, rgb: rgb))
+                    if frames.count == 2 {
+                        return Result(status: "passed", frames: frames, error: nil)
+                    }
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+        return Result(status: "failed", frames: frames, error: "Expected red and green playback frames")
+    }
+
+    private func centerRGB(_ buffer: CVPixelBuffer) -> [Int]? {
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let pixels = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else {
+            return nil
+        }
+        let center = (CVPixelBufferGetHeight(buffer) / 2) * CVPixelBufferGetBytesPerRow(buffer)
+            + (CVPixelBufferGetWidth(buffer) / 2) * 4
+        return [Int(pixels[center + 2]), Int(pixels[center + 1]), Int(pixels[center])]
+    }
+}
+
+@MainActor
 private final class FrameworksProbe: NSObject, ObservableObject, WKNavigationDelegate {
     struct Results: Encodable {
         var clipboard = "pending"
@@ -50,10 +148,19 @@ private final class FrameworksProbe: NSObject, ObservableObject, WKNavigationDel
         var audioRoute: [String] = []
         var webKit = "pending"
         var webKitText: String?
+        var video: QualificationVideo.Result?
         var errors: [String: String] = [:]
     }
 
+    let video = Bundle.main.url(forResource: "qualification-video", withExtension: "mp4")
+        .map(QualificationVideo.init(url:))
     @Published private(set) var results = Results()
+
+    func exerciseVideo() async {
+        guard let video, results.video == nil else { return }
+        results.video = await video.exercise()
+        persist()
+    }
 
     func exerciseLocalServices() async {
         guard results.clipboard == "pending" else { return }

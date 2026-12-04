@@ -84,6 +84,10 @@ on:
         type: choice
         options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, network, network-before-boot]
         default: 'false'
+      video_fixture_run:
+        description: With xtool_app=frameworks, use the original synthetic video generated in this Apple reference run
+        type: string
+        default: ''
       xcross_app:
         description: Build the xcross iPhone or direct simulator app, with optional local C interop
         type: choice
@@ -838,7 +842,19 @@ jobs:
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           QUALIFICATION_PREBUILT_NETWORK_APP: ${{ inputs.xtool_app == 'network-before-boot' }}
-        run: bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+          VIDEO_FIXTURE_RUN: ${{ inputs.video_fixture_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -n "$VIDEO_FIXTURE_RUN" ]]; then
+            [[ "$QUALIFICATION_FRAMEWORKS_SOURCE" == true && "$VIDEO_FIXTURE_RUN" =~ ^[0-9]+$ ]]
+            video="$RUNNER_TEMP/video-fixture"
+            gh run download "$VIDEO_FIXTURE_RUN" --repo "$GITHUB_REPOSITORY" \
+              --name synthetic-qualification-video --dir "$video"
+            (cd "$video" && sha256sum -c video.sha256)
+            export QUALIFICATION_VIDEO_PATH="$video/qualification-video.mp4"
+          fi
+          unset GH_TOKEN
+          bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify the seeded secure field through the patched native client
         if: "!cancelled() && inputs.ui_secure_field && steps.xtool-app-runtime.outcome == 'success'"
         timeout-minutes: 8

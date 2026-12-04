@@ -20,10 +20,14 @@ case "$backend" in
 esac
 
 marker="$data_root/Documents/qualification-frameworks.json"
+states='[.clipboard, .audio, .webKit]'
+if [[ -n "${QUALIFICATION_VIDEO_PATH:-}" ]]; then
+  states='[.clipboard, .audio, .webKit, (.video.status // "pending")]'
+fi
 started=$SECONDS
 "${launch[@]}"
 for ((attempt = 0; attempt < 85; attempt++)); do
-  if [[ -s "$marker" ]] && jq -e '[.clipboard, .audio, .webKit] | all(. != "pending")' "$marker" >/dev/null; then
+  if [[ -s "$marker" ]] && jq -e "$states | all(. != \"pending\")" "$marker" >/dev/null; then
     break
   fi
   sleep 1
@@ -35,4 +39,8 @@ if [[ "$backend" == x86sim ]]; then
   timeout 15 x86sim --phone "$device" logs "$bundle" > "$evidence/framework-app.log" 2>&1 || true
 fi
 jq . "$marker" | tee "$evidence/framework-results.json"
-jq -e '[.clipboard, .audio, .webKit] | all(. == "passed")' "$evidence/framework-results.json" >/dev/null
+jq -e "$states | all(. == \"passed\")" "$evidence/framework-results.json" >/dev/null
+if [[ -n "${QUALIFICATION_VIDEO_PATH:-}" ]]; then
+  jq -e '(.video.frames | map(.color)) == ["red", "green"] and
+         .video.frames[1].itemSeconds > .video.frames[0].itemSeconds' "$evidence/framework-results.json" >/dev/null
+fi

@@ -58,6 +58,10 @@ on:
         description: Run the WebKit, pasteboard, and playback fixture
         type: boolean
         default: false
+      video:
+        description: Play and verify two decoded colors from the original synthetic H.264 video
+        type: boolean
+        default: false
       network:
         description: Verify an HTTPS response and the default trust failure on the matched simulator
         type: boolean
@@ -76,9 +80,42 @@ on:
         default: false
 permissions:
   contents: read
+  actions: read
 jobs:
+  video-fixture:
+    if: inputs.video
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Encode the original red and green clips
+        shell: bash
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          mkdir "$RUNNER_TEMP/video-fixture"
+          cd "$RUNNER_TEMP/video-fixture"
+          ffmpeg -version > encoder.txt
+          ffmpeg -hide_banner -loglevel error \
+            -f lavfi -i 'color=c=0xf04020:s=160x120:r=15:d=1.5' \
+            -f lavfi -i 'color=c=0x20e040:s=160x120:r=15:d=1.5' \
+            -filter_complex '[0:v][1:v]concat=n=2:v=1:a=0' \
+            -an -c:v libx264 -profile:v baseline -pix_fmt yuv420p -threads 1 -movflags +faststart \
+            qualification-video.mp4
+          ffprobe -v error -show_entries stream=codec_name,pix_fmt,width,height,duration \
+            -of json qualification-video.mp4 | tee video-metadata.json
+          jq -e '.streams | length == 1 and (.[0] |
+            .codec_name == "h264" and .pix_fmt == "yuv420p" and .width == 160 and .height == 120 and
+            (.duration | tonumber) >= 2.9 and (.duration | tonumber) <= 3.2)' video-metadata.json
+          sha256sum qualification-video.mp4 > video.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-qualification-video
+          path: ${{ runner.temp }}/video-fixture
+          if-no-files-found: error
   reference:
-    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks && !inputs.network && !inputs.mixed && !inputs.assets && !inputs.share_extension && !inputs.share_extension_ui) || inputs.warm_restart || inputs.ui_latency || inputs.soak || inputs.assets"
+    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks && !inputs.video && !inputs.network && !inputs.mixed && !inputs.assets && !inputs.share_extension && !inputs.share_extension_ui) || inputs.warm_restart || inputs.ui_latency || inputs.soak || inputs.assets"
     runs-on: xcode-27
     timeout-minutes: ${{ inputs.soak && 50 || (inputs.warm_restart || inputs.ui_latency) && 30 || 18 }}
     steps:
@@ -146,16 +183,17 @@ jobs:
           path: ${{ runner.temp }}/reference-evidence
           if-no-files-found: warn
   storage:
-    if: inputs.storage || inputs.storage_core_data || inputs.frameworks || inputs.network || inputs.mixed
+    needs: video-fixture
+    if: "always() && !cancelled() && (inputs.storage || inputs.storage_core_data || inputs.frameworks || inputs.network || inputs.mixed || inputs.video) && (!inputs.video || needs['video-fixture'].result == 'success')"
     runs-on: xcode-27
     timeout-minutes: 18
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       REFERENCE_SWIFT_SOURCE: fixtures/xtool-probe/Sources/QualificationProbe/QualificationApp.swift
-      REFERENCE_SWIFT_STORAGE: ${{ (inputs.storage || inputs.storage_core_data) && !inputs.frameworks }}
-      QUALIFICATION_CORE_DATA_SOURCE: ${{ inputs.storage_core_data && !inputs.frameworks }}
-      REFERENCE_KEYCHAIN_ENTITLEMENTS: ${{ inputs.storage && !inputs.frameworks && inputs.storage_entitled && 'fixtures/xtool-probe/KeychainSimulator.entitlements' || '' }}
-      REFERENCE_SYSTEM_FRAMEWORKS: ${{ inputs.frameworks }}
+      REFERENCE_SWIFT_STORAGE: ${{ (inputs.storage || inputs.storage_core_data) && !inputs.frameworks && !inputs.video }}
+      QUALIFICATION_CORE_DATA_SOURCE: ${{ inputs.storage_core_data && !inputs.frameworks && !inputs.video }}
+      REFERENCE_KEYCHAIN_ENTITLEMENTS: ${{ inputs.storage && !inputs.frameworks && !inputs.video && inputs.storage_entitled && 'fixtures/xtool-probe/KeychainSimulator.entitlements' || '' }}
+      REFERENCE_SYSTEM_FRAMEWORKS: ${{ inputs.frameworks || inputs.video }}
       REFERENCE_NETWORK: ${{ inputs.network }}
       REFERENCE_MIXED_SOURCE: ${{ inputs.mixed }}
       REFERENCE_BUNDLE_ID: org.ioslinuxqualification.xtool
@@ -165,6 +203,16 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
+      - name: Verify the generated video input
+        if: inputs.video
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          video="$RUNNER_TEMP/video-fixture"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name synthetic-qualification-video --dir "$video"
+          (cd "$video" && shasum -a 256 -c video.sha256)
+          printf 'QUALIFICATION_VIDEO_PATH=%s\n' "$video/qualification-video.mp4" >> "$GITHUB_ENV"
       - name: Exercise the selected fixture on the matched Apple simulator
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
@@ -172,7 +220,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: ${{ inputs.mixed && 'macos-xcode-27-mixed-source-observations' || inputs.network && 'macos-xcode-27-network-observations' || inputs.frameworks && 'macos-xcode-27-framework-observations' || 'macos-xcode-27-storage-observations' }}
+          name: ${{ inputs.video && 'macos-xcode-27-video-observations' || inputs.mixed && 'macos-xcode-27-mixed-source-observations' || inputs.network && 'macos-xcode-27-network-observations' || inputs.frameworks && 'macos-xcode-27-framework-observations' || 'macos-xcode-27-storage-observations' }}
           path: ${{ runner.temp }}/reference-evidence
           if-no-files-found: error
   share-extension:

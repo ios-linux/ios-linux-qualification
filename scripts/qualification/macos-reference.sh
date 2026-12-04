@@ -126,6 +126,11 @@ if [[ "${REFERENCE_ASSET_CATALOG:-false}" == true ]]; then
   bash scripts/qualification/compile-swiftui-color-catalog.sh "$app" "$evidence" xcrun --sdk iphonesimulator actool
 fi
 
+if [[ -n "${QUALIFICATION_VIDEO_PATH:-}" ]]; then
+  install -m 644 "$QUALIFICATION_VIDEO_PATH" "$app/qualification-video.mp4"
+  shasum -a 256 "$app/qualification-video.mp4" > "$evidence/video-input-sha256.txt"
+fi
+
 if [[ "${REFERENCE_NOTIFICATIONS:-false}" == true ]]; then
   {
     codesign --force --sign - "$app"
