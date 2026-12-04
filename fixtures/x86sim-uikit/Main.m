@@ -78,6 +78,10 @@ void qualificationStartPeerDiscovery(NSString *documents);
 @interface UISwipeGestureRecognizer : UIGestureRecognizer
 @end
 
+@interface UIPanGestureRecognizer : UIGestureRecognizer
+- (CGPoint)translationInView:(UIView *)view;
+@end
+
 @interface UIButton : UIView
 + (instancetype)buttonWithType:(NSInteger)type;
 - (void)setFrame:(CGRect)frame;
@@ -102,6 +106,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 #endif
 #if QUALIFICATION_UI_GESTURES
 @property(nonatomic, strong) UILabel *gestureStatus;
+#endif
+#if QUALIFICATION_UI_DRAG
+@property(nonatomic, strong) UILabel *dragStatus;
 #endif
 @end
 
@@ -143,6 +150,15 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     [self.gestureStatus addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(pressed:)]];
     [content addSubview:self.gestureStatus];
 #endif
+#if QUALIFICATION_UI_DRAG
+    self.dragStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 380, 270, 120)];
+    [self.dragStatus setText:@"Drag ready"];
+    [self.dragStatus setAccessibilityIdentifier:@"drag-surface"];
+    [self.dragStatus setBackgroundColor:[UIColor lightGrayColor]];
+    [self.dragStatus setUserInteractionEnabled:YES];
+    [self.dragStatus addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragged:)]];
+    [content addSubview:self.dragStatus];
+#endif
     [controller setView:content];
     [self.window setRootViewController:controller];
     [self.window makeKeyAndVisible];
@@ -176,6 +192,14 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 
 - (void)textSubmitted:(UITextField *)field {
     [self.keyboardStatus setText:[@"Submitted: " stringByAppendingString:[field text] ?: @""]];
+}
+#endif
+
+#if QUALIFICATION_UI_DRAG
+- (void)dragged:(UIPanGestureRecognizer *)recognizer {
+    if ([recognizer state] == 3 && [recognizer translationInView:self.dragStatus].x > 60) {
+        [self.dragStatus setText:@"Drag completed"];
+    }
 }
 #endif
 

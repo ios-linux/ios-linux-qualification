@@ -295,6 +295,20 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         (evidence / "gesture-final.png").write_bytes(ui.screenshot())
     if mode == "cli-fixture" or os.environ.get("UI_TEST_VERIFY_KEYBOARD") == "true":
         exercise_keyboard(ui, app["id"])
+    if os.environ.get("UI_TEST_VERIFY_DRAG") == "true":
+        drag = wait_for_fixture_node(ui, app["id"], "drag-surface", "Drag ready")
+        bounds = drag["bounds"]
+        x, y = bounds["x"], bounds["y"] + bounds["height"] // 2
+        ui.action("pointer.drag", {
+            "x": x + bounds["width"] // 5, "y": y,
+            "end_x": x + bounds["width"] * 4 // 5, "end_y": y,
+            "duration_ms": 650, "hold_ms": 180, "settle": "off",
+        })
+        changed_drag = wait_for_fixture_node(ui, app["id"], "drag-surface", "Drag completed")
+        (evidence / "drag-results.json").write_text(json.dumps({
+            "before": drag["label"], "after": changed_drag["label"], "source": "native accessibility",
+        }, indent=2) + "\n")
+        (evidence / "drag-final.png").write_bytes(ui.screenshot())
     if os.environ.get("UI_TEST_VERIFY_SOAK") == "true":
         verify_idle_state(ui, app["id"])
     ui.close_session()

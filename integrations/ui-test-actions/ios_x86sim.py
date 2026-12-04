@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from contract import CommandError
 
-CAPABILITIES = frozenset(("device.info", "tree.snapshot", "pointer.click", "pointer.swipe", "pointer.long_press",
+CAPABILITIES = frozenset(("device.info", "tree.snapshot", "pointer.click", "pointer.swipe", "pointer.long_press", "pointer.drag",
                           "keyboard.press", "text.insert", "app.launch", "app.terminate"))
 
 
@@ -178,6 +178,17 @@ class X86Sim:
             start = self._pixels(params["x"], params["y"])
             end = self._pixels(params["end_x"], params["end_y"])
             self._run("swipe", *start, *end, str(params.get("duration_ms", 400)))
+            return {"ok": True}
+        if command == "pointer.drag":
+            if (params.get("button", "left") != "left" or params.get("end_hold_ms", 0)
+                    or "steps" in params or "points" in params):
+                raise CommandError("invalid_arguments", "This x86Sim route supports a straight touch drag.")
+            x, y, end_x, end_y = (params[name] for name in ("x", "y", "end_x", "end_y"))
+            self._validate_point(x, y)
+            self._validate_point(end_x, end_y)
+            self._run("drag", f"{x},{y}", f"{end_x},{end_y}",
+                      "--hold", str(params.get("hold_ms", 160)),
+                      "--ms", str(params.get("duration_ms", 650)), "--after", "none")
             return {"ok": True}
         if command == "pointer.long_press":
             x, y = params["x"], params["y"]
