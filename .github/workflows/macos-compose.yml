@@ -14,6 +14,10 @@ on:
         description: Verify the same Unicode Compose fixture using the AXe clipboard route
         type: boolean
         default: false
+      keyboard_unicode_paste_menu:
+        description: Verify the Unicode Compose fixture through the simulator pasteboard and native Paste menu
+        type: boolean
+        default: false
       appearance:
         description: Verify Compose light and dark appearance, safe areas and Dynamic Type
         type: boolean
@@ -24,32 +28,32 @@ permissions:
 
 jobs:
   compose:
-    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.appearance) && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.appearance) && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard
+        if: inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
           path: .deps/ui-test-actions
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard
+        if: inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu
         with:
           python-version: '3.13.17'
           architecture: arm64
       - name: Build source into an iOS framework and link the Swift host
         env:
-          COMPOSE_KEYBOARD_TEST: ${{ inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard }}
+          COMPOSE_KEYBOARD_TEST: ${{ inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu }}
           COMPOSE_APPEARANCE_TEST: ${{ inputs.appearance }}
-          UI_TEST_KEYBOARD_UNICODE: ${{ inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard }}
-          UI_TEST_KEYBOARD_METHOD: ${{ inputs.keyboard_unicode_clipboard && 'clipboard' || 'native' }}
+          UI_TEST_KEYBOARD_UNICODE: ${{ inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu }}
+          UI_TEST_KEYBOARD_METHOD: ${{ inputs.keyboard_unicode_paste_menu && 'paste-menu' || inputs.keyboard_unicode_clipboard && 'clipboard' || 'native' }}
           UI_TEST_AXE_SERVE: ${{ (inputs.keyboard_unicode && !inputs.keyboard_unicode_clipboard) && '0' || '1' }}
-          UI_TEST_SESSION_MINUTES: ${{ (inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard) && '8' || '3' }}
+          UI_TEST_SESSION_MINUTES: ${{ (inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu) && '8' || '3' }}
         run: |
           if [[ "$COMPOSE_KEYBOARD_TEST" == true || "$COMPOSE_APPEARANCE_TEST" == true ]]; then
             export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer

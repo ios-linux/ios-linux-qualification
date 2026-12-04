@@ -47,6 +47,22 @@ def wait_for_label(ui, expected):
     raise RuntimeError(f"The expected native label {expected!r} was absent")
 
 
+def paste_compose_text(ui, sample, focused):
+    ui.action("clipboard.set", {"text": sample})
+    if ui.action("clipboard.get", {})["result"]["text"] != sample:
+        raise RuntimeError("The simulator pasteboard did not return the original UTF-8 text")
+    (evidence / "keyboard-pasteboard.txt").write_text(sample + "\n")
+    field, = [node for node in focused["nodes"] if node.get("label") == "Compose input" and node.get("visible")]
+    bounds = field["bounds"]
+    ui.action("pointer.long_press", {"x": bounds["x"] + bounds["width"] // 2,
+                                    "y": bounds["y"] + bounds["height"] // 2,
+                                    "duration_ms": 800, "settle": "off"})
+    menu = wait_for_label(ui, "Paste")
+    (evidence / "keyboard-paste-menu.json").write_text(json.dumps(menu, indent=2) + "\n")
+    ui.click(selector={"label": "Paste"}, settle="off")
+    return "paste-menu"
+
+
 def exercise_compose_keyboard(ui):
     sample = "Café Ω 中文" if os.environ.get("UI_TEST_KEYBOARD_UNICODE") == "true" else "Synthetic sample"
     method = os.environ.get("UI_TEST_KEYBOARD_METHOD", "native")
@@ -64,13 +80,16 @@ def exercise_compose_keyboard(ui):
         (evidence / "keyboard-focus-tree.json").write_text(json.dumps(focused, indent=2) + "\n")
         (evidence / "keyboard-focus.png").write_bytes(ui.screenshot())
         try:
-            result = ui.action("text.insert", {"text": sample, "method": method, "settle": "off"},
-                               timeout=45)["result"]
+            if method == "paste-menu":
+                actual_method = paste_compose_text(ui, sample, focused)
+            else:
+                actual_method = ui.action("text.insert", {"text": sample, "method": method, "settle": "off"},
+                                          timeout=45)["result"]["method"]
         except ClientError as error:
             (evidence / "keyboard-input-error.json").write_text(
                 json.dumps({"method": method, "status": error.status, "code": error.code}) + "\n")
             raise
-        if result["method"] != method:
+        if actual_method != method:
             raise RuntimeError(f"The requested {method!r} input method did not run")
         (evidence / "keyboard-input-method.json").write_text(json.dumps({"method": method}) + "\n")
         wait_for_label(ui, f"Typed: {sample}")
