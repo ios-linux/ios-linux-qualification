@@ -82,7 +82,7 @@ on:
       xtool_app:
         description: Run xtool with the SwiftUI, mixed-source, storage, entitlement, or iOS framework fixture
         type: choice
-        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, network]
+        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, network, network-before-boot]
         default: 'false'
       xcross_app:
         description: Build the xcross iPhone or direct simulator app, with optional local C interop
@@ -398,6 +398,16 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
           vulkaninfo --summary 2>&1 | tee "$RUNNER_TEMP/runtime-evidence/vulkan.txt"
+      - name: Build the xtool network fixture before guest boot
+        if: inputs.xtool_app == 'network-before-boot'
+        id: xtool-network-build
+        env:
+          TOOL: xtool
+          QUALIFICATION_NETWORK_SOURCE: 'true'
+        run: |
+          bash scripts/setup/swift-linux.sh
+          bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
+            tee "$RUNNER_TEMP/runtime-evidence/xtool-build.log"
       - name: Attempt documented device creation and boot
         id: sim
         shell: bash
@@ -477,7 +487,7 @@ jobs:
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
-          QUALIFICATION_NETWORK_SOURCE: ${{ inputs.xtool_app == 'network' }}
+          QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           test -n "$DEVICE"
@@ -506,7 +516,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && inputs.xtool_app != 'mixed' && inputs.xtool_app != 'frameworks' && inputs.xtool_app != 'network' && !(inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && inputs.xtool_app != 'mixed' && inputs.xtool_app != 'frameworks' && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -705,12 +715,12 @@ jobs:
             bash scripts/qualification/kmp-native-test.sh "$evidence" \
             timeout 150 x86sim --phone "$DEVICE" spawn --timeout 120 "$file"
       - name: Select Swift for the combined xtool and x86Sim workflow
-        if: "!cancelled() && (inputs.xtool_app != 'false' || inputs.ui_secure_field) && steps.sim.outcome == 'success'"
+        if: "!cancelled() && (inputs.xtool_app != 'false' || inputs.ui_secure_field) && inputs.xtool_app != 'network-before-boot' && steps.sim.outcome == 'success'"
         id: xtool-swift
         run: bash scripts/setup/swift-linux.sh
       - name: Build with xtool and verify SwiftUI accessibility in x86Sim
         id: xtool-app-runtime
-        if: "!cancelled() && steps.xtool-swift.outcome == 'success'"
+        if: "!cancelled() && steps.sim.outcome == 'success' && (steps.xtool-swift.outcome == 'success' || steps.xtool-network-build.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
@@ -720,7 +730,8 @@ jobs:
           QUALIFICATION_KEYCHAIN_ENTITLEMENTS: ${{ startsWith(inputs.xtool_app, 'storage-entitled') }}
           QUALIFICATION_KEYCHAIN_SECTION: ${{ inputs.xtool_app == 'storage-entitled-section' }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
-          QUALIFICATION_NETWORK_SOURCE: ${{ inputs.xtool_app == 'network' }}
+          QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
+          QUALIFICATION_PREBUILT_NETWORK_APP: ${{ inputs.xtool_app == 'network-before-boot' }}
         run: bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify the seeded secure field through the patched native client
         if: "!cancelled() && inputs.ui_secure_field && steps.xtool-app-runtime.outcome == 'success'"
