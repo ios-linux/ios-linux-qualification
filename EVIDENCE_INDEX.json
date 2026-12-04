@@ -984,6 +984,7 @@
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303074269",
       "requirements": ["UIA-001", "UIA-011"],
       "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-keyboard-contract.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303074269/artifacts/15825281355"],
       "scope": "The synthetic CLI boundary verified focus denial, synthetic text and Return through the authenticated client. A separate run exercises the real iOS guest."
     }
