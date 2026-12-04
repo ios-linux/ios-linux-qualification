@@ -35,8 +35,13 @@ gradle="$tool_dir/gradle-$version/bin/gradle"
 if [[ -n "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
   mkdir -p "$REFERENCE_KMP_TEST_DIR"
   xcodebuild -version | grep -Fx 'Build version 27B52'
+  kmp_options=()
+  if [[ "${KMP_SOURCE_INFO:-default}" == noop ]]; then
+    kmp_options+=(-Pkotlin.native.binary.sourceInfoType=noop)
+  fi
+  printf 'source_info_type=%s\n' "${KMP_SOURCE_INFO:-default}" > "$evidence/native-test-compiler-options.txt"
   /usr/bin/time -lp "$gradle" --project-dir fixtures/compose --no-daemon --max-workers=2 --console=plain \
-    :shared:linkDebugTestIosSimulatorArm64 2>&1 | tee "$evidence/native-test-build.log"
+    "${kmp_options[@]}" :shared:linkDebugTestIosSimulatorArm64 2>&1 | tee "$evidence/native-test-build.log"
   executable=$(find fixtures/compose/shared/build/bin/iosSimulatorArm64/debugTest \
     -maxdepth 1 -name '*.kexe' -type f -print -quit)
   test -s "$executable"

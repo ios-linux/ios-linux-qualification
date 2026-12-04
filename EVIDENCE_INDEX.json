@@ -775,6 +775,14 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/x86sim-secure-field-counter-precondition.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47289093381/artifacts/15819019789"]
+    },
+    {
+      "name": "ubuntu-kotlin-native-tests-with-assertion-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290411592",
+      "requirements": ["TST-001", "TST-008"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-kmp-native-test-assertion-timeout.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290411592/artifacts/15821650577"]
     }
   ]
 }
