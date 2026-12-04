@@ -35,7 +35,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, location, recording, stability, or session control
         type: choice
-        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, 6-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, secure-role, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
+        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, 6-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, accessibility, secure-role, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -805,7 +805,30 @@ jobs:
           UI_TEST_VERIFY_DRAG: ${{ inputs.ui_latency == 'drag' }}
           UI_TEST_VERIFY_MULTITOUCH: ${{ inputs.ui_latency == 'multitouch' }}
           UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
+          UI_TEST_VERIFY_ACCESSIBILITY: ${{ inputs.ui_latency == 'accessibility' }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Verify UIKit disabled and hidden state, traits and container ancestry
+        if: "!cancelled() && inputs.ui_latency == 'accessibility' && steps.uikit.outcome == 'success'"
+        timeout-minutes: 5
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: |
+          evidence="$RUNNER_TEMP/runtime-evidence/accessibility"
+          mkdir -p "$evidence"
+          timeout 30 x86sim --phone "$DEVICE" snapshot --all --json > "$evidence/snapshot.json"
+          timeout 30 x86sim --phone "$DEVICE" ax-inspect id:qualification-disabled --json > "$evidence/disabled.json"
+          bundle=org.ioslinuxqualification.reference
+          jq -e --arg bundle "$bundle" '
+            .front[0] == $bundle and
+            ([.elements[] | select(.app == $bundle and .id == "qualification-disabled" and (.ocr | not))] |
+              length == 1 and .[0].enabled == false and .[0].role == "button") and
+            all(.elements[]; .app != $bundle or .id != "qualification-hidden")
+          ' "$evidence/snapshot.json"
+          jq -e --arg bundle "$bundle" '
+            .app == $bundle and .id == "qualification-disabled" and .enabled == false and (.ocr | not) and
+            (.more.traits_all | index("notEnabled") != null) and
+            any(.more.path[]; contains("#qualification-group"))
+          ' "$evidence/disabled.json"
       - name: Verify iPad framebuffer size and native counter
         if: "!cancelled() && inputs.boot_experiment == 'v0.11.0-no-watchdog-ipad-mini' && steps.uikit.outcome == 'success'"
         shell: bash
@@ -912,6 +935,15 @@ jobs:
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
+      - name: Verify the disabled native button and hidden child through ui-test-actions
+        if: "!cancelled() && inputs.ui_latency == 'accessibility' && steps.uita.outcome == 'success'"
+        run: |
+          jq -e --arg bundle org.ioslinuxqualification.reference '
+            .result.foreground_app == $bundle and
+            ([.result.nodes[] | select(.owner_app == $bundle and .accessibility_id == "qualification-disabled")] |
+              length == 1 and .[0].role == "button" and .[0].enabled == false and .[0].visible == true) and
+            all(.result.nodes[]; .owner_app != $bundle or .accessibility_id != "qualification-hidden")
+          ' "$RUNNER_TEMP/runtime-evidence/uita-ios-before.json"
       - name: Verify two simultaneous iOS devices and isolated native UI state
         if: "!cancelled() && inputs.peer_network != 'android' && inputs.peer_network != 'concurrent' && !startsWith(inputs.peer_network, 'overlay') && (inputs.two_devices || inputs.parallel_ui || inputs.ui_latency == '2-matched' || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
         env:

@@ -48,6 +48,9 @@ id qualificationStartBiometrics(NSString *documents, void (^showStatus)(NSString
 - (void)addSubview:(UIView *)view;
 - (void)setUserInteractionEnabled:(BOOL)enabled;
 - (void)setAccessibilityIdentifier:(NSString *)identifier;
+- (void)setAccessibilityLabel:(NSString *)label;
+- (void)setIsAccessibilityElement:(BOOL)accessible;
+- (void)setHidden:(BOOL)hidden;
 - (void)addGestureRecognizer:(UIGestureRecognizer *)recognizer;
 @end
 
@@ -110,6 +113,7 @@ id qualificationStartBiometrics(NSString *documents, void (^showStatus)(NSString
 - (void)setFrame:(CGRect)frame;
 - (void)setTitle:(NSString *)title forState:(NSUInteger)state;
 - (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
+- (void)setEnabled:(BOOL)enabled;
 @end
 
 extern int UIApplicationMain(int, char **, NSString *, NSString *);
@@ -173,6 +177,26 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     [increment setAccessibilityIdentifier:@"qualification-increment"];
     [increment addTarget:self action:@selector(increment:) forControlEvents:1U << 6];
     [content addSubview:increment];
+#if QUALIFICATION_UI_ACCESSIBILITY
+    UIView *group = [[UIView alloc] initWithFrame:CGRectMake(24, 290, 280, 155)];
+    [group setIsAccessibilityElement:NO];
+    [group setAccessibilityLabel:@"Qualification group"];
+    [group setAccessibilityIdentifier:@"qualification-group"];
+    UIButton *disabled = [UIButton buttonWithType:1];
+    [disabled setFrame:CGRectMake(0, 0, 240, 60)];
+    [disabled setTitle:@"Qualification disabled" forState:0];
+    [disabled setAccessibilityIdentifier:@"qualification-disabled"];
+    [disabled setIsAccessibilityElement:YES];
+    [disabled setEnabled:NO];
+    [group addSubview:disabled];
+    UILabel *hidden = [[UILabel alloc] initWithFrame:CGRectMake(0, 80, 230, 50)];
+    [hidden setText:@"Qualification hidden"];
+    [hidden setAccessibilityIdentifier:@"qualification-hidden"];
+    [hidden setIsAccessibilityElement:YES];
+    [hidden setHidden:YES];
+    [group addSubview:hidden];
+    [content addSubview:group];
+#endif
 #if QUALIFICATION_UI_KEYBOARD
     UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(28, 305, 270, 43)];
     [field setBorderStyle:3]; // UITextBorderStyleRoundedRect

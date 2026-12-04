@@ -60,6 +60,9 @@ PY
   if [[ "${UI_TEST_VERIFY_KEYBOARD:-false}" == true ]]; then
     compile_flags+=(-DQUALIFICATION_UI_KEYBOARD=1)
   fi
+  if [[ "${UI_TEST_VERIFY_ACCESSIBILITY:-false}" == true ]]; then
+    compile_flags+=(-DQUALIFICATION_UI_ACCESSIBILITY=1)
+  fi
   if [[ "${UI_TEST_MEASURE_TAPS:-false}" == true ]]; then
     compile_flags+=(-DQUALIFICATION_UI_REPEATED_TAPS=1)
   fi
