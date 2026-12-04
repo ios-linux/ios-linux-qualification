@@ -8,7 +8,7 @@ for attempt in 1 2 3; do
   if /usr/bin/time -p x86sim runtime fetch 24B8117 2>&1 | tee -a "$attempt_log" "$evidence/runtime-fetch.txt"; then
     exit 0
   fi
-  if ! grep -Eq 'curl: \((18|28|52|55|56|92)\)' "$attempt_log"; then
+  if ! grep -Eq 'curl: \((7|18|28|52|55|56|92)\)' "$attempt_log"; then
     exit 1
   fi
   if (( attempt < 3 )); then
