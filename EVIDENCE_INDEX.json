@@ -3355,6 +3355,15 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/ui-test-actions-x86sim-first-private-startup-rejection.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401280003/artifacts/15879375709"]
+    },
+    {
+      "name": "ubuntu-27-2-uikit-background-native-resume",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401253278",
+      "requirements": ["FWK-030", "FWK-032"],
+      "qualification": "partial",
+      "verified_requirements": ["FWK-032"],
+      "repository_evidence": "evidence/results/ubuntu-27-2-uikit-background-native-resume.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401253278/artifacts/15878906717"]
     }
   ]
 }
