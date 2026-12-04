@@ -7,6 +7,10 @@ on:
         type: choice
         default: all
         options: [all, xtool, xtool-arm64, xcross, x86sim-dev, uikit-benchmark]
+      xtool_network:
+        description: Build the original HTTPS fixture with xtool before any simulator is started
+        type: boolean
+        default: false
       xcross_target:
         description: iOS target for the xcross Compose fixture
         type: choice
@@ -147,14 +151,30 @@ jobs:
       - name: Import the installed Xcode SDK and build the selected fixture
         if: matrix.tool == 'xtool' || matrix.tool == 'xtool-arm64' || matrix.tool == 'xcross'
         shell: bash
+        env:
+          QUALIFICATION_NETWORK_SOURCE: ${{ inputs.xtool_network && matrix.tool == 'xtool' }}
         run: |
           if [[ -n "${XCROSS_SOURCE_BINARY:-}" ]]; then
             evidence="$RUNNER_TEMP/xcross-simulator-evidence"
             bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 | tee "$evidence/framework-build.log"
             cp "$RUNNER_TEMP/build-products.txt" "$evidence/framework-macho.txt"
+          elif [[ "$QUALIFICATION_NETWORK_SOURCE" == true ]]; then
+            evidence="$RUNNER_TEMP/xtool-https-build"
+            mkdir -p "$evidence"
+            sha256sum fixtures/xtool-probe/{Package.swift,Sources/QualificationProbe/NetworkQualification.swift} \
+              > "$evidence/https-source.txt"
+            free -m > "$evidence/before-memory.txt"
+            bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 | tee "$evidence/build.log"
+            cp "$RUNNER_TEMP/build-products.txt" "$evidence/macho.txt"
           else
             bash scripts/qualification/hosted-xcode-sdk-build.sh
           fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && matrix.tool == 'xtool' && inputs.xtool_network
+        with:
+          name: xtool-ubuntu-https-build-evidence
+          path: ${{ runner.temp }}/xtool-https-build
+          if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && matrix.tool == 'xcross' && startsWith(inputs.xcross_product, 'simulator-framework-')
         with:
