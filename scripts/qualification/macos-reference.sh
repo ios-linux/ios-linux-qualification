@@ -11,11 +11,13 @@ bundle_id="${REFERENCE_BUNDLE_ID:-org.ioslinuxqualification.reference}"
 info_plist="${REFERENCE_INFO_PLIST:-fixtures/swiftui/Info.plist}"
 mkdir "$app"
 device=''
+peer=''
 cleanup() {
-  if [[ -n "$device" ]]; then
-    xcrun simctl shutdown "$device" || true
-    xcrun simctl delete "$device" || true
-  fi
+  for simulator in "$device" "$peer"; do
+    [[ -n "$simulator" ]] || continue
+    xcrun simctl shutdown "$simulator" || true
+    xcrun simctl delete "$simulator" || true
+  done
   rm -rf "$workspace"
 }
 trap cleanup EXIT
@@ -59,6 +61,10 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     fi
     if [[ "${REFERENCE_BIOMETRIC:-false}" == true ]]; then
       objc_inputs+=(-framework LocalAuthentication -DQUALIFICATION_UI_BIOMETRIC=1 fixtures/x86sim-uikit/BiometricProbe.m)
+    fi
+    if [[ "${PEER_MULTIPEER:-false}" == true ]]; then
+      objc_inputs+=(-framework MultipeerConnectivity -DQUALIFICATION_PEER_MULTIPEER=1 fixtures/x86sim-uikit/PeerMultipeer.m)
+      shasum -a 256 fixtures/x86sim-uikit/PeerMultipeer.m > "$evidence/multipeer-source.txt"
     fi
     /usr/bin/time -lp xcrun --sdk iphonesimulator clang -isysroot "$sdk" \
       -target arm64-apple-ios17.0-simulator -fobjc-arc \
@@ -217,6 +223,16 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   start=$SECONDS
   xcrun simctl install "$device" "$app"
   printf 'install_wall_seconds=%s\n' "$((SECONDS - start))"
+  if [[ "${PEER_MULTIPEER:-false}" == true ]]; then
+    peer=$(xcrun simctl create QualificationMultipeer "$device_type" "$runtime")
+    start=$SECONDS
+    xcrun simctl boot "$peer"
+    xcrun simctl bootstatus "$peer" -b
+    printf 'peer_boot_wall_seconds=%s\n' "$((SECONDS - start))"
+    xcrun simctl install "$peer" "$app"
+    python3 scripts/qualification/multipeer-evidence.py macos "$device" "$peer" "$bundle_id" "$evidence"
+    exit 0
+  fi
   if [[ "${REFERENCE_LOCATION:-false}" == true ]]; then
     python3 scripts/qualification/location-evidence.py macos "$device" "$bundle_id" "$evidence"
     exit 0

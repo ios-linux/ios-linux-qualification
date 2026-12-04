@@ -31,6 +31,11 @@ fi
     compile_flags+=(-DQUALIFICATION_PEER_BONJOUR=1)
     sources+=(fixtures/x86sim-uikit/PeerDiscovery.m)
   fi
+  if [[ "${PEER_MULTIPEER:-false}" == true ]]; then
+    compile_flags+=(-DQUALIFICATION_PEER_MULTIPEER=1)
+    sources+=(fixtures/x86sim-uikit/PeerMultipeer.m)
+    frameworks+=(-framework MultipeerConnectivity)
+  fi
   if [[ "${UI_TEST_VERIFY_GESTURES:-false}" == true ]]; then
     compile_flags+=(-DQUALIFICATION_UI_GESTURES=1)
   fi

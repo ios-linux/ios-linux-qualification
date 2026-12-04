@@ -42,9 +42,9 @@ on:
         type: boolean
         default: false
       peer_network:
-        description: Verify direct TCP, TCP recovery across a client restart, or Bonjour discovery between guests
+        description: Verify TCP, restart recovery, Bonjour discovery or Multipeer Connectivity between guests
         type: choice
-        options: ['false', 'true', reconnect, bonjour]
+        options: ['false', 'true', reconnect, bonjour, multipeer]
         default: 'false'
       peer_staged_boot:
         description: Cold boot the peer without the primary guest, then restart the primary
@@ -629,6 +629,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
+          PEER_MULTIPEER: ${{ inputs.peer_network == 'multipeer' }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_TEST_MEASURE_TAPS: ${{ inputs.ui_latency == 'repeated-taps' }}
           QUALIFICATION_LOCATION: ${{ inputs.ui_latency == 'location' }}
@@ -690,7 +691,7 @@ jobs:
           bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE" "$FANOUT_FIXTURE_STATE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
@@ -721,6 +722,7 @@ jobs:
           PARALLEL_UI: ${{ inputs.parallel_ui }}
           PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
+          PEER_MULTIPEER: ${{ inputs.peer_network == 'multipeer' }}
           PEER_STAGED_BOOT: ${{ inputs.peer_staged_boot }}
           PEER_RECONNECT: ${{ inputs.peer_network == 'reconnect' }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}

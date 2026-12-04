@@ -7,6 +7,9 @@ void qualificationStartPeerNetwork(NSString *documents);
 #if QUALIFICATION_PEER_BONJOUR
 void qualificationStartPeerDiscovery(NSString *documents);
 #endif
+#if QUALIFICATION_PEER_MULTIPEER
+id qualificationStartMultipeer(NSString *documents, void (^showStatus)(NSString *));
+#endif
 #if QUALIFICATION_UI_LOCATION
 id qualificationStartLocation(NSString *documents, void (^showStatus)(NSString *));
 #endif
@@ -118,6 +121,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 @interface QualificationSceneDelegate : UIResponder QUALIFICATION_SCENE_DELEGATE
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) UILabel *count;
+#if QUALIFICATION_PEER_MULTIPEER
+@property(nonatomic, strong) id multipeerProbe;
+#endif
 #if QUALIFICATION_UI_REPEATED_TAPS
 @property(nonatomic) NSUInteger tapCount;
 #endif
@@ -243,6 +249,15 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 #endif
 #if QUALIFICATION_PEER_BONJOUR
     qualificationStartPeerDiscovery(documents);
+#endif
+#if QUALIFICATION_PEER_MULTIPEER
+    UILabel *multipeerStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 308, bounds.size.width - 56, 48)];
+    [multipeerStatus setText:@"Multipeer fixture ready"];
+    [multipeerStatus setAccessibilityIdentifier:@"qualification-multipeer"];
+    [content addSubview:multipeerStatus];
+    self.multipeerProbe = qualificationStartMultipeer(documents, ^(NSString *status) {
+        [multipeerStatus setText:status];
+    });
 #endif
 }
 
