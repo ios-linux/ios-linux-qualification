@@ -3,9 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       component_package:
-        description: Import the signed package through a short-lived private handoff
-        type: boolean
-        default: false
+        description: Import signed components from a short-lived private artifact or encrypted private registry package
+        type: choice
+        options: ['false', 'true', registry]
+        default: 'false'
       pretranslate:
         description: Prepare an AOT image before the device boots
         type: boolean
@@ -164,6 +165,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   runtime:
+    permissions:
+      contents: read
+      actions: read
+      packages: read
     name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold') && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.swiftpm_tests != 'false') && 75 || 60 }}
@@ -186,22 +191,49 @@ jobs:
             inputs.distributed == 'true' && '[1,2]' ||
             '[1]') }}
     steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        if: inputs.component_package == 'registry' && github.ref == 'refs/heads/main'
+        with:
+          persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        if: inputs.component_package == 'registry' && github.ref == 'refs/heads/main'
+        with:
+          version: 1.4.0
       - name: Fetch and verify the signed component package handoff
-        if: inputs.component_package && github.ref == 'refs/heads/main'
+        if: inputs.component_package != 'false' && github.ref == 'refs/heads/main'
         shell: bash
         env:
+          HANDOFF_KIND: ${{ inputs.component_package }}
           PACKAGE_HANDOFF_URL: ${{ secrets.XCODE_SIMULATOR_HANDOFF_URL }}
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ inputs.component_package == 'registry' && secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY || '' }}
+          GH_TOKEN: ${{ inputs.component_package == 'registry' && github.token || '' }}
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
           STAGE_SDK: ${{ inputs.xtool_app != 'false' || inputs.ui_secure_field || inputs.xcross_app != 'false' || inputs.swiftpm_tests != 'false' }}
         run: |
-          : "${PACKAGE_HANDOFF_URL:?No short-lived component handoff configured}"
           umask 077
           mkdir -p "$RUNNER_TEMP/simulator-input"
           cd "$RUNNER_TEMP/simulator-input"
-          trap 'rm -f artifact.zip' EXIT
-          curl --silent --show-error --fail --proto '=https' --max-time 120 \
-            --retry 3 --retry-delay 1 --retry-max-time 15 \
-            --output artifact.zip --url "$PACKAGE_HANDOFF_URL"
+          trap 'rm -f artifact.zip inputs.zip.age identity.txt registry.json' EXIT
+          if [[ "$HANDOFF_KIND" == registry ]]; then
+            [[ "$HYBRID_XCUITEST" == false ]]
+            [[ "$PACKAGE_REGISTRY_REF" =~ ^ghcr\.io/ios-linux/qualification-components-[0-9]+@sha256:[0-9a-f]{64}$ ]]
+            : "${PACKAGE_AGE_IDENTITY:?No age decryption identity configured}"
+            printf '%s\n' "$PACKAGE_AGE_IDENTITY" > identity.txt
+            unset PACKAGE_AGE_IDENTITY
+            package=${PACKAGE_REGISTRY_REF#ghcr.io/ios-linux/}
+            test "$(gh api "orgs/ios-linux/packages/container/${package%@*}" --jq .visibility)" = private
+            bash "$GITHUB_WORKSPACE/scripts/setup/qualification-age.sh" "$RUNNER_TEMP/handoff-age"
+            printf '%s' "$GH_TOKEN" | oras login --registry-config "$PWD/registry.json" \
+              --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+            oras pull --registry-config "$PWD/registry.json" "$PACKAGE_REGISTRY_REF" 2>&1
+            "$RUNNER_TEMP/handoff-age/age/age" --decrypt --identity identity.txt --output artifact.zip inputs.zip.age
+          else
+            : "${PACKAGE_HANDOFF_URL:?No short-lived component handoff configured}"
+            curl --silent --show-error --fail --proto '=https' --max-time 120 \
+              --retry 3 --retry-delay 1 --retry-max-time 15 \
+              --output artifact.zip --url "$PACKAGE_HANDOFF_URL"
+          fi
           unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
           sha256sum --check package.sha256
           if [[ "$HYBRID_XCUITEST" == true ]]; then
@@ -218,6 +250,7 @@ jobs:
             /usr/bin/time -p tar --warning=no-unknown-keyword --zstd -xf xcode-sdk-input.tar.zst -C /mnt/qualification/Xcode.app
           fi
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        if: inputs.component_package != 'registry'
         with:
           persist-credentials: false
       - name: Record available runner capacity
@@ -346,7 +379,7 @@ jobs:
             bash scripts/qualification/x86sim-kmp-build.sh "$evidence"
           fi
       - name: Extract the signed package with x86Sim
-        if: inputs.component_package
+        if: inputs.component_package != 'false'
         shell: bash
         run: |
           sampler="$GITHUB_WORKSPACE/scripts/qualification/observe-runner-resources.py"
@@ -364,7 +397,7 @@ jobs:
               x86sim-package "$PWD/XcodeSystemResources.pkg" 2>&1 | tee "$evidence/package-extraction.txt"
           fi
       - name: Supply Xcode simulator components when the archive is available
-        if: '!inputs.component_package && github.ref == ''refs/heads/main'''
+        if: inputs.component_package == 'false' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           XCODE_XIP_URL: ${{ secrets.XCODE_XIP_URL }}

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+out=$1
+app=/Applications/Xcode_27.2.app
+export DEVELOPER_DIR="$app/Contents/Developer"
+version=$(xcodebuild -version)
+grep -Fx 'Xcode 27.2' <<< "$version"
+grep -Fx 'Build version 27B52' <<< "$version"
+[[ "$(uname -m)" == arm64 ]]
+mkdir -m 700 "$out"
+pkg="$app/Contents/Resources/Packages/XcodeSystemResources.pkg"
+pkgutil --check-signature "$pkg" | grep -F 'Status: signed Apple Software'
+install -m 600 "$pkg" "$out/XcodeSystemResources.pkg"
+
+cd "$app"
+paths=(Contents/Info.plist Contents/version.plist)
+for platform in iPhoneOS iPhoneSimulator MacOSX; do
+  root="Contents/Developer/Platforms/$platform.platform"
+  paths+=("$root/Info.plist" "$root/Developer/SDKs")
+  for subtree in Library/Frameworks Library/PrivateFrameworks usr/lib; do
+    path="$root/Developer/$subtree"
+    if [[ -d "$path" ]]; then
+      paths+=("$path")
+    fi
+  done
+done
+toolchain=Contents/Developer/Toolchains/XcodeDefault.xctoolchain
+paths+=("$toolchain/usr/lib/swift")
+for subtree in lib/swift_static lib/clang include lib/swift-5.5/iphoneos \
+  lib/swift-5.5/iphonesimulator lib/swift-6.2/iphoneos lib/swift-6.2/iphonesimulator; do
+  path="$toolchain/usr/$subtree"
+  if [[ -d "$path" ]]; then
+    paths+=("$path")
+  fi
+done
+if [[ -f "$toolchain/Info.plist" ]]; then
+  paths+=("$toolchain/Info.plist")
+fi
+export COPYFILE_DISABLE=1
+/usr/bin/time -p tar --exclude '*/prebuilt-modules' --exclude '*.dSYM' \
+  -cf - "${paths[@]}" | zstd -T3 -9 -o "$out/xcode-sdk-input.tar.zst"
+cd "$out"
+shasum -a 256 XcodeSystemResources.pkg > package.sha256
+shasum -a 256 xcode-sdk-input.tar.zst > sdk.sha256
+test "$(stat -f %z xcode-sdk-input.tar.zst)" -le 350000000

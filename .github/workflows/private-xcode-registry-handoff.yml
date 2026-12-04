@@ -1,0 +1,89 @@
+name: Encrypted private Xcode component handoff
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        required: true
+        options: [stage, delete]
+      recipient:
+        description: Public age encryption recipient for the stage operation
+        type: string
+      stage_run:
+        description: Run ID of the private package to delete after the receivers verify it
+        type: string
+
+permissions: {}
+
+jobs:
+  stage:
+    if: inputs.operation == 'stage' && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+      - name: Verify private registry visibility and publish ciphertext
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGE_RECIPIENT: ${{ inputs.recipient }}
+        run: |
+          [[ "$AGE_RECIPIENT" =~ ^age1[a-z0-9]+$ ]]
+          directory=$(mktemp -d "$RUNNER_TEMP/xcode-registry.XXXXXX")
+          trap 'rm -rf "$directory"' EXIT
+          umask 077
+          bash scripts/setup/qualification-age.sh "$directory/tools"
+          bash scripts/qualification/stage-xcode-linux-input.sh "$directory/input"
+          cd "$directory"
+          (cd input && zip -q -0 - XcodeSystemResources.pkg package.sha256 xcode-sdk-input.tar.zst sdk.sha256) |
+            tools/age/age --encrypt --recipient "$AGE_RECIPIENT" --output inputs.zip.age
+          rm -rf input
+
+          package="qualification-components-$GITHUB_RUN_ID"
+          reference="ghcr.io/$GITHUB_REPOSITORY_OWNER/$package"
+          package_api="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
+          registry="$directory/registry.json"
+          printf '%s' "$GH_TOKEN" | oras login --registry-config "$registry" \
+            --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          printf 'Synthetic visibility check %s\n' "$GITHUB_RUN_ID" > probe.txt
+          oras push --registry-config "$registry" \
+            --artifact-type application/vnd.ios-linux.qualification.probe.v1 "$reference:probe" probe.txt:text/plain
+          test "$(gh api "$package_api" --jq .visibility)" = private
+          printf '{}\n' > anonymous.json
+          if oras manifest fetch --registry-config "$directory/anonymous.json" "$reference:probe" > anonymous.log 2>&1; then
+            echo 'The visibility check unexpectedly allowed anonymous access'
+            exit 1
+          fi
+          grep -Ei 'unauthorized|denied|401|403' anonymous.log
+          oras push --registry-config "$registry" \
+            --artifact-type application/vnd.ios-linux.qualification.encrypted-input.v1 \
+            "$reference:sealed" inputs.zip.age:application/octet-stream
+          digest=$(oras resolve --registry-config "$registry" "$reference:sealed")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(gh api "$package_api" --jq .visibility)" = private
+          printf 'encrypted_private_input=%s@%s\n' "$reference" "$digest"
+  delete:
+    if: inputs.operation == 'delete' && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: Delete the selected temporary private package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE_RUN: ${{ inputs.stage_run }}
+        run: |
+          [[ "$STAGE_RUN" =~ ^[0-9]+$ ]]
+          package="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/qualification-components-$STAGE_RUN"
+          test "$(gh api "$package" --jq .visibility)" = private
+          gh api -X DELETE "$package"
