@@ -309,6 +309,7 @@ jobs:
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify Compose rendering and native interaction on the Ubuntu guest
         if: "!cancelled() && inputs.hybrid_compose && steps.sim.outcome == 'success'"
+        timeout-minutes: 12
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           GH_TOKEN: ${{ github.token }}
@@ -316,6 +317,7 @@ jobs:
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Install the xcross iPhone app through x86Sim conversion and verify Compose interaction
         if: "!cancelled() && steps.xcross-build.outcome == 'success' && steps.sim.outcome == 'success'"
+        timeout-minutes: 12
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: |
