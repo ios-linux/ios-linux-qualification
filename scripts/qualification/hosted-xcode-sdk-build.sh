@@ -36,7 +36,11 @@ case "$TOOL" in
     cd fixtures/compose
     if [[ "${XCROSS_CINTEROP:-false}" == true ]]; then
       test "$XCROSS_PRODUCT" = framework
-      export ORG_GRADLE_PROJECT_qualificationCInterop=true
+      if [[ -n "${XCROSS_CINTEROP_KLIB:-}" ]]; then
+        export ORG_GRADLE_PROJECT_qualificationCInteropKlib="$XCROSS_CINTEROP_KLIB"
+      else
+        export ORG_GRADLE_PROJECT_qualificationCInterop=true
+      fi
     fi
     /usr/bin/time -v timeout 480 "$xcross" compose setup --verbose
     if [[ "$XCROSS_PRODUCT" == app ]]; then
@@ -81,7 +85,10 @@ else
   if [[ "${XCROSS_CINTEROP:-false}" == true ]]; then
     header="$(dirname "$framework")/Headers/ComposeProbe.h"
     grep -F qualificationCSeed "$header"
-    interop=$(find shared/build -name '*qualificationNative*.klib' -print -quit)
+    interop=${XCROSS_CINTEROP_KLIB:-}
+    if [[ -z "$interop" ]]; then
+      interop=$(find shared/build -name '*qualificationNative*.klib' -print -quit)
+    fi
     test -n "$interop"
     file "$interop"
   fi

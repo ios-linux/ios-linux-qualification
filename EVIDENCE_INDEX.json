@@ -516,6 +516,14 @@
       "qualification": "partial",
       "repository_evidence": "evidence/results/x86sim-hybrid-compose-launch.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272125747/artifacts/15813090537"]
+    },
+    {
+      "name": "xcross-original-local-cinterop-linux",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47275209439",
+      "requirements": ["KMP-003", "XCR-002"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-ubuntu-cinterop.json",
+      "artifacts": []
     }
   ]
 }

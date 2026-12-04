@@ -21,9 +21,32 @@ on:
         description: Build the original Compose framework with a local C header and exported Kotlin call
         type: boolean
         default: false
+      xcross_prebuilt_cinterop:
+        description: Supply a synthetic arm64 iPhone C interop KLIB built on hosted macOS
+        type: boolean
+        default: false
 permissions:
   contents: read
+  actions: read
 jobs:
+  cinterop-fixture:
+    if: inputs.xcross_prebuilt_cinterop && inputs.tool == 'xcross'
+    runs-on: xcode-27
+    timeout-minutes: 16
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Generate the original C header binding for iPhone
+        run: REFERENCE_CINTEROP_DIR="$RUNNER_TEMP/cinterop-fixture" bash scripts/qualification/macos-compose.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-iphone-cinterop-klib
+          path: ${{ runner.temp }}/cinterop-fixture
+          if-no-files-found: error
+          retention-days: 1
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -36,7 +59,7 @@ jobs:
       TOOL: ${{ matrix.tool }}
       XCROSS_TARGET: ${{ inputs.xcross_target }}
       XCROSS_PRODUCT: ${{ inputs.xcross_product }}
-      XCROSS_CINTEROP: ${{ inputs.xcross_cinterop }}
+      XCROSS_CINTEROP: ${{ inputs.xcross_cinterop || inputs.xcross_prebuilt_cinterop }}
     steps:
       - name: Fetch and verify the short-lived SDK handoff
         shell: bash
@@ -65,6 +88,23 @@ jobs:
         if: matrix.tool == 'xcross'
         shell: bash
         run: bash scripts/setup/xcross-llvm.sh
+      - name: Receive and verify the original prebuilt C interop KLIB
+        if: matrix.tool == 'xcross' && inputs.xcross_prebuilt_cinterop
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          root="$RUNNER_TEMP/cinterop-fixture"
+          mkdir -p "$root"
+          for ((attempt = 0; attempt < 36; attempt++)); do
+            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name synthetic-iphone-cinterop-klib --dir "$root"; then
+              break
+            fi
+            sleep 15
+          done
+          (cd "$root" && sha256sum -c cinterop.sha256)
+          echo "XCROSS_CINTEROP_KLIB=$root/qualificationNative.klib" >> "$GITHUB_ENV"
       - name: Import the installed Xcode SDK and build the selected fixture
         if: matrix.tool == 'xtool' || matrix.tool == 'xcross'
         shell: bash

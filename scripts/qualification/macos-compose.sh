@@ -6,7 +6,7 @@ mkdir -p "$evidence"
 tool_dir=$(mktemp -d "$RUNNER_TEMP/gradle-tool.XXXXXX")
 trap 'rm -rf "$tool_dir"' EXIT
 frame_check="$tool_dir/compose-frame-check"
-if [[ -z "${REFERENCE_EXPORT_DIR:-}" ]]; then
+if [[ -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" ]]; then
   xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check" 2>&1 | tee "$evidence/frame-check-build.log"
 fi
 export GRADLE_USER_HOME="$tool_dir/home"
@@ -32,6 +32,18 @@ printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
 unzip -q "$archive" -d "$tool_dir"
 
 gradle="$tool_dir/gradle-$version/bin/gradle"
+if [[ -n "${REFERENCE_CINTEROP_DIR:-}" ]]; then
+  ORG_GRADLE_PROJECT_qualificationCInterop=true /usr/bin/time -lp "$gradle" \
+    --project-dir fixtures/compose --no-daemon --max-workers=2 --console=plain \
+    :shared:cinteropQualificationNativeIosArm64
+  interop=$(find fixtures/compose/shared/build -name '*qualificationNative*.klib' -type f -print -quit)
+  test -s "$interop"
+  mkdir -p "$REFERENCE_CINTEROP_DIR"
+  cp "$interop" "$REFERENCE_CINTEROP_DIR/qualificationNative.klib"
+  (cd "$REFERENCE_CINTEROP_DIR" && shasum -a 256 qualificationNative.klib > cinterop.sha256)
+  exit 0
+fi
+
 {
   set -x
   /usr/bin/time -lp "$gradle" --project-dir fixtures/compose --no-daemon --max-workers=2 \

@@ -5,6 +5,7 @@ plugins {
 }
 
 val qualificationCInterop = providers.gradleProperty("qualificationCInterop").orNull == "true"
+val qualificationCInteropKlib = providers.gradleProperty("qualificationCInteropKlib").orNull
 
 kotlin {
     jvm("desktop")
@@ -35,6 +36,12 @@ kotlin {
         if (qualificationCInterop) {
             getByName("iosArm64Main").kotlin.srcDir("src/qualificationInterop/kotlin")
             getByName("iosSimulatorArm64Main").kotlin.srcDir("src/qualificationInterop/kotlin")
+        }
+        if (qualificationCInteropKlib != null) {
+            getByName("iosArm64Main").apply {
+                kotlin.srcDir("src/qualificationInterop/kotlin")
+                dependencies { implementation(files(qualificationCInteropKlib)) }
+            }
         }
     }
 }
