@@ -10,6 +10,7 @@ from PIL import Image
 
 state = Path(os.environ["QUALIFICATION_X86SIM_FIXTURE_STATE"])
 keyboard_state = state.with_name("fake-keyboard")
+keyboard_focus = state.with_name("fake-keyboard-focus")
 phone, device, command, *args = sys.argv[1:]
 assert phone == "--phone" and device == "qualification"
 count = int(state.read_text()) if state.exists() else 0
@@ -32,7 +33,7 @@ if command == "snapshot":
             {"ref": "e6", "role": "text", "label": gesture, "id": "gesture-surface",
              "frame": [40, 250, 200, 100], "app": app},
             {"ref": "e7", "role": "textfield", "label": "Keyboard input", "id": "keyboard-input",
-             "frame": [40, 350, 210, 44], "app": app, "focused": keyboard != "Keyboard ready"},
+             "frame": [40, 350, 210, 44], "app": app, "focused": keyboard_focus.exists()},
             {"ref": "e8", "role": "text", "label": keyboard, "id": "keyboard-status",
              "frame": [40, 400, 210, 44], "app": app},
         ],
@@ -41,7 +42,7 @@ elif command == "screenshot":
     Image.new("RGB", (800, 1600), (255, 20 + count, 0)).save(args[0])
 elif command == "tap":
     if args == ["290", "744"]:
-        keyboard_state.write_text("Keyboard focused")
+        keyboard_focus.touch()
     else:
         assert args == ["160", "160"], args
         state.write_text(str(count + 1))
@@ -55,16 +56,19 @@ elif command == "long-press":
     state.write_text("3")
 elif command == "text":
     assert args == ["Synthetic sample"], args
-    assert keyboard_state.read_text() == "Keyboard focused"
+    assert keyboard_focus.exists()
     keyboard_state.write_text("Typed: Synthetic sample")
+    keyboard_focus.unlink()
 elif command == "key":
     assert args == ["40"], args
+    assert keyboard_focus.exists()
     assert keyboard_state.read_text() == "Typed: Synthetic sample"
     keyboard_state.write_text("Submitted: Synthetic sample")
 elif command == "launch":
     assert args == [app]
     state.write_text("0")
     keyboard_state.unlink(missing_ok=True)
+    keyboard_focus.unlink(missing_ok=True)
 elif command == "terminate":
     assert args == [app]
 else:

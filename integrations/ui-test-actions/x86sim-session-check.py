@@ -64,6 +64,16 @@ def checked_action(ui, command, params, timeout_seconds, diagnostics):
         raise
 
 
+def focus_keyboard_field(ui, bundle, evidence_file):
+    bounds = wait_for_fixture_node(ui, bundle, "keyboard-input")["bounds"]
+    ui.action("pointer.click", {"x": bounds["x"] + bounds["width"] // 2,
+                                "y": bounds["y"] + bounds["height"] // 2, "settle": "off"})
+    focused = wait_for_fixture_node(ui, bundle, "keyboard-input", focused=True)
+    evidence_file.write_text(json.dumps({
+        name: focused[name] for name in ("accessibility_id", "owner_app", "role", "focused")
+    }, indent=2) + "\n")
+
+
 with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     device = ui.device_info()["result"]
     assert device["driver"]["name"] == "ios_x86sim"
@@ -122,16 +132,12 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
             assert str(error) == "HTTP 422 (element_not_actionable)"
         else:
             raise AssertionError("The x86Sim driver accepted text without text-field focus")
-        field = wait_for_fixture_node(ui, app["id"], "keyboard-input")
-        bounds = field["bounds"]
-        ui.action("pointer.click", {"x": bounds["x"] + bounds["width"] // 2,
-                                    "y": bounds["y"] + bounds["height"] // 2, "settle": "off"})
-        focused = wait_for_fixture_node(ui, app["id"], "keyboard-input", focused=True)
-        (evidence / "keyboard-focus.json").write_text(json.dumps({
-            name: focused[name] for name in ("accessibility_id", "owner_app", "role", "focused")
-        }, indent=2) + "\n")
+        focus_keyboard_field(ui, app["id"], evidence / "keyboard-focus.json")
         checked_action(ui, "text.insert", entry, 40, evidence / "keyboard-error.json")
         typed = wait_for_fixture_node(ui, app["id"], "keyboard-status", "Typed: Synthetic sample")
+        (evidence / "keyboard-typed.json").write_text(json.dumps({"label": typed["label"]}) + "\n")
+        (evidence / "keyboard-typed.png").write_bytes(ui.screenshot())
+        focus_keyboard_field(ui, app["id"], evidence / "keyboard-refocus.json")
         checked_action(ui, "keyboard.press", {"keys": ["return"], "settle": "off"},
                        40, evidence / "keyboard-error.json")
         submitted = wait_for_fixture_node(ui, app["id"], "keyboard-status", "Submitted: Synthetic sample")
