@@ -3551,6 +3551,18 @@
       ]
     },
     {
+      "name": "x86sim-official-action-pool-load-admission-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47412875019",
+      "requirements": [
+        "SIM-006"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-official-action-pool-load-admission-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47412875019/artifacts/15884265853"
+      ]
+    },
+    {
       "name": "macos-27-2-multipeer-launch-timeout",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47409447444",
       "requirements": [
