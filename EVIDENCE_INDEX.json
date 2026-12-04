@@ -1835,6 +1835,30 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47336639822/artifacts/15843121904"
       ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-native-settle-diff-takeover",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339254951",
+      "requirements": [
+        "UIA-018"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-native-settle-diff-takeover.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339254951/artifacts/15846125000"
+      ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-idle-mesa-single-thread-snapshot-tail",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337863829",
+      "requirements": [
+        "REL-006"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-idle-mesa-single-thread-snapshot-tail.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337863829/artifacts/15844307890"
+      ]
     }
   ]
 }

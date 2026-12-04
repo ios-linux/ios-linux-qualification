@@ -63,3 +63,5 @@ On one standard Ubuntu runner with x86Sim v0.10.2 and the watchdog disabled, ima
 ## Snapshot request stages
 
 The first instrumented v0.11.0 Ubuntu run passed 15 fresh native observations in a median of 63.1 ms, with a 125.0 ms maximum. The median API-to-backend difference was 1.51 ms. The median difference between the backend timer and the CLI-plus-parse timer was 0.05 ms. x86Sim itself reported a median of 28 ms. This sample did not reproduce the multi-second observations from the earlier five-runner set. [Per-request data](../../evidence/results/x86sim-0-11-0-native-snapshot-timing-stages.json) · [Run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47333732884/artifacts/15840444811)
+
+The one-thread Mesa idle trial captured an 8.119-second native observation. The backend timed 8.114 seconds and x86Sim reported 8.036 seconds. Two other slow observations recorded 4.621 and 5.704 seconds within x86Sim. The host's Metal helper restarted after a renderer fault. The app stopped before the 180-second sample. [Stage and failure observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337863829/artifacts/15844307890)
