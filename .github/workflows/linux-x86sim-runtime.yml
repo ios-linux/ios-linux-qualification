@@ -42,9 +42,9 @@ on:
         type: boolean
         default: false
       peer_network:
-        description: Verify TCP, restart recovery, Bonjour discovery or Multipeer Connectivity between guests
+        description: Verify TCP, restart recovery, Bonjour, Multipeer Connectivity or an Android emulator peer
         type: choice
-        options: ['false', 'true', reconnect, bonjour, multipeer]
+        options: ['false', 'true', reconnect, bonjour, multipeer, android]
         default: 'false'
       peer_staged_boot:
         description: Cold boot the peer without the primary guest, then restart the primary
@@ -627,7 +627,7 @@ jobs:
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' }}
+          PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' || inputs.peer_network == 'android' }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           PEER_MULTIPEER: ${{ inputs.peer_network == 'multipeer' }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
@@ -691,7 +691,7 @@ jobs:
           bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE" "$FANOUT_FIXTURE_STATE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
@@ -715,7 +715,7 @@ jobs:
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
       - name: Verify two simultaneous iOS devices and isolated native UI state
-        if: "!cancelled() && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && inputs.peer_network != 'android' && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
@@ -727,6 +727,12 @@ jobs:
           PEER_RECONNECT: ${{ inputs.peer_network == 'reconnect' }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Verify exact TCP frames from the original Android app to the iOS guest
+        if: "!cancelled() && inputs.peer_network == 'android' && steps.uikit.outcome == 'success'"
+        timeout-minutes: 22
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: bash scripts/qualification/android-peer-evidence.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Qualify isolated UI sessions on one bounded runner
         if: "!cancelled() && endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success'"
         timeout-minutes: ${{ inputs.ui_latency == '4-colocated' && 43 || 35 }}
