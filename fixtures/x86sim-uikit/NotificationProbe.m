@@ -55,9 +55,13 @@ enum { UNAuthorizationOptionAlert = 1 << 2, UNAuthorizationOptionProvisional = 1
 - (void)start {
     UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
     center.delegate = self;
+    [self save:@{@"delegate_installed": @YES} name:@"notification-start.json"];
     [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *before) {
+        [self save:@{@"status": @(before.authorizationStatus)} name:@"notification-before.json"];
         [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionProvisional
                                completionHandler:^(BOOL granted, NSError *error) {
+            [self save:@{@"granted": @(granted), @"error": error.localizedDescription ?: @""}
+                   name:@"notification-authorization-callback.json"];
             [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *after) {
                 [self save:@{@"before": @(before.authorizationStatus), @"after": @(after.authorizationStatus),
                              @"granted": @(granted), @"error": error.localizedDescription ?: @""}
@@ -99,6 +103,6 @@ id qualificationStartNotifications(NSString *documents, void (^showStatus)(NSStr
     QualificationNotificationProbe *probe = [QualificationNotificationProbe new];
     probe.documents = documents;
     probe.showStatus = showStatus;
-    [probe start];
+    dispatch_async(dispatch_get_main_queue(), ^{ [probe start]; });
     return probe;
 }

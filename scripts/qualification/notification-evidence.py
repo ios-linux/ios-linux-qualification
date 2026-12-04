@@ -42,10 +42,11 @@ def read_state(name):
     raise TimeoutError(f"The original app did not record the {name} notification stage")
 
 
-data = Path(simulator("get_app_container", bundle, "data")) / "Documents"
 started = monotonic()
+simulator("launch", bundle)
+data = Path(simulator("get_app_container", bundle, "data")) / "Documents"
 try:
-    simulator("launch", bundle)
+    read_state("start")
     authorization = read_state("authorization")
     assert authorization == {"before": 0, "after": 3, "granted": True, "error": ""}, authorization
     assert read_state("local-schedule") == {"error": ""}
@@ -77,5 +78,8 @@ except Exception:
         pass
     raise
 finally:
+    marker = data / "qualification.txt"
+    if marker.is_file():
+        (evidence / "app-marker.txt").write_bytes(marker.read_bytes())
     for path in data.glob("notification-*.json"):
         (evidence / path.name).write_bytes(path.read_bytes())

@@ -2712,6 +2712,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47364018231/artifacts/15854874792"
       ]
+    },
+    {
+      "name": "macos-notification-probe-authorization-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47366592823",
+      "requirements": [
+        "FWK-016"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-notification-probe-authorization-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47366592823/artifacts/15857581754"
+      ]
     }
   ]
 }
