@@ -1376,6 +1376,21 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325147312/artifacts/15835328161"
       ],
       "scope": "The local property retry advanced past platform initialization and stopped at the standalone Kotlin driver's hardcoded /usr/bin/xcrun call before producing a KLIB."
+    },
+    {
+      "name": "x86sim-0-11-0-three-runners-foreground-exit",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47323464290",
+      "qualification": "partial",
+      "requirements": [
+        "MULTI-006"
+      ],
+      "repository_evidence": "evidence/results/x86sim-0-11-0-three-runners-foreground-exit.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47323464290/artifacts/15835179333",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47323464290/artifacts/15837820364",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47323464290/artifacts/15835204409"
+      ],
+      "scope": "All three guests reached readiness. The third app exited with SIGKILL 69.77 seconds before the scheduled action. The other two passed with nonoverlapping action-to-screenshot intervals."
     }
   ]
 }
