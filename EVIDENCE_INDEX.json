@@ -1571,6 +1571,32 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327644507/artifacts/15838394385"
       ],
       "scope": "The two injected cases started and produced distinct XCTest crash and timeout reports with exit 1. The empty selector showed zero JUnit cases and still returned exit 0."
+    },
+    {
+      "name": "ui-test-actions-ubuntu-native-recording",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47330982756",
+      "qualification": "verified",
+      "requirements": [
+        "UIA-013"
+      ],
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-native-recording.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47330982756/artifacts/15841060223"
+      ],
+      "scope": "The authenticated ui-test-actions session recorded the original native UIKit change. The GIF's first and last counter regions matched the before and after screenshots. Anonymous download was denied."
+    },
+    {
+      "name": "macos-ios-27-2-compose-keyboard-axe",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47330346436",
+      "qualification": "verified",
+      "requirements": [
+        "CMP-011"
+      ],
+      "repository_evidence": "evidence/results/macos-ios-27-2-compose-keyboard-axe.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47330346436/artifacts/15841250661"
+      ],
+      "scope": "AXe and ui-test-actions clicked the original Compose field on Apple's simulator and observed the exact typed and submitted values."
     }
   ]
 }
