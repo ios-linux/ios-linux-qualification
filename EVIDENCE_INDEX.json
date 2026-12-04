@@ -3624,6 +3624,19 @@
       ]
     },
     {
+      "name": "macos-original-kotlin-explicit-dynamic-framework-producer",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47421695261",
+      "requirements": [
+        "KMP-015"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-original-kotlin-explicit-dynamic-framework-producer.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47421695261/artifacts/15890076246",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47421695261/artifacts/15889341580"
+      ]
+    },
+    {
       "name": "macos-27-2-static-compose-native-pipeline",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47419090254",
       "requirements": [
