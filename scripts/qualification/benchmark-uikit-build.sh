@@ -35,8 +35,16 @@ printf 'sample,compile_seconds,link_seconds\n' > "$evidence/timings.csv"
 for sample in 1 2 3 4 5; do
   object="$work/fixture-$sample.o"
   binary="$work/fixture-$sample"
-  /usr/bin/time -p "${compiler[@]}" -target "$target" -isysroot "$sdk" -fobjc-arc -c "$source" -o "$object" 2> "$work/compile.time"
-  /usr/bin/time -p "${linker[@]}" -framework Foundation -framework UIKit "$object" -o "$binary" 2> "$work/link.time"
+  if ! /usr/bin/time -p "${compiler[@]}" -target "$target" -isysroot "$sdk" -fobjc-arc \
+    -c "$source" -o "$object" 2> "$work/compile.time"; then
+    cat "$work/compile.time" >&2
+    exit 1
+  fi
+  if ! /usr/bin/time -p "${linker[@]}" -framework Foundation -framework UIKit \
+    "$object" -o "$binary" 2> "$work/link.time"; then
+    cat "$work/link.time" >&2
+    exit 1
+  fi
   "${inspect[@]}" "$binary" > "$evidence/binary.txt"
   grep -Ei 'platform[[:space:]:]+(iossimulator|7)([[:space:]]|$)' "$evidence/binary.txt"
   printf '%s,%s,%s\n' "$sample" "$(awk '$1=="real"{print $2}' "$work/compile.time")" \
