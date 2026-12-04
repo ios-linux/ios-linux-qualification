@@ -3975,6 +3975,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431631662/artifacts/15892629790"
       ]
+    },
+    {
+      "name": "macos-27-2-xcuitest-same-fixture-repeat",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431826609",
+      "requirements": [
+        "PERF-020"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-27-2-xcuitest-same-fixture-repeat.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431826609/artifacts/15894960194"
+      ]
     }
   ]
 }
