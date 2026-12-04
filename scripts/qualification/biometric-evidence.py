@@ -1,0 +1,105 @@
+"""Exercise LocalAuthentication with simulated Face ID on a disposable guest."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+from time import monotonic, sleep
+
+
+platform, device, bundle, output = sys.argv[1:]
+evidence = Path(output) / "biometric"
+evidence.mkdir(parents=True, exist_ok=True)
+
+
+def simulator(command, *arguments):
+    if platform == "macos":
+        argv = ["xcrun", "simctl", command, device, *arguments]
+    else:
+        argv = ["x86sim", "--phone", device, command, *arguments]
+    result = subprocess.run(argv, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=40)
+    with (evidence / "commands.log").open("a") as log:
+        log.write(" ".join(argv) + "\n" + result.stdout)
+    result.check_returncode()
+    return result.stdout.strip()
+
+
+def simulate_face_id(action):
+    if platform == "x86sim":
+        simulator("biometric", action, "face")
+    elif action == "match":
+        simulator("spawn", "notifyutil", "-p", "com.apple.BiometricKit_Sim.pearl.match")
+    else:
+        simulator("spawn", "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged",
+                  "1" if action == "enroll" else "0")
+
+
+def screenshot(name):
+    path = str(evidence / f"{name}.png")
+    if platform == "macos":
+        simulator("io", "screenshot", path)
+    else:
+        simulator("screenshot", path)
+
+
+def read_state(name, seconds=25):
+    path = data / f"biometric-{name}.json"
+    deadline = monotonic() + seconds
+    while monotonic() < deadline:
+        if path.is_file():
+            return json.loads(path.read_text())
+        sleep(0.2)
+    raise TimeoutError(f"The app did not report the Face ID {name} observation")
+
+
+simulate_face_id("unenroll")
+simulator("launch", bundle)
+data = Path(simulator("get_app_container", bundle, "data")) / "Documents"
+try:
+    unenrolled = read_state("available")
+    (evidence / "unenrolled.json").write_text(json.dumps(unenrolled, indent=2) + "\n")
+    assert not unenrolled["available"] and unenrolled["error_code"] == -7, unenrolled
+    assert not (data / "biometric-requested.json").is_file()
+    screenshot("unenrolled")
+    simulate_face_id("enroll")
+
+    for attempt in range(1, 4):
+        simulator("terminate", bundle)
+        for path in data.glob("biometric-*.json"):
+            path.unlink()
+        simulator("launch", bundle)
+        enrolled = read_state("available")
+        (evidence / "enrolled.json").write_text(json.dumps(enrolled, indent=2) + "\n")
+        assert enrolled["available"] and enrolled["biometry_type"] == 2, enrolled
+        read_state("requested")
+        started = monotonic()
+        screenshot(f"pending-{attempt}")
+        for _ in range(3):
+            simulate_face_id("match")
+            try:
+                result = read_state("result", 3)
+            except TimeoutError:
+                continue
+            break
+        else:
+            raise TimeoutError("The simulated match did not produce an authentication callback")
+        (evidence / f"match-{attempt}.json").write_text(json.dumps({
+            **result, "seconds_from_request_observed": round(monotonic() - started, 4),
+        }, indent=2) + "\n")
+        if result["matched"]:
+            screenshot("matched")
+            break
+        if result["error_code"] not in (-4, -1000):
+            raise RuntimeError(f"Face ID callback failed with {result}")
+    else:
+        raise RuntimeError("The simulator could not activate biometric UI in three attempts")
+except Exception:
+    try:
+        screenshot("failure")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    raise
+finally:
+    for path in data.glob("biometric-*.json"):
+        (evidence / path.name).write_bytes(path.read_bytes())
+    simulate_face_id("unenroll")

@@ -13,6 +13,9 @@ id qualificationStartLocation(NSString *documents, void (^showStatus)(NSString *
 #if QUALIFICATION_UI_NOTIFICATIONS
 id qualificationStartNotifications(NSString *documents, void (^showStatus)(NSString *));
 #endif
+#if QUALIFICATION_UI_BIOMETRIC
+id qualificationStartBiometrics(NSString *documents, void (^showStatus)(NSString *));
+#endif
 
 #if __has_include(<UIKit/UIKit.h>)
 #import <UIKit/UIKit.h>
@@ -124,6 +127,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 #if QUALIFICATION_UI_NOTIFICATIONS
 @property(nonatomic, strong) id notificationProbe;
 #endif
+#if QUALIFICATION_UI_BIOMETRIC
+@property(nonatomic, strong) id biometricProbe;
+#endif
 #if QUALIFICATION_UI_KEYBOARD
 @property(nonatomic, strong) UILabel *keyboardStatus;
 #endif
@@ -221,6 +227,15 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     [content addSubview:notificationStatus];
     self.notificationProbe = qualificationStartNotifications(documents, ^(NSString *status) {
         [notificationStatus setText:status];
+    });
+#endif
+#if QUALIFICATION_UI_BIOMETRIC
+    UILabel *biometricStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 308, bounds.size.width - 56, 48)];
+    [biometricStatus setText:@"Waiting for Face ID"];
+    [biometricStatus setAccessibilityIdentifier:@"qualification-biometric"];
+    [content addSubview:biometricStatus];
+    self.biometricProbe = qualificationStartBiometrics(documents, ^(NSString *status) {
+        [biometricStatus setText:status];
     });
 #endif
 #if QUALIFICATION_PEER_NETWORK

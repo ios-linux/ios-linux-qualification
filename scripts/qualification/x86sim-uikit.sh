@@ -56,6 +56,21 @@ fi
     sources+=(fixtures/x86sim-uikit/NotificationProbe.m)
     frameworks+=(-framework UserNotifications)
   fi
+  if [[ "${QUALIFICATION_BIOMETRIC:-false}" == true ]]; then
+    compile_flags+=(-DQUALIFICATION_UI_BIOMETRIC=1)
+    sources+=(fixtures/x86sim-uikit/BiometricProbe.m)
+    frameworks+=(-framework LocalAuthentication)
+    python3 - "$app/Info.plist" <<'PY'
+import plistlib
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+info = plistlib.loads(path.read_bytes())
+info["NSFaceIDUsageDescription"] = "Verify Face ID simulation in the qualification fixture."
+path.write_bytes(plistlib.dumps(info))
+PY
+  fi
   for fixture_source in "${sources[@]}"; do
     object="$work/$(basename "$fixture_source" .m).o"
     /usr/bin/time -v clang-18 "${compile_flags[@]}" -c "$fixture_source" -o "$object"
@@ -74,6 +89,10 @@ fi
   fi
   if [[ "${QUALIFICATION_NOTIFICATIONS:-false}" == true ]]; then
     python3 scripts/qualification/notification-evidence.py x86sim "$device" "$bundle" "$evidence"
+    exit 0
+  fi
+  if [[ "${QUALIFICATION_BIOMETRIC:-false}" == true ]]; then
+    python3 scripts/qualification/biometric-evidence.py x86sim "$device" "$bundle" "$evidence"
     exit 0
   fi
   if [[ "${FRESH_DISTRIBUTED:-false}" == true ]]; then

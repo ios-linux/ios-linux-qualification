@@ -38,6 +38,9 @@ fi
 if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
   /usr/libexec/PlistBuddy -c 'Add :CADisableMinimumFrameDurationOnPhone bool true' "$app/Info.plist"
 fi
+if [[ "${REFERENCE_BIOMETRIC:-false}" == true ]]; then
+  /usr/libexec/PlistBuddy -c 'Add :NSFaceIDUsageDescription string Verify Face ID simulation in the qualification fixture.' "$app/Info.plist"
+fi
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
 {
@@ -53,6 +56,9 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     fi
     if [[ "${REFERENCE_NOTIFICATIONS:-false}" == true ]]; then
       objc_inputs+=(-framework UserNotifications -DQUALIFICATION_UI_NOTIFICATIONS=1 fixtures/x86sim-uikit/NotificationProbe.m)
+    fi
+    if [[ "${REFERENCE_BIOMETRIC:-false}" == true ]]; then
+      objc_inputs+=(-framework LocalAuthentication -DQUALIFICATION_UI_BIOMETRIC=1 fixtures/x86sim-uikit/BiometricProbe.m)
     fi
     /usr/bin/time -lp xcrun --sdk iphonesimulator clang -isysroot "$sdk" \
       -target arm64-apple-ios17.0-simulator -fobjc-arc \
@@ -202,6 +208,10 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   fi
   if [[ "${REFERENCE_NOTIFICATIONS:-false}" == true ]]; then
     python3 scripts/qualification/notification-evidence.py macos "$device" "$bundle_id" "$evidence"
+    exit 0
+  fi
+  if [[ "${REFERENCE_BIOMETRIC:-false}" == true ]]; then
+    python3 scripts/qualification/biometric-evidence.py macos "$device" "$bundle_id" "$evidence"
     exit 0
   fi
   if [[ "${REFERENCE_NETWORK:-false}" == true ]]; then
