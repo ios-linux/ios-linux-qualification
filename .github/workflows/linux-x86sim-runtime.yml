@@ -25,7 +25,7 @@ on:
       distributed:
         description: Coordinate Ubuntu guests using fresh installs, foreground readiness, or one pre-start recovery
         type: choice
-        options: ['false', 'true', '3', '3-fresh', '3-ready', '3-recover']
+        options: ['false', 'true', '3', '3-fresh', '3-ready', '3-recover', '4-recover']
         default: 'false'
       parallel_ui:
         description: Run independent authenticated ui-test-actions sessions on two simultaneous guests
@@ -171,12 +171,12 @@ jobs:
       COMPOSE_RESOURCE_TEST: ${{ startsWith(inputs.compose_app_jit, 'resources') }}
       X86SIM_RELEASE: ${{ startsWith(inputs.boot_experiment, 'v0.11.0-') && 'v0.11.0' || 'v0.10.2' }}
       FRESH_DISTRIBUTED: ${{ inputs.distributed == '3-fresh' }}
-      WARM_DISTRIBUTED: ${{ (inputs.distributed == '3-ready' || inputs.distributed == '3-recover') }}
-      FANOUT_FIXTURE_STATE: ${{ inputs.distributed == '3-fresh' && 'installed' || (inputs.distributed == '3-ready' || inputs.distributed == '3-recover') && 'native-ready' || 'interacted' }}
+      WARM_DISTRIBUTED: ${{ inputs.distributed == '3-ready' || endsWith(inputs.distributed, '-recover') }}
+      FANOUT_FIXTURE_STATE: ${{ inputs.distributed == '3-fresh' && 'installed' || (inputs.distributed == '3-ready' || endsWith(inputs.distributed, '-recover')) && 'native-ready' || 'interacted' }}
     strategy:
       fail-fast: false
       matrix:
-        slot: ${{ fromJSON(startsWith(inputs.distributed, '3') && '[1,2,3]' || inputs.distributed == 'true' && '[1,2]' || inputs.ui_latency == '4-cold' && '[1,2,3,4]' || '[1]') }}
+        slot: ${{ fromJSON(startsWith(inputs.distributed, '3') && '[1,2,3]' || inputs.distributed == 'true' && '[1,2]' || (inputs.distributed == '4-recover' || inputs.ui_latency == '4-cold') && '[1,2,3,4]' || '[1]') }}
     steps:
       - name: Fetch and verify the signed component package handoff
         if: inputs.component_package && github.ref == 'refs/heads/main'
@@ -537,9 +537,9 @@ jobs:
           UI_TEST_VERIFY_DRAG: ${{ inputs.ui_latency == 'drag' }}
           UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
           UI_TEST_FRESH_INSTALL: ${{ inputs.distributed == '3-fresh' }}
-          UI_TEST_FOREGROUND_READY: ${{ (inputs.distributed == '3-ready' || inputs.distributed == '3-recover') }}
+          UI_TEST_FOREGROUND_READY: ${{ env.WARM_DISTRIBUTED }}
           UI_TEST_FANOUT_START_UNIX: ${{ steps.fanout-barrier.outputs.start_unix }}
-          UI_TEST_FANOUT_RECOVER: ${{ inputs.distributed == '3-recover' }}
+          UI_TEST_FANOUT_RECOVER: ${{ endsWith(inputs.distributed, '-recover') }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
