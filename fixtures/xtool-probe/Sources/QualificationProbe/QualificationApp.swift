@@ -10,6 +10,9 @@ struct QualificationApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if QUALIFICATION_FRAMEWORKS
+            FrameworksQualificationView()
+            #else
             VStack {
                 Text("SwiftUI reference")
                     .accessibilityIdentifier("reference-title")
@@ -50,6 +53,7 @@ struct QualificationApp: App {
                     print("Unable to write qualification marker: \(error)")
                 }
             }
+            #endif
         }
     }
 }

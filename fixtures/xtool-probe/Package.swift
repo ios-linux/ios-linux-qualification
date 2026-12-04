@@ -6,6 +6,11 @@ let useNativeSources = ProcessInfo.processInfo.environment["QUALIFICATION_MIXED_
 let appDependencies: [Target.Dependency] = useNativeSources ? ["QualificationNative"] : []
 let nativeTargets: [Target] = useNativeSources ? [.target(name: "QualificationNative")] : []
 let useStorageFixture = ProcessInfo.processInfo.environment["QUALIFICATION_STORAGE_SOURCE"] == "true"
+let useFrameworkFixture = ProcessInfo.processInfo.environment["QUALIFICATION_FRAMEWORKS_SOURCE"] == "true"
+let swiftSettings: [SwiftSetting] = (useStorageFixture ? [.define("QUALIFICATION_STORAGE")] : [])
+    + (useFrameworkFixture ? [.define("QUALIFICATION_FRAMEWORKS")] : [])
+let linkerSettings: [LinkerSetting] = (useStorageFixture ? [.linkedLibrary("sqlite3"), .linkedFramework("Security")] : [])
+    + (useFrameworkFixture ? [.linkedFramework("AVFoundation"), .linkedFramework("WebKit")] : [])
 
 let package = Package(
     name: "QualificationProbe",
@@ -13,7 +18,7 @@ let package = Package(
     products: [.library(name: "QualificationProbe", targets: ["QualificationProbe"])],
     targets: [
         .target(name: "QualificationProbe", dependencies: appDependencies,
-                swiftSettings: useStorageFixture ? [.define("QUALIFICATION_STORAGE")] : [],
-                linkerSettings: useStorageFixture ? [.linkedLibrary("sqlite3"), .linkedFramework("Security")] : [])
+                swiftSettings: swiftSettings,
+                linkerSettings: linkerSettings)
     ] + nativeTargets
 )

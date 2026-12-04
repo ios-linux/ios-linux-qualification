@@ -18,11 +18,15 @@ on:
         description: Embed the simulator fixture's explicit Keychain access group
         type: boolean
         default: false
+      frameworks:
+        description: Run the WebKit, pasteboard, and playback fixture
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   reference:
-    if: "!inputs.storage || inputs.warm_restart || inputs.ui_latency"
+    if: "(!inputs.storage && !inputs.frameworks) || inputs.warm_restart || inputs.ui_latency"
     runs-on: xcode-27
     timeout-minutes: ${{ (inputs.warm_restart || inputs.ui_latency) && 30 || 18 }}
     steps:
@@ -58,14 +62,15 @@ jobs:
           path: ${{ runner.temp }}/reference-evidence
           if-no-files-found: warn
   storage:
-    if: inputs.storage
+    if: inputs.storage || inputs.frameworks
     runs-on: xcode-27
     timeout-minutes: 18
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       REFERENCE_SWIFT_SOURCE: fixtures/xtool-probe/Sources/QualificationProbe/QualificationApp.swift
-      REFERENCE_SWIFT_STORAGE: 'true'
-      REFERENCE_KEYCHAIN_ENTITLEMENTS: ${{ inputs.storage_entitled && 'fixtures/xtool-probe/KeychainSimulator.entitlements' || '' }}
+      REFERENCE_SWIFT_STORAGE: ${{ inputs.storage && !inputs.frameworks }}
+      REFERENCE_KEYCHAIN_ENTITLEMENTS: ${{ inputs.storage && !inputs.frameworks && inputs.storage_entitled && 'fixtures/xtool-probe/KeychainSimulator.entitlements' || '' }}
+      REFERENCE_SYSTEM_FRAMEWORKS: ${{ inputs.frameworks }}
       REFERENCE_BUNDLE_ID: org.ioslinuxqualification.xtool
       REFERENCE_RUNTIME_BUILD: 24B8117
       REFERENCE_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
@@ -73,13 +78,13 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
-      - name: Compare storage and persistence on the matched Apple simulator
+      - name: Exercise the selected fixture on the matched Apple simulator
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
           bash scripts/qualification/macos-reference.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: macos-xcode-27-storage-observations
+          name: ${{ inputs.frameworks && 'macos-xcode-27-framework-observations' || 'macos-xcode-27-storage-observations' }}
           path: ${{ runner.temp }}/reference-evidence
           if-no-files-found: error

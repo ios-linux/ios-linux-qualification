@@ -1,0 +1,155 @@
+#if QUALIFICATION_FRAMEWORKS
+import AVFoundation
+import SwiftUI
+import UIKit
+import WebKit
+
+@MainActor
+struct FrameworksQualificationView: View {
+    @StateObject private var probe = FrameworksProbe()
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("iOS framework qualification")
+            Text("Pasteboard: \(probe.results.clipboard)")
+            Text("Audio: \(probe.results.audio)")
+            Text("Web content: \(probe.results.webKit)")
+            QualificationWebView(probe: probe)
+                .frame(height: 270)
+        }
+        .padding(20)
+        .task { await probe.exerciseLocalServices() }
+    }
+}
+
+@MainActor
+private struct QualificationWebView: UIViewRepresentable {
+    let probe: FrameworksProbe
+
+    func makeUIView(context: Context) -> WKWebView {
+        let web = WKWebView()
+        web.navigationDelegate = probe
+        web.loadHTMLString("""
+            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <body style="background:#126e53;color:white;padding:30px;font:24px system-ui">
+              <main id="result" data-seed="479">Original WebKit fixture</main>
+            </body>
+            """, baseURL: nil)
+        return web
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+@MainActor
+private final class FrameworksProbe: NSObject, ObservableObject, WKNavigationDelegate {
+    struct Results: Encodable {
+        var clipboard = "pending"
+        var audio = "pending"
+        var audioPositionSeconds: Double?
+        var audioRoute: [String] = []
+        var webKit = "pending"
+        var webKitText: String?
+        var errors: [String: String] = [:]
+    }
+
+    @Published private(set) var results = Results()
+
+    func exerciseLocalServices() async {
+        guard results.clipboard == "pending" else { return }
+        let clipboard = UIPasteboard.withUniqueName()
+        let text = "Original pasteboard value 479"
+        clipboard.string = text
+        results.clipboard = clipboard.string == text ? "passed" : "failed"
+        UIPasteboard.remove(withName: clipboard.name)
+        persist()
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback)
+            try session.setActive(true)
+            defer { try? session.setActive(false) }
+            let player = try AVAudioPlayer(data: Self.wave())
+            defer { player.stop() }
+            player.volume = 0.15
+            let started = player.play()
+            try await Task.sleep(for: .milliseconds(200))
+            results.audioPositionSeconds = player.currentTime
+            results.audioRoute = session.currentRoute.outputs.map { $0.portType.rawValue }
+            results.audio = started && player.isPlaying && player.currentTime > 0.03 ? "passed" : "failed"
+        } catch {
+            let failure = error as NSError
+            results.audio = "failed"
+            results.errors["audio"] = "\(failure.domain):\(failure.code)"
+        }
+        persist()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task {
+            do {
+                let value = try await webView.evaluateJavaScript("""
+                    const result = document.getElementById('result');
+                    result.textContent = 'Updated by WebKit ' + result.dataset.seed;
+                    result.textContent;
+                    """) as? String
+                results.webKitText = value
+                results.webKit = value == "Updated by WebKit 479" ? "passed" : "failed"
+                persist()
+            } catch {
+                recordWebError(error)
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        recordWebError(error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        recordWebError(error)
+    }
+
+    private func recordWebError(_ error: Error) {
+        let failure = error as NSError
+        results.webKit = "failed"
+        results.errors["webKit"] = "\(failure.domain):\(failure.code)"
+        persist()
+    }
+
+    private func persist() {
+        do {
+            let output = URL.documentsDirectory.appendingPathComponent("qualification-frameworks.json")
+            let data = try JSONEncoder().encode(results)
+            try data.write(to: output, options: .atomic)
+        } catch {
+            print("Unable to write framework observation: \(error)")
+        }
+    }
+
+    private static func wave() -> Data {
+        var data = Data("RIFF".utf8)
+        let samples = 8000
+        let sampleRate: UInt32 = 8000
+        let byteCount = UInt32(samples * 2)
+        func append<T: FixedWidthInteger>(_ value: T) {
+            var littleEndian = value.littleEndian
+            withUnsafeBytes(of: &littleEndian) { data.append(contentsOf: $0) }
+        }
+        append(byteCount + 36)
+        data.append(contentsOf: "WAVEfmt ".utf8)
+        append(UInt32(16))
+        append(UInt16(1))
+        append(UInt16(1))
+        append(sampleRate)
+        append(sampleRate * 2)
+        append(UInt16(2))
+        append(UInt16(16))
+        data.append(contentsOf: "data".utf8)
+        append(byteCount)
+        for index in 0..<samples {
+            append(Int16(index % 40 < 20 ? 2000 : -2000))
+        }
+        return data
+    }
+}
+#endif

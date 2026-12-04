@@ -60,6 +60,10 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
                      -Xlinker "$REFERENCE_KEYCHAIN_ENTITLEMENTS")
       fi
     fi
+    if [[ "${REFERENCE_SYSTEM_FRAMEWORKS:-false}" == true ]]; then
+      swift_args+=(-D QUALIFICATION_FRAMEWORKS "$(dirname "$source_file")/FrameworksQualification.swift"
+                   -framework AVFoundation -framework WebKit)
+    fi
     if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
       swift_args+=(-F "$REFERENCE_FRAMEWORK_DIR" -framework ComposeProbe -Xlinker -ObjC)
     fi
@@ -151,6 +155,10 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   start=$SECONDS
   xcrun simctl install "$device" "$app"
   printf 'install_wall_seconds=%s\n' "$((SECONDS - start))"
+  if [[ "${REFERENCE_SYSTEM_FRAMEWORKS:-false}" == true ]]; then
+    bash scripts/qualification/frameworks-evidence.sh macos "$device" "$bundle_id" "$evidence"
+    exit 0
+  fi
   if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
     data_root=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
     bash scripts/qualification/storage-evidence.sh macos "$device" "$bundle_id" "$data_root" "$evidence"

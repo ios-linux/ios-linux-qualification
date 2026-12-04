@@ -1214,6 +1214,16 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47316397128/artifacts/15830597562"
       ],
       "scope": "Ubuntu and macOS reproduced a fixture source-set configuration error before packaging or runtime verification."
+    },
+    {
+      "name": "macos-ios-27-2-keychain-with-the-explicit-simulator-group",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47317635740",
+      "requirements": ["FWK-006", "FWK-007"],
+      "qualification": "partial",
+      "verified_requirements": ["FWK-007"],
+      "repository_evidence": "evidence/results/macos-ios-27-2-storage-explicit-keychain-group.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47317635740/artifacts/15831812494"],
+      "scope": "The matched Apple simulator verified exact bytes after insert and after relaunch with the explicit fixture group. The Ubuntu result is a separate run."
     }
   ]
 }

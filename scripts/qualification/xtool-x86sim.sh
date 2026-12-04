@@ -8,7 +8,7 @@ app="$PWD/fixtures/xtool-probe/xtool/QualificationProbe.app"
 entitlements="$PWD/fixtures/xtool-probe/KeychainSimulator.entitlements"
 
 if [[ "${UI_SECURE_FIELD:-false}" == true || "${QUALIFICATION_MIXED_SOURCE:-false}" == true ||
-      "${QUALIFICATION_STORAGE_SOURCE:-false}" == true ]]; then
+      "${QUALIFICATION_STORAGE_SOURCE:-false}" == true || "${QUALIFICATION_FRAMEWORKS_SOURCE:-false}" == true ]]; then
   export X86SIM_APP_AOT=0
 fi
 if [[ "${QUALIFICATION_KEYCHAIN_ENTITLEMENTS:-false}" == true ]]; then
@@ -33,6 +33,10 @@ if [[ "${QUALIFICATION_MIXED_SOURCE:-false}" == true ]]; then
 fi
 {
   /usr/bin/time -p x86sim --phone "$device" install "$app"
+  if [[ "${QUALIFICATION_FRAMEWORKS_SOURCE:-false}" == true ]]; then
+    bash scripts/qualification/frameworks-evidence.sh x86sim "$device" "$bundle" "$evidence"
+    exit 0
+  fi
   if [[ "${QUALIFICATION_STORAGE_SOURCE:-false}" == true ]]; then
     data_root=$(timeout 30 x86sim --phone "$device" get_app_container "$bundle" data)
     bash scripts/qualification/storage-evidence.sh x86sim "$device" "$bundle" "$data_root" "$evidence"
