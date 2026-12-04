@@ -162,9 +162,14 @@ jobs:
           rm -rf "$RUNNER_TEMP/simulator-input"
           if command -v x86sim >/dev/null && x86sim device path qualification >/dev/null 2>&1; then
             timeout 15 x86sim --phone qualification logs > "$evidence/device-log-index.txt" 2>&1 || true
-            for label in launchd SpringBoard backboardd; do
+            for label in com.apple.SpringBoard com.apple.backboardd com.apple.CoreSimulator.bridge \
+              com.x86sim.iosurfaced com.x86sim.indigohid; do
               timeout 15 x86sim --phone qualification logs "$label" > "$evidence/$label.txt" 2>&1 || true
             done
+            device_path=$(x86sim device path qualification)
+            if [[ -f "$device_path/data/Library/Logs/system.log" ]]; then
+              tail -n 120 "$device_path/data/Library/Logs/system.log" > "$evidence/guest-system-log.txt"
+            fi
             timeout 15 x86sim --phone qualification ps --json > "$evidence/processes.json" 2>&1 || true
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

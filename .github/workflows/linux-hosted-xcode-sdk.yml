@@ -66,10 +66,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clang-20 llvm-20 lld-20
-          bin="$RUNNER_TEMP/xcross-llvm/bin"
-          mkdir -p "$bin"
-          for tool in clang clang++ llvm-ar ld64.lld; do
-            ln -s "$(command -v "$tool-20")" "$bin/$tool"
+          bin=/usr/lib/llvm-20/bin
+          for tool in clang clang++ llvm-ar ld64.lld llvm-libtool-darwin llvm-strip dsymutil; do
+            test -x "$bin/$tool"
           done
           echo "$bin" >> "$GITHUB_PATH"
       - name: Import the installed Xcode SDK and build the selected fixture
