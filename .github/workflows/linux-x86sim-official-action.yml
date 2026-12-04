@@ -81,7 +81,7 @@ jobs:
           printf 'appimage=%s\n' "$RUNNER_TEMP/$asset" >> "$GITHUB_OUTPUT"
       - name: Prepare a saved state and boot a device with the official action
         id: sim
-        uses: x86sim/x86sim@fad3d771930c05f526d7c92d43740f1eb3d3cb24
+        uses: ./.deps/x86sim
         env:
           A64_STALL_NOFRAME: '420'
         with:
@@ -131,7 +131,7 @@ jobs:
           done
       - name: Stop the official action pool and upload scoped evidence
         if: always() && steps.prepare.outcome == 'success'
-        uses: x86sim/x86sim/ci/cleanup@fad3d771930c05f526d7c92d43740f1eb3d3cb24
+        uses: ./.deps/x86sim/ci/cleanup
         with:
           collect: 'false'
           dir: ${{ runner.temp }}/official-action-evidence

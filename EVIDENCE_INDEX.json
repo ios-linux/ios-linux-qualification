@@ -3438,6 +3438,18 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404131830/artifacts/15879128989",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404131830/artifacts/15881220012"
       ]
+    },
+    {
+      "name": "matched-ios-27-2-uikit-background-native-resume",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406371300",
+      "requirements": [
+        "FWK-030"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/matched-ios-27-2-uikit-background-native-resume.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406371300/artifacts/15880406858"
+      ]
     }
   ]
 }
