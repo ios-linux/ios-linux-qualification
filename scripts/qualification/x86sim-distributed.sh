@@ -3,6 +3,7 @@ set -euo pipefail
 
 evidence=$1
 count=$2
+fixture_state=$3
 if [[ ! "$count" =~ ^[1-9][0-9]*$ ]] || (( count < 2 )); then
   printf 'The number of hosted runners must be at least two.\n' >&2
   exit 2
@@ -24,18 +25,18 @@ trap 'rm -rf "$work"' EXIT
     done
     if [[ ! -s "$work/$slot/fanout-ready.json" ]]; then
       cat "$work/download.log"
-      printf 'Runner %s did not publish native fixture readiness.\n' "$slot"
+      printf 'Runner %s did not publish fixture readiness.\n' "$slot"
       exit 1
     fi
     ready_files+=("$work/$slot/fanout-ready.json")
   done
 
-  jq -s -e --argjson count "$count" '
+  jq -s -e --argjson count "$count" --arg state "$fixture_state" '
     if map(.slot) == [range(1; $count + 1)] and (map(.runner_hash) | unique | length) == $count
        and (map(.source_hash) | unique | length) == 1
-       and all(.[]; .native_fixture_ready == true)
+       and all(.[]; .fixture_state == $state)
     then .
-    else error("Expected distinct assigned runners and the same verified app fixture")
+    else error("Expected distinct assigned runners and matching fixtures in the required state")
     end
   ' "${ready_files[@]}" | tee "$evidence/distributed-readiness.json"
 

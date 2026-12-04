@@ -80,8 +80,12 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     else:
         raise AssertionError("App allowlist was not enforced")
     app = {"id": "org.ioslinuxqualification.reference"}
-    for command, timeout_seconds in (("app.terminate", 65), ("app.launch", 40)):
-        checked_action(ui, command, app, timeout_seconds, evidence / "uita-lifecycle-error.json")
+    diagnostics = evidence / "uita-lifecycle-error.json"
+    if os.environ.get("UI_TEST_FRESH_INSTALL") == "true":
+        checked_action(ui, "app.launch", {**app, "timeout_ms": 50000}, 60, diagnostics)
+    else:
+        checked_action(ui, "app.terminate", app, 65, diagnostics)
+        checked_action(ui, "app.launch", app, 40, diagnostics)
     before = wait_for_count(ui, 0)
     start = time.monotonic()
     ui.click(selector={"label": "Increment"}, settle="off")

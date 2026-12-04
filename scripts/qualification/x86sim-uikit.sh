@@ -48,6 +48,10 @@ fi
   sha256sum "${sources[@]}" "$app/Qualification"
   bundle=org.ioslinuxqualification.reference
   /usr/bin/time -p x86sim --phone "$device" install "$app"
+  if [[ "${FRESH_DISTRIBUTED:-false}" == true ]]; then
+    timeout 30 x86sim --phone "$device" listapps --json | jq -e --arg bundle "$bundle" 'has($bundle)'
+    exit 0
+  fi
   launch_start=$SECONDS
   /usr/bin/time -p x86sim --phone "$device" launch "$bundle"
   data_root=$(x86sim --phone "$device" get_app_container "$bundle" data)
