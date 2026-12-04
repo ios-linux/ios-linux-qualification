@@ -32,9 +32,9 @@ on:
         type: boolean
         default: false
       ui_latency:
-        description: Measure UI latency (true) or verify native swipe and long press (gestures)
+        description: Measure UI latency (true), verify native gestures, or verify text entry and Return (keyboard)
         type: choice
-        options: ['false', 'true', gestures]
+        options: ['false', 'true', gestures, keyboard]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -375,6 +375,7 @@ jobs:
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
+          UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify the x86Sim-built SwiftUI project in the guest
         if: "!cancelled() && steps.sim.outcome == 'success' && steps.x86sim-project-build.outcome == 'success'"
@@ -427,6 +428,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
+          UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest

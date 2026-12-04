@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from contract import CommandError
 
 CAPABILITIES = frozenset(("device.info", "tree.snapshot", "pointer.click", "pointer.swipe", "pointer.long_press",
-                          "app.launch", "app.terminate"))
+                          "keyboard.press", "text.insert", "app.launch", "app.terminate"))
 
 
 class X86Sim:
@@ -131,6 +131,18 @@ class X86Sim:
         width, height = self.viewport
         return str(int(x * self.capture_size[0] / width)), str(int(y * self.capture_size[1] / height))
 
+    def _focused_plain_text(self):
+        snapshot = self._snapshot()
+        front = snapshot.get("front", [])
+        if front and front[0] in self.app_ids:
+            for element in snapshot["elements"]:
+                if (element.get("app") == front[0] and element["role"] in ("textfield", "textview")
+                        and element.get("focused") and not element.get("ocr")
+                        and not element.get("covered") and not element.get("offscreen")
+                        and element.get("id") not in self.secure_field_ids):
+                    return
+        raise CommandError("element_not_actionable", "Focus a visible non-secure field in an allowed app.", 422)
+
     def execute(self, command, params):
         if command == "device.info":
             width, height = self.viewport or (0, 0)
@@ -158,6 +170,21 @@ class X86Sim:
             self._validate_point(x, y)
             self._run("long-press", f"{x} {y}", "--ms", str(params.get("duration_ms", 800)), "--after", "none")
             return {"ok": True}
+        if command == "text.insert":
+            entry = params["text"]
+            if (params.get("_sensitive") or params.get("replace") or params.get("verify_text")
+                    or params.get("method", "auto") == "clipboard"
+                    or not re.fullmatch(r"[ -~]{1,256}", entry) or entry.startswith("-")):
+                raise CommandError("invalid_arguments", "This x86Sim route supports appending non-sensitive printable text.")
+            self._focused_plain_text()
+            self._run("type", entry, "--after", "none")
+            return {"ok": True}
+        if command == "keyboard.press":
+            if params["keys"] not in (["return"], ["enter"]):
+                raise CommandError("invalid_arguments", "This x86Sim route supports the Return key.")
+            self._focused_plain_text()
+            self._run("key", "return", "--after", "none")
+            return {"ok": True}
         if command in ("app.launch", "app.terminate"):
             app_id = params["id"]
             if app_id not in self.app_ids:
@@ -179,5 +206,5 @@ class X86Sim:
             })
         raise CommandError("unsupported_command", "Use a supported x86Sim touch operation.")
 
-    def type_text(self, _entry):
-        raise CommandError("unsupported_command", "Text input is not qualified on this backend.")
+    def type_text(self, entry):
+        return self.execute("text.insert", {"text": entry})

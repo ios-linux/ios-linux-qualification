@@ -37,16 +37,17 @@ def wait_for_count(ui, count):
         time.sleep(0.25)
     raise AssertionError(f"The native tree never reported count {count}")
 
-def wait_for_gesture_label(ui, bundle, label):
+def wait_for_fixture_node(ui, bundle, identifier, label=None, *, focused=False):
     deadline = time.monotonic() + 35
     while time.monotonic() < deadline:
         tree = ui.action("tree.snapshot", {"scope": "active"})["result"]
         for node in tree["nodes"]:
-            if (node["owner_app"] == bundle and node["accessibility_id"] == "gesture-surface"
-                    and node["label"] == label and node["visible"]):
+            if (node["owner_app"] == bundle and node["accessibility_id"] == identifier
+                    and (label is None or node["label"] == label) and node["visible"]
+                    and (not focused or node.get("focused"))):
                 return node
         time.sleep(0.25)
-    raise AssertionError(f"The native gesture surface never reported {label!r}")
+    raise AssertionError(f"The native node {identifier!r} never reached the requested state {label!r}")
 
 with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     device = ui.device_info()["result"]
@@ -81,19 +82,40 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     screenshot_seconds = round(time.monotonic() - start, 4)
     (evidence / "uita-ios-after.png").write_bytes(screenshot)
     if mode == "cli-fixture" or os.environ.get("UI_TEST_VERIFY_GESTURES") == "true":
-        ready = wait_for_gesture_label(ui, app["id"], "Gesture ready")
+        ready = wait_for_fixture_node(ui, app["id"], "gesture-surface", "Gesture ready")
         bounds = ready["bounds"]
         x, y = bounds["x"], bounds["y"] + bounds["height"] // 2
         width = bounds["width"]
         ui.action("pointer.swipe", {"x": x + width // 4, "y": y, "end_x": x + (3 * width) // 4,
                                     "end_y": y, "duration_ms": 350, "settle": "off"})
-        swiped = wait_for_gesture_label(ui, app["id"], "Gesture swiped")
+        swiped = wait_for_fixture_node(ui, app["id"], "gesture-surface", "Gesture swiped")
         ui.action("pointer.long_press", {"x": x + width // 2, "y": y, "duration_ms": 800, "settle": "off"})
-        pressed = wait_for_gesture_label(ui, app["id"], "Gesture long pressed")
+        pressed = wait_for_fixture_node(ui, app["id"], "gesture-surface", "Gesture long pressed")
         (evidence / "gesture-results.json").write_text(json.dumps({
             "swipe": swiped["label"], "long_press": pressed["label"], "source": "native accessibility",
         }, indent=2) + "\n")
         (evidence / "gesture-final.png").write_bytes(ui.screenshot())
+    if mode == "cli-fixture" or os.environ.get("UI_TEST_VERIFY_KEYBOARD") == "true":
+        entry = {"text": "Synthetic sample", "method": "native", "settle": "off"}
+        try:
+            ui.action("text.insert", entry)
+        except ClientError as error:
+            assert str(error) == "HTTP 422 (element_not_actionable)"
+        else:
+            raise AssertionError("The x86Sim driver accepted text without text-field focus")
+        field = wait_for_fixture_node(ui, app["id"], "keyboard-input")
+        bounds = field["bounds"]
+        ui.action("pointer.click", {"x": bounds["x"] + bounds["width"] // 2,
+                                    "y": bounds["y"] + bounds["height"] // 2, "settle": "off"})
+        wait_for_fixture_node(ui, app["id"], "keyboard-input", focused=True)
+        ui.action("text.insert", entry)
+        typed = wait_for_fixture_node(ui, app["id"], "keyboard-status", "Typed: Synthetic sample")
+        ui.action("keyboard.press", {"keys": ["return"], "settle": "off"})
+        submitted = wait_for_fixture_node(ui, app["id"], "keyboard-status", "Submitted: Synthetic sample")
+        (evidence / "keyboard-results.json").write_text(json.dumps({
+            "typed": typed["label"], "return_pressed": submitted["label"], "no_focus_rejected": True,
+        }, indent=2) + "\n")
+        (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
     ui.close_session()
 
 if observations:

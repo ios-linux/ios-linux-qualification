@@ -60,6 +60,13 @@ void qualificationStartPeerDiscovery(NSString *documents);
 - (void)setText:(NSString *)text;
 @end
 
+@interface UITextField : UIView
+- (void)setBorderStyle:(NSInteger)style;
+- (void)setPlaceholder:(NSString *)placeholder;
+- (NSString *)text;
+- (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
+@end
+
 @interface UIGestureRecognizer : NSObject
 - (instancetype)initWithTarget:(id)target action:(SEL)action;
 - (NSInteger)state;
@@ -90,6 +97,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 @interface QualificationSceneDelegate : UIResponder QUALIFICATION_SCENE_DELEGATE
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) UILabel *count;
+#if QUALIFICATION_UI_KEYBOARD
+@property(nonatomic, strong) UILabel *keyboardStatus;
+#endif
 #if QUALIFICATION_UI_GESTURES
 @property(nonatomic, strong) UILabel *gestureStatus;
 #endif
@@ -110,6 +120,19 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     [increment setTitle:@"Increment" forState:0];
     [increment addTarget:self action:@selector(increment:) forControlEvents:1U << 6];
     [content addSubview:increment];
+#if QUALIFICATION_UI_KEYBOARD
+    UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(28, 305, 270, 43)];
+    [field setBorderStyle:3]; // UITextBorderStyleRoundedRect
+    [field setPlaceholder:@"Keyboard input"];
+    [field setAccessibilityIdentifier:@"keyboard-input"];
+    [field addTarget:self action:@selector(textChanged:) forControlEvents:1U << 17];
+    [field addTarget:self action:@selector(textSubmitted:) forControlEvents:1U << 19];
+    [content addSubview:field];
+    self.keyboardStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 355, 300, 43)];
+    [self.keyboardStatus setText:@"Keyboard ready"];
+    [self.keyboardStatus setAccessibilityIdentifier:@"keyboard-status"];
+    [content addSubview:self.keyboardStatus];
+#endif
 #if QUALIFICATION_UI_GESTURES
     self.gestureStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 300, 270, 150)];
     [self.gestureStatus setText:@"Gesture ready"];
@@ -143,6 +166,16 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     if ([recognizer state] == 1) { // UIGestureRecognizerStateBegan
         [self.gestureStatus setText:@"Gesture long pressed"];
     }
+}
+#endif
+
+#if QUALIFICATION_UI_KEYBOARD
+- (void)textChanged:(UITextField *)field {
+    [self.keyboardStatus setText:[@"Typed: " stringByAppendingString:[field text] ?: @""]];
+}
+
+- (void)textSubmitted:(UITextField *)field {
+    [self.keyboardStatus setText:[@"Submitted: " stringByAppendingString:[field text] ?: @""]];
 }
 #endif
 
