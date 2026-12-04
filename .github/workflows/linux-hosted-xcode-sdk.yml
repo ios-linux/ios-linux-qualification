@@ -6,7 +6,7 @@ on:
         description: Tool to exercise with the staged SDK
         type: choice
         default: all
-        options: [all, xtool, xcross, x86sim-dev]
+        options: [all, xtool, xcross, x86sim-dev, uikit-benchmark]
       xcross_target:
         description: iOS target for the xcross Compose fixture
         type: choice
@@ -72,7 +72,7 @@ jobs:
           done
           echo "$bin" >> "$GITHUB_PATH"
       - name: Import the installed Xcode SDK and build the selected fixture
-        if: matrix.tool != 'x86sim-dev'
+        if: matrix.tool == 'xtool' || matrix.tool == 'xcross'
         shell: bash
         run: bash scripts/qualification/hosted-xcode-sdk-build.sh
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
@@ -100,3 +100,32 @@ jobs:
           /usr/bin/time -v "$app" dev setup toolchain --mode full
           "$app" dev status
           /usr/bin/time -v "$app" dev setup verify
+      - name: Benchmark UIKit source compilation and linking on Ubuntu
+        if: matrix.tool == 'uikit-benchmark'
+        shell: bash
+        run: bash scripts/qualification/benchmark-uikit-build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && matrix.tool == 'uikit-benchmark'
+        with:
+          name: ubuntu-uikit-build-timings
+          path: ${{ runner.temp }}/uikit-build-timings
+          if-no-files-found: warn
+  macos-reference:
+    if: github.ref == 'refs/heads/main' && inputs.tool == 'uikit-benchmark'
+    runs-on: xcode-27
+    timeout-minutes: 8
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Benchmark the same UIKit source on macOS ARM64
+        shell: bash
+        run: bash scripts/qualification/benchmark-uikit-build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-uikit-build-timings
+          path: ${{ runner.temp }}/uikit-build-timings
+          if-no-files-found: warn
