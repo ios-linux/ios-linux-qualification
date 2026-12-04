@@ -2113,6 +2113,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347915336/artifacts/15847844312"
       ]
+    },
+    {
+      "name": "macos-ios-27-2-interface-builder-package-and-ax-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47346306310",
+      "requirements": [
+        "SDK-010"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-ios-27-2-interface-builder-package-and-ax-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47346306310/artifacts/15848256466"
+      ]
     }
   ]
 }
