@@ -105,7 +105,29 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   [[ "$marker" == "$expected_marker" ]]
   printf 'marker=%s\nlaunch_to_marker_wall_seconds=%s\n' "$marker" "$((SECONDS - start))"
 } | tee "$evidence/execution.txt"
-xcrun simctl io "$device" screenshot "$evidence/fixture.png"
+if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
+  frame_check="$workspace/compose-frame-check"
+  xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check"
+  matched=0
+  for (( attempt=1; attempt<=8; attempt++ )); do
+    xcrun simctl io "$device" screenshot "$evidence/fixture.png"
+    if "$frame_check" "$evidence/fixture.png" | tee -a "$evidence/render.txt"; then
+      matched=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ "$matched" -ne 1 ]]; then
+    xcrun simctl spawn "$device" launchctl list | awk -v bundle="$bundle_id" 'index($0, bundle)' \
+      > "$evidence/app-process.txt" || true
+    xcrun simctl spawn "$device" log show --last 2m --style compact --predicate \
+      'process == "Qualification" OR (process == "SpringBoard" AND eventMessage CONTAINS "org.ioslinuxqualification.reference")' \
+      > "$evidence/app-diagnostics.txt" || true
+    exit 1
+  fi
+else
+  xcrun simctl io "$device" screenshot "$evidence/fixture.png"
+fi
 
 if [[ "${REFERENCE_RUN_UI_TEST_ACTIONS:-0}" == 1 ]]; then
   bash integrations/ui-test-actions/loopback.sh "$device" "$bundle_id" "$evidence"
