@@ -8,7 +8,13 @@ mode=$4
 work=$(mktemp -d "$RUNNER_TEMP/uita-x86sim.XXXXXX")
 upstream="$work/ui-test-actions"
 session=''
+heartbeat=''
+owner=$$
 cleanup() {
+  if [[ -n "$heartbeat" ]]; then
+    kill "$heartbeat" 2>/dev/null || true
+    wait "$heartbeat" 2>/dev/null || true
+  fi
   if [[ -n "$session" ]]; then
     touch "$work/stop"
     wait "$session" || true
@@ -56,6 +62,13 @@ elif [[ "$mode" == compose-keyboard ]]; then
 fi
 "$python" -u "$upstream/session.py" "$work" > "$work/server.log" 2>&1 &
 session=$!
+(
+  while kill -0 "$owner" "$session" 2>/dev/null && [[ ! -e "$work/stop" ]]; do
+    touch "$work/hold-heartbeat"
+    sleep 5
+  done
+) &
+heartbeat=$!
 for ((attempt = 0; attempt < 145; attempt++)); do
   [[ ! -s "$work/connection.json" ]] || break
   kill -0 "$session" || { cat "$work/server.log"; exit 1; }
@@ -83,6 +96,10 @@ else
       timeout 20 "$driver" --phone "$device" app-state "$UI_TEST_APP_IDS" > "$evidence/fanout-failure-state.txt" || true
       timeout 20 "$driver" --phone "$device" snapshot --json > "$evidence/fanout-failure-guest.json" || true
       timeout 20 "$driver" --phone "$device" screenshot "$evidence/fanout-failure-guest.png" || true
+    fi
+    if [[ "${UI_TEST_VERIFY_SOAK:-false}" == true ]]; then
+      timeout 15 "$driver" --phone "$device" app-state "$UI_TEST_APP_IDS" \
+        > "$evidence/uita-idle-guest-app-state.txt" 2>&1 || true
     fi
     exit "$status"
   fi
