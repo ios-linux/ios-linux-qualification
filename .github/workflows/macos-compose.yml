@@ -38,13 +38,17 @@ on:
         description: Measure the matched hosted Compose source-to-native-counter workload on iOS 27.2
         type: boolean
         default: false
+      ios_x64:
+        description: Compile the original Compose fixture and link its release framework for the Intel iOS Simulator target
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   compose:
-    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.appearance || inputs.framework_only || inputs.benchmark) && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.appearance || inputs.framework_only || inputs.benchmark || inputs.ios_x64) && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
@@ -69,7 +73,7 @@ jobs:
             HOMEBREW_NO_AUTO_UPDATE=1 brew install tesseract
           fi
       - name: Build source into an iOS framework and link the Swift host
-        if: '!inputs.framework_only'
+        if: '!inputs.framework_only && !inputs.ios_x64'
         env:
           COMPOSE_KEYBOARD_TEST: ${{ inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut }}
           COMPOSE_APPEARANCE_TEST: ${{ inputs.appearance }}
@@ -102,6 +106,12 @@ jobs:
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
           REFERENCE_FRAMEWORK_EXPORT_DIR="$RUNNER_TEMP/compose-framework" bash scripts/qualification/macos-compose.sh
+      - name: Compile and link the original Kotlin fixture for the Intel Simulator target
+        if: inputs.ios_x64
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          REFERENCE_IOS_X64: 'true'
+        run: bash scripts/qualification/macos-compose.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: inputs.framework_only
         with:

@@ -13,6 +13,7 @@ if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
   export REFERENCE_RESOURCE_PYTHON="$tool_dir/images/bin/python"
   "$REFERENCE_RESOURCE_PYTHON" -m pip --disable-pip-version-check install Pillow==12.1.1
 elif [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" != true &&
+        "${REFERENCE_IOS_X64:-false}" != true &&
         -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" && -z "${REFERENCE_KMP_TEST_DIR:-}" &&
         -z "${REFERENCE_FRAMEWORK_EXPORT_DIR:-}" ]]; then
   xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check" 2>&1 | tee "$evidence/frame-check-build.log"
@@ -57,6 +58,35 @@ printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
 unzip -q "$archive" -d "$tool_dir"
 
 gradle="$tool_dir/gradle-$version/bin/gradle"
+if [[ "${REFERENCE_IOS_X64:-false}" == true ]]; then
+  xcodebuild -version | grep -Fx 'Build version 27B52'
+  git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$evidence/ios-x64-original-source.sha256"
+  project="$tool_dir/ios-x64"
+  cp -R fixtures/compose "$project"
+  python3 - "$project/shared/build.gradle.kts" <<'ENABLE_INTEL_SIMULATOR_TARGET'
+from pathlib import Path
+import sys
+
+build = Path(sys.argv[1])
+source = build.read_text()
+target = "    iosSimulatorArm64()\n"
+if source.count(target) != 1:
+    raise SystemExit("Expected the fixture to declare one arm64 simulator target")
+build.write_text(source.replace(target, target + "    iosX64()\n"))
+ENABLE_INTEL_SIMULATOR_TARGET
+  shasum -a 256 "$project/shared/build.gradle.kts" > "$evidence/ios-x64-target-build.sha256"
+  xcrun --sdk iphonesimulator --show-sdk-version > "$evidence/ios-x64-host-sdk.txt"
+  args=(--project-dir "$project" --no-daemon --max-workers=2 --console=plain)
+  /usr/bin/time -lp "$gradle" "${args[@]}" :shared:compileKotlinIosX64 2>&1 | tee "$evidence/ios-x64-compile.log"
+  find "$project/shared/build" -name '*.klib' | sort > "$evidence/ios-x64-klib-products.txt"
+  /usr/bin/time -lp "$gradle" "${args[@]}" :shared:linkReleaseFrameworkIosX64 2>&1 | tee "$evidence/ios-x64-link.log"
+  binary="$project/shared/build/bin/iosX64/releaseFramework/ComposeProbe.framework/ComposeProbe"
+  test -s "$binary"
+  [[ "$(xcrun lipo -archs "$binary" | tee "$evidence/ios-x64-architecture.txt")" == x86_64 ]]
+  shasum -a 256 "$binary" > "$evidence/ios-x64-framework.sha256"
+  stat -f '%z' "$binary" > "$evidence/ios-x64-framework-bytes.txt"
+  exit 0
+fi
 if [[ -n "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
   mkdir -p "$REFERENCE_KMP_TEST_DIR"
   xcodebuild -version | grep -Fx 'Build version 27B52'
