@@ -13,7 +13,7 @@ from urllib.request import urlopen
 from agent import ClientError
 from ui_sdk import LiveUI
 
-from observation_benchmark import benchmark_loaded_label, benchmark_observations, benchmark_taps, label_present
+from observation_benchmark import benchmark_loaded_label, benchmark_observations, benchmark_taps, benchmark_warm_launches, label_present
 from share_sheet_ocr import read_share_sheet_text
 
 control, evidence = map(Path, sys.argv[1:])
@@ -202,6 +202,10 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
         (evidence / "ui-test-actions-tap-targets.json").write_text(json.dumps(before, indent=2) + "\n")
         benchmark_taps(ui, before, lambda client, count: wait_for_label(client, f"Qualification count: {count}"),
                        evidence / "ui-test-actions-repeated-taps.json")
+    if uikit and os.environ.get("UI_TEST_MEASURE_LAUNCHES") == "true":
+        benchmark_warm_launches(ui, {"id": "org.ioslinuxqualification.reference"},
+                                lambda client, count: wait_for_label(client, f"Qualification count: {count}"),
+                                evidence / "ui-test-actions-warm-launches.json")
 
 report = {
     "transport": "local",

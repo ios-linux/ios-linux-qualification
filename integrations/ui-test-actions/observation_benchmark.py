@@ -2,7 +2,7 @@
 
 import json
 from statistics import median
-from time import monotonic, perf_counter_ns
+from time import monotonic, perf_counter_ns, sleep
 
 
 def label_present(record, label):
@@ -89,3 +89,39 @@ def benchmark_taps(ui, observation, wait_for_count, output):
                 "observed_state_seconds": round(monotonic() - started, 6),
             })
             output.write_text(json.dumps(samples, indent=2) + "\n")
+
+
+def benchmark_warm_launches(ui, app, wait_for_count, output):
+    samples = []
+    for attempt in range(1, 6):
+        before = ui.action("app.status", app)["result"]
+        if not before["running"]:
+            raise RuntimeError("The application stopped before the warm launch trial")
+        ui.action("app.terminate", app, timeout=45)
+        stopped_deadline = monotonic() + 10
+        while ui.action("app.status", app)["result"]["running"]:
+            if monotonic() >= stopped_deadline:
+                raise RuntimeError("The application did not terminate")
+            sleep(0.25)
+
+        started = monotonic()
+        ui.action("app.launch", app, timeout=45)
+        returned = monotonic()
+        wait_for_count(ui, 0)
+        ready = monotonic()
+        after = ui.action("app.status", app)["result"]
+        previous_pids = set(before.get("process_ids") or [before.get("pid")]) - {None}
+        current_pids = set(after.get("process_ids") or [after.get("pid")]) - {None}
+        if not after["running"] or not previous_pids or not current_pids or previous_pids & current_pids:
+            raise RuntimeError("The warm launch did not report a new application process")
+        ui.click(selector={"label": "Increment"}, settle="off")
+        wait_for_count(ui, 1)
+        samples.append({
+            "attempt": attempt,
+            "previous_process_ids": sorted(previous_pids),
+            "process_ids": sorted(current_pids),
+            "launch_response_seconds": round(returned - started, 6),
+            "native_ready_seconds": round(ready - started, 6),
+            "verified_tap_seconds_from_launch": round(monotonic() - started, 6),
+        })
+        output.write_text(json.dumps(samples, indent=2) + "\n")

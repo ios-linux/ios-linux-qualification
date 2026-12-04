@@ -34,7 +34,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, recording, idle stability, or session control
         type: choice
-        options: ['false', 'true', 4-cold, repeated-taps, gestures, drag, multitouch, keyboard, recording, soak, soak-30m, session-control, lifecycle-api]
+        options: ['false', 'true', 4-cold, repeated-taps, repeated-launches, gestures, drag, multitouch, keyboard, recording, soak, soak-30m, session-control, lifecycle-api]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -537,7 +537,7 @@ jobs:
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
-          UI_TEST_MEASURE_TAPS: ${{ inputs.ui_latency == 'repeated-taps' }}
+          UI_PERFORMANCE_ONLY: ${{ inputs.ui_latency == 'repeated-taps' || inputs.ui_latency == 'repeated-launches' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           test -n "$DEVICE"
@@ -556,7 +556,7 @@ jobs:
           if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true ||
                 "$QUALIFICATION_MIXED_SOURCE" == true || "$FRESH_DISTRIBUTED" == true || "$WARM_DISTRIBUTED" == true ||
                 "$COMPOSE_KEYBOARD_TEST" == true || "$QUALIFICATION_FRAMEWORKS_SOURCE" == true ||
-                "$QUALIFICATION_NETWORK_SOURCE" == true || "$UI_TEST_MEASURE_TAPS" == true ]]; then
+                "$QUALIFICATION_NETWORK_SOURCE" == true || "$UI_PERFORMANCE_ONLY" == true ]]; then
             exit 0
           fi
           /usr/bin/time -p x86sim --phone "$DEVICE" launch com.apple.Preferences 2>&1 | tee "$evidence/settings-launch.txt"
@@ -635,6 +635,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
           UI_TEST_MEASURE_TAPS: ${{ inputs.ui_latency == 'repeated-taps' }}
+          UI_TEST_MEASURE_LAUNCHES: ${{ inputs.ui_latency == 'repeated-launches' }}
           UI_TEST_VERIFY_RECORDING: ${{ inputs.ui_latency == 'recording' }}
           UI_TEST_VERIFY_SOAK: ${{ inputs.ui_latency == 'soak' || inputs.ui_latency == 'soak-30m' }}
           UI_TEST_SOAK_SECONDS: ${{ inputs.ui_latency == 'soak-30m' && '1800' || '360' }}
