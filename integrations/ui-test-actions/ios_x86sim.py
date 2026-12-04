@@ -80,8 +80,12 @@ class X86Sim:
     def _tree(self, params):
         snapshot = self._snapshot()
         nodes = []
+        excluded_ocr_nodes = 0
         front = snapshot.get("front", [])
         for element in snapshot["elements"]:
+            if element.get("ocr"):
+                excluded_ocr_nodes += 1
+                continue
             role = element["role"]
             application = element.get("app", "")
             secure = role == "securefield" or (
@@ -109,7 +113,11 @@ class X86Sim:
                 "accessibility_id": "" if secure else element.get("id", ""),
             })
         limit = params.get("limit", 2500)
-        return {"nodes": nodes[:limit], "truncated": len(nodes) > limit, "performance": {"engine": "x86sim_ax"}}
+        return {
+            "nodes": nodes[:limit],
+            "truncated": len(nodes) > limit,
+            "performance": {"engine": "x86sim_ax", "excluded_ocr_nodes": excluded_ocr_nodes},
+        }
 
     def execute(self, command, params):
         if command == "device.info":

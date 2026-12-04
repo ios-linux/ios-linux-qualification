@@ -24,6 +24,8 @@ if command == "snapshot":
              "frame": [20, 100, 160, 35], "app": app},
             {"ref": "e4", "role": "textfield", "label": "fixture-secret-value", "value": "fixture-secret-value",
              "id": "reference-password", "frame": [20, 140, 160, 35], "app": app},
+            {"ref": "e5", "role": "text", "label": "Pixel-only counter", "ocr": True,
+             "frame": [20, 175, 160, 35], "app": app},
         ],
     }))
 elif command == "screenshot":

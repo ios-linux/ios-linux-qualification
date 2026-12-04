@@ -41,6 +41,11 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     device = ui.device_info()["result"]
     assert device["driver"]["name"] == "ios_x86sim"
     assert device["device_id"] == os.environ["UI_TEST_DEVICE"]
+    tree = ui.action("tree.snapshot", {"scope": "active"})["result"]
+    assert tree["performance"]["engine"] == "x86sim_ax"
+    if mode == "cli-fixture":
+        assert tree["performance"]["excluded_ocr_nodes"] == 1
+        assert all(node["label"] != "Pixel-only counter" for node in tree["nodes"])
     try:
         ui.action("app.launch", {"id": "org.example.outside"})
     except ClientError as error:
@@ -79,4 +84,5 @@ if observations:
     "execution": mode, "loopback_auth": "verified", "outside_bundle": "denied",
     "driver": "ios_x86sim", "device": device["device_id"],
     "interaction": "Qualification count: 0 -> 1",
+    "excluded_ocr_nodes_in_initial_tree": tree["performance"]["excluded_ocr_nodes"],
 }, indent=2) + "\n")

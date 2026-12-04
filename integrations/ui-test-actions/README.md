@@ -22,3 +22,5 @@ The harness applies the patch, copies the driver into the ephemeral checkout, cr
 
 The synthetic CLI boundary is a test fixture. A passing fixture result establishes the session and driver contract. Use `real-ios-guest` evidence for claims about iOS execution.
 The x86Sim guest can report a SwiftUI secure field as `textfield`. Set `UI_TEST_IOS_SECURE_FIELD_IDS` to the comma-separated, stable accessibility IDs for known secure controls in allowed apps. The driver strips their labels, values and identifiers from the client observation and retains an explicit password indicator. Dispatch `ui_secure_field=true` with the private simulator and SDK handoff. The workflow builds the original fixture with xtool and verifies redaction of the synthetic seeded value through the authenticated client.
+
+The driver filters entries marked `ocr` in the x86Sim snapshot before returning its native accessibility tree. The tree's performance metadata reports the excluded count. Raw x86Sim observations may still contain separately marked OCR entries.
