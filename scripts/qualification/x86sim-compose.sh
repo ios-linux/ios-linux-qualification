@@ -55,6 +55,26 @@ check_interaction() {
   return 1
 }
 
+install_for_benchmark() {
+  local label attempt apps
+  for attempt in 1 2; do
+    printf 'compose_install_attempt=%s\n' "$attempt"
+    if /usr/bin/time -p timeout 100 x86sim --phone "$device" install "$app"; then
+      return 0
+    fi
+    for label in com.apple.mobile.installd com.apple.installcoordinationd com.apple.CoreSimulator.bridge; do
+      timeout 10 x86sim --phone "$device" logs "$label" 2>&1 | tail -n 120 \
+        > "$evidence/compose-install-$attempt-$label.log" || true
+    done
+    if [[ "$attempt" == 1 ]] && apps=$(timeout 20 x86sim --phone "$device" listapps --json); then
+      if jq -e --arg bundle "$bundle" '.apps | type == "object" and (has($bundle) | not)' <<< "$apps" >/dev/null; then
+        continue
+      fi
+    fi
+    return 1
+  done
+}
+
 {
   if [[ -z "$app" ]]; then
     printf 'waiting_for_fixture_run=%s\n' "$fixture_run"
@@ -93,7 +113,13 @@ check_interaction() {
   if [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
     export SIMCTL_CHILD_QUALIFICATION_COMPOSE_INTERACTION=1
   fi
-  /usr/bin/time -p x86sim --phone "$device" install "$app"
+  if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true ]]; then
+    sha256sum "$app/$executable"
+    du -sb "$app"
+    install_for_benchmark
+  else
+    /usr/bin/time -p x86sim --phone "$device" install "$app"
+  fi
   if [[ "$inspect_installed_app" == true ]]; then
     installed=$(x86sim --phone "$device" get_app_container "$bundle" app)
     llvm-readobj-18 --macho-version-min "$installed/$executable" |

@@ -107,9 +107,9 @@ on:
         type: boolean
         default: false
       boot_experiment:
-        description: Compare pinned x86Sim releases and startup watchdog settings
+        description: Compare pinned x86Sim releases, startup settings and the alternate iPad model
         type: choice
-        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog, v0.11.0-no-watchdog-one-render-thread, v0.11.0-no-watchdog-bundled-lavapipe, v0.11.0-no-watchdog-software-compositing]
+        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog, v0.11.0-no-watchdog-one-render-thread, v0.11.0-no-watchdog-bundled-lavapipe, v0.11.0-no-watchdog-software-compositing, v0.11.0-no-watchdog-ipad-mini]
         default: stock
 permissions:
   contents: read
@@ -602,7 +602,14 @@ jobs:
               2>&1 | tee "$evidence/pretranslate.txt"
           fi
           device=qualification
-          /usr/bin/time -p x86sim device create --model 'iPhone 17 Pro' "$device" 2>&1 | tee "$evidence/create.txt"
+          model='iPhone 17 Pro'
+          if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-ipad-mini ]]; then
+            model='iPad mini (A17 Pro)'
+            x86sim device models | awk '/^iPad mini \(A17 Pro\)|^iPhone 17 Pro +iPhone/' > "$evidence/device-models.txt"
+            grep -E '^iPad mini \(A17 Pro\) +iPad16,2 +1488x2266 @2x$' "$evidence/device-models.txt"
+            grep -E '^iPhone 17 Pro +iPhone18,1 +1206x2622 @3x$' "$evidence/device-models.txt"
+          fi
+          /usr/bin/time -p x86sim device create --model "$model" "$device" 2>&1 | tee "$evidence/create.txt"
           if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-bundled-lavapipe ]]; then
             x86sim --phone "$device" gpu set cpu | tee "$evidence/selected-gpu.txt"
           fi
@@ -703,11 +710,41 @@ jobs:
           QUALIFICATION_NOTIFICATIONS: ${{ inputs.ui_latency == 'notifications' }}
           QUALIFICATION_BIOMETRIC: ${{ inputs.ui_latency == 'biometric' }}
           QUALIFICATION_BACKGROUND: ${{ inputs.ui_latency == 'background' }}
+          QUALIFICATION_IPAD: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ipad-mini' }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
           UI_TEST_VERIFY_DRAG: ${{ inputs.ui_latency == 'drag' }}
           UI_TEST_VERIFY_MULTITOUCH: ${{ inputs.ui_latency == 'multitouch' }}
           UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Verify iPad framebuffer size and native counter
+        if: "!cancelled() && inputs.boot_experiment == 'v0.11.0-no-watchdog-ipad-mini' && steps.uikit.outcome == 'success'"
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/runtime-evidence"
+          grep -E '^device-a64-qualification +iPad mini \(A17 Pro\)' "$evidence/devices.txt"
+          for state in before after; do
+            count=0
+            if [[ "$state" == after ]]; then count=1; fi
+            jq -e --arg count "$count" --arg app org.ioslinuxqualification.reference '
+              .front[0] == $app and any(.elements[]; .app == $app and .label == ("Qualification count: " + $count)
+                and (.ocr | not) and (.offscreen | not) and (.covered | not))
+            ' "$evidence/fixture-$state.json"
+          done
+          python3 - "$evidence" <<'PY' | tee "$evidence/device-frame-dimensions.txt"
+          from pathlib import Path
+          from struct import unpack
+          import sys
+
+          for frame in ("home.png", "fixture-before.png", "fixture-after.png"):
+              with (Path(sys.argv[1]) / frame).open("rb") as image:
+                  header = image.read(24)
+              if header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR":
+                  raise ValueError(f"{frame} is not a PNG")
+              width, height = unpack(">II", header[16:])
+              print(f"{frame} {width}x{height}")
+              if (width, height) not in {(744, 1133), (1488, 2266)}:
+                  raise ValueError(f"Unexpected framebuffer dimensions for {frame}")
+          PY
       - name: Verify the x86Sim-built SwiftUI project in the guest
         if: "!cancelled() && steps.sim.outcome == 'success' && steps.x86sim-project-build.outcome == 'success'"
         timeout-minutes: 8
@@ -855,6 +892,9 @@ jobs:
           COMPOSE_OBJC_INTEROP: ${{ inputs.xcross_app == 'simulator-objcinterop' }}
           COMPOSE_XXHASH_INTEROP: ${{ inputs.xcross_app == 'simulator-xxhash-interop' }}
         run: |
+          if [[ "$COMPOSE_PIPELINE_BENCHMARK" == true ]]; then
+            git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-pipeline-source.sha256"
+          fi
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/$XCROSS_OUTPUT/ComposeQualification.app"
       - name: Verify the matched Compose native tap, frames and timing samples
@@ -863,7 +903,6 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: |
-          git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-pipeline-source.sha256"
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-pipeline" \
             "$(command -v x86sim)" compose-counter
       - name: Exercise the Compose text field through the patched native client

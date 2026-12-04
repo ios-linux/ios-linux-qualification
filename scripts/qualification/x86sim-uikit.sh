@@ -19,6 +19,18 @@ fi
   app="$RUNNER_TEMP/Qualification.app"
   mkdir -p "$app"
   cp fixtures/x86sim-uikit/Info.plist "$app/"
+  if [[ "${QUALIFICATION_IPAD:-false}" == true ]]; then
+    python3 - "$app/Info.plist" <<'PY'
+import plistlib
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+info = plistlib.loads(path.read_bytes())
+info["UIDeviceFamily"] = [1, 2]
+path.write_bytes(plistlib.dumps(info))
+PY
+  fi
   sources=(fixtures/x86sim-uikit/Main.m)
   objects=()
   compile_flags=(-target arm64-apple-ios17.0-simulator -isysroot "$sdk" -fobjc-arc)

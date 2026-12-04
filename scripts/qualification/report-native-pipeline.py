@@ -133,6 +133,11 @@ def paired_compose(root, runs):
         result = job_record(platform, sample, True, compose=True)
         result["native_timings"] = report
         result["matching_pixels_out_of_400"] = pixels
+        if platform == "ubuntu":
+            install_log = (root_dir / "xcross-runtime/compose-linux.log").read_text()
+            attempts = re.findall(r"^compose_install_attempt=(\d+)$", install_log, re.MULTILINE)
+            if attempts:
+                result["compose_install_attempts"] = len(attempts)
         data[platform] = {"summary": summarize([result], []), "successful_jobs": [result], "failed_jobs": []}
     if manifests[0] != manifests[1]:
         raise RuntimeError("The original Compose source manifests differ")

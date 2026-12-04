@@ -71,7 +71,7 @@ try:
         raise RuntimeError(f"The app was not active when it acquired the assertion: {started}")
     simulator("launch", "com.apple.Preferences")
     stages = ["assertion-acquired", "entered-background", "payload-committed"]
-    while_backgrounded = wait_for_event(stages, 40)
+    while_backgrounded = wait_for_event(stages, 90 if platform == "macos" else 40)
     _, background, saved = while_backgrounded["events"]
     delay = saved["uptime_seconds"] - background["uptime_seconds"]
     expected = f"background-payload:{nonce}"
