@@ -128,3 +128,13 @@ Both hosts completed five authenticated launches of the same original UIKit fixt
 ## Software-composited 30-minute guest
 
 A standard Ubuntu runner hosted one iOS 27.2 guest with x86Sim v0.11.0 and Metal disabled. Its authenticated native counter state remained visible in all 60 observations at 30-second intervals. The last observation completed at 1800.054 seconds. Backend latency was 42.635 ms at the median and 259.84 ms at the maximum. Available host memory stayed above 8.95 GiB in the recorded samples. This was one guest and one run of the original UIKit workload. [Run logs and final screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357382475/artifacts/15854479548) · [Sample series](../../evidence/results/x86sim-software-compositing-thirty-minute-soak.json)
+
+## Warm screenshot capture and transfer
+
+The macOS ARM64 reference captured 15 frames in one authenticated UIKit session using AXe v2.1.1. Each call captured a single frame without waiting for stability or binding an accessibility snapshot. An independent loopback request retrieved the latest PNG and verified dimensions, byte count and SHA-256 against the capture metadata. The native counter was also verified at one. The Ubuntu run with the same client is active. [Apple logs and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47371460641/artifacts/15861360544) · [Apple samples](../../evidence/results/macos-native-screenshot-capture-and-transfer.json) · [Ubuntu run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47374467716)
+
+| Measurement | macOS ARM64 median | macOS ARM64 p95 |
+| --- | ---: | ---: |
+| Capture at server | 1,475.6 ms | 2,252.1 ms |
+| Capture request round trip | 1,480.822 ms | 2,259.769 ms |
+| PNG retrieval round trip | 1.601 ms | 9.570 ms |
