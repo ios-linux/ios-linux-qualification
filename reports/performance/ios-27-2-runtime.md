@@ -124,3 +124,7 @@ Both hosts completed five authenticated launches of the same original UIKit fixt
 | Authenticated launch response | 1.367 s | 11.789 s |
 | Native readiness from launch | 5.081 s | 12.036 s |
 | Verified native tap from launch | 6.332 s | 13.597 s |
+
+## Software-composited 30-minute guest
+
+A standard Ubuntu runner hosted one iOS 27.2 guest with x86Sim v0.11.0 and Metal disabled. Its authenticated native counter state remained visible in all 60 observations at 30-second intervals. The last observation completed at 1800.054 seconds. Backend latency was 42.635 ms at the median and 259.84 ms at the maximum. Available host memory stayed above 8.95 GiB in the recorded samples. This was one guest and one run of the original UIKit workload. [Run logs and final screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357382475/artifacts/15854479548) · [Sample series](../../evidence/results/x86sim-software-compositing-thirty-minute-soak.json)

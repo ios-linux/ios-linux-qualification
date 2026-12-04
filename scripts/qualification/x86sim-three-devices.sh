@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+primary=$1
+evidence=$2
+peers=(qualification-peer qualification-third)
+devices=("$primary" "${peers[@]}")
+bundle=org.ioslinuxqualification.reference
+app="$RUNNER_TEMP/Qualification.app"
+driver=$(command -v x86sim)
+mkdir -p "$evidence"
+
+export X86SIM_MAX_DEVICES=3 X86SIM_MIN_FREE_MEM=5G X86SIM_MAX_LOAD=4x
+export X86SIM_TOTAL_MEM_MAX=13G X86SIM_NO_AUTO_AOT=1 A64_BOOTWATCH=0
+unset SIMFB_RING SIMFB_RING_LINUX
+
+record_resources() {
+  local stage=$1
+  {
+    date -u +%FT%T.%NZ
+    cat /proc/loadavg /proc/pressure/{cpu,memory,io}
+    free -m
+    df -h /mnt
+    systemctl --user show x86sim.slice -p CPUUsageNSec -p MemoryCurrent -p MemoryPeak \
+      -p MemoryMax -p MemorySwapCurrent -p IOReadBytes -p IOWriteBytes
+    systemctl --user list-units 'x86sim-*' --all --plain --no-legend
+  } > "$evidence/$stage-host.txt" 2>&1
+  x86sim limits --json > "$evidence/$stage-limits.json"
+}
+
+cleanup() {
+  record_resources final || true
+  for device in "${peers[@]}"; do
+    launcher="$X86SIM_CACHE/launcher-boot-device-a64-$device.log"
+    if [[ -s "$launcher" ]]; then
+      tail -n 200 "$launcher" > "$evidence/$device-launcher.log"
+    fi
+    timeout 30 x86sim stop "$device" > "$evidence/$device-stop.log" 2>&1 || true
+  done
+}
+trap cleanup EXIT
+
+test -s "$app/Qualification"
+record_resources one-device
+awk '/^MemoryMax=/{if ($0 == "MemoryMax=13958643712") ok=1} END{exit !ok}' \
+  "$evidence/one-device-host.txt"
+for device in "${peers[@]}"; do
+  x86sim device create --model 'iPhone 17 Pro' "$device"
+  x86sim fidelity "$device" fast
+  bash scripts/qualification/x86sim-software-compositing.sh "$device" "$evidence/$device-graphics.json"
+  record_resources "$device-admission"
+  df -Pk /mnt | awk 'NR == 2 {exit !($4 >= 18 * 1024 * 1024)}'
+  x86sim limits check "$device" --json > "$evidence/$device-admission.json"
+  {
+    date -u +%FT%T.%NZ
+    /usr/bin/time -p timeout 220 x86sim start "$device" --wait 120
+    /usr/bin/time -p timeout 620 x86sim --phone "$device" wait home 600
+    date -u +%FT%T.%NZ
+  } 2>&1 | tee "$evidence/$device-boot.log"
+done
+record_resources three-devices
+jq -e --arg primary "$primary" --arg peer "${peers[0]}" --arg third "${peers[1]}" \
+  '.usage.running | sort == ([$primary, $peer, $third] | sort)' "$evidence/three-devices-limits.json"
+for device in "${devices[@]}"; do
+  launcher="$X86SIM_CACHE/launcher-boot-device-a64-$device.log"
+  test -s "$launcher"
+  if grep -E 'mtlvk up|Metal for: (all|backboardd)' "$launcher"; then
+    exit 1
+  fi
+done
+if pgrep -a -x mtlvk > "$evidence/metal-helper-processes.txt"; then
+  exit 1
+fi
+
+for device in "${peers[@]}"; do
+  /usr/bin/time -p timeout 120 env X86SIM_APP_AOT=0 x86sim --phone "$device" install "$app" \
+    > "$evidence/$device-install.log" 2>&1
+done
+for device in "${devices[@]}"; do
+  timeout 60 x86sim --phone "$device" launch --terminate-running-process "$bundle"
+  timeout 85 x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 75
+  container=$(timeout 20 x86sim --phone "$device" get_app_container "$bundle" data)
+  grep -Fx 'uikit-app-started' "$container/Documents/qualification.txt"
+  printf '%s' "$container" | sha256sum | cut -d ' ' -f 1 >> "$evidence/data-container-paths.sha256"
+done
+test "$(sort -u "$evidence/data-container-paths.sha256" | wc -l)" -eq 3
+
+release=$(( $(date +%s) + 100 ))
+sessions=()
+for device in "${devices[@]}"; do
+  mkdir -p "$evidence/$device"
+  UI_TEST_FOREGROUND_READY=true UI_TEST_FANOUT_START_UNIX="$release" UI_TEST_FANOUT_RECOVER=true \
+    timeout 270 bash integrations/ui-test-actions/x86sim-session.sh "$device" \
+      "$evidence/$device" "$driver" real-ios-guest > "$evidence/$device/session.log" 2>&1 &
+  sessions+=("$!")
+done
+result=0
+for index in "${!sessions[@]}"; do
+  status=0
+  wait "${sessions[$index]}" || status=$?
+  printf '%s\t%s\n' "${devices[$index]}" "$status" >> "$evidence/native-session-exit.tsv"
+  if (( status != 0 )); then
+    result=1
+  fi
+done
+exit "$result"

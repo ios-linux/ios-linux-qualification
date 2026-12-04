@@ -34,7 +34,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, location, recording, stability, or session control
         type: choice
-        options: ['false', 'true', 4-cold, repeated-taps, repeated-launches, gestures, drag, multitouch, keyboard, location, recording, soak, soak-30m, session-control, lifecycle-api]
+        options: ['false', 'true', 4-cold, 3-colocated, repeated-taps, repeated-launches, gestures, drag, multitouch, keyboard, location, recording, soak, soak-30m, session-control, lifecycle-api]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -444,6 +444,7 @@ jobs:
           PRETRANSLATE: ${{ inputs.pretranslate }}
           EARLY_FRAME_CAPTURE: ${{ inputs.early_frame_capture }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
+          COLOCATED: ${{ inputs.ui_latency == '3-colocated' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           restrict=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
@@ -454,6 +455,9 @@ jobs:
           "$X86SIM_CI_DIR/appimage/AppRun" aot setup check > "$evidence/setup-check.txt" 2>&1 || true
           cat "$evidence/setup-check.txt"
           export X86SIM_NO_AUTO_AOT=1
+          if [[ "$COLOCATED" == true ]]; then
+            export X86SIM_TOTAL_MEM_MAX=13G X86SIM_MAX_DEVICES=3 X86SIM_MIN_FREE_MEM=5G
+          fi
           case "$BOOT_EXPERIMENT" in
             no-watchdog|v0.11.0-no-watchdog*) export A64_BOOTWATCH=0 ;;
             extended-watchdog|v0.11.0-extended-watchdog) export A64_STALL_NOFRAME=420 ;;
@@ -485,14 +489,7 @@ jobs:
           fi
           x86sim fidelity "$device" fast
           if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-software-compositing ]]; then
-            # The launcher sets the guest environment from its per-device settings.
-            settings="$(x86sim device path "$device")/launcher.json"
-            if [[ ! -f "$settings" ]]; then
-              printf '{}\n' > "$settings"
-            fi
-            jq '.metal = "0"' "$settings" > "$settings.tmp"
-            mv "$settings.tmp" "$settings"
-            jq -e '{metal} | select(.metal == "0")' "$settings" > "$evidence/x86sim-graphics-mode.json"
+            bash scripts/qualification/x86sim-software-compositing.sh "$device" "$evidence/x86sim-graphics-mode.json"
           fi
           /usr/bin/time -p timeout 300 x86sim start "$device" --wait 120 2>&1 | tee "$evidence/boot.txt"
           home_budget=600
@@ -633,7 +630,7 @@ jobs:
           bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE" "$FANOUT_FIXTURE_STATE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && inputs.ui_latency != 'location' && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && inputs.ui_latency != 'location' && inputs.ui_latency != '3-colocated' && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
@@ -667,6 +664,15 @@ jobs:
           PEER_RECONNECT: ${{ inputs.peer_network == 'reconnect' }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Qualify three isolated UI sessions on one bounded runner
+        if: "!cancelled() && inputs.ui_latency == '3-colocated' && steps.uikit.outcome == 'success'"
+        timeout-minutes: 35
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+          BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
+        run: |
+          test "$BOOT_EXPERIMENT" = v0.11.0-no-watchdog-software-compositing
+          bash scripts/qualification/x86sim-three-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/three-colocated"
       - name: Verify the x86Sim-built Compose app in its guest
         if: "!cancelled() && steps.x86sim-kmp.outcome == 'success' && steps.sim.outcome == 'success'"
         timeout-minutes: 12
@@ -888,6 +894,9 @@ jobs:
           if command -v x86sim >/dev/null; then
             x86sim stop qualification || true
             x86sim stop qualification-peer || true
+            if [[ '${{ inputs.ui_latency }}' == 3-colocated ]]; then
+              x86sim stop qualification-third || true
+            fi
             x86sim stop qualification-clone || true
           fi
           if [[ "${X86SIM_RESTORE_USERNS:-}" == 1 ]]; then

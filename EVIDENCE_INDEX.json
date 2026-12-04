@@ -2671,6 +2671,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362381537/artifacts/15856651926"
       ]
+    },
+    {
+      "name": "x86sim-software-compositing-thirty-minute-soak",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357382475",
+      "requirements": [
+        "REL-010"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-software-compositing-thirty-minute-soak.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357382475/artifacts/15854479548"
+      ]
     }
   ]
 }
