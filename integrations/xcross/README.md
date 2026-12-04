@@ -1,0 +1,8 @@
+# xcross simulator builds on hosted Ubuntu
+
+The qualification workflows check out xcross v2.1.3 at `d618293e1ac349a82a0002ad67f31392f2980817`. They build it with Dart 3.14.2, use the privately prepared Xcode 27.2 inputs, and record the applied patch digests with their observations.
+
+- Use `tool=xcross` and `xcross_product=simulator-framework-overlay` in [Public Ubuntu build with hosted Xcode SDK inputs](../../.github/workflows/linux-hosted-xcode-sdk.yml) to generate the original Compose framework for arm64 iOS Simulator. The three patches defer app signing, compile the simulator KLIB with the stock Gradle compiler, and populate the simulator target in the Kotlin/Native overlay. [Passing framework trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47312076723/artifacts/15829926497)
+- Use `xcross_app=simulator` and `compose_app_jit=interaction` in the [x86Sim runtime workflow](../../.github/workflows/linux-x86sim-runtime.yml) to test the original SwiftUI host linked against that framework. This requires the combined SDK and simulator component handoff. The fourth patch opts into linker ad-hoc signing for this Linux Swift fixture. The workflow checks the executable's code-signature load command and simulator platform before installation, then checks screenshots and native accessibility during scrolling, dialog and animation.
+
+The workflows publish the build logs, Mach-O metadata and synthetic observations.

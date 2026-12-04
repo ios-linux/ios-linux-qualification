@@ -12,6 +12,9 @@ if [[ "${UI_SECURE_FIELD:-false}" == true || "${QUALIFICATION_MIXED_SOURCE:-fals
 fi
 TOOL=xtool bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 | tee "$evidence/xtool-build.log"
 cp "$RUNNER_TEMP/build-products.txt" "$evidence/xtool-macho.txt"
+if [[ "${QUALIFICATION_STORAGE_SOURCE:-false}" == true ]]; then
+  llvm-objdump-18 --macho --private-headers "$app/QualificationProbe" > "$evidence/storage-load-commands.txt"
+fi
 if [[ "${QUALIFICATION_MIXED_SOURCE:-false}" == true ]]; then
   sha256sum fixtures/xtool-probe/Package.swift fixtures/xtool-probe/Sources/QualificationProbe/*.swift \
     fixtures/xtool-probe/Sources/QualificationNative/{*.m,*.cpp,include/*.h} > "$evidence/mixed-source-hashes.txt"

@@ -85,9 +85,10 @@ on:
         options: ['false', 'true', mixed, storage]
         default: 'false'
       xcross_app:
-        description: Compile the xcross iPhone app on Ubuntu and test x86Sim's documented device-app conversion
-        type: boolean
-        default: false
+        description: Build the xcross iPhone app for x86Sim conversion (true) or build the direct simulator app (simulator)
+        type: choice
+        options: ['false', 'true', simulator]
+        default: 'false'
       xcross_swift_host:
         description: Use xcross's SwiftUI host discovery for the original Kotlin and Compose fixture
         type: boolean
@@ -153,7 +154,7 @@ jobs:
         env:
           PACKAGE_HANDOFF_URL: ${{ secrets.XCODE_SIMULATOR_HANDOFF_URL }}
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
-          STAGE_SDK: ${{ inputs.xtool_app != 'false' || inputs.ui_secure_field || inputs.xcross_app || inputs.swiftpm_tests != 'false' }}
+          STAGE_SDK: ${{ inputs.xtool_app != 'false' || inputs.ui_secure_field || inputs.xcross_app != 'false' || inputs.swiftpm_tests != 'false' }}
         run: |
           : "${PACKAGE_HANDOFF_URL:?No short-lived component handoff configured}"
           umask 077
@@ -269,24 +270,48 @@ jobs:
           evidence="$RUNNER_TEMP/runtime-evidence"
           /usr/bin/time -p x86sim runtime fetch 24B8117 2>&1 | tee "$evidence/runtime-fetch.txt"
       - name: Select Linux Swift and LLVM for the combined xcross workflow
-        if: inputs.xcross_app
+        if: inputs.xcross_app != 'false'
         shell: bash
         run: |
           bash scripts/setup/swift-linux.sh
           bash scripts/setup/xcross-llvm.sh
-      - name: Build the original Compose iPhone app using xcross on Ubuntu
-        if: inputs.xcross_app
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        if: inputs.xcross_app == 'simulator'
+        with:
+          repository: arxdeus/xcross
+          ref: d618293e1ac349a82a0002ad67f31392f2980817
+          path: .deps/xcross
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
+        if: inputs.xcross_app == 'simulator'
+        with:
+          sdk: '3.14.2'
+      - name: Build the pinned xcross source for simulator app linking
+        if: inputs.xcross_app == 'simulator'
+        env:
+          USE_STOCK_KLIB_COMPILER: 'true'
+          USE_SIMULATOR_OVERLAY: 'true'
+          USE_SIMULATOR_LINKER_SIGNING: 'true'
+        run: bash scripts/qualification/build-patched-xcross.sh "$RUNNER_TEMP/runtime-evidence"
+      - name: Build the original Compose app using xcross on Ubuntu
+        if: inputs.xcross_app != 'false'
         id: xcross-build
         shell: bash
         env:
           TOOL: xcross
-          XCROSS_TARGET: iphone
+          XCROSS_TARGET: ${{ inputs.xcross_app == 'simulator' && 'simulator' || 'iphone' }}
           XCROSS_PRODUCT: app
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' }}
+          XCROSS_SIMULATOR_LINKER_SIGNING: ${{ inputs.xcross_app == 'simulator' && '1' || '0' }}
         run: |
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
-          cp "$RUNNER_TEMP/build-products.txt" "$RUNNER_TEMP/runtime-evidence/xcross-device-macho.txt"
+          if [[ "$XCROSS_TARGET" == simulator ]]; then
+            cp "$RUNNER_TEMP/build-products.txt" "$RUNNER_TEMP/runtime-evidence/xcross-simulator-macho.txt"
+            cp "$RUNNER_TEMP/xcross-simulator-load-commands.txt" "$RUNNER_TEMP/runtime-evidence/"
+          else
+            cp "$RUNNER_TEMP/build-products.txt" "$RUNNER_TEMP/runtime-evidence/xcross-device-macho.txt"
+          fi
       - name: Install the Ubuntu Mesa software Vulkan driver
         if: inputs.software_vulkan
         shell: bash
@@ -464,17 +489,18 @@ jobs:
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
-      - name: Install the xcross iPhone app through x86Sim conversion and verify Compose interaction
+      - name: Install the xcross app with x86Sim and verify Compose interaction
         if: "!cancelled() && steps.xcross-build.outcome == 'success' && steps.sim.outcome == 'success'"
         timeout-minutes: 12
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' }}
+          XCROSS_OUTPUT: ${{ inputs.xcross_app == 'simulator' && 'xcross-ios-simulator' || 'xcross-ios' }}
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
-            "$PWD/fixtures/compose/build/xcross-ios/ComposeQualification.app"
+            "$PWD/fixtures/compose/build/$XCROSS_OUTPUT/ComposeQualification.app"
       - name: Supply the LLVM tools x86Sim uses to thin XCTest support
         if: "!cancelled() && (inputs.hybrid_xcuitest || inputs.swiftpm_tests == 'true' || inputs.swiftpm_tests == 'failure-modes') && steps.sim.outcome == 'success'"
         id: xctest-llvm

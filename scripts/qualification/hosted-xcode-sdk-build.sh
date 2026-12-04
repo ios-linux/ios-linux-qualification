@@ -50,13 +50,18 @@ case "$TOOL" in
     /usr/bin/time -v timeout 180 "$xcross" sdk install "$app"
     cd fixtures/compose
     if [[ "${XCROSS_SWIFT_HOST:-false}" == true ]]; then
-      [[ "$XCROSS_PRODUCT" == app && "$XCROSS_TARGET" == iphone ]]
-      mkdir -p iosApp/QualificationHost shared/src/iosArm64Main/kotlin/qualification
+      [[ "$XCROSS_PRODUCT" == app ]]
+      case "$XCROSS_TARGET" in
+        iphone) host_sources=iosArm64Main ;;
+        simulator) host_sources=iosSimulatorArm64Main ;;
+        *) exit 2 ;;
+      esac
+      mkdir -p iosApp/QualificationHost "shared/src/$host_sources/kotlin/qualification"
       cp ComposeHost.swift iosApp/QualificationHost/
       cp SwiftHostInfo.plist iosApp/Info.plist
       # v2.1.3 prefers Kotlin sources discovered under iosMain when both hosts are present.
       mv shared/src/iosMain/kotlin/qualification/ComposeReference.kt \
-        shared/src/iosArm64Main/kotlin/qualification/
+        "shared/src/$host_sources/kotlin/qualification/"
       printf 'xcross_host=SwiftUI from original ComposeHost.swift\n'
     fi
     if [[ "${XCROSS_CINTEROP:-false}" == true ]]; then
@@ -69,7 +74,9 @@ case "$TOOL" in
     fi
     /usr/bin/time -v timeout 480 "$xcross" compose setup --verbose
     if [[ "$XCROSS_PRODUCT" == app ]]; then
-      test "$XCROSS_TARGET" = iphone
+      if [[ "$XCROSS_TARGET" == simulator ]]; then
+        [[ "${XCROSS_SWIFT_HOST:-false}" == true && "${XCROSS_SIMULATOR_LINKER_SIGNING:-0}" == 1 ]]
+      fi
       product_args=(--app-name ComposeQualification --bundle-id org.ioslinuxqualification.compose)
     else
       product_args=(--framework)
@@ -100,6 +107,10 @@ PYTHON
   file "$product/$executable"
   llvm-readobj-18 --file-headers --macho-version-min "$product/$executable" |
     tee "$RUNNER_TEMP/build-products.txt"
+  if [[ "$XCROSS_TARGET" == simulator ]]; then
+    llvm-objdump-18 --macho --private-headers "$product/$executable" > "$RUNNER_TEMP/xcross-simulator-load-commands.txt"
+    grep -F LC_CODE_SIGNATURE "$RUNNER_TEMP/xcross-simulator-load-commands.txt"
+  fi
 else
   framework=$(find . -type f -path '*/ComposeProbe.framework/ComposeProbe' -print -quit)
   test -n "$framework"

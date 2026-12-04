@@ -71,6 +71,11 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
   shasum -a 256 "$app/Qualification" "$app/Info.plist"
 } | tee "$evidence/binary.txt"
 
+if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
+  codesign --display --verbose=4 "$app/Qualification" > "$evidence/storage-signing.txt" 2>&1 || true
+  codesign --display --entitlements - "$app/Qualification" > "$evidence/storage-entitlements.plist" 2>/dev/null || true
+fi
+
 if [[ -n "${REFERENCE_EXPORT_DIR:-}" ]]; then
   # Only the original app binary and its Info.plist leave the build job.
   mkdir -p "$REFERENCE_EXPORT_DIR"
