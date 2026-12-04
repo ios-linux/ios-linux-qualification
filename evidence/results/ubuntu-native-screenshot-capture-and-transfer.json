@@ -7,6 +7,11 @@
   "configuration": "Standard Ubuntu 24.04 x86-64, x86Sim v0.11.0 with Mesa llvmpipe, iPhone 17 Pro, iOS 27.2 (24B8117)",
   "sessions": 1,
   "warm_captures": 15,
+  "geometry": {
+    "raw_capture_pixels": [804, 1748],
+    "native_accessibility_viewport": [393, 852],
+    "normalized_client_capture_pixels": [393, 852]
+  },
   "screenshot_action": {
     "bind_snapshot": false,
     "wait_stable_ms": 0
