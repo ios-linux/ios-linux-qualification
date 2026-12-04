@@ -438,7 +438,15 @@ jobs:
         if: inputs.swiftpm_tests == 'xcuitest-development' && steps.swiftpm-toolchain.outcome == 'success'
         id: xcuitest-development-build
         timeout-minutes: 18
-        run: bash scripts/qualification/x86sim-xcuitest-build.sh "$RUNNER_TEMP/runtime-evidence"
+        run: |
+          evidence="$RUNNER_TEMP/runtime-evidence"
+          {
+            bash scripts/setup/x86sim-userns.sh
+            bwrap --version
+            bwrap --unshare-user --ro-bind / / -- /usr/bin/true
+            echo 'bubblewrap_user_namespace=verified'
+          } 2>&1 | tee "$evidence/xcuitest-build-userns.txt"
+          bash scripts/qualification/x86sim-xcuitest-build.sh "$evidence"
       - name: Build the selected Xcode container with the x86Sim development toolchain
         if: startsWith(inputs.swiftpm_tests, 'xcode-') && steps.swiftpm-toolchain.outcome == 'success'
         id: x86sim-project-build
@@ -630,11 +638,7 @@ jobs:
           COLOCATED_DEVICE_COUNT: ${{ inputs.peer_network == 'concurrent' && '3' || startsWith(inputs.ui_latency, '5-') && '5' || inputs.ui_latency == '4-colocated' && '4' || inputs.ui_latency == '3-colocated' && '3' || '' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
-          restrict=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
-          if [[ -r "$restrict" && "$(cat "$restrict")" == 1 ]]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            echo 'X86SIM_RESTORE_USERNS=1' >> "$GITHUB_ENV"
-          fi
+          bash scripts/setup/x86sim-userns.sh
           "$X86SIM_CI_DIR/appimage/AppRun" aot setup check > "$evidence/setup-check.txt" 2>&1 || true
           cat "$evidence/setup-check.txt"
           export X86SIM_NO_AUTO_AOT=1
