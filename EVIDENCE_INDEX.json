@@ -836,6 +836,15 @@
       "repository_evidence": "evidence/results/macos-kmp-ios-native-tests-noop-source-info.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47293580533/artifacts/15821768748"],
       "scope": "The macOS reference passed the two positive cases and observed the completed injected failure. The Ubuntu guest diagnostic uses the same rebuilt binary."
+    },
+    {
+      "name": "ubuntu-x86sim-ios-27-2-xctest-and-swift-testing",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47291817411",
+      "requirements": ["TST-001", "TST-009"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-swiftpm-ios-logic-tests.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47291817411/artifacts/15821874607"],
+      "scope": "Ubuntu compiled and ran both original Swift test frameworks against the private simulator SDK and platform test support."
     }
   ]
 }

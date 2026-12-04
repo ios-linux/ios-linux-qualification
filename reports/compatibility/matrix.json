@@ -259,19 +259,19 @@
     {
       "configuration": "Ubuntu x86-64 SwiftPM tests",
       "capability": "Build and execute the original Swift package in the iOS guest",
-      "qualification": "partial",
+      "qualification": "verified",
       "toolchain": "Swift 6.4.3; x86Sim v0.10.2; privately staged Xcode 27.2 components",
       "runtime": "iOS 27.2 (24B8117)",
       "dependencies": "Linux Swift distribution and private iOS simulator test frameworks",
-      "modifications": "The retry uses the renamed test package that passed on macOS",
-      "limitations": "The first build stopped before test execution",
-      "performance": "Guest test timing pending",
-      "reliability": "The initial compiler reproduced the package identity collision",
+      "modifications": "Rename the Swift package to avoid colliding with the native Testing module",
+      "limitations": "One SwiftPM fixture with selected cases and one injected failure",
+      "performance": "Cold build 121.03 s; positive runner 8.868 s; negative runner 6.548 s",
+      "reliability": "Passed one XCTest and one Swift Testing case; observed one skip and one isolated failure",
       "security": "Synthetic sources and diagnostics with private SDK components",
-      "recommendation": "Await the test execution result",
+      "recommendation": "Scoped proof of concept",
       "licensing": "Formal production assessment deferred",
       "evidence": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47287489025"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47291817411"
       ]
     },
     {
