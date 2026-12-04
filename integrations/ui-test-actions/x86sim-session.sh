@@ -49,6 +49,9 @@ print(hashlib.sha256(token.encode()).hexdigest())
 PY
 )
 export UI_TEST_TARGET=ios UI_TEST_TRANSPORT=local UI_TEST_DURATION=3 UI_TEST_STARTUP_TIMEOUT=120
+if [[ -n "${UI_TEST_CONCURRENT_DIR:-}" ]]; then
+  export UI_TEST_DURATION=12 UI_TEST_STARTUP_TIMEOUT=180
+fi
 if [[ "${UI_TEST_FANOUT_RECOVERY_ATTEMPTS:-1}" == 2 ]]; then
   export UI_TEST_DURATION=5
 fi

@@ -15,7 +15,8 @@ from ui_sdk import LiveUI
 
 from observation_benchmark import (benchmark_idle_state, benchmark_loaded_label, benchmark_observations,
                                    benchmark_screenshots, benchmark_taps, benchmark_warm_launches, label_present,
-                                   verify_compose_counter, wait_for_stable_native_state)
+                                   require_app_owned_label, verify_compose_counter, wait_for_concurrent_session,
+                                   wait_for_stable_native_state)
 from share_sheet_ocr import read_share_sheet_text
 
 control, evidence = map(Path, sys.argv[1:])
@@ -48,22 +49,6 @@ def wait_for_label(ui, expected, *, present=True, timeout_seconds=35):
         time.sleep(0.25)
     state = "absent" if present else "still visible"
     raise RuntimeError(f"The native label {expected!r} was {state}")
-
-
-def wait_for_concurrent_marker(directory, name):
-    deadline = time.monotonic() + 300
-    while time.monotonic() < deadline:
-        if (directory / name).is_file():
-            return
-        time.sleep(0.25)
-    raise RuntimeError(f"The other native session never reached {name}")
-
-
-def require_uikit_counter(record, label):
-    nodes = record["result"]["nodes"]
-    if not any(node.get("owner_app") == "org.ioslinuxqualification.reference"
-               and node.get("label") == label and node.get("visible") for node in nodes):
-        raise RuntimeError(f"The expected app-owned native counter {label!r} was absent")
 
 
 def seed_compose_pasteboard(ui, sample):
@@ -259,15 +244,16 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
         index = int(os.environ["UI_TEST_CONCURRENT_INDEX"])
         if index not in (1, 2):
             raise RuntimeError("Expected one of the two native session indices")
+        bundle = "org.ioslinuxqualification.reference"
         before = wait_for_label(ui, initial, timeout_seconds=120)
-        require_uikit_counter(before, initial)
+        require_app_owned_label(before, bundle, initial)
         (evidence / "concurrent-before.json").write_text(json.dumps(before, indent=2) + "\n")
         (shared / f"ready-{index}").touch()
-        wait_for_concurrent_marker(shared, f"ready-{3 - index}")
+        wait_for_concurrent_session(shared, f"ready-{3 - index}")
         if index == 2:
-            wait_for_concurrent_marker(shared, "first-tap-finished")
+            wait_for_concurrent_session(shared, "first-tap-finished")
             peer_state = ui.inspect(force_refresh=True)
-            require_uikit_counter(peer_state, initial)
+            require_app_owned_label(peer_state, bundle, initial)
             (evidence / "concurrent-isolated-counter.json").write_text(json.dumps(peer_state, indent=2) + "\n")
     else:
         before = ui.inspect(force_refresh=True)
@@ -280,12 +266,12 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     after_tap = wait_for_label(ui, changed)
     transition_seconds = round(time.monotonic() - start, 3)
     if concurrent_root:
-        require_uikit_counter(after_tap, changed)
+        require_app_owned_label(after_tap, bundle, changed)
         (evidence / "concurrent-after.json").write_text(json.dumps(after_tap, indent=2) + "\n")
         if index == 1:
             (shared / "first-tap-finished").touch()
         (shared / f"observe-{index}").touch()
-        wait_for_concurrent_marker(shared, f"observe-{3 - index}")
+        wait_for_concurrent_session(shared, f"observe-{3 - index}")
         concurrency["concurrent_batch_started_monotonic_ns"] = time.monotonic_ns()
     observations = benchmark_observations(ui, changed)
     if concurrent_root:

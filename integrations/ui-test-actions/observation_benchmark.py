@@ -68,6 +68,21 @@ def benchmark_observations(ui, expected_label):
     return result
 
 
+def wait_for_concurrent_session(directory, marker):
+    deadline = monotonic() + 300
+    while monotonic() < deadline:
+        if (directory / marker).is_file():
+            return
+        sleep(0.25)
+    raise RuntimeError(f"The other native session never reached {marker}")
+
+
+def require_app_owned_label(observation, bundle, label):
+    if not any(node.get("owner_app") == bundle and node.get("label") == label and node.get("visible")
+               for node in observation["result"]["nodes"]):
+        raise RuntimeError(f"The expected app-owned native label {label!r} was absent")
+
+
 def benchmark_screenshots(ui, evidence):
     with (evidence / "ui-test-actions-screenshot-timings.jsonl").open("w") as samples:
         for sample in range(1, 16):

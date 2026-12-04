@@ -17,7 +17,7 @@ from ui_sdk import LiveUI
 
 from observation_benchmark import (benchmark_idle_state, benchmark_loaded_label, benchmark_observations,
                                    benchmark_screenshots, benchmark_taps, benchmark_warm_launches, label_present,
-                                   verify_compose_counter)
+                                   require_app_owned_label, verify_compose_counter, wait_for_concurrent_session)
 
 control, evidence = map(Path, sys.argv[1:3])
 mode = sys.argv[3]
@@ -338,6 +338,19 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
             assert initial_status["running"] and not stopped_status["running"] and restarted_status["running"]
             assert set(initial_status["process_ids"]).isdisjoint(restarted_status["process_ids"])
     before = wait_for_count(ui, 0)
+    concurrent_root = os.environ.get("UI_TEST_CONCURRENT_DIR")
+    if concurrent_root:
+        shared = Path(concurrent_root)
+        index = int(os.environ["UI_TEST_CONCURRENT_INDEX"])
+        assert mode == "real-ios-guest" and index in (1, 2)
+        require_app_owned_label(before, app["id"], "Qualification count: 0")
+        (shared / f"ready-{index}").touch()
+        wait_for_concurrent_session(shared, f"ready-{3 - index}")
+        if index == 2:
+            wait_for_concurrent_session(shared, "first-tap-finished")
+            witness = ui.inspect(force_refresh=True)
+            require_app_owned_label(witness, app["id"], "Qualification count: 0")
+            (evidence / "concurrent-isolated-counter.json").write_text(json.dumps(witness, indent=2) + "\n")
     record = os.environ.get("UI_TEST_VERIFY_RECORDING") == "true"
     verify_session_control = os.environ.get("UI_TEST_VERIFY_SESSION_CONTROL") == "true"
     if record:
@@ -381,7 +394,20 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     transition_seconds = round(time.monotonic() - start, 3)
     observations = None
     if mode == "real-ios-guest" and os.environ.get("UI_TEST_MEASURE_OBSERVATIONS") == "true":
+        if concurrent_root:
+            require_app_owned_label(after, app["id"], "Qualification count: 1")
+            if index == 1:
+                (shared / "first-tap-finished").touch()
+            (shared / f"observe-{index}").touch()
+            wait_for_concurrent_session(shared, f"observe-{3 - index}")
+            batch_start = time.monotonic_ns()
         observations = benchmark_observations(ui, "Qualification count: 1")
+        if concurrent_root:
+            observations.update(
+                concurrent_batch_started_monotonic_ns=batch_start,
+                concurrent_batch_finished_monotonic_ns=time.monotonic_ns(),
+                before="Qualification count: 0", after="Qualification count: 1",
+            )
         observations.update(benchmark_loaded_label(before, "Increment"))
         observations["tap_response_seconds"] = tap_response_seconds
         observations["tap_settle_disabled"] = not verify_session_control

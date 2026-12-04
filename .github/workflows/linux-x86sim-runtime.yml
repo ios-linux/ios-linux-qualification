@@ -35,7 +35,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, location, recording, stability, or session control
         type: choice
-        options: ['false', 'true', 4-cold, 3-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
+        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -896,17 +896,18 @@ jobs:
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
       - name: Verify two simultaneous iOS devices and isolated native UI state
-        if: "!cancelled() && inputs.peer_network != 'android' && inputs.peer_network != 'concurrent' && !startsWith(inputs.peer_network, 'overlay') && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && inputs.peer_network != 'android' && inputs.peer_network != 'concurrent' && !startsWith(inputs.peer_network, 'overlay') && (inputs.two_devices || inputs.parallel_ui || inputs.ui_latency == '2-matched' || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
-          PARALLEL_UI: ${{ inputs.parallel_ui }}
+          PARALLEL_UI: ${{ inputs.parallel_ui || inputs.ui_latency == '2-matched' }}
           PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           PEER_MULTIPEER: ${{ inputs.peer_network == 'multipeer' }}
           PEER_STAGED_BOOT: ${{ inputs.peer_staged_boot }}
           PEER_RECONNECT: ${{ inputs.peer_network == 'reconnect' }}
-          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
+          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == '2-matched' }}
+          UI_TEST_MATCHED_CONCURRENCY: ${{ inputs.ui_latency == '2-matched' }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify exact TCP frames from the original Android app to the iOS guest
         if: "!cancelled() && inputs.peer_network == 'android' && steps.uikit.outcome == 'success'"

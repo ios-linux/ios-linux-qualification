@@ -69,34 +69,6 @@ second=$(awk -F= '$1 == "data_container_id_sha256" {print $2}' "$evidence/device
 printf 'devices=2\ndistinct_data_containers=true\nwall_seconds=%s\n' "$((SECONDS - start))" \
   | tee "$evidence/isolation.txt"
 if [[ -n "$concurrent_dir" ]]; then
-  python3 - "$evidence" <<'MEASURE_CONCURRENT_OBSERVATIONS'
-import json
-import sys
-from pathlib import Path
-
-evidence = Path(sys.argv[1])
-reports = [json.loads((evidence / f"device-{index}" / "ui-test-actions.json").read_text()) for index in (1, 2)]
-if any(report["native_ax_backend"] != "ios_axe" for report in reports):
-    raise SystemExit("Both simulator sessions must use the native AXe backend")
-samples = [report["forced_observation_seconds"] for report in reports]
-if any(len(series) != 15 for series in samples):
-    raise SystemExit("Each simulator must complete 15 authenticated observations")
-if any(report["before"] != "Qualification count: 0" or report["after"] != "Qualification count: 1"
-       for report in reports):
-    raise SystemExit("Each simulator must advance its own app counter")
-starts = [report["concurrent_batch_started_monotonic_ns"] for report in reports]
-ends = [report["concurrent_batch_finished_monotonic_ns"] for report in reports]
-overlap = (min(ends) - max(starts)) / 1_000_000_000
-if overlap <= 0:
-    raise SystemExit("The two authenticated observation windows did not overlap")
-if not (evidence / "device-2" / "concurrent-isolated-counter.json").is_file():
-    raise SystemExit("The peer must verify its zero counter after the first guest tap")
-elapsed = (max(ends) - min(starts)) / 1_000_000_000
-output = {
-    "backend": "ios_axe", "sessions": reports, "isolated_after_first_tap": True,
-    "distinct_data_containers": True, "observation_overlap_seconds": overlap,
-    "combined_observations_per_second": 30 / elapsed,
-}
-(evidence / "concurrent-observations.json").write_text(json.dumps(output, indent=2) + "\n")
-MEASURE_CONCURRENT_OBSERVATIONS
+  python3 scripts/qualification/measure-concurrent-native.py ios_axe "$evidence/concurrent-observations.json" \
+    "$evidence/device-1/ui-test-actions.json" "$evidence/device-2/ui-test-actions.json"
 fi

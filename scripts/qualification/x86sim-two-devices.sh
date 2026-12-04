@@ -9,6 +9,7 @@ app="$RUNNER_TEMP/Qualification.app"
 test -s "$app/Qualification"
 probe="$evidence/peer-boot"
 observer=''
+concurrent_dir=''
 cleanup() {
   if [[ -n "$observer" ]]; then
     kill "$observer" 2>/dev/null || true
@@ -21,6 +22,9 @@ cleanup() {
         tail -n 200 "$state/$name" > "$probe/$name"
       fi
     done
+  fi
+  if [[ -n "$concurrent_dir" ]]; then
+    rm -rf "$concurrent_dir"
   fi
   timeout 120 x86sim stop "$peer" || true
 }
@@ -95,6 +99,14 @@ esac
     x86sim --phone "$device" launch "$bundle"
     x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 120
   done
+  if [[ "${UI_TEST_MATCHED_CONCURRENCY:-false}" == true ]]; then
+    for device in "$primary" "$peer"; do
+      container=$(timeout 30 x86sim --phone "$device" get_app_container "$bundle" data)
+      test -d "$container"
+      printf '%s' "$container" | sha256sum | cut -d ' ' -f 1 >> "$evidence/two-device-containers.sha256"
+    done
+    test "$(sort -u "$evidence/two-device-containers.sha256" | wc -l)" -eq 2
+  fi
 
   /usr/bin/time -p x86sim --phone "$primary" tap 'button:Increment'
   x86sim --phone "$primary" wait-for 'Qualification count: 1' --timeout 30
@@ -116,15 +128,23 @@ esac
     primary_result=0
     peer_result=0
     driver=$(command -v x86sim)
-    bash integrations/ui-test-actions/x86sim-session.sh "$primary" \
+    if [[ "${UI_TEST_MATCHED_CONCURRENCY:-false}" == true ]]; then
+      concurrent_dir=$(mktemp -d "$RUNNER_TEMP/uita-concurrent.XXXXXX")
+      export UI_TEST_CONCURRENT_DIR="$concurrent_dir"
+    fi
+    UI_TEST_CONCURRENT_INDEX=1 bash integrations/ui-test-actions/x86sim-session.sh "$primary" \
       "$evidence/parallel-primary" "$driver" real-ios-guest &
     primary_session=$!
-    bash integrations/ui-test-actions/x86sim-session.sh "$peer" \
+    UI_TEST_CONCURRENT_INDEX=2 bash integrations/ui-test-actions/x86sim-session.sh "$peer" \
       "$evidence/parallel-peer" "$driver" real-ios-guest &
     peer_session=$!
     wait "$primary_session" || primary_result=$?
     wait "$peer_session" || peer_result=$?
     printf 'primary_session_exit=%s\npeer_session_exit=%s\n' "$primary_result" "$peer_result"
     [[ "$primary_result" == 0 && "$peer_result" == 0 ]]
+    if [[ -n "$concurrent_dir" ]]; then
+      python3 scripts/qualification/measure-concurrent-native.py ios_x86sim "$evidence/concurrent-observations.json" \
+        "$evidence/parallel-primary/ui-test-actions-timing.json" "$evidence/parallel-peer/ui-test-actions-timing.json"
+    fi
   fi
 } 2>&1 | tee "$evidence/two-devices.log"
