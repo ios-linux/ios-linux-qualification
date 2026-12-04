@@ -146,10 +146,42 @@ def paired_compose(root, runs):
             attempts = re.findall(r"^compose_install_attempt=(\d+)$", install_log, re.MULTILINE)
             if attempts:
                 result["compose_install_attempts"] = len(attempts)
-        data[platform] = {"summary": summarize([result], []), "successful_jobs": [result], "failed_jobs": []}
+        data[platform] = result
     if manifests[0] != manifests[1]:
         raise RuntimeError("The original Compose source manifests differ")
     return data, sha256(manifests[0]).hexdigest()
+
+
+def compose_series(root, run_lists):
+    jobs = {"ubuntu": [], "macos": []}
+    hashes = set()
+    pairs = list(zip(*(argument.split(",") for argument in run_lists), strict=True))
+    for index, runs in enumerate(pairs):
+        result, source_hash = paired_compose(root / str(index), runs)
+        hashes.add(source_hash)
+        for platform in jobs:
+            jobs[platform].append(result[platform])
+    if len(hashes) != 1:
+        raise RuntimeError("The original Compose source manifest changed between pairs")
+
+    series = {}
+    for platform, samples in jobs.items():
+        timings = [job["native_timings"] for job in samples]
+        observations = sorted(duration for job in timings for duration in job["forced_observation_seconds"])
+        series[platform] = {
+            "summary": {
+                **summarize(samples, []),
+                "native_observation_count": len(observations),
+                "native_observation_p50_seconds": median(observations),
+                "native_observation_p95_nearest_rank_seconds": observations[math.ceil(0.95 * len(observations)) - 1],
+                "median_tap_response_seconds": median(job["tap_response_seconds"] for job in timings),
+                "median_tap_to_verified_state_seconds": median(
+                    job["tap_to_verified_tree_and_frame_seconds"] for job in timings),
+            },
+            "successful_jobs": samples,
+            "failed_jobs": [],
+        }
+    return series, hashes.pop(), len(pairs)
 
 
 def logged_seconds(path):
@@ -219,12 +251,13 @@ if len(sys.argv) > 5 and sys.argv[5] == "xcuitest":
     }
     caption = "One verified XCUITest job per host using the matched iOS 27.2 runtime."
 elif len(sys.argv) > 2:
-    results, source_hash = paired_compose(Path(sys.argv[2]), sys.argv[3:5])
+    results, source_hash, pair_count = compose_series(Path(sys.argv[2]), sys.argv[3:5])
     record = {
         "workload": "Original Compose Kotlin and Swift app, native 42-to-43 transition, two checked frames and 15 observations",
         "source_manifest_sha256": source_hash,
+        "matched_pairs": pair_count,
     }
-    caption = "One verified Compose source-to-native interaction job per host."
+    caption = f"Matched Compose source-to-native interactions across {pair_count} successful runs on each platform."
 else:
     source = Path("evidence/results/ios-27-2-repeated-native-runtime-timing.json")
     cohort = json.loads(source.read_text())

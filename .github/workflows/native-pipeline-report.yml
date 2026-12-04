@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       ubuntu_compose_run:
-        description: Successful Ubuntu Compose pipeline run for a paired comparison
+        description: Successful Ubuntu Compose pipeline runs in pair order, separated by commas
         type: string
       macos_compose_run:
-        description: Successful Apple Compose pipeline run for a paired comparison
+        description: Successful Apple Compose pipeline runs in pair order, separated by commas
         type: string
       ubuntu_xcuitest_run:
         description: Successful Ubuntu XCUITest pipeline run for a paired comparison
@@ -40,10 +40,17 @@ jobs:
           MACOS_COMPOSE_RUN: ${{ inputs.macos_compose_run }}
         run: |
           [[ '${{ inputs.ubuntu_xcuitest_run == '' && inputs.macos_xcuitest_run == '' }}' == true ]]
-          [[ "$UBUNTU_COMPOSE_RUN" =~ ^[1-9][0-9]*$ && "$MACOS_COMPOSE_RUN" =~ ^[1-9][0-9]*$ ]]
+          run_list='^[1-9][0-9]*(,[1-9][0-9]*){0,4}$'
+          [[ "$UBUNTU_COMPOSE_RUN" =~ $run_list && "$MACOS_COMPOSE_RUN" =~ $run_list ]]
+          IFS=, read -r -a ubuntu <<< "$UBUNTU_COMPOSE_RUN"
+          IFS=, read -r -a macos <<< "$MACOS_COMPOSE_RUN"
+          test "${#ubuntu[@]}" -eq "${#macos[@]}"
+          test "$(printf '%s\n' "${ubuntu[@]}" "${macos[@]}" | sort -u | wc -l)" -eq "$((2 * ${#ubuntu[@]}))"
           input="$RUNNER_TEMP/compose-input"
-          gh run download "$UBUNTU_COMPOSE_RUN" -R "$GITHUB_REPOSITORY" -n x86sim-runtime-observations -D "$input/ubuntu"
-          gh run download "$MACOS_COMPOSE_RUN" -R "$GITHUB_REPOSITORY" -n macos-compose-reference -D "$input/macos"
+          for pair in "${!ubuntu[@]}"; do
+            gh run download "${ubuntu[$pair]}" -R "$GITHUB_REPOSITORY" -n x86sim-runtime-observations -D "$input/$pair/ubuntu"
+            gh run download "${macos[$pair]}" -R "$GITHUB_REPOSITORY" -n macos-compose-reference -D "$input/$pair/macos"
+          done
           python3 scripts/qualification/report-native-pipeline.py "$RUNNER_TEMP/native-pipeline" \
             "$input" "$UBUNTU_COMPOSE_RUN" "$MACOS_COMPOSE_RUN"
       - name: Verify the paired XCUITest workloads and measure their complete job intervals
