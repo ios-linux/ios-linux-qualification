@@ -8,6 +8,8 @@ import struct
 from statistics import median
 from time import monotonic, perf_counter_ns, sleep
 
+from agent import ClientError
+
 
 def label_present(record, label):
     if isinstance(record, dict):
@@ -99,7 +101,18 @@ def benchmark_idle_state(ui, bundle, duration, evidence, observe):
         for scheduled in range(30, duration + 1, 30):
             sleep(max(0, started + scheduled - monotonic()))
             observation_started = monotonic()
-            observation = observe()["result"]
+            try:
+                observation = observe()["result"]
+            except ClientError as error:
+                samples.write(json.dumps({
+                    "scheduled_seconds": scheduled,
+                    "elapsed_seconds": round(monotonic() - started, 3),
+                    "observation_seconds": round(monotonic() - observation_started, 3),
+                    "error_status": error.status,
+                    "error_code": error.code,
+                }) + "\n")
+                samples.flush()
+                raise
             observed = any(node.get("owner_app") == bundle and node.get("label") == "Qualification count: 1"
                            and node.get("visible") for node in observation["nodes"])
             stages = observation.get("performance", {})

@@ -26,6 +26,10 @@ on:
         description: Verify the authenticated UIKit state every 30 seconds for 30 minutes
         type: boolean
         default: false
+      axe_one_shot:
+        description: Use one AXe process per command for the authenticated native UIKit workload
+        type: boolean
+        default: false
       location_probe:
         description: Verify location permission and two matching synthetic coordinates in UIKit
         type: boolean
@@ -154,6 +158,7 @@ jobs:
           UI_TEST_MEASURE_LAUNCHES: ${{ inputs.repeated_launches }}
           UI_TEST_MEASURE_SCREENSHOTS: ${{ inputs.screenshot_timings }}
           UI_TEST_VERIFY_SOAK: ${{ inputs.soak }}
+          UI_TEST_AXE_SERVE: ${{ inputs.axe_one_shot && '0' || '1' }}
           UI_TEST_SESSION_MINUTES: ${{ inputs.soak && '36' || (inputs.repeated_taps || inputs.repeated_launches || inputs.screenshot_timings) && '8' || '3' }}
           PIP_ONLY_BINARY: Pillow
         run: |

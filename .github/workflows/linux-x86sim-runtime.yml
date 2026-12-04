@@ -200,6 +200,7 @@ jobs:
           cd "$RUNNER_TEMP/simulator-input"
           trap 'rm -f artifact.zip' EXIT
           curl --silent --show-error --fail --proto '=https' --max-time 120 \
+            --retry 3 --retry-delay 1 --retry-max-time 15 \
             --output artifact.zip --url "$PACKAGE_HANDOFF_URL"
           unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
           sha256sum --check package.sha256
