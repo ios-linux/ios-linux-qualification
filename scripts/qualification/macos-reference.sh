@@ -109,8 +109,7 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   printf 'marker=%s\nlaunch_to_marker_wall_seconds=%s\n' "$marker" "$((SECONDS - start))"
 } | tee "$evidence/execution.txt"
 if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
-  frame_check="$workspace/compose-frame-check"
-  xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check"
+  frame_check="${REFERENCE_FRAME_CHECK:?Compose frame checker is required}"
   matched=0
   for (( attempt=1; attempt<=8; attempt++ )); do
     xcrun simctl io "$device" screenshot "$evidence/fixture.png"

@@ -13,7 +13,7 @@ else {
 
 let size = 20
 var rgba = [UInt8](repeating: 0, count: size * size * 4)
-let matchingPixels = rgba.withUnsafeMutableBytes { pixels in
+let matchingPixels = rgba.withUnsafeMutableBytes { (pixels: UnsafeMutableRawBufferPointer) -> Int in
     guard let context = CGContext(
         data: pixels.baseAddress, width: size, height: size,
         bitsPerComponent: 8, bytesPerRow: size * 4,
@@ -23,11 +23,16 @@ let matchingPixels = rgba.withUnsafeMutableBytes { pixels in
     }
     context.interpolationQuality = .low
     context.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
-    return stride(from: 0, to: pixels.count, by: 4).filter { offset in
-        abs(Int(pixels[offset]) - 0x85) <= 12
-            && abs(Int(pixels[offset + 1]) - 0xD1) <= 12
-            && abs(Int(pixels[offset + 2]) - 0xB2) <= 12
-    }.count
+    var matches = 0
+    for offset in stride(from: 0, to: pixels.count, by: 4) {
+        let red = abs(Int(pixels[offset]) - 133)
+        let green = abs(Int(pixels[offset + 1]) - 209)
+        let blue = abs(Int(pixels[offset + 2]) - 178)
+        if red <= 12 && green <= 12 && blue <= 12 {
+            matches += 1
+        }
+    }
+    return matches
 }
 print("compose_background_matches=\(matchingPixels)/\(size * size)")
 if matchingPixels < size * size * 3 / 5 {

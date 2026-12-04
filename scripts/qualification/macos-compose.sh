@@ -5,6 +5,8 @@ evidence="$RUNNER_TEMP/compose-evidence"
 mkdir -p "$evidence"
 tool_dir=$(mktemp -d "$RUNNER_TEMP/gradle-tool.XXXXXX")
 trap 'rm -rf "$tool_dir"' EXIT
+frame_check="$tool_dir/compose-frame-check"
+xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check" 2>&1 | tee "$evidence/frame-check-build.log"
 export GRADLE_USER_HOME="$tool_dir/home"
 export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -46,4 +48,5 @@ test -s "$framework/Headers/ComposeProbe.h"
 
 env REFERENCE_SWIFT_SOURCE=fixtures/compose/ComposeHost.swift \
   REFERENCE_MARKER=compose-effect-executed REFERENCE_FRAMEWORK_DIR="$framework_dir" \
+  REFERENCE_FRAME_CHECK="$frame_check" \
   bash scripts/qualification/macos-reference.sh
