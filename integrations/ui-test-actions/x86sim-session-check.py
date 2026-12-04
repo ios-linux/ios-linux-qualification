@@ -21,6 +21,7 @@ from observation_benchmark import (benchmark_idle_state, benchmark_loaded_label,
 
 control, evidence = map(Path, sys.argv[1:3])
 mode = sys.argv[3]
+expected_engine = "x86sim_ax_inspect" if os.environ.get("UI_TEST_IOS_X86SIM_NATIVE_DETAILS") == "1" else "x86sim_ax"
 connection = control / "connection.json"
 metadata = json.loads(connection.read_text())
 assert metadata["transport"] == "local" and urlsplit(metadata["url"]).hostname == "127.0.0.1"
@@ -82,7 +83,7 @@ def recover_foreground_before_start(ui, app, start_unix, diagnostics, max_attemp
     while True:
         try:
             observed = ui.action("tree.snapshot", {"scope": "active"}, timeout=15)["result"]
-            assert observed["performance"]["engine"] == "x86sim_ax"
+            assert observed["performance"]["engine"] == expected_engine
         except ClientError as error:
             if (error.status, error.code) not in {(503, "backend_failed"), (504, "driver_timeout")}:
                 raise
@@ -296,7 +297,7 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         tree = recover_foreground_before_start(ui, app, target_unix, diagnostics, attempts)
     else:
         tree = ui.action("tree.snapshot", {"scope": "active"})["result"]
-    assert tree["performance"]["engine"] == "x86sim_ax"
+    assert tree["performance"]["engine"] == expected_engine
     if mode == "cli-fixture":
         assert tree["performance"]["excluded_ocr_nodes"] == 1
         assert all(node["label"] != "Pixel-only counter" for node in tree["nodes"])
