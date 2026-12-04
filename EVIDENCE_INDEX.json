@@ -1068,7 +1068,7 @@
     {
       "name": "macos-ios-27-2-compose-interaction-semantics",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306673054",
-      "requirements": ["TST-014", "TST-015", "CMP-007"],
+      "requirements": ["TST-015"],
       "qualification": "verified",
       "repository_evidence": "evidence/results/macos-ios-compose-interaction-semantics.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306673054/artifacts/15827431678"],
@@ -1109,7 +1109,8 @@
       "name": "ubuntu-xcross-compose-scroll-dialog-and-animation",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47307065012",
       "requirements": ["CMP-001", "CMP-002", "CMP-007"],
-      "qualification": "verified",
+      "qualification": "partial",
+      "verified_requirements": ["CMP-001", "CMP-007"],
       "repository_evidence": "evidence/results/xcross-ubuntu-scroll-dialog-animation.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47307065012/artifacts/15827743399"],
       "scope": "Ubuntu built the app and ran it after x86Sim conversion. Screenshots confirmed scrolling, a dialog and the changed drawing. A later native snapshot supplied the post-scroll rows because the first immediate snapshot was stale."
@@ -1144,6 +1145,34 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309150874/artifacts/15829341496"
       ],
       "scope": "All runners installed the fixture and reached the barrier. One passed the native state assertion, one failed launch, and one failed the state assertion after tapping."
+    },
+    {
+      "name": "ubuntu-ios-27-2-same-compose-test-binary-and-storage",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47308590645",
+      "requirements": ["TST-014", "FWK-002", "FWK-003", "FWK-004"],
+      "qualification": "partial",
+      "verified_requirements": ["TST-014", "FWK-003"],
+      "repository_evidence": "evidence/results/x86sim-ios-27-2-compose-interaction-and-storage.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47308590645/artifacts/15830085200"],
+      "scope": "The same macOS-built Compose test binary passed both cases and propagated the injected failure. File, UserDefaults, SQLite and CryptoKit passed across relaunches. The job failed when Keychain reported a missing entitlement."
+    },
+    {
+      "name": "ubuntu-ios-27-2-keyboard-refocus-boot-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309884622",
+      "requirements": ["SIM-002", "UIA-011"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-keyboard-refocus-boot-failure.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309884622/artifacts/15828633235"],
+      "scope": "The watchdog restarted after 429 seconds without a frame. The job ended before executing any keyboard actions."
+    },
+    {
+      "name": "ubuntu-xcross-direct-arm64-simulator-compose-framework",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47312076723",
+      "requirements": ["XCR-007"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-ubuntu-direct-simulator-framework.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47312076723/artifacts/15829926497"],
+      "scope": "The expanded Kotlin/Native overlay produced the original Compose framework directly for arm64 iOS Simulator. This was a static framework build."
     }
   ]
 }

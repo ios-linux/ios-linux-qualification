@@ -1,0 +1,14 @@
+{
+  "run": "47309884622",
+  "source_commit": "bf0f351d1a07c2f2d2ecd041cb8e3cfd39c18cfe",
+  "runner": "GitHub-hosted standard Ubuntu x86-64",
+  "x86sim": "0.10.2",
+  "runtime": "iOS 27.2 (24B8117)",
+  "boot_variant": "extended-watchdog",
+  "artifact": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309884622/artifacts/15828633235",
+  "result": "failed_before_keyboard_test",
+  "bootwatch": {"elapsed_seconds_without_frame": 429, "action": "one guest restart", "utc": "2026-12-04T10:00:32Z"},
+  "observations": "Timestamped ring checks remained absent after the restart. The job ended before obtaining usable Home or starting the UIKit fixture.",
+  "next_run": "47313263834",
+  "next_boot_variant": "no-watchdog"
+}
