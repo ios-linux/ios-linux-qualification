@@ -66,6 +66,11 @@ verify_frame() {
     data_root=$(x86sim --phone "$device" get_app_container "$bundle" data)
     grep -Fx compose-effect-executed "$data_root/Documents/qualification.txt" |
       tee "$evidence/compose-startup-marker.txt"
+    if [[ "${COMPOSE_CINTEROP:-false}" == true ]]; then
+      interop_result=$(cat "$data_root/Documents/qualification-cinterop.txt")
+      printf 'swift_to_kotlin_to_c_result=%s\n' "$interop_result" | tee "$evidence/compose-cinterop.txt"
+      [[ "$interop_result" == 42 ]]
+    fi
   fi
 
   /usr/bin/time -p timeout 110 x86sim --phone "$device" wait-for 'Compose reference 42' --timeout 90

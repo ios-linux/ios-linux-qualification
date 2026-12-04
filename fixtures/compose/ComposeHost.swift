@@ -7,6 +7,11 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
         ComposeReferenceKt.makeReferenceController {
             let marker = URL.documentsDirectory.appendingPathComponent("qualification.txt")
             do {
+                #if QUALIFICATION_CINTEROP_RUNTIME
+                let seed = QualificationInteropKt.qualificationCSeed()
+                let interopMarker = URL.documentsDirectory.appendingPathComponent("qualification-cinterop.txt")
+                try "\(seed)\n".write(to: interopMarker, atomically: true, encoding: .utf8)
+                #endif
                 try "compose-effect-executed\n".write(to: marker, atomically: true, encoding: .utf8)
             } catch {
                 print("Unable to write Compose qualification marker: \(error)")

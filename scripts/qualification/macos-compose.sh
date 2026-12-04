@@ -56,6 +56,11 @@ if [[ -n "${REFERENCE_CINTEROP_DIR:-}" ]]; then
   exit 0
 fi
 
+if [[ "${COMPOSE_CINTEROP:-false}" == true ]]; then
+  export ORG_GRADLE_PROJECT_qualificationCInterop=true
+  export REFERENCE_SWIFT_CINTEROP=true
+fi
+
 {
   set -x
   /usr/bin/time -lp "$gradle" --project-dir fixtures/compose --no-daemon --max-workers=2 \
@@ -66,6 +71,9 @@ framework_dir="$PWD/fixtures/compose/shared/build/bin/iosSimulatorArm64/debugFra
 framework="$framework_dir/ComposeProbe.framework"
 test -s "$framework/ComposeProbe"
 test -s "$framework/Headers/ComposeProbe.h"
+if [[ "${COMPOSE_CINTEROP:-false}" == true ]]; then
+  grep -F 'qualificationCSeed' "$framework/Headers/ComposeProbe.h" | tee "$evidence/cinterop-swift-export.txt"
+fi
 {
   file "$framework/ComposeProbe"
   xcrun lipo -info "$framework/ComposeProbe"

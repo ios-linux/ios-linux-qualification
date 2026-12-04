@@ -49,6 +49,9 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
   else
     swift_args=(-sdk "$sdk" -target arm64-apple-ios17.0-simulator
                 -parse-as-library "$source_file" -o "$app/Qualification")
+    if [[ "${REFERENCE_SWIFT_CINTEROP:-false}" == true ]]; then
+      swift_args+=(-D QUALIFICATION_CINTEROP_RUNTIME)
+    fi
     if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
       swift_args+=(-F "$REFERENCE_FRAMEWORK_DIR" -framework ComposeProbe -Xlinker -ObjC)
     fi

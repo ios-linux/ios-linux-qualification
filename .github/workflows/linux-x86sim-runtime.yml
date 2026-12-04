@@ -38,6 +38,10 @@ on:
         description: Compile the original Compose fixture on hosted macOS and test it on the Ubuntu guest
         type: boolean
         default: false
+      compose_cinterop:
+        description: Verify a Swift call through the original Kotlin and C interop binding in the hybrid app
+        type: boolean
+        default: false
       compose_fixture_run:
         description: Reuse the synthetic fixture artifact from a prior job in this repository
         type: string
@@ -71,7 +75,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -81,6 +85,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       REFERENCE_BUNDLE_ID: org.ioslinuxqualification.compose
+      COMPOSE_CINTEROP: ${{ inputs.compose_cinterop }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -330,6 +335,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           GH_TOKEN: ${{ github.token }}
           COMPOSE_FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
+          COMPOSE_CINTEROP: ${{ inputs.compose_cinterop }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Install the xcross iPhone app through x86Sim conversion and verify Compose interaction
         if: "!cancelled() && steps.xcross-build.outcome == 'success' && steps.sim.outcome == 'success'"
