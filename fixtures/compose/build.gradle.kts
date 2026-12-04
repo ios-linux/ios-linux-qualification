@@ -6,10 +6,8 @@ plugins {
 
 kotlin {
     jvm("desktop")
-    if (System.getProperty("os.name").startsWith("Mac")) {
-        iosArm64()
-        iosSimulatorArm64()
-    }
+    iosArm64()
+    iosSimulatorArm64()
 
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
         binaries.framework {
