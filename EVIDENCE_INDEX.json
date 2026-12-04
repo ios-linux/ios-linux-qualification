@@ -532,6 +532,14 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/x86sim-ubuntu-warm-restart.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47274104136/artifacts/15813641517"]
+    },
+    {
+      "name": "xcross-x86sim-combined-sdk-work-directory",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47275963268",
+      "requirements": ["XCR-002", "SIM-002"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-x86sim-combined-sdk-directory.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47275963268/artifacts/15813372260"]
     }
   ]
 }
