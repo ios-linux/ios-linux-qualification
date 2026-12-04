@@ -18,11 +18,12 @@ case "$(uname -s)" in
     ;;
   Linux)
     app="$X86SIM_CI_DIR/appimage/AppRun"
-    build=("$app" tool xcodebuild)
+    build=("$app" x86sim tool xcodebuild)
     inspect=(llvm-readobj-18 --file-headers --macho-version-min)
     export XCODEBUILD_ENGINE=xcbuild
     {
       grep -F 'x86sim-0.11.0-x86_64.AppImage' "$RUNNER_TEMP/x86sim-integrity.txt"
+      "$app" version
       "$app" dev status
       swift --version
     } | tee "$evidence/toolchain.txt"
