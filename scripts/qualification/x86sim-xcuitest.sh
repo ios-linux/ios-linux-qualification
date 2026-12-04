@@ -14,6 +14,25 @@ fi
 target=QualificationUITests/QualificationUITests
 args=("$device" --xctestrun "$plan" --platform "$input/Platforms" --timeout 360)
 
+if [[ "${XCUI_ATTACHMENT_TEST:-false}" == true ]]; then
+  name=testFailureScreenshotAttachment
+  work="$input/attachment-test"
+  failure=0
+  /usr/bin/time -p timeout 540 x86sim test "${args[@]}" \
+    --only-testing "$target/$name" --out "$work" --result-bundle "$input/attachment.xcresult" \
+    --junit "$evidence/attachment-test.xml" 2>&1 | tee "$evidence/attachment-test.log" || failure=$?
+  printf 'failure_exit=%s\n' "$failure" | tee "$evidence/attachment-test-exit.txt"
+  [[ "$failure" == 1 ]]
+  grep -F 'QUALIFICATION_SCREENSHOT_EXPECTED_FAILURE' "$evidence/attachment-test.xml"
+  test -s "$input/attachment.xcresult/Info.plist"
+  screenshot=$(jq -er --arg name "$name" '[.. | objects | select(
+    .result == "failed" and ((.name // "") | tostring | startswith($name))
+  ) | .attachments[]? | select(.name == "Qualification-failure-screenshot" and .type == "public.png") |
+    .path] | if length == 1 then .[0] else error("Expected one named screenshot for the failing case") end' "$work/results.json")
+  python3 scripts/qualification/record-xctest-screenshot.py "$work" "$screenshot" "$evidence"
+  exit 0
+fi
+
 success=0
 failure=0
 printf 'interaction_start=%s\n' "$(date -u +%FT%TZ)"

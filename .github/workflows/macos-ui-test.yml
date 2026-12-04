@@ -6,21 +6,26 @@ on:
         description: Use Xcode 27.2, iOS 27.2 build 24B8117 and iPhone 17 Pro for paired benchmarking
         type: boolean
         default: false
+      verify_attachment:
+        description: Verify that the named synthetic XCUITest screenshot is retained after an assertion failure
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   exercise-xcuitest:
-    runs-on: ${{ inputs.matched_ios27 && 'xcode-27' || 'macos-15' }}
-    timeout-minutes: ${{ inputs.matched_ios27 && 38 || 24 }}
+    runs-on: ${{ (inputs.matched_ios27 || inputs.verify_attachment) && 'xcode-27' || 'macos-15' }}
+    timeout-minutes: ${{ (inputs.matched_ios27 || inputs.verify_attachment) && 38 || 24 }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
       - name: Run an interaction test and verify injected failure propagation
         env:
-          MATCHED_IOS27: ${{ inputs.matched_ios27 }}
+          MATCHED_IOS27: ${{ inputs.matched_ios27 || inputs.verify_attachment }}
+          XCUI_ATTACHMENT_TEST: ${{ inputs.verify_attachment }}
         run: |
           if [[ "$MATCHED_IOS27" == true ]]; then
             export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer

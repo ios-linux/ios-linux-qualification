@@ -36,4 +36,20 @@ final class QualificationUITests: XCTestCase {
         )
         XCTFail("QUALIFICATION_EXPECTED_FAILURE")
     }
+
+    func testFailureScreenshotAttachment() throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["QUALIFICATION_EXPECT_FAILURE"] == "1",
+            "Run only when exercising the failure path"
+        )
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["reference-title"].waitForExistence(timeout: 30))
+        XCTAssertEqual(app.staticTexts["reference-count"].label, "Count: 0")
+        let attachment = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        attachment.name = "Qualification-failure-screenshot"
+        attachment.lifetime = .deleteOnSuccess
+        add(attachment)
+        XCTFail("QUALIFICATION_SCREENSHOT_EXPECTED_FAILURE")
+    }
 }

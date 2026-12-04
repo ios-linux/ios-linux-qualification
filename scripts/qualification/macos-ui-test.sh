@@ -48,6 +48,27 @@ if [[ "${MATCHED_IOS27:-false}" == true ]]; then
   /usr/bin/time -p xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$evidence/build-for-testing.log"
   action=test-without-building
 fi
+if [[ "${XCUI_ATTACHMENT_TEST:-false}" == true ]]; then
+  name=testFailureScreenshotAttachment
+  test_rc=0
+  /usr/bin/time -p xcodebuild "${args[@]}" ${diagnostics[@]+"${diagnostics[@]}"} \
+    -resultBundlePath "$work/attachment.xcresult" "-only-testing:$target/$name" "$action" \
+    2>&1 | tee "$evidence/attachment-test.log" || test_rc=$?
+  printf 'failure_exit=%s\n' "$test_rc" | tee "$evidence/attachment-test-exit.txt"
+  [[ "$test_rc" == 65 ]]
+  grep -F 'QUALIFICATION_SCREENSHOT_EXPECTED_FAILURE' "$evidence/attachment-test.log"
+  xcrun xcresulttool get test-results tests --path "$work/attachment.xcresult" > "$evidence/attachment-cases.json"
+  jq -e --arg name "$name" '[.. | objects | select(.nodeType == "Test Case")] |
+    length == 1 and (.[0] | (.name | contains($name)) and .result == "Failed")' "$evidence/attachment-cases.json"
+  export_dir="$work/attachments"
+  xcrun xcresulttool export attachments --path "$work/attachment.xcresult" --output-path "$export_dir"
+  filename=$(jq -er '[.[] | .attachments[] | select(
+    (.suggestedHumanReadableName // "") | startswith("Qualification-failure-screenshot")
+  ) | .exportedFileName] | if length == 1 then .[0] else error("Expected one named screenshot") end' \
+    "$export_dir/manifest.json")
+  python3 scripts/qualification/record-xctest-screenshot.py "$export_dir" "$export_dir/$filename" "$evidence"
+  exit 0
+fi
 /usr/bin/time -p xcodebuild "${args[@]}" ${diagnostics[@]+"${diagnostics[@]}"} \
   -resultBundlePath "$work/pass.xcresult" "-only-testing:$target/testNativeAccessibilityAndInteraction" "$action" \
   2>&1 | tee "$evidence/success.log"
