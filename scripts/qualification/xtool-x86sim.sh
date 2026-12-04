@@ -16,11 +16,36 @@ if [[ "${QUALIFICATION_MIXED_SOURCE:-false}" == true ]]; then
     fixtures/xtool-probe/Sources/QualificationNative/{*.m,*.cpp,include/*.h} > "$evidence/mixed-source-hashes.txt"
   llvm-nm-18 "$app/QualificationProbe" |
     grep -E ' [Tt] _qualification(NativeValue|CppProduct)$' > "$evidence/mixed-symbols.txt"
+  llvm-objdump-18 --macho --dylibs-used "$app/QualificationProbe" > "$evidence/mixed-dylibs.txt"
 fi
 {
   /usr/bin/time -p x86sim --phone "$device" install "$app"
-  /usr/bin/time -p x86sim --phone "$device" launch "$bundle"
-  x86sim --phone "$device" wait-for 'SwiftUI reference' --timeout 120
+  if [[ "${QUALIFICATION_MIXED_SOURCE:-false}" == true ]]; then
+    /usr/bin/time -p x86sim --phone "$device" launch --oslog "$bundle"
+    timeout 15 x86sim --phone "$device" app-state "$bundle" > "$evidence/mixed-launch-state.txt" 2>&1 || true
+    foreground_status=0
+    timeout 140 x86sim --phone "$device" wait-for 'SwiftUI reference' --timeout 120 || foreground_status=$?
+    timeout 15 x86sim --phone "$device" app-state "$bundle" > "$evidence/mixed-final-state.txt" 2>&1 || true
+    if ((foreground_status != 0)); then
+      timeout 15 x86sim --phone "$device" logs "$bundle" > "$evidence/mixed-app.log" 2>&1 || true
+      timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/mixed-final-tree.json" 2>&1 || true
+      timeout 20 x86sim --phone "$device" screenshot "$evidence/mixed-foreground-failure.png" || true
+      timeout 50 x86sim --phone "$device" launch --terminate-running-process --oslog --console \
+        "$bundle" > "$evidence/mixed-relaunch-console.log" 2>&1 || true
+      return_path=$(timeout 15 x86sim --phone "$device" get_app_container "$bundle" data) || return_path=''
+      if [[ -n "$return_path" ]]; then
+        for marker_file in qualification.txt qualification-native-value.txt; do
+          if [[ -s "$return_path/Documents/$marker_file" ]]; then
+            cp "$return_path/Documents/$marker_file" "$evidence/mixed-relaunch-$marker_file"
+          fi
+        done
+      fi
+      exit "$foreground_status"
+    fi
+  else
+    /usr/bin/time -p x86sim --phone "$device" launch "$bundle"
+    x86sim --phone "$device" wait-for 'SwiftUI reference' --timeout 120
+  fi
   data_root=$(x86sim --phone "$device" get_app_container "$bundle" data)
   if [[ "${QUALIFICATION_MIXED_SOURCE:-false}" == true ]]; then
     for ((attempt = 0; attempt < 25; attempt++)); do

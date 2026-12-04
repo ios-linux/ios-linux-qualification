@@ -969,6 +969,23 @@
       "repository_evidence": "evidence/results/x86sim-xcode-project-ubuntu-runtime.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47296734438/artifacts/15824292214"],
       "scope": "The original SwiftUI project was compiled and executed on the same Ubuntu runner using xcbuild. The default Swift Build failed before compilation."
+    },
+    {
+      "name": "ubuntu-xtool-mixed-source-build-foreground-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47300534535",
+      "requirements": ["SDK-003", "XTL-002"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xtool-ubuntu-mixed-source-foreground-timeout.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47300534535/artifacts/15824891593"],
+      "scope": "The original Swift, Objective-C and C++ sources linked. Installation succeeded and launch returned a PID, but the expected app did not remain foreground and the native value was not verified."
+    },
+    {
+      "name": "ubuntu-ui-test-actions-keyboard-contract",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303074269",
+      "requirements": ["UIA-001", "UIA-011"],
+      "qualification": "verified",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303074269/artifacts/15825281355"],
+      "scope": "The synthetic CLI boundary verified focus denial, synthetic text and Return through the authenticated client. A separate run exercises the real iOS guest."
     }
   ]
 }
