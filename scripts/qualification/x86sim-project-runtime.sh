@@ -15,13 +15,33 @@ sim=(x86sim --phone "$device")
     bash scripts/qualification/check-interface-builder-package.sh "$installed" "$evidence/installed-resources.txt"
     cmp "$evidence/built-resources.txt" "$evidence/installed-resources.txt"
     "${sim[@]}" launch --oslog "$bundle"
-    trap 'timeout 15 "${sim[@]}" screenshot "$evidence/interface-builder.png" || true' EXIT
     "${sim[@]}" wait-for 'Storyboard decoded' --timeout 90
     "${sim[@]}" wait-for 'XIB decoded' --timeout 30
     "${sim[@]}" snapshot --json > "$evidence/interface-builder-tree.json"
     jq -e --arg app "$bundle" '[.elements[] | select(.app == $app and (.ocr | not)) | .label]
       | index("Storyboard decoded") != null and index("XIB decoded") != null' "$evidence/interface-builder-tree.json"
-    exit 0
+    container=$("${sim[@]}" get_app_container "$bundle" data)
+    result="$container/Documents/interface-builder-decoded.json"
+    jq -e '. == ["Storyboard decoded", "XIB decoded"]' "$result"
+    cp "$result" "$evidence/interface-builder-decoded.json"
+    tesseract --version > "$evidence/ocr-version.txt"
+    visual_status=1
+    for attempt in {1..12}; do
+      date -u +"frame-$attempt=%Y-%m-%dT%H:%M:%SZ" >> "$evidence/frame-times.txt"
+      frame="$evidence/interface-builder-frame-$attempt.png"
+      ocr="$evidence/interface-builder-ocr-$attempt.txt"
+      if timeout 8 "${sim[@]}" screenshot "$frame" &&
+         timeout 8 tesseract "$frame" stdout -l eng --psm 11 > "$ocr" &&
+         grep -Fx 'Storyboard decoded' "$ocr" &&
+         grep -Fx 'XIB decoded' "$ocr"; then
+        cp "$frame" "$evidence/interface-builder.png"
+        visual_status=0
+        break
+      fi
+      sleep 2
+    done
+    printf 'visual_exit=%s\n' "$visual_status" | tee "$evidence/visual-verification.txt"
+    exit "$visual_status"
   fi
   if [[ "${XCODE_NETWORK:-false}" == true ]]; then
     bash scripts/qualification/https-evidence.sh x86sim "$device" "$bundle" "$evidence"

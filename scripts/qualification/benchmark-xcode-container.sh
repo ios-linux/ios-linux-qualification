@@ -23,7 +23,7 @@ case "$(uname -s)" in
     export XCODEBUILD_ENGINE=xcbuild
     {
       grep -F 'x86sim-0.11.0-x86_64.AppImage' "$RUNNER_TEMP/x86sim-integrity.txt"
-      "$app" --version
+      "$app" dev status
       swift --version
     } | tee "$evidence/toolchain.txt"
     ;;

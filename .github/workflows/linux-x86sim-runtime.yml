@@ -407,6 +407,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
           vulkaninfo --summary 2>&1 | tee "$RUNNER_TEMP/runtime-evidence/vulkan.txt"
+      - name: Install the Interface Builder screenshot reader
+        if: inputs.swiftpm_tests == 'xcode-interface-builder'
+        run: |
+          if ! command -v tesseract >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          fi
       - name: Build the xtool network fixture before guest boot
         if: inputs.xtool_app == 'network-before-boot'
         id: xtool-network-build

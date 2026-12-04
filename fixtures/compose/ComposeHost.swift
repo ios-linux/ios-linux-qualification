@@ -36,8 +36,12 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
         }
         if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_APPEARANCE"] == "1" {
             return ComposeReferenceKt.makeAppearanceController(onComposed: onComposed, onStateChanged: { state in
+                guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+                    print("Unable to locate the Compose appearance documents directory")
+                    return
+                }
                 do {
-                    try state.write(to: URL.documentsDirectory.appendingPathComponent("compose-appearance.json"),
+                    try state.write(to: documents.appendingPathComponent("compose-appearance.json"),
                                     atomically: true, encoding: .utf8)
                 } catch {
                     print("Unable to save Compose appearance state: \(error)")
