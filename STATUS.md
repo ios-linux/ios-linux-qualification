@@ -1,6 +1,6 @@
 # Qualification status
 
-Wave 0 review and Wave 1 feasibility are in progress. Wave 2 has a stock Kotlin/Native KLIB control. Wave 3 has a macOS native-accessibility workflow running.
+Wave 0 review and Wave 1 feasibility are in progress. Wave 2 has a stock Kotlin/Native KLIB control. Wave 3 has a verified XCUITest control and an initial ui-test-actions loopback attempt.
 
 | Configuration | Verified outcome | Evidence |
 | --- | --- | --- |
@@ -8,7 +8,9 @@ Wave 0 review and Wave 1 feasibility are in progress. Wave 2 has a stock Kotlin/
 | Ubuntu x86-64 and ARM64 | Clang compiled original Objective-C source into arm64 iPhoneOS, arm64 iOS Simulator, and x86_64 iOS Simulator Mach-O object files without Apple SDK inputs. | [Object run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240243894) |
 | Ubuntu x86-64 | Stock Kotlin/Native 2.2.21 compiled original source into KLIBs for ios_arm64, ios_simulator_arm64 and ios_x64. | [KLIB run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240645999) |
 | macOS ARM64 | Xcode 16.4 compiled, installed and launched the SwiftUI fixture. The app wrote its view-task marker on an iOS 26.2 simulator, build 23C54. | [Reference run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240239909) |
-| Linux candidate toolchains | Pinned source review and release integrity workflow. | [Research](reports/research/upstream-pins.md) · [Integrity run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240874123) |
+| Ubuntu x86-64 candidate packages | Verified pinned integrity for all three packages, xtool and x86Sim CLI help, and the attested xcross version. | [Package and CLI run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47242033969) |
+| macOS ARM64 XCUITest | A native interaction passed and an injected assertion failed through the expected test result path. | [XCUITest run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47241105421) |
+| macOS ARM64 Compose and ui-test-actions | Initial end-to-end runs dispatched. | [Compose run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47241905939) · [Loopback run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47242622204) |
 | Linux iOS build and simulator paths that require proprietary Apple components | Blocked pending an authorized SDK and runtime path. | [Apple component preflight](reports/licensing/apple-components.md) |
 | Production and physical devices | Blocked pending separately authorized private environments and hardware. | [Production issue](https://github.com/ios-linux/ios-linux-qualification/issues/10) |
 

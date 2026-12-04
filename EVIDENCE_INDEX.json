@@ -53,6 +53,50 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240645999/artifacts/15791890443"
       ]
+    },
+    {
+      "name": "upstream-package-cli",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47242033969",
+      "requirements": [
+        "XTL-001",
+        "XSM-001",
+        "XCR-001"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/upstream-package-cli.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47242033969/artifacts/15791733294",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47242033969/artifacts/15790129586",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47242033969/artifacts/15791228374"
+      ]
+    },
+    {
+      "name": "macos-native-accessibility",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47241105421",
+      "requirements": [
+        "TST-003"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-native-accessibility.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47241105421/artifacts/15791842823"
+      ]
+    },
+    {
+      "name": "macos-compose-reference",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47241905939",
+      "requirements": [
+        "CMP-003"
+      ],
+      "qualification": "pending"
+    },
+    {
+      "name": "ui-test-actions-loopback",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47242622204",
+      "requirements": [
+        "UIA-004"
+      ],
+      "qualification": "pending"
     }
   ]
 }
