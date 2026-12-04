@@ -1893,6 +1893,42 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47341145395/artifacts/15845276528"
       ]
+    },
+    {
+      "name": "xcross-ubuntu-compose-unicode-keyboard",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339425584",
+      "requirements": [
+        "CMP-014"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-ubuntu-compose-unicode-keyboard.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339425584/artifacts/15846426593"
+      ]
+    },
+    {
+      "name": "macos-compose-unicode-axe-focus-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47340057347",
+      "requirements": [
+        "CMP-015"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-unicode-axe-focus-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47340057347/artifacts/15846386216"
+      ]
+    },
+    {
+      "name": "ubuntu-xtool-https-preboot-catalogue-fetch-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47342727050",
+      "requirements": [
+        "XTL-009"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-xtool-https-preboot-catalogue-fetch-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47342727050/artifacts/15845832129"
+      ]
     }
   ]
 }
