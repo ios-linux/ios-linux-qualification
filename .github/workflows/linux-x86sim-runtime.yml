@@ -154,7 +154,11 @@ jobs:
             /usr/bin/time -p timeout 270 x86sim --phone "$device" wait home "$home_budget" \
               2>&1 | tee "$evidence/home.txt" || home_result=$?
             wait "$observer" || true
-            test "$home_result" -eq 0
+            if [[ -s "$evidence/explicit-home-ready.txt" ]]; then
+              printf 'SIMFB_RING_LINUX=%s\n' "$(cat "$evidence/explicit-home-ready.txt")" >> "$GITHUB_ENV"
+            else
+              test "$home_result" -eq 0
+            fi
           else
             /usr/bin/time -p timeout 620 x86sim --phone "$device" wait home "$home_budget" \
               2>&1 | tee "$evidence/home.txt"

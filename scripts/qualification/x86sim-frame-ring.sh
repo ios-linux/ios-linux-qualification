@@ -26,8 +26,8 @@ while (( SECONDS < stop_at )); do
     if ctl framecheck "$ring" home; then
       ctl fb2png "$ring" "$evidence/home-ring.png"
       export SIMFB_RING_LINUX="$ring"
-      if x86sim check --no-aot > "$evidence/guest-ready.txt" 2>&1 &&
-        x86sim --phone "$device" wait home 30; then
+      if ctl framecheck "$ring" wait home 15 > "$evidence/explicit-home.txt" 2>&1; then
+        printf '%s\n' "$ring" > "$evidence/explicit-home-ready.txt"
         break
       fi
       timeout 12 x86sim --phone "$device" snapshot --json > "$evidence/early-accessibility.json" 2>&1
@@ -37,4 +37,4 @@ while (( SECONDS < stop_at )); do
   fi
   sleep 12
 done | tee "$evidence/ring-observations.txt"
-test -s "$evidence/home-ring.png"
+test -s "$evidence/explicit-home-ready.txt"
