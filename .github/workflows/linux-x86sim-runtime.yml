@@ -18,6 +18,10 @@ on:
         description: Inspect the guest framebuffer ring during startup
         type: boolean
         default: false
+      two_devices:
+        description: Boot a second device and verify independent UIKit state on the same runner
+        type: boolean
+        default: false
       boot_experiment:
         description: Use the stock boot path or isolate a startup control
         type: choice
@@ -213,6 +217,12 @@ jobs:
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
+      - name: Verify two simultaneous iOS devices and isolated native UI state
+        if: "!cancelled() && inputs.two_devices && steps.uikit.outcome == 'success'"
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+          BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
+        run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Collect runtime diagnostics and capacity after the attempt
         if: always()
         shell: bash
@@ -234,11 +244,19 @@ jobs:
               tail -n 120 "$device_path/data/Library/Logs/system.log" > "$evidence/guest-system-log.txt"
             fi
             timeout 15 x86sim --phone qualification ps --json > "$evidence/processes.json" 2>&1 || true
-            for path in "$device_path/.stall-restart" \
-              "$X86SIM_CACHE/launcher-boot-device-a64-qualification.log" \
+            if [[ -f "$device_path/.stall-restart" ]]; then
+              tail -n 25 "$device_path/.stall-restart" > "$evidence/stall-restart.txt"
+            fi
+            for path in "$X86SIM_CACHE/launcher-boot-device-a64-qualification.log" \
               "$X86SIM_DATA/var/run-a64-qualification/"{bootwatch.log,lsim.out,launchd.log,mtlvk-watch.log}; do
               if [[ -f "$path" ]]; then
                 tail -n 500 "$path" > "$evidence/$(basename "$path")"
+              fi
+            done
+            for path in "$X86SIM_CACHE/a64prefix-qualification/private/var/tmp/"com.apple.CoreSimulator.SimDevice.*/launchd.log; do
+              if [[ -f "$path" ]]; then
+                tail -n 500 "$path" > "$evidence/launchd-live.txt"
+                break
               fi
             done
           fi
@@ -255,6 +273,7 @@ jobs:
         run: |
           if command -v x86sim >/dev/null; then
             x86sim stop qualification || true
+            x86sim stop qualification-peer || true
           fi
           if [[ "${X86SIM_RESTORE_USERNS:-}" == 1 ]]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1

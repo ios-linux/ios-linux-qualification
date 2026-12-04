@@ -343,6 +343,16 @@
       "artifacts": []
     },
     {
+      "name": "ui-test-actions-ubuntu-x86sim-contract",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270490954",
+      "requirements": ["UIA-001", "UIA-005"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-x86sim-contract.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270490954/artifacts/15811345579"
+      ]
+    },
+    {
       "name": "xcross-xcode-27-2-simulator",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262551232",
       "requirements": [

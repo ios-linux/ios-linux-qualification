@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+primary=$1
+peer=qualification-peer
+evidence=$2
+bundle=org.ioslinuxqualification.reference
+app="$RUNNER_TEMP/Qualification.app"
+test -s "$app/Qualification"
+
+# Device selection must resolve the framebuffer for each phone independently.
+unset SIMFB_RING SIMFB_RING_LINUX
+export X86SIM_NO_AUTO_AOT=1
+case "$BOOT_EXPERIMENT" in
+  no-watchdog) export A64_BOOTWATCH=0 ;;
+  signal-bootstrap) export A64_BOOTSTRAP_DONE=1 ;;
+esac
+
+{
+  date -u '+second_boot_start=%Y-%m-%dT%H:%M:%SZ'
+  /usr/bin/time -p x86sim device create --model 'iPhone 17 Pro' "$peer"
+  x86sim fidelity "$peer" fast
+  /usr/bin/time -p x86sim start "$peer" --wait 120
+  /usr/bin/time -p timeout 620 x86sim --phone "$peer" wait home 600
+  date -u '+second_home_ready=%Y-%m-%dT%H:%M:%SZ'
+  x86sim device list
+  x86sim limits --json > "$evidence/two-device-limits.json"
+  /usr/bin/time -p x86sim --phone "$peer" install "$app"
+  x86sim --phone "$primary" terminate "$bundle" || true
+  for device in "$primary" "$peer"; do
+    x86sim --phone "$device" launch "$bundle"
+    x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 120
+  done
+
+  /usr/bin/time -p x86sim --phone "$primary" tap 'button:Increment'
+  x86sim --phone "$primary" wait-for 'Qualification count: 1' --timeout 30
+  x86sim --phone "$peer" wait-for 'Qualification count: 0' --timeout 30
+  x86sim --phone "$peer" screenshot "$evidence/two-device-peer-unchanged.png"
+  /usr/bin/time -p x86sim --phone "$peer" tap 'button:Increment'
+  x86sim --phone "$peer" wait-for 'Qualification count: 1' --timeout 30
+
+  x86sim --phone "$primary" snapshot --json > "$evidence/two-device-primary.json" &
+  primary_capture=$!
+  x86sim --phone "$peer" snapshot --json > "$evidence/two-device-peer.json"
+  wait "$primary_capture"
+  for device in "$primary" "$peer"; do
+    x86sim --phone "$device" screenshot "$evidence/two-device-$device.png"
+  done
+  free -m
+  df -h /mnt
+} 2>&1 | tee "$evidence/two-devices.log"

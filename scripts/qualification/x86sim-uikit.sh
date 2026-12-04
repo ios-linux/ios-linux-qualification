@@ -13,7 +13,7 @@ test -d "$runtime"
   /usr/bin/time -v python3 "$source/macos-sdk.py" --out "$work/MacOSX.sdk"
   /usr/bin/time -v python3 "$source/sim-sdk.py" --runtime "$runtime" --mac-sdk "$work/MacOSX.sdk" --out "$sdk"
   bash scripts/setup/xtool-linker.sh "$work/toolset"
-  app="$work/Qualification.app"
+  app="$RUNNER_TEMP/Qualification.app"
   mkdir -p "$app"
   cp fixtures/x86sim-uikit/Info.plist "$app/"
   /usr/bin/time -v clang-18 -target arm64-apple-ios17.0-simulator -isysroot "$sdk" -fobjc-arc \
