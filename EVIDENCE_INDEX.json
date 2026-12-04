@@ -787,7 +787,7 @@
     {
       "name": "ubuntu-xcross-swiftui-host-compose-runtime",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290209385",
-      "requirements": ["XCR-002", "XCR-004", "CMP-001"],
+      "requirements": ["XCR-002", "XCR-006", "CMP-001"],
       "qualification": "verified",
       "repository_evidence": "evidence/results/xcross-ubuntu-swift-host-runtime.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290209385/artifacts/15820359637"],
