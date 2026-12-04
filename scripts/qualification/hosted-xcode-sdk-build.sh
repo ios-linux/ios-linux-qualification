@@ -32,11 +32,10 @@ case "$TOOL" in
     python3 -m tarfile --extract "$asset" "$work/tool" --filter data
     xcross="$work/tool/bin/xcross"
     "$xcross" --version
-    /usr/bin/time -v "$xcross" setup
-    /usr/bin/time -v "$xcross" sdk install "$app"
+    /usr/bin/time -v timeout 180 "$xcross" sdk install "$app"
     cd fixtures/compose
-    /usr/bin/time -v "$xcross" compose setup
-    /usr/bin/time -v "$xcross" compose build --framework
+    /usr/bin/time -v timeout 480 "$xcross" compose setup --verbose
+    /usr/bin/time -v timeout 1200 "$xcross" compose build --framework --target-platform simulator --verbose
     ;;
 esac
 if [[ "$TOOL" == xtool ]]; then

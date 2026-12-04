@@ -54,6 +54,18 @@ jobs:
           source "$HOME/.local/share/swiftly/env.sh"
           swiftly install --use 6.4.3
           echo "$HOME/.local/share/swiftly/bin" >> "$GITHUB_PATH"
+      - name: Install the Ubuntu LLVM tools used by xcross
+        if: matrix.tool == 'xcross'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-20 llvm-20 lld-20
+          bin="$RUNNER_TEMP/xcross-llvm/bin"
+          mkdir -p "$bin"
+          for tool in clang clang++ llvm-ar ld64.lld; do
+            ln -s "$(command -v "$tool-20")" "$bin/$tool"
+          done
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Import the installed Xcode SDK and build the selected fixture
         if: matrix.tool != 'x86sim-dev'
         shell: bash
