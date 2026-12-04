@@ -18,7 +18,7 @@ Each number matches a section of the original brief. A checkbox marks closure of
 - [ ] 10. Finish environment limits and availability. Record filesystem capacity, memory, CPU, kernel, dependencies, runner images and graphics paths per relevant job.
 - [ ] 11. Finish build provenance verification. Archive digests and selected Mach-O checks exist. Add compiler, linker, binary, dependency, entitlement and deployment-target evidence per fixture.
 - [ ] 12. Qualify SwiftPM, Xcode workspaces, UIKit, SwiftUI, Objective-C, C/C++, extensions and Apple resource tooling. The initial simulator builds and native UIKit qualification are separate evidence.
-- [ ] 13. Follow original Kotlin through KLIB, cinterop, Apple targets, framework and app. The xcross iPhone framework passed. Linux xcross simulator provisioning and broader KMP toolchain combinations remain open.
+- [ ] 13. Follow original Kotlin through KLIB, cinterop, Apple targets, framework and app. The xcross iPhone framework and app both passed on Ubuntu. Linux xcross simulator provisioning and broader KMP toolchain combinations remain open.
 - [ ] 14. Verify Compose rendering, layout, animation, text, scrolling, input, state changes and screenshot correctness in the Linux guest. macOS controls pass.
 - [ ] 15. Qualify technical packaging evidence. Physical deployment, production signing and distribution remain deferred and require hardware or authorized credentials.
 - [ ] 16. Repeat Linux simulator boot, install, launch, screenshot and input. Verify persistence, recovery, device lifecycle, logs and cleanup. The watchdog-disabled run reached home and passed the first native app interaction.
@@ -53,7 +53,7 @@ Each number matches a section of the original brief. A checkbox marks closure of
 ## Next execution
 
 1. The watchdog-disabled run [47270115842](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270115842) completed successfully. Compare it with the default-watchdog bootstrap signal run [47270538575](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270538575) and inspect the watchdog decision log. Run [47271433611](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47271433611) repeats the proven setting and adds the real patched client session and second device.
-2. Verify the independent xcross iPhone `.app` build from original Compose sources ([47270867936](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270867936)). The signed SDK handoff completed and the private artifact and public workflow secret were removed. Review the build result separately from simulator compatibility.
+2. The independent xcross iPhone `.app` build from original Compose sources [47270867936](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270867936) passed. The signed SDK handoff completed and both the private artifact and public workflow secret were removed. The separate hybrid experiment [47272125747](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272125747) builds the original simulator app on macOS and attempts Compose rendering and accessible state change on the working Ubuntu guest.
 3. Update this file, the CSV and evidence after each result. Check for active qualification runs before dispatching the same experiment. Save the next concrete action so later automation can resume without repeats.
 
 ## Scheduled continuation

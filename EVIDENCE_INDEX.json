@@ -460,6 +460,14 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270115842/artifacts/15811436241"
       ]
+    },
+    {
+      "name": "xcross-xcode-27-2-iphone-app",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270867936",
+      "requirements": ["XCR-002", "XCR-005", "CMP-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-xcode-27-2-iphone-app.json",
+      "artifacts": []
     }
   ]
 }

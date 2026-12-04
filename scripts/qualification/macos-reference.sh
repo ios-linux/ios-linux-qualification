@@ -94,6 +94,12 @@ for runtime in runtimes:
     required_build = os.environ.get("REFERENCE_RUNTIME_BUILD")
     if required_build and runtime["buildversion"] != required_build:
         continue
+    required_type = os.environ.get("REFERENCE_DEVICE_TYPE")
+    if required_type:
+        if any(item["identifier"] == required_type for item in inventory["devicetypes"]):
+            print(required_type, runtime["identifier"], runtime["buildversion"])
+            sys.exit()
+        continue
     for device in inventory["devices"].get(runtime["identifier"], []):
         device_type = device.get("deviceTypeIdentifier", "")
         if device["isAvailable"] and ".iPhone-" in device_type:

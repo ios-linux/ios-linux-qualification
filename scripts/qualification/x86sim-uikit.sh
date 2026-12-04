@@ -25,7 +25,16 @@ test -d "$runtime"
   sha256sum fixtures/x86sim-uikit/Main.m "$app/Qualification"
   bundle=org.ioslinuxqualification.reference
   /usr/bin/time -p x86sim --phone "$device" install "$app"
+  launch_start=$SECONDS
   /usr/bin/time -p x86sim --phone "$device" launch "$bundle"
+  data_root=$(x86sim --phone "$device" get_app_container "$bundle" data)
+  for ((attempt = 0; attempt < 30; attempt++)); do
+    [[ ! -s "$data_root/Documents/qualification.txt" ]] || break
+    sleep 1
+  done
+  marker=$(cat "$data_root/Documents/qualification.txt")
+  [[ "$marker" == uikit-app-started ]]
+  printf 'marker=%s\nlaunch_to_marker_wall_seconds=%s\n' "$marker" "$((SECONDS - launch_start))"
   x86sim --phone "$device" app-state "$bundle"
   x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 120
   x86sim --phone "$device" snapshot --json > "$evidence/fixture-before.json"

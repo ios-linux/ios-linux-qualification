@@ -19,6 +19,7 @@ jobs:
           REFERENCE_OBJC_SOURCE: fixtures/x86sim-uikit/Main.m
           REFERENCE_MARKER: uikit-app-started
           REFERENCE_RUNTIME_BUILD: 24B8117
+          REFERENCE_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
           bash scripts/qualification/macos-reference.sh
