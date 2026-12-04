@@ -49,12 +49,13 @@ The 18-minute two-device job gives planning figures of 54 Ubuntu runner minutes 
 
 ## Distributed workload and matched app launches
 
-The table separates end-to-end run time from the sum of GitHub job windows. The four- and six-runner workloads each used one software-composited iOS 27.2 guest per public standard Ubuntu runner, with a common start for native interaction. The matched warm-launch jobs each verified five new UIKit processes and five taps. Their job windows include platform-specific setup. The 30-minute idle run's job window includes setup and cleanup. [Four guests](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357822785) · [Six guests](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055) · [Ubuntu launches](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362381537) · [Apple launches](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47360345642) · [Ubuntu soak](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357382475)
+The table separates end-to-end run time from the sum of GitHub job windows. The four-, six- and eight-runner workloads each used one software-composited iOS 27.2 guest per public standard Ubuntu runner, with a common start for native interaction. The matched warm-launch jobs each verified five new UIKit processes and five taps. Their job windows include platform-specific setup. The 30-minute idle run's job window includes setup and cleanup. [Four guests](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357822785) · [Six guests](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362417055) · [Eight guests](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584) · [Ubuntu launches](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362381537) · [Apple launches](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47360345642) · [Ubuntu soak](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357382475)
 
 | Public standard runner workload | Run creation through last completion | Sum of job windows | Rounded runner minutes |
 | --- | ---: | ---: | ---: |
 | Four synchronized Ubuntu guests | 20m 53s | 83m 12s | 84 |
 | Six synchronized Ubuntu guests | 21m 06s | 125m 56s | 128 |
+| Eight synchronized Ubuntu guests | 24m 12s | 192m 48s | 200 |
 | Five warm launches on Ubuntu | 12m 10s | 12m 06s | 13 |
 | Five warm launches on macOS ARM64 | 10m 06s | 10m 00s | 10 |
 | Single Ubuntu 30-minute idle workload | 41m 39s | 41m 35s | 42 |

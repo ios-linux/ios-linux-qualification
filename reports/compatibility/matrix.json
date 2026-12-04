@@ -899,6 +899,82 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47386081587",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385662670"
       ]
+    },
+    {
+      "configuration": "Eight synchronized standard Ubuntu jobs",
+      "capability": "Pass eight independent authenticated native UIKit interactions",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 software compositor; patched ui-test-actions",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "One iPhone 17 Pro guest per standard x86-64 runner; supported private Xcode input",
+      "modifications": "Extend readiness polling and use the bounded pre-start recovery",
+      "limitations": "One passing eight-runner trial; original receipt failure retained",
+      "performance": "237 to 349 ms tap-to-state; 198.181 ms common overlap; 200 rounded public runner minutes",
+      "reliability": "All eight reached native readiness and verified native state and screenshots",
+      "security": "Authenticated runner loopback and checked component handoff",
+      "recommendation": "Scoped standard runner fanout",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47378971194"
+      ]
+    },
+    {
+      "configuration": "Ubuntu and Apple simulator H.264 fixture",
+      "capability": "Decode and display the original checksummed clip",
+      "qualification": "verified",
+      "toolchain": "xtool and x86Sim v0.11.0 on Ubuntu; Xcode 27.2 on macOS",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Original synthetic 160×120 H.264 media and private Xcode input",
+      "modifications": "Isolate AVPlayer and use one Ubuntu Mesa renderer thread",
+      "limitations": "Short synthetic clip. The earlier combined fixture was killed.",
+      "performance": "Launch to observation 32 s Ubuntu and 10 s macOS in distinct fixture layouts",
+      "reliability": "Both hosts decoded exactly matching ordered RGB values",
+      "security": "Synthetic clip and sanitized observations",
+      "recommendation": "Scoped native playback",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388390087",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47377168515"
+      ]
+    },
+    {
+      "configuration": "Native synthetic microphone input on Ubuntu",
+      "capability": "Record and recover a known 733 Hz signal",
+      "qualification": "verified",
+      "toolchain": "xtool and x86Sim v0.11.0 AVAudioRecorder",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "x86Sim runner-local audio tap; fixed generated tone; private Xcode input",
+      "modifications": "Grant permission to the original fixture and inject PCM from the same runner",
+      "limitations": "Apple job records hardware availability. Physical microphone input is outside this test.",
+      "performance": "96,768 recorded frames, 48 kHz, 2.016 s",
+      "reliability": "733 Hz measured amplitude 0.34998 and 487 Hz control amplitude 0.000081",
+      "security": "Generated PCM only, no recorded audio artifact",
+      "recommendation": "Scoped simulator recording",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388216657",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388217355"
+      ]
+    },
+    {
+      "configuration": "Matched native UDP runner loopback",
+      "capability": "Verify exact native UDP requests and replies through runner loopback",
+      "qualification": "verified",
+      "toolchain": "xtool plus x86Sim v0.11.0 and Apple Simulator from Xcode 27.2",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Runner-local IPv4 UDP server",
+      "modifications": "Exchange and independently validate three complete datagrams",
+      "limitations": "One local sequence per host; inter-runner UDP is separate",
+      "performance": "Ubuntu 1.38 to 12.27 ms; macOS 0.36 to 106.92 ms",
+      "reliability": "Both hosts verified 16-, 240- and 1200-byte exchanges",
+      "security": "Synthetic bytes on IPv4 loopback",
+      "recommendation": "Scoped transport proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388217113",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47387373707"
+      ]
     }
   ]
 }

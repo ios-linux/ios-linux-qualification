@@ -37,6 +37,8 @@ For coordinated UI workloads, set `distributed=true` for two runners or `distrib
 
 Use `distributed=3-fresh` to synchronize after installing the original fixture on each guest. The authenticated client sends the first launch after the barrier and verifies a native counter change. This mode measures coordination and the first interaction. The `distributed=3` mode adds an app restart before the authenticated interaction.
 
+Use `distributed=4-recover`, `6-recover`, `8-recover` or `12-recover` with `boot_experiment=v0.11.0-no-watchdog-software-compositing` for a one-guest-per-runner progression. Use `ui_latency=3-colocated` or `4-colocated` instead for single-runner density, with the same software compositor. The co-resident trial uses a 13 GiB guest memory cap, a 5 GiB admission floor and a bounded load wait. [Fanout evidence](reports/performance/simulator-fanout.md)
+
 Use `xtool_app=storage` with the private simulator and SDK handoff to run the original Swift storage fixture on x86Sim. Set `storage=true` on `macos-xcode-27-reference.yml` to run the same Swift source on macOS ARM64. Both publish per-launch observations and checked outcomes for persistence and hashing.
 
 For two-guest networking, use the private simulator handoff and set `peer_staged_boot=true`. Use `peer_network=true` for checked request and reply frames on a supplied TCP endpoint. Use `peer_network=bonjour` to test publication and lookup by service name from both guests. [Direct TCP run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295464997/artifacts/15822719752)
@@ -48,6 +50,8 @@ Use the combined private SDK and simulator handoff for the original `swiftpm_tes
 Use `xtool_app=network-websocket` or `xtool_app=network-udp` with the private SDK and simulator handoff for the two runner-loopback transport fixtures. Use `network_websocket=true` or `network_udp=true` in `macos-xcode-27-reference.yml` for the Apple comparison. The WebSocket path retains the original HTTPS trust checks. UDP logs the 16-, 240- and 1200-byte datagrams and round-trip times from the iOS client.
 
 Use `xtool_app=frameworks-audio` with the same handoff for the synthetic microphone experiment. The Ubuntu workflow injects a 733 Hz input through x86Sim's local audio tap, records with `AVAudioRecorder` and publishes sample counts and frequency measurements. Use `hardware_inventory=true` in `macos-xcode-27-reference.yml` to compare the camera and Core Motion availability markers. [x86Sim audio architecture](https://github.com/x86sim/x86sim/blob/v0.11.0/docs/ARCHITECTURE.md#audio-simaudio) · [Apple AVAudioRecorder](https://developer.apple.com/documentation/avfaudio/avaudiorecorder)
+
+Use `xtool_app=frameworks-video`, `compose_fixture_run=47377168515`, `software_vulkan=true` and `boot_experiment=v0.11.0-no-watchdog-one-render-thread` to rerun the verified Ubuntu playback check. On Apple, `video=true` builds the same original two-color H.264 fixture using the checked encoder and verifies its decoded frames. [Matched decoding evidence](evidence/results/matched-h264-decoding-and-rendering.json)
 
 The same Ubuntu workflow exposes `swiftpm_tests=xcode-interface-builder` for the original storyboard and XIB, `xcode-extension` for the stock Share extension embed phase, and `xcode-extension-script` for the xcbuild directory dependency workaround. Reproduce the Apple checks with `macos-interface-builder.yml` or `macos-xcode-27-reference.yml` and `share_extension_ui=true`. The Share sheet trial reports screenshot text recognition separately from app accessibility.
 

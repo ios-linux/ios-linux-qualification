@@ -3054,13 +3054,20 @@
       "name": "x86sim-eight-runner-verified-handoffs",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584",
       "requirements": [
-        "MULTI-015"
+        "MULTI-015",
+        "MULTI-016"
       ],
-      "qualification": "partial",
+      "qualification": "verified",
       "repository_evidence": "evidence/results/x86sim-eight-runner-verified-handoffs.json",
-      "artifacts": [],
-      "verified_requirements": [
-        "MULTI-015"
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584/artifacts/15869586250",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584/artifacts/15869069196",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584/artifacts/15870555541",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584/artifacts/15869770688",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584/artifacts/15868154248",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584/artifacts/15869730748",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584/artifacts/15870930053",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584/artifacts/15869846908"
       ]
     },
     {
@@ -3134,6 +3141,68 @@
       "repository_evidence": "evidence/results/macos-oneshot-axe-soak-partial-series.json",
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385143637/artifacts/15867158722"
+      ]
+    },
+    {
+      "name": "swift-6-4-3-signed-hosted-bootstrap",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47389903662",
+      "requirements": [
+        "SEC-005"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/swift-6-4-3-signed-hosted-bootstrap.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47389903662/artifacts/15868319284",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47389903662/artifacts/15867459828"
+      ]
+    },
+    {
+      "name": "macos-camera-motion-native-inventory",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388217355",
+      "requirements": [
+        "FWK-028"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-camera-motion-native-inventory.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388217355/artifacts/15869767137"
+      ]
+    },
+    {
+      "name": "native-microphone-and-matched-input-availability",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388216657",
+      "requirements": [
+        "FWK-027",
+        "FWK-028"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/native-microphone-and-matched-input-availability.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388216657/artifacts/15868464436"
+      ]
+    },
+    {
+      "name": "matched-h264-decoding-and-rendering",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388390087",
+      "requirements": [
+        "FWK-020"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/matched-h264-decoding-and-rendering.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388390087/artifacts/15870915608"
+      ]
+    },
+    {
+      "name": "matched-native-udp-exchanges",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388217113",
+      "requirements": [
+        "FWK-026"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/matched-native-udp-exchanges.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388217113/artifacts/15869933446"
       ]
     }
   ]
