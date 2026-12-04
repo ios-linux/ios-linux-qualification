@@ -3879,6 +3879,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47418377218/artifacts/15891865225"
       ]
+    },
+    {
+      "name": "macos-27-2-matched-xcuitest-banner-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47427136289",
+      "requirements": [
+        "PERF-019"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-27-2-matched-xcuitest-banner-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47427136289/artifacts/15892541051"
+      ]
     }
   ]
 }

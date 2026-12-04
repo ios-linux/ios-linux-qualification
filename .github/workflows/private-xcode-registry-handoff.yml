@@ -16,6 +16,10 @@ on:
         description: Include the original synthetic XCUITest build and its Apple simulator platform support
         type: boolean
         default: false
+      xctrunner:
+        description: Include the Xcode UI-test runner template in the private SDK for building the tests on Ubuntu
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -40,13 +44,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AGE_RECIPIENT: ${{ inputs.recipient }}
           STAGE_XCUITEST: ${{ inputs.xcuitest }}
+          STAGE_XCTRUNNER: ${{ inputs.xctrunner }}
         run: |
           [[ "$AGE_RECIPIENT" =~ ^age1[a-z0-9]+$ ]]
           directory=$(mktemp -d "$RUNNER_TEMP/xcode-registry.XXXXXX")
           trap 'rm -rf "$directory"' EXIT
           umask 077
           bash scripts/setup/qualification-age.sh "$directory/tools"
-          bash scripts/qualification/stage-xcode-linux-input.sh "$directory/input"
+          bash scripts/qualification/stage-xcode-linux-input.sh "$directory/input" "$STAGE_XCTRUNNER"
           files=(XcodeSystemResources.pkg package.sha256 xcode-sdk-input.tar.zst sdk.sha256)
           if [[ "$STAGE_XCUITEST" == true ]]; then
             bash scripts/qualification/stage-xcode-xcuitest-input.sh "$directory/input"

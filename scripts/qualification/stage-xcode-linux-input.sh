@@ -2,6 +2,7 @@
 set -euo pipefail
 
 out=$1
+stage_xctrunner=${2:-false}
 app=/Applications/Xcode_27.2.app
 export DEVELOPER_DIR="$app/Contents/Developer"
 version=$(xcodebuild -version)
@@ -25,6 +26,14 @@ for platform in iPhoneOS iPhoneSimulator MacOSX; do
     fi
   done
 done
+if [[ "$stage_xctrunner" == true ]]; then
+  agents=Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents
+  test -d "$agents/XCTRunner.app"
+  paths+=("$agents/XCTRunner.app")
+  if [[ -f "$agents/xctest" ]]; then
+    paths+=("$agents/xctest")
+  fi
+fi
 toolchain=Contents/Developer/Toolchains/XcodeDefault.xctoolchain
 paths+=("$toolchain/usr/lib/swift")
 for subtree in lib/swift_static lib/clang include lib/swift-5.5/iphoneos \

@@ -51,7 +51,7 @@ fi
 /usr/bin/time -p xcodebuild "${args[@]}" ${diagnostics[@]+"${diagnostics[@]}"} \
   -resultBundlePath "$work/pass.xcresult" "-only-testing:$target/testNativeAccessibilityAndInteraction" "$action" \
   2>&1 | tee "$evidence/success.log"
-grep -F '** TEST SUCCEEDED **' "$evidence/success.log"
+grep -Ex '\*\* TEST (EXECUTE )?SUCCEEDED \*\*' "$evidence/success.log"
 xcrun xcresulttool get test-results summary --path "$work/pass.xcresult" > "$evidence/success.json"
 
 set +e
