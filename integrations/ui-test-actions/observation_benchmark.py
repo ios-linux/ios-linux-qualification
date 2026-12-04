@@ -168,6 +168,8 @@ def wait_for_stable_native_state(bundle, evidence, observe):
                           host_load_1m=os.getloadavg()[0], consecutive=consecutive)
             samples.write(json.dumps(record) + "\n")
             samples.flush()
+            if record.get("error_status") == 410:
+                raise RuntimeError("The authenticated session ended during native stabilization")
             if consecutive == 3 and now - started <= 300:
                 return
             sleep(max(0, min(started + 300, observation_started + 20) - now))

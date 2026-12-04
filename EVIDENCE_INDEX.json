@@ -3275,8 +3275,42 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/x86sim-twelve-hosted-native-interactions.json",
       "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47394778019/artifacts/15876891625"
+      ]
+    },
+    {
+      "name": "hosted-verification-of-twelve-native-guest-interactions",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47399157912",
+      "requirements": ["MULTI-019"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-twelve-hosted-native-interactions.json",
+      "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47399157912/artifacts/15876057284"
       ]
+    },
+    {
+      "name": "macos-multipeer-two-simulator-host-launch-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47395898027",
+      "requirements": ["P2P-006"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-multipeer-two-simulator-host-launch-failure.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47395898027/artifacts/15876617256"]
+    },
+    {
+      "name": "macos-uikit-background-assertion-inactive",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47398184006",
+      "requirements": ["FWK-030"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-uikit-background-assertion-inactive.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47398184006/artifacts/15876933355"]
+    },
+    {
+      "name": "macos-oneshot-axe-stabilization-session-ended",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47396319728",
+      "requirements": ["REL-015"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-oneshot-axe-stabilization-session-ended.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47396319728/artifacts/15873439358"]
     }
   ]
 }

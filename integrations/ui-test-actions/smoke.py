@@ -205,6 +205,9 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     if os.environ.get("UI_TEST_FIXTURE") == "background":
         observed = wait_for_label(ui, "Background work resumed")
         (evidence / "background" / "foreground-tree.json").write_text(json.dumps(observed, indent=2) + "\n")
+        if not any(node.get("owner_app") == "org.ioslinuxqualification.reference" and node.get("visible")
+                   and node.get("label") == "Background work resumed" for node in observed["result"]["nodes"]):
+            raise RuntimeError("The native resumed label was not owned by the UIKit fixture")
         ui.close_session()
         sys.exit(0)
     if os.environ.get("UI_TEST_FIXTURE") == "compose-counter":

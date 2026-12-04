@@ -21,7 +21,15 @@ def simulator(device, *arguments, env=None, timeout=35):
         command = ["xcrun", "simctl", arguments[0], device, *arguments[1:]]
     else:
         command = ["x86sim", "--phone", device, *arguments]
-    return subprocess.run(command, check=True, text=True, capture_output=True, env=env, timeout=timeout).stdout.strip()
+    role = "host" if device == host else "join"
+    with (evidence / f"multipeer-{role}-commands.log").open("a") as log:
+        log.write(f"{arguments[0]}\n")
+        log.flush()
+        result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                env=env, timeout=timeout)
+        log.write(f"{result.stdout}\nexit={result.returncode}\n")
+        result.check_returncode()
+    return result.stdout.strip()
 
 
 def launch(role):
@@ -34,8 +42,22 @@ def launch(role):
     else:
         for key, value in settings.items():
             flags.extend(("--env", f"{key}={value}"))
-    launched = simulator(device, "launch", "--terminate-running-process", *flags, bundle, env=environment)
-    (evidence / f"multipeer-{role}-launch.txt").write_text(launched + "\n")
+    if backend == "x86sim":
+        simulator(device, "launch", "--terminate-running-process", *flags, bundle, env=environment, timeout=55)
+        return
+
+    # A slow LaunchServices request can finish after the CLI returns an error.
+    for attempt in (1, 2):
+        try:
+            simulator(device, "launch", bundle, env=environment, timeout=55)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            for _ in range(12):
+                if read(role):
+                    return
+                sleep(0.5)
+            if attempt == 2:
+                raise
 
 
 def read(role):
@@ -53,7 +75,7 @@ for path in paths.values():
 
 try:
     launch("host")
-    deadline = monotonic() + 25
+    deadline = monotonic() + 45
     while not read("host") and monotonic() < deadline:
         sleep(0.5)
     if not read("host"):

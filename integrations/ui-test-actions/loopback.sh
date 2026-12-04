@@ -19,6 +19,10 @@ cleanup() {
     kill -TERM "$session" 2>/dev/null || true
     wait "$session" 2>/dev/null || true
   fi
+  if [[ "${UI_TEST_VERIFY_SOAK:-false}" == true && -f "$work/server.log" ]]; then
+    grep -Ei 'hold step|session ready|timed out|session failed|session finished' "$work/server.log" \
+      > "$evidence/uita-soak-server-status.txt" || true
+  fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -77,12 +81,8 @@ env UI_TEST_TARGET=ios UI_TEST_DURATION="${UI_TEST_SESSION_MINUTES:-3}" UI_TEST_
   "$venv_python" -u "$tool/session.py" "$work" > "$work/server.log" 2>&1 &
 session=$!
 if [[ "${UI_TEST_VERIFY_SOAK:-false}" == true ]]; then
-  (
-    while kill -0 "$owner" "$session" 2>/dev/null && [[ ! -e "$work/stop" ]]; do
-      touch "$work/hold-heartbeat"
-      sleep 5
-    done
-  ) &
+  "$venv_python" integrations/ui-test-actions/hold-heartbeat.py "$work" "$owner" "$session" \
+    "$evidence/uita-soak-hold-heartbeat.jsonl" &
   heartbeat=$!
 fi
 for (( attempt=1; attempt<=120; attempt++ )); do

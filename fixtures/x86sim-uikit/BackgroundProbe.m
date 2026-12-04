@@ -27,6 +27,7 @@ typedef NS_ENUM(NSInteger, UIApplicationState) {
 @property(nonatomic) BOOL entered;
 @property(nonatomic) BOOL completed;
 @property(nonatomic) BOOL resumed;
+@property(nonatomic) BOOL checkingActivation;
 @end
 
 @implementation QualificationBackgroundProbe
@@ -60,8 +61,19 @@ typedef NS_ENUM(NSInteger, UIApplicationState) {
     self.task = UIBackgroundTaskInvalid;
 }
 
-- (void)didBecomeActive {
-    if (self.nonce.length == 0) return;
+- (void)verifyActivationBefore:(NSTimeInterval)deadline {
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        if (NSProcessInfo.processInfo.systemUptime >= deadline) {
+            self.checkingActivation = NO;
+            [self record:@"activation-timeout"];
+        } else {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 4), dispatch_get_main_queue(), ^{
+                [self verifyActivationBefore:deadline];
+            });
+        }
+        return;
+    }
+    self.checkingActivation = NO;
     if (self.completed && !self.resumed) {
         self.resumed = YES;
         self.showStatus(@"Background work resumed");
@@ -78,6 +90,13 @@ typedef NS_ENUM(NSInteger, UIApplicationState) {
             [probe endTask];
         }];
     [self record:self.task == UIBackgroundTaskInvalid ? @"assertion-unavailable" : @"assertion-acquired"];
+}
+
+- (void)didBecomeActive {
+    if (self.nonce.length == 0 || self.checkingActivation || self.resumed) return;
+    if (self.events.count != 0 && !self.completed) return;
+    self.checkingActivation = YES;
+    [self verifyActivationBefore:NSProcessInfo.processInfo.systemUptime + 15];
 }
 
 - (void)didEnterBackground {
