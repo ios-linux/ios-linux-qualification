@@ -1324,6 +1324,32 @@
       "repository_evidence": "evidence/results/x86sim-ubuntu-boot-with-bounded-pretranslation.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320057449/artifacts/15837310280"],
       "scope": "The bounded pretranslation variant produced an AOT image, reached Home, passed native UIKit interaction and measured elapsed stages. It did not demonstrate a faster cold result in this sample."
+    },
+    {
+      "name": "xcross-ubuntu-local-simulator-cinterop-platform-init",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47323347988",
+      "requirements": [
+        "KMP-006"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-ubuntu-local-simulator-cinterop-platform-init.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47323347988/artifacts/15836386349"
+      ],
+      "scope": "The standalone compiler exited at AppleConfigurablesImpl initialization before compiling the original C header or producing a KLIB."
+    },
+    {
+      "name": "ubuntu-ios-27-2-xtool-keychain-section-launch-error",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47321729837",
+      "requirements": [
+        "FWK-006"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-xtool-keychain-section-launch-error.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47321729837/artifacts/15837146176"
+      ],
+      "scope": "The simulator entitlement section and access group matched the passing macOS fixture. The Ubuntu build and install succeeded. FrontBoard returned code 5 before a Keychain query."
     }
   ]
 }

@@ -44,3 +44,7 @@ Both authenticated sessions started concurrently after the peer's staged cold bo
 | Tap through observed state change | 1.528 s | 5.647 s |
 | Screenshot request | 496.5 ms | 411 ms |
 | Verified observations per second | 2.903 | 3.535 |
+
+## Bounded cold pretranslation
+
+On one standard Ubuntu runner with x86Sim v0.10.2 and the watchdog disabled, image preparation took 101.69 seconds and Home wait took 492.48 seconds. The resulting 1,744 MB image contained 158 chunks. The combined preparation and Home wait took 594.17 seconds. The native counter changed from 0 to 1. The median of 15 fresh native observations was 848.2 ms. Tap through observed state change took 6.712 seconds and screenshot capture took 973.7 ms. Earlier cold no-pretranslation runs took 210.19, 226.22 and 418.41 seconds to reach Home. The boot record does not establish whether the guest consumed the generated image. [Bounded trial and timing logs](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320057449/artifacts/15837310280)
