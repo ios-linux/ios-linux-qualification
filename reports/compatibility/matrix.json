@@ -609,7 +609,7 @@
       "dependencies": "Private hosted macOS simulator components and authorized Apple runtime",
       "modifications": "Set the per-device Metal mode to zero and verify the helper is absent",
       "limitations": "One guest per runner. Larger counts need their own evidence.",
-      "performance": "Tap to state 266–356 ms with 238 ms shared overlap",
+      "performance": "Tap to state 266\u2013356 ms with 238 ms shared overlap",
       "reliability": "Four guests reached native readiness, captured screenshots and verified the tap.",
       "security": "Synthetic UIKit observations",
       "recommendation": "Advance to the six-runner trial",
@@ -685,7 +685,7 @@
       "dependencies": "Private hosted macOS simulator support and the Apple runtime fetched on Ubuntu",
       "modifications": "One guest per runner with a cross-job native-readiness barrier",
       "limitations": "One six-runner sample. Host density and larger counts use independent experiments.",
-      "performance": "Tap to state 239–304 ms with 223 ms of common overlap",
+      "performance": "Tap to state 239\u2013304 ms with 223 ms of common overlap",
       "reliability": "Six guests verified the counter tap and captured a screenshot.",
       "security": "Runner-local authenticated sessions with synthetic input",
       "recommendation": "Use the same workload for the eight-runner trial",
@@ -925,7 +925,7 @@
       "qualification": "verified",
       "toolchain": "xtool and x86Sim v0.11.0 on Ubuntu; Xcode 27.2 on macOS",
       "runtime": "iOS 27.2 (24B8117)",
-      "dependencies": "Original synthetic 160×120 H.264 media and private Xcode input",
+      "dependencies": "Original synthetic 160\u00d7120 H.264 media and private Xcode input",
       "modifications": "Isolate AVPlayer and use one Ubuntu Mesa renderer thread",
       "limitations": "Short synthetic clip. The earlier combined fixture was killed.",
       "performance": "Launch to observation 32 s Ubuntu and 10 s macOS in distinct fixture layouts",
@@ -1054,18 +1054,19 @@
       "configuration": "Standard Ubuntu iPad mini A17 Pro",
       "capability": "Boot and verify the original UIKit app at the iPad display density",
       "qualification": "verified",
-      "toolchain": "x86Sim v0.11.0 direct CLI",
+      "toolchain": "x86Sim v0.11.0 CLI and patched ui-test-actions",
       "runtime": "iOS 27.2 build 24B8117",
       "dependencies": "Private Xcode simulator components and Ubuntu Mesa",
       "modifications": "The original fixture bundle declares iPad family support",
-      "limitations": "Separate authenticated iPad tap timed out",
+      "limitations": "Earlier logical-point route missed the iPad counter",
       "performance": "1488 by 2266 portrait frames, catalog scale 2",
-      "reliability": "One device verified native counts zero and one",
+      "reliability": "Direct and authenticated native-element taps verified",
       "security": "Synthetic original app and PNG metadata",
-      "recommendation": "Technical pass for direct CLI",
+      "recommendation": "Scoped native tap pass",
       "licensing": "Formal production assessment deferred",
       "evidence": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406990792"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406990792",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47415294006"
       ]
     },
     {
@@ -1090,20 +1091,77 @@
     {
       "configuration": "Official x86Sim composite action on standard Ubuntu",
       "capability": "Prepare a saved base and native UIKit pool member through the official action",
-      "qualification": "failed",
+      "qualification": "partial",
       "toolchain": "Pinned x86Sim v0.11.0 action, checked out sparsely",
       "runtime": "iOS 27.2 build 24B8117",
       "dependencies": "Digest-pinned AppImage, Apple catalogue and private signed support",
       "modifications": "Sparse checkout avoids the missing launcher symlink in GitHub job setup",
-      "limitations": "Default hot AOT found no output on a fresh host",
-      "performance": "Runtime installation completed",
-      "reliability": "Observed remote action archive failure and an independent cold AOT failure",
+      "limitations": "Cold hot-AOT default found no chunks. Configured preparation saved the base before a Darling cleanup error.",
+      "performance": "Official pool member cloned in 3.9 s on one run. Native pool app timing remains open.",
+      "reliability": "Original pool admission hit host load. The next readiness attempt hit a workflow awk error.",
       "security": "Workflow runtime cache stays disabled",
-      "recommendation": "Configured cold retry queued separately",
+      "recommendation": "Retest the recovered pool workflow",
       "licensing": "Formal production assessment deferred",
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47408878888",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47409293488"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47409293488",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410879112",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47412875019",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47415664695"
+      ]
+    },
+    {
+      "configuration": "Standard Ubuntu iPhone 17 Pro with iOS 27.0",
+      "capability": "Boot, install, render and tap the original UIKit app",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 and patched ui-test-actions",
+      "runtime": "iOS 27.0 build 24A434",
+      "dependencies": "Apple runtime catalogue and private Xcode simulator support",
+      "modifications": "Select the general arm64 runtime and derive its build SDK",
+      "limitations": "One synthetic app and one hosted session",
+      "performance": "220.19 s Home wait and 27.05 s install",
+      "reliability": "Both direct and authenticated native counters advanced",
+      "security": "Synthetic fixture data with scoped observation",
+      "recommendation": "Scoped runtime pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414475348"
+      ]
+    },
+    {
+      "configuration": "iOS app TCP across a standard Ubuntu and macOS runner",
+      "capability": "Check four original app request and reply frames on two independent runtimes",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 and Apple Simulator with Xcode 27.2",
+      "runtime": "iOS 27.2 build 24B8117 on both hosts",
+      "dependencies": "Private simulator support and an ephemeral encrypted carrier",
+      "modifications": "Explicit WireGuard address with exact original fixture frames",
+      "limitations": "One pair and four exchanges",
+      "performance": "56.654 ms median client connect and exchange",
+      "reliability": "Both apps passed and both runners captured a frame",
+      "security": "Synthetic fixture data with scoped observation",
+      "recommendation": "Scoped explicit TCP pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47417637815"
+      ]
+    },
+    {
+      "configuration": "Two iOS guests on one standard macOS ARM64 runner",
+      "capability": "Discover the native Multipeer host and exchange four original frames",
+      "qualification": "verified",
+      "toolchain": "Xcode 27.2 and native MultipeerConnectivity",
+      "runtime": "iOS 27.2 build 24B8117",
+      "dependencies": "Hosted Apple runtime",
+      "modifications": "Start the host before the peer and gate discovery on both app-owned ready markers",
+      "limitations": "Both screenshot commands timed out",
+      "performance": "1.160 s from browse to host discovery and 5.769 s to completed exchange",
+      "reliability": "Each original app verified its own expected frames",
+      "security": "Synthetic fixture data with scoped observation",
+      "recommendation": "Scoped native discovery pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414454919"
       ]
     }
   ]
