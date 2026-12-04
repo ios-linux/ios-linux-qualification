@@ -3987,6 +3987,42 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431826609/artifacts/15894960194"
       ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-three-app-tcp-room",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431275317",
+      "requirements": [
+        "P2P-010"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-three-app-tcp-room.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431275317/artifacts/15894161535"
+      ]
+    },
+    {
+      "name": "ubuntu-x86sim-five-guest-zram-install-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47426199501",
+      "requirements": [
+        "MULTI-020"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-five-guest-zram-install-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47426199501/artifacts/15895146620"
+      ]
+    },
+    {
+      "name": "ubuntu-x86sim-source-xcuitest-build-log-omits-phase",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47432676184",
+      "requirements": [
+        "TST-019"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-source-xcuitest-build-log-omits-phase.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47432676184/artifacts/15895593227"
+      ]
     }
   ]
 }
