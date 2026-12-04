@@ -7,9 +7,10 @@ work=$(mktemp -d "$RUNNER_TEMP/x86sim-distributed.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 {
+  deadline=$((SECONDS + 540))
   for slot in 1 2; do
     mkdir "$work/$slot"
-    for ((attempt = 0; attempt < 45; attempt++)); do
+    while (( SECONDS < deadline )); do
       if timeout 12 gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
         --name "x86sim-fanout-ready-$slot" --dir "$work/$slot" >"$work/download.log" 2>&1; then
         break
