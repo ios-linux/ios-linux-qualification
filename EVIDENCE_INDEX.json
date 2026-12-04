@@ -88,13 +88,55 @@
       "requirements": [
         "CMP-003"
       ],
-      "qualification": "pending"
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-heap-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47241905939/artifacts/15792196107"
+      ]
     },
     {
       "name": "ui-test-actions-loopback",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47242622204",
       "requirements": [
         "UIA-004"
+      ],
+      "qualification": "insufficient-evidence"
+    },
+    {
+      "name": "upstream-package-arm64",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243750315",
+      "requirements": [
+        "XTL-003",
+        "XCR-003"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/upstream-package-arm64.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243750315/artifacts/15791912329",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243750315/artifacts/15793440652"
+      ]
+    },
+    {
+      "name": "macos-compose-heap-retry",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243558742",
+      "requirements": [
+        "CMP-003"
+      ],
+      "qualification": "pending"
+    },
+    {
+      "name": "ui-test-actions-evidence-retry",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243479904",
+      "requirements": [
+        "UIA-004"
+      ],
+      "qualification": "pending"
+    },
+    {
+      "name": "macos-two-devices",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47244024087",
+      "requirements": [
+        "MULTI-002"
       ],
       "qualification": "pending"
     }
