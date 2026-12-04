@@ -7,6 +7,11 @@ on:
         type: choice
         default: all
         options: [all, xtool, xcross, x86sim-dev]
+      xcross_target:
+        description: iOS target for the xcross Compose fixture
+        type: choice
+        default: simulator
+        options: [simulator, iphone]
 permissions:
   contents: read
 jobs:
@@ -20,6 +25,7 @@ jobs:
         tool: ${{ fromJSON(inputs.tool == 'all' && '["xtool","xcross","x86sim-dev"]' || format('["{0}"]', inputs.tool)) }}
     env:
       TOOL: ${{ matrix.tool }}
+      XCROSS_TARGET: ${{ inputs.xcross_target }}
     steps:
       - name: Fetch and verify the short-lived SDK handoff
         shell: bash

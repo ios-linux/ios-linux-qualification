@@ -35,7 +35,7 @@ case "$TOOL" in
     /usr/bin/time -v timeout 180 "$xcross" sdk install "$app"
     cd fixtures/compose
     /usr/bin/time -v timeout 480 "$xcross" compose setup --verbose
-    /usr/bin/time -v timeout 1200 "$xcross" compose build --framework --target-platform simulator --verbose
+    /usr/bin/time -v timeout 1200 "$xcross" compose build --framework --target-platform "$XCROSS_TARGET" --verbose
     ;;
 esac
 if [[ "$TOOL" == xtool ]]; then
@@ -52,4 +52,8 @@ else
     tee "$RUNNER_TEMP/build-products.txt" >/dev/null
   awk '/Platform:/ && !seen[$0]++' "$RUNNER_TEMP/build-products.txt"
 fi
-grep -Ei 'Platform: (iossimulator|7)([[:space:]]|$)' "$RUNNER_TEMP/build-products.txt" >/dev/null
+platform='iossimulator|7'
+if [[ "$TOOL" == xcross && "$XCROSS_TARGET" == iphone ]]; then
+  platform='ios|2'
+fi
+grep -Ei "Platform: ($platform)([[:space:]]|$)" "$RUNNER_TEMP/build-products.txt" >/dev/null
