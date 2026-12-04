@@ -202,6 +202,17 @@ Both jobs verified the same fixture source manifest and native counter from 42 t
 
 The Apple repeat verified the identical source manifest and both native counters and frames. Its Gradle framework build took 333.32 seconds, the Swift host link took 13.17 seconds, and the job occupied 949 seconds. Median native observation was 493.4 ms and the tap reached the verified tree and frame in 5.1299 seconds. The Ubuntu repeat used 467 job seconds and failed while fetching the Kotlin Gradle plugin BOM with HTTP 429. The runner had no Compose measurements for that attempt. The revised harness waits 60 seconds and retries this rate-limit result once. [Apple repeat](../../evidence/results/macos-27-2-compose-same-source-repeat.json) · [Ubuntu rate-limit failure](../../evidence/results/ubuntu-matched-compose-repeat-maven-rate-limit.json)
 
+The revised Ubuntu job built on its first attempt and passed the original workload. The xcross build step took 697 seconds and device creation and boot took 275 seconds. The 1,560-second job verified the native counter and matched 340 of 400 expected pixels in each frame. Median native observation was 78.6 ms in this run. The hosted comparison checked two complete pairs with 30 fresh observations per platform. [Ubuntu repeat](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47440653898/artifacts/15899485606) · [Hosted comparison](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47444400770/artifacts/15899531384)
+
+| Measurement across both successful jobs | Ubuntu x86-64 | macOS ARM64 |
+| --- | ---: | ---: |
+| Median job occupancy | 1,678 s | 957.5 s |
+| Median tap to verified native tree and changed frame | 6.1906 s | 16.1679 s |
+| Pooled native observation p50 | 158.8 ms | 584.05 ms |
+| Pooled native observation p95 | 271.8 ms | 4,571.9 ms |
+
+Job occupancy includes each Ubuntu runtime download and excludes the earlier private component preparation. The 467-second Maven failure is retained separately. [Complete measurements](../../evidence/results/ios-27-2-repeat-matched-compose-pipeline.json) · [Timing chart](repeat-native-compose-pipeline.html)
+
 ## Matched SwiftUI XCUITest pipeline
 
 | Measurement | Ubuntu x86-64, x86Sim with Apple-built tests | macOS ARM64, Xcode |

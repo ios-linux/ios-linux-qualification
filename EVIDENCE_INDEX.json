@@ -4145,6 +4145,30 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47440648087/artifacts/15898874001"
       ]
+    },
+    {
+      "name": "ios-27-2-repeat-matched-compose-pipeline",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47444400770",
+      "requirements": [
+        "PERF-023"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-repeat-matched-compose-pipeline.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47444400770/artifacts/15899531384"
+      ]
+    },
+    {
+      "name": "ubuntu-x86sim-five-guest-preinstalled-native-interaction",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47439340063",
+      "requirements": [
+        "MULTI-023"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-five-guest-preinstalled-native-interaction.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47439340063/artifacts/15899242090"
+      ]
     }
   ]
 }

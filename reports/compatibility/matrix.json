@@ -995,6 +995,24 @@
       ]
     },
     {
+      "configuration": "Five co-resident guests on standard Ubuntu",
+      "capability": "Verify five isolated UIKit app containers and authenticated interactions",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 software compositor; patched ui-test-actions",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "One standard four-vCPU Ubuntu runner and signed simulator components",
+      "modifications": "Preinstalled saved device, 13 GiB shared slice, 5 GiB admission floor and zram",
+      "limitations": "One UIKit workload. The save needed bounded cleanup of a device-tagged orphan process.",
+      "performance": "648.662 ms shared tap-to-state interval; 35m 11s job occupancy",
+      "reliability": "All five isolated app containers, native count changes and screenshots passed",
+      "security": "Authenticated loopback sessions and independent bundle containers",
+      "recommendation": "Five guests qualified for this original UIKit workload",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47439340063"
+      ]
+    },
+    {
       "configuration": "Twelve synchronized standard Ubuntu jobs",
       "capability": "Pass twelve independent authenticated native UIKit interactions",
       "qualification": "verified",
