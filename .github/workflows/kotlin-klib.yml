@@ -2,6 +2,10 @@ name: Stock Kotlin Native Apple-target KLIB
 on:
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 

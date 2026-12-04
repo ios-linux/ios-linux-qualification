@@ -6,6 +6,10 @@ on:
       - .github/workflows/runner-inventory.yml
       - scripts/diagnostics/runner-inventory.sh
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 

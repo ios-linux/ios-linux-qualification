@@ -7,6 +7,10 @@ on:
       - fixtures/objective-c/Probe.m
       - scripts/provenance/verify-macho-object.py
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
