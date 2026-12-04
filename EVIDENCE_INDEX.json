@@ -1360,8 +1360,7 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/xcross-ubuntu-ios-27-2-compose-bundled-resources.json",
       "artifacts": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47321539687/artifacts/15834674130",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318027416/artifacts/15833126651"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47321539687/artifacts/15834674130"
       ],
       "scope": "The original Ubuntu-built resource app exposed the expected string and raw byte check and rendered both vector colors and three bars from its bundled glyph. The matched macOS fixture passed independently."
     },
