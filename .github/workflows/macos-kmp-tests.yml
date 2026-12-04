@@ -40,6 +40,7 @@ jobs:
           path: |
             ${{ runner.temp }}/kmp-test-artifact/QualificationKotlinTests.kexe
             ${{ runner.temp }}/kmp-test-artifact/test-suite.txt
+            ${{ runner.temp }}/kmp-test-artifact/test-capabilities.txt
             ${{ runner.temp }}/kmp-test-artifact/kmp-test.sha256
           if-no-files-found: error
           retention-days: 2

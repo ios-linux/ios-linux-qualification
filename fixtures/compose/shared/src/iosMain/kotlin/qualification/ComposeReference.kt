@@ -6,8 +6,14 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import platform.UIKit.UIViewController
 
 @OptIn(ExperimentalForeignApi::class)
-fun makeReferenceController(onComposed: () -> Unit): UIViewController = ComposeUIViewController {
-    ProbeContent()
+fun makeReferenceController(onComposed: () -> Unit): UIViewController = makeController(false, onComposed)
+
+@OptIn(ExperimentalForeignApi::class)
+fun makeInteractiveController(onComposed: () -> Unit): UIViewController = makeController(true, onComposed)
+
+@OptIn(ExperimentalForeignApi::class)
+private fun makeController(interactive: Boolean, onComposed: () -> Unit): UIViewController = ComposeUIViewController {
+    if (interactive) InteractionProbe() else ProbeContent()
     LaunchedEffect(Unit) { onComposed() }
 }
 

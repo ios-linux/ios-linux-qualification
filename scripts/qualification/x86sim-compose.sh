@@ -11,6 +11,11 @@ mkdir -p "$evidence"
 fixture_run=${COMPOSE_FIXTURE_RUN:-$GITHUB_RUN_ID}
 [[ "$fixture_run" =~ ^[0-9]+$ ]]
 device_build=false
+initial_frame=before
+if [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
+  export SIMCTL_CHILD_QUALIFICATION_COMPOSE_INTERACTION=1
+  initial_frame=animation-idle
+fi
 
 verify_frame() {
   local state=$1
@@ -23,6 +28,17 @@ verify_frame() {
     sleep 2
   done
   return 1
+}
+
+check_interaction() {
+  local label=$1
+  local stage=$2
+  timeout 50 x86sim --phone "$device" wait-for "$label" --timeout 40
+  timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/compose-$stage.json"
+  jq -e --arg bundle "$bundle" --arg label "$label" '
+    .front[0] == $bundle and any(.elements[]; .app == $bundle and .label == $label
+      and (.ocr | not) and (.offscreen | not) and (.covered | not))
+  ' "$evidence/compose-$stage.json" >/dev/null
 }
 
 {
@@ -55,6 +71,9 @@ verify_frame() {
     printf 'compose_install_aot_update=disabled\n'
     export X86SIM_APP_AOT=0
   fi
+  if [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
+    export SIMCTL_CHILD_QUALIFICATION_COMPOSE_INTERACTION=1
+  fi
   /usr/bin/time -p x86sim --phone "$device" install "$app"
   if [[ "$device_build" == true ]]; then
     installed=$(x86sim --phone "$device" get_app_container "$bundle" app)
@@ -64,7 +83,7 @@ verify_frame() {
   /usr/bin/time -p x86sim --phone "$device" launch --oslog "$bundle"
   x86sim --phone "$device" app-state "$bundle" | tee "$evidence/compose-launch-state.txt"
   render_status=0
-  verify_frame before || render_status=$?
+  verify_frame "$initial_frame" || render_status=$?
   timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/compose-before.json" || true
   timeout 15 x86sim --phone "$device" logs "$bundle" > "$evidence/compose-app.log" 2>&1 || true
   timeout 15 x86sim --phone "$device" app-state "$bundle" > "$evidence/compose-final-state.txt" 2>&1 || true
@@ -89,6 +108,34 @@ verify_frame() {
     if [[ "${COMPOSE_CINTEROP:-false}" == true ]]; then
       [[ "${interop_result:-}" == 42 ]]
     fi
+  fi
+
+  if [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
+    check_interaction 'Scroll row 1' scroll-before
+    read -r width height < <("$work/.venv/bin/python" -c \
+      'from PIL import Image; import sys; print(*Image.open(sys.argv[1]).size)' \
+      "$evidence/compose-animation-idle.png")
+    timeout 40 x86sim --phone "$device" swipe "$((width / 2))" "$((height * 85 / 100))" \
+      "$((width / 2))" "$((height * 39 / 100))" 550
+    timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/compose-scroll-after.json"
+    jq -er --arg bundle "$bundle" '
+      [.elements[] | select(.app == $bundle and ((.label // "") | test("^Scroll row ([89]|[1-4][0-9])$"))
+        and (.ocr | not) and (.offscreen | not) and (.covered | not)) | .label]
+      | if length > 0 then .[] else error("No later list rows were visible after scrolling") end
+    ' "$evidence/compose-scroll-after.json" | tee "$evidence/compose-visible-rows.txt"
+    timeout 20 x86sim --phone "$device" screenshot "$evidence/compose-scroll-after.png"
+    timeout 40 x86sim --phone "$device" tap 'Open dialog'
+    check_interaction 'Compose dialog is open' dialog
+    timeout 20 x86sim --phone "$device" screenshot "$evidence/compose-dialog.png"
+    timeout 40 x86sim --phone "$device" tap 'Close dialog'
+    check_interaction 'Run animation' dialog-closed
+    jq -e --arg bundle "$bundle" '
+      all(.elements[]; .app != $bundle or .label != "Compose dialog is open" or .covered == true)
+    ' "$evidence/compose-dialog-closed.json" >/dev/null
+    /usr/bin/time -p timeout 40 x86sim --phone "$device" tap 'Run animation'
+    check_interaction 'Animation completed' animation-completed
+    verify_frame animation-completed
+    exit 0
   fi
 
   /usr/bin/time -p timeout 110 x86sim --phone "$device" wait-for 'Compose reference 42' --timeout 90

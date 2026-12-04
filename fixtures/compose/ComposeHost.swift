@@ -4,7 +4,7 @@ import UIKit
 
 private struct ComposeReferenceView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        ComposeReferenceKt.makeReferenceController {
+        let onComposed = {
             guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
                 print("Unable to locate the Compose qualification documents directory")
                 return
@@ -21,6 +21,10 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
                 print("Unable to write Compose qualification marker: \(error)")
             }
         }
+        if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_INTERACTION"] == "1" {
+            return ComposeReferenceKt.makeInteractiveController { onComposed() }
+        }
+        return ComposeReferenceKt.makeReferenceController { onComposed() }
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}

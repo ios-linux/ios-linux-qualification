@@ -14,11 +14,13 @@ case "${KMP_TEST_SUITE:-logic}" in
     positive_cases=(ProbeStateTest.initialLabelAndRenderingState ProbeStateTest.incrementChangesTheLabelAndRenderingState)
     ;;
   compose-ui)
-    positive_case=ProbeComposeUiTest.probeCounterChangesThroughComposeSemantics
-    positive_test="*$positive_case"
+    positive_test='*ProbeComposeUiTest.probe*'
     negative_case=ProbeComposeUiTest.wrongLabelFailsComposeAssertion
     negative_marker=QUALIFICATION_COMPOSE_UI_NEGATIVE
-    positive_cases=("$positive_case")
+    positive_cases=(ProbeComposeUiTest.probeCounterChangesThroughComposeSemantics)
+    if [[ "${KMP_COMPOSE_INTERACTION_EXPECTED:-false}" == true ]]; then
+      positive_cases+=(ProbeComposeUiTest.probeScrollsOpensDialogAndAnimates)
+    fi
     ;;
   *)
     printf 'Unknown Kotlin Native test suite.\n' >&2

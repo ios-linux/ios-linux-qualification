@@ -61,6 +61,10 @@ on:
         description: Skip the Compose app installation AOT-cache update and capture launch diagnostics
         type: boolean
         default: false
+      compose_interaction:
+        description: Exercise original Compose scrolling, dialog and an animation in the selected app
+        type: boolean
+        default: false
       compose_fixture_run:
         description: Reuse the synthetic fixture artifact from a prior job in this repository
         type: string
@@ -112,7 +116,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.compose_interaction }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -452,6 +456,7 @@ jobs:
           COMPOSE_FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
           COMPOSE_CINTEROP: ${{ inputs.compose_cinterop }}
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit }}
+          COMPOSE_INTERACTION: ${{ inputs.compose_interaction }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Install the xcross iPhone app through x86Sim conversion and verify Compose interaction
         if: "!cancelled() && steps.xcross-build.outcome == 'success' && steps.sim.outcome == 'success'"
@@ -459,6 +464,7 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit }}
+          COMPOSE_INTERACTION: ${{ inputs.compose_interaction }}
           XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host }}
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
@@ -509,14 +515,20 @@ jobs:
           if [[ -f "$work/test-suite.txt" ]]; then
             suite=$(<"$work/test-suite.txt")
           fi
+          compose_interaction=false
+          if [[ -s "$work/test-capabilities.txt" ]] && grep -Fxq compose-interaction "$work/test-capabilities.txt"; then
+            compose_interaction=true
+          fi
           file="$work/QualificationKotlinTests.kexe"
           chmod 755 "$file"
           evidence="$RUNNER_TEMP/runtime-evidence/kmp-tests"
           mkdir -p "$evidence"
-          printf 'fixture_run=%s\ntest_suite=%s\n' "$FIXTURE_RUN" "$suite" > "$evidence/provenance.txt"
+          printf 'fixture_run=%s\ntest_suite=%s\ncompose_interaction=%s\n' \
+            "$FIXTURE_RUN" "$suite" "$compose_interaction" > "$evidence/provenance.txt"
           llvm-readobj-18 --file-headers --macho-version-min "$file" | tee "$evidence/macho.txt"
           grep -Ei 'Platform: (iossimulator|7)([[:space:]]|$)' "$evidence/macho.txt"
-          KMP_TEST_SUITE="$suite" bash scripts/qualification/kmp-native-test.sh "$evidence" \
+          KMP_TEST_SUITE="$suite" KMP_COMPOSE_INTERACTION_EXPECTED="$compose_interaction" \
+            bash scripts/qualification/kmp-native-test.sh "$evidence" \
             timeout 150 x86sim --phone "$DEVICE" spawn --timeout 120 "$file"
       - name: Select Swift for the combined xtool and x86Sim workflow
         if: "!cancelled() && (inputs.xtool_app != 'false' || inputs.ui_secure_field) && steps.sim.outcome == 'success'"

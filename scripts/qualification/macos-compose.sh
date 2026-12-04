@@ -42,6 +42,7 @@ if [[ -n "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
   suite=${KMP_TEST_SUITE:-logic}
   if [[ "$suite" == compose-ui ]]; then
     kmp_options+=(-PqualificationComposeUiTest=true)
+    export KMP_COMPOSE_INTERACTION_EXPECTED=true
   fi
   printf '%s\n' "$suite" > "$REFERENCE_KMP_TEST_DIR/test-suite.txt"
   printf 'source_info_type=%s\ntest_suite=%s\n' "${KMP_SOURCE_INFO:-default}" "$suite" \
@@ -57,7 +58,15 @@ if [[ -n "${REFERENCE_KMP_TEST_DIR:-}" ]]; then
   xcrun vtool -show-build "$runner" | tee "$evidence/native-test-macho.log"
   grep -E 'platform[[:space:]]+IOSSIMULATOR' "$evidence/native-test-macho.log"
   xcrun otool -L "$runner" > "$evidence/native-test-dependencies.log"
-  (cd "$REFERENCE_KMP_TEST_DIR" && shasum -a 256 QualificationKotlinTests.kexe test-suite.txt > kmp-test.sha256)
+  (
+    cd "$REFERENCE_KMP_TEST_DIR"
+    if [[ "$suite" == compose-ui ]]; then
+      printf 'compose-interaction\n' > test-capabilities.txt
+      shasum -a 256 QualificationKotlinTests.kexe test-suite.txt test-capabilities.txt > kmp-test.sha256
+    else
+      shasum -a 256 QualificationKotlinTests.kexe test-suite.txt > kmp-test.sha256
+    fi
+  )
 
   runtime=$(xcrun simctl list runtimes available --json \
     | jq -er '.runtimes[] | select(.buildversion == "24B8117" and (.identifier | contains("iOS"))) | .identifier')
