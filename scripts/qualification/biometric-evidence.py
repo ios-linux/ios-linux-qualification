@@ -30,8 +30,10 @@ def simulate_face_id(action):
     elif action == "match":
         simulator("spawn", "notifyutil", "-p", "com.apple.BiometricKit_Sim.pearl.match")
     else:
-        simulator("spawn", "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged",
-                  "1" if action == "enroll" else "0")
+        notification = "com.apple.BiometricKit.enrollmentChanged"
+        simulator("spawn", "notifyutil", "-s", notification, "1" if action == "enroll" else "0",
+                  "-p", notification)
+        simulator("spawn", "notifyutil", "-g", notification)
 
 
 def screenshot(name):

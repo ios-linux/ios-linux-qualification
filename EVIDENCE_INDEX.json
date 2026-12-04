@@ -2810,6 +2810,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47371939056/artifacts/15859302724"
       ]
+    },
+    {
+      "name": "macos-face-id-enrollment-not-posted",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47372857069",
+      "requirements": [
+        "FWK-018"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-face-id-enrollment-not-posted.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47372857069/artifacts/15861401734"
+      ]
     }
   ]
 }
