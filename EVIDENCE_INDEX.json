@@ -2798,6 +2798,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47368966544/artifacts/15860312514"
       ]
+    },
+    {
+      "name": "macos-notification-initial-settings-callback-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47371939056",
+      "requirements": [
+        "FWK-016"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-notification-initial-settings-callback-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47371939056/artifacts/15859302724"
+      ]
     }
   ]
 }

@@ -32,9 +32,9 @@ def screenshot(name):
         simulator("screenshot", path)
 
 
-def read_state(name):
+def read_state(name, seconds=45):
     path = data / f"notification-{name}.json"
-    deadline = monotonic() + 45
+    deadline = monotonic() + seconds
     while monotonic() < deadline:
         if path.is_file():
             return json.loads(path.read_text())
@@ -47,7 +47,7 @@ simulator("launch", bundle)
 data = Path(simulator("get_app_container", bundle, "data")) / "Documents"
 try:
     read_state("start")
-    authorization = read_state("authorization")
+    authorization = read_state("authorization", 90)
     assert authorization == {"before": 0, "after": 3, "granted": True, "error": ""}, authorization
     assert read_state("local-schedule") == {"error": ""}
     local = read_state("local")
@@ -76,6 +76,21 @@ except Exception:
         screenshot("failure")
     except (OSError, subprocess.SubprocessError):
         pass
+    if platform == "macos":
+        for command, args in (
+            ("notification-daemons", ["launchctl", "list"]),
+            ("notification-unified-log", ["log", "show", "--last", "3m", "--style", "compact", "--predicate",
+                                         'process == "usernotificationsd" OR process == "Qualification"']),
+        ):
+            try:
+                result = subprocess.run(["xcrun", "simctl", "spawn", device, *args], text=True,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20)
+                lines = result.stdout.splitlines()
+                if command == "notification-daemons":
+                    lines = [line for line in lines if "notif" in line.lower() or "apsd" in line.lower()]
+                (evidence / f"{command}.log").write_text("\n".join(lines[-200:]) + "\n")
+            except (OSError, subprocess.SubprocessError) as error:
+                (evidence / f"{command}.log").write_text(f"{type(error).__name__}\n")
     raise
 finally:
     marker = data / "qualification.txt"

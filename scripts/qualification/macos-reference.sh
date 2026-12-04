@@ -126,6 +126,13 @@ if [[ "${REFERENCE_ASSET_CATALOG:-false}" == true ]]; then
   bash scripts/qualification/compile-swiftui-color-catalog.sh "$app" "$evidence" xcrun --sdk iphonesimulator actool
 fi
 
+if [[ "${REFERENCE_NOTIFICATIONS:-false}" == true ]]; then
+  {
+    codesign --force --sign - "$app"
+    codesign --verify --strict --verbose=2 "$app"
+  } 2>&1 | tee "$evidence/notification-fixture-signing.txt"
+fi
+
 if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
   codesign --display --verbose=4 "$app/Qualification" > "$evidence/storage-signing.txt" 2>&1 || true
   codesign --display --entitlements - "$app/Qualification" > "$evidence/storage-entitlements.plist" 2>/dev/null || true
