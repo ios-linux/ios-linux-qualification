@@ -3742,8 +3742,7 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/ios-27-2-xctest-sigint-and-same-guest-recovery.json",
       "artifacts": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47419730567/artifacts/15888601239",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410507809/artifacts/15884232713"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47419730567/artifacts/15888601239"
       ]
     },
     {
