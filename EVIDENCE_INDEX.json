@@ -341,6 +341,17 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/ui-test-actions-ubuntu-ios-entry-point.json",
       "artifacts": []
+    },
+    {
+      "name": "xcross-xcode-27-2-simulator",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262551232",
+      "requirements": [
+        "XCR-002",
+        "CMP-001"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-xcode-27-2-simulator.json",
+      "artifacts": []
     }
   ]
 }
