@@ -27,6 +27,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+if [[ -n "${UI_TEST_CONCURRENT_DIR:-}" ]]; then
+  cp -R "$tool" "$work/ui-test-actions"
+  tool="$work/ui-test-actions"
+fi
 if [[ -n "${DEVELOPER_DIR:-}" ]]; then
   simulator_app="$DEVELOPER_DIR/Applications/Simulator.app"
   if [[ -d "$simulator_app" ]]; then

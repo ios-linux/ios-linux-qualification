@@ -33,8 +33,8 @@ except HTTPError as error:
     if unauthenticated_status not in (401, 403):
         raise
 
-def wait_for_label(ui, expected, *, present=True):
-    deadline = time.monotonic() + 35
+def wait_for_label(ui, expected, *, present=True, timeout_seconds=35):
+    deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         try:
             observation = ui.inspect(force_refresh=True)
@@ -48,6 +48,22 @@ def wait_for_label(ui, expected, *, present=True):
         time.sleep(0.25)
     state = "absent" if present else "still visible"
     raise RuntimeError(f"The native label {expected!r} was {state}")
+
+
+def wait_for_concurrent_marker(directory, name):
+    deadline = time.monotonic() + 300
+    while time.monotonic() < deadline:
+        if (directory / name).is_file():
+            return
+        time.sleep(0.25)
+    raise RuntimeError(f"The other native session never reached {name}")
+
+
+def require_uikit_counter(record, label):
+    nodes = record["result"]["nodes"]
+    if not any(node.get("owner_app") == "org.ioslinuxqualification.reference"
+               and node.get("label") == label and node.get("visible") for node in nodes):
+        raise RuntimeError(f"The expected app-owned native counter {label!r} was absent")
 
 
 def seed_compose_pasteboard(ui, sample):
@@ -234,16 +250,46 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     uikit = os.environ.get("UI_TEST_FIXTURE") == "uikit"
     initial, changed = ("Qualification count: 0", "Qualification count: 1") if uikit else ("Count: 0", "Count: 1")
     reference = "Increment" if uikit else "SwiftUI reference"
-    before = ui.inspect(force_refresh=True)
+    concurrent_root = os.environ.get("UI_TEST_CONCURRENT_DIR")
+    concurrency = {}
+    if concurrent_root:
+        if not uikit:
+            raise RuntimeError("The concurrent trial requires the UIKit counter fixture")
+        shared = Path(concurrent_root)
+        index = int(os.environ["UI_TEST_CONCURRENT_INDEX"])
+        if index not in (1, 2):
+            raise RuntimeError("Expected one of the two native session indices")
+        before = wait_for_label(ui, initial, timeout_seconds=120)
+        require_uikit_counter(before, initial)
+        (evidence / "concurrent-before.json").write_text(json.dumps(before, indent=2) + "\n")
+        (shared / f"ready-{index}").touch()
+        wait_for_concurrent_marker(shared, f"ready-{3 - index}")
+        if index == 2:
+            wait_for_concurrent_marker(shared, "first-tap-finished")
+            peer_state = ui.inspect(force_refresh=True)
+            require_uikit_counter(peer_state, initial)
+            (evidence / "concurrent-isolated-counter.json").write_text(json.dumps(peer_state, indent=2) + "\n")
+    else:
+        before = ui.inspect(force_refresh=True)
     if not label_present(before, reference) or not label_present(before, initial):
         raise RuntimeError("The expected native labels were absent before interaction")
     start = time.monotonic()
     click_options = {"settle": "off"} if uikit else {}
     ui.click(selector={"label": "Increment"}, **click_options)
     tap_response_seconds = round(time.monotonic() - start, 4)
-    wait_for_label(ui, changed)
+    after_tap = wait_for_label(ui, changed)
     transition_seconds = round(time.monotonic() - start, 3)
+    if concurrent_root:
+        require_uikit_counter(after_tap, changed)
+        (evidence / "concurrent-after.json").write_text(json.dumps(after_tap, indent=2) + "\n")
+        if index == 1:
+            (shared / "first-tap-finished").touch()
+        (shared / f"observe-{index}").touch()
+        wait_for_concurrent_marker(shared, f"observe-{3 - index}")
+        concurrency["concurrent_batch_started_monotonic_ns"] = time.monotonic_ns()
     observations = benchmark_observations(ui, changed)
+    if concurrent_root:
+        concurrency["concurrent_batch_finished_monotonic_ns"] = time.monotonic_ns()
     start = time.monotonic()
     screenshot = ui.screenshot()
     screenshot_seconds = round(time.monotonic() - start, 4)
@@ -279,5 +325,6 @@ report = {
     "screenshot_seconds": screenshot_seconds,
     **benchmark_loaded_label(before, "Increment"),
     **observations,
+    **concurrency,
 }
 (evidence / "ui-test-actions.json").write_text(json.dumps(report, indent=2) + "\n")
