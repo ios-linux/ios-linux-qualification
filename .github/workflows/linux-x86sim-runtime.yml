@@ -98,6 +98,10 @@ on:
         description: Verify clone and erase directly after the original UIKit fixture writes state
         type: boolean
         default: false
+      x86sim_project_runtime:
+        description: Build the original SwiftUI Xcode project with x86Sim and run it in the same guest
+        type: boolean
+        default: false
       boot_experiment:
         description: Use the stock boot path or isolate a startup control
         type: choice
@@ -107,7 +111,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}-${{ inputs.x86sim_project_runtime }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -133,7 +137,7 @@ jobs:
   runtime:
     name: ${{ inputs.distributed && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.swiftpm_tests && 75 || 60 }}
+    timeout-minutes: ${{ (inputs.swiftpm_tests || inputs.x86sim_project_runtime) && 75 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -145,9 +149,7 @@ jobs:
         env:
           PACKAGE_HANDOFF_URL: ${{ secrets.XCODE_SIMULATOR_HANDOFF_URL }}
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
-          XTOOL_APP: ${{ inputs.xtool_app || inputs.ui_secure_field }}
-          XCROSS_APP: ${{ inputs.xcross_app }}
-          SWIFTPM_TESTS: ${{ inputs.swiftpm_tests }}
+          STAGE_SDK: ${{ inputs.xtool_app || inputs.ui_secure_field || inputs.xcross_app || inputs.swiftpm_tests || inputs.x86sim_project_runtime }}
         run: |
           : "${PACKAGE_HANDOFF_URL:?No short-lived component handoff configured}"
           umask 077
@@ -164,7 +166,7 @@ jobs:
             mkdir -m 700 "$RUNNER_TEMP/xctest-input"
             tar -xzf XCTestQualification.tar.gz -C "$RUNNER_TEMP/xctest-input"
           fi
-          if [[ "$XTOOL_APP" == true || "$XCROSS_APP" == true || "$SWIFTPM_TESTS" == true ]]; then
+          if [[ "$STAGE_SDK" == true ]]; then
             unzip -q artifact.zip xcode-sdk-input.tar.zst sdk.sha256
             sha256sum --check sdk.sha256
             sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /mnt/qualification
@@ -212,14 +214,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: .deps/x86sim/ci/x86sim-ci.sh install v0.10.2
-      - name: Select Swift for the original Swift package tests
-        if: inputs.swiftpm_tests
+      - name: Select Swift for the x86Sim development toolchain
+        if: inputs.swiftpm_tests || inputs.x86sim_project_runtime
         run: bash scripts/setup/swift-linux.sh
       - name: Install the libimobiledevice dependencies used by x86Sim development setup
-        if: inputs.swiftpm_tests
+        if: inputs.swiftpm_tests || inputs.x86sim_project_runtime
         run: bash scripts/setup/x86sim-libimobiledevice.sh
-      - name: Prepare the Swift toolchain and SDK for Swift package tests
-        if: inputs.swiftpm_tests
+      - name: Prepare the Swift toolchain and SDK for x86Sim development
+        if: inputs.swiftpm_tests || inputs.x86sim_project_runtime
         id: swiftpm-toolchain
         timeout-minutes: 30
         shell: bash
@@ -228,6 +230,10 @@ jobs:
         run: |
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup toolchain --mode full \
             2>&1 | tee "$RUNNER_TEMP/runtime-evidence/swiftpm-toolchain.log"
+      - name: Build the original Xcode project with the x86Sim development toolchain
+        if: inputs.x86sim_project_runtime && steps.swiftpm-toolchain.outcome == 'success'
+        id: x86sim-project-build
+        run: bash scripts/qualification/x86sim-project-build.sh "$RUNNER_TEMP/runtime-evidence/x86sim-project"
       - name: Extract the signed package with x86Sim
         if: inputs.component_package
         shell: bash
@@ -342,13 +348,14 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
+          X86SIM_PROJECT_RUNTIME: ${{ inputs.x86sim_project_runtime }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           test -n "$DEVICE"
           date -u '+device_ready=%Y-%m-%dT%H:%M:%SZ' | tee "$evidence/ready.txt"
           x86sim device list | tee "$evidence/devices.txt"
           x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
-          if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true ]]; then
+          if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true ]]; then
             exit 0
           fi
           /usr/bin/time -p x86sim --phone "$DEVICE" launch com.apple.Preferences 2>&1 | tee "$evidence/settings-launch.txt"
@@ -358,13 +365,19 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !inputs.x86sim_project_runtime"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           PEER_NETWORK: ${{ inputs.peer_network }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Verify the x86Sim-built SwiftUI project in the guest
+        if: "!cancelled() && steps.sim.outcome == 'success' && steps.x86sim-project-build.outcome == 'success'"
+        timeout-minutes: 8
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: bash scripts/qualification/x86sim-project-runtime.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/x86sim-project"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || (inputs.ui_secure_field && steps.sim.outcome == 'success'))"
         with:
@@ -459,7 +472,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-xcuitest.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify Swift package tests, skips and injected failure on the Ubuntu guest
-        if: "!cancelled() && steps.swiftpm-toolchain.outcome == 'success' && steps.xctest-llvm.outcome == 'success'"
+        if: "!cancelled() && inputs.swiftpm_tests && steps.swiftpm-toolchain.outcome == 'success' && steps.xctest-llvm.outcome == 'success'"
         timeout-minutes: 18
         env:
           DEVICE: ${{ steps.sim.outputs.device }}

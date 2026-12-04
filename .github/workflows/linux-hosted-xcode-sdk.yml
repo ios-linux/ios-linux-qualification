@@ -151,29 +151,10 @@ jobs:
           fi
       - name: Build the original Xcode project with x86Sim's Swift Build toolchain
         if: inputs.x86sim_project && steps.x86sim-development.outcome == 'success'
-        env:
-          XCODE_SCHEME: Qualification
         shell: bash
         run: |
           export X86SIM_CI_DIR="$RUNNER_TEMP/x86sim-ci"
-          app="$X86SIM_CI_DIR/appimage/AppRun"
-          evidence="$RUNNER_TEMP/x86sim-xcode-project"
-          mkdir -p "$evidence"
-          /usr/bin/time -p "$app" dev setup swiftbuild 2>&1 | tee "$evidence/toolchain.log"
-          primary=0
-          /usr/bin/time -p "$app" dev build "$PWD/fixtures/swiftui" 2>&1 | tee "$evidence/swift-build.log" || primary=$?
-          build_log="$evidence/swift-build.log"
-          printf 'swift_build_exit=%s\n' "$primary" | tee "$evidence/engine.txt"
-          if [[ "$primary" != 0 ]]; then
-            build_log="$evidence/xcbuild.log"
-            XCODEBUILD_ENGINE=xcbuild /usr/bin/time -p "$app" dev build "$PWD/fixtures/swiftui" 2>&1 | tee "$build_log"
-          fi
-          product=$(awk '/^\/.*\.app$/ { app=$0 } END { print app }' "$build_log")
-          test -d "$product"
-          ls -la "$product" | tee "$evidence/bundle-contents.txt"
-          test -s "$product/Qualification"
-          llvm-readobj-18 --file-headers --macho-version-min "$product/Qualification" | tee "$evidence/macho.txt"
-          grep -Ei 'Platform: (iossimulator|7)([[:space:]]|$)' "$evidence/macho.txt"
+          bash scripts/qualification/x86sim-project-build.sh "$RUNNER_TEMP/x86sim-xcode-project"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && inputs.x86sim_project && matrix.tool == 'x86sim-dev'
         with:
