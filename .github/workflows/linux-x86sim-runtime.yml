@@ -44,7 +44,7 @@ on:
       peer_network:
         description: Verify TCP, restart recovery, Bonjour, Multipeer, Android or guest-to-guest overlay routing
         type: choice
-        options: ['false', 'true', reconnect, bonjour, multipeer, android, overlay, overlay-macos]
+        options: ['false', 'true', reconnect, concurrent, bonjour, multipeer, android, overlay, overlay-macos]
         default: 'false'
       peer_staged_boot:
         description: Cold boot the peer without the primary guest, then restart the primary
@@ -627,7 +627,7 @@ jobs:
           PRETRANSLATE: ${{ inputs.pretranslate }}
           EARLY_FRAME_CAPTURE: ${{ inputs.early_frame_capture }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
-          COLOCATED_DEVICE_COUNT: ${{ inputs.ui_latency == '5-colocated' && '5' || inputs.ui_latency == '4-colocated' && '4' || inputs.ui_latency == '3-colocated' && '3' || '' }}
+          COLOCATED_DEVICE_COUNT: ${{ inputs.peer_network == 'concurrent' && '3' || inputs.ui_latency == '5-colocated' && '5' || inputs.ui_latency == '4-colocated' && '4' || inputs.ui_latency == '3-colocated' && '3' || '' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           restrict=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
@@ -729,7 +729,7 @@ jobs:
           COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.xcross_app != 'false' && inputs.compose_app_jit == 'benchmark' }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
-          QUALIFICATION_PEER_WORKLOAD: ${{ inputs.peer_network == 'android' || startsWith(inputs.peer_network, 'overlay') }}
+          QUALIFICATION_PEER_WORKLOAD: ${{ inputs.peer_network == 'android' || inputs.peer_network == 'concurrent' || startsWith(inputs.peer_network, 'overlay') }}
           UI_PERFORMANCE_ONLY: ${{ inputs.ui_latency == 'repeated-taps' || inputs.ui_latency == 'repeated-launches' || inputs.ui_latency == 'screenshots' || endsWith(inputs.ui_latency, '-colocated') }}
           QUALIFICATION_LOCATION: ${{ inputs.ui_latency == 'location' }}
           QUALIFICATION_NOTIFICATIONS: ${{ inputs.ui_latency == 'notifications' }}
@@ -774,7 +774,7 @@ jobs:
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' || inputs.peer_network == 'android' || startsWith(inputs.peer_network, 'overlay') }}
+          PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' || inputs.peer_network == 'concurrent' || inputs.peer_network == 'android' || startsWith(inputs.peer_network, 'overlay') }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           PEER_MULTIPEER: ${{ inputs.peer_network == 'multipeer' }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
@@ -870,7 +870,7 @@ jobs:
           bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE" "$FANOUT_FIXTURE_STATE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && !startsWith(inputs.peer_network, 'overlay') && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != 'background' && inputs.ui_latency != 'private-remote' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && inputs.peer_network != 'concurrent' && !startsWith(inputs.peer_network, 'overlay') && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != 'background' && inputs.ui_latency != 'private-remote' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
@@ -896,7 +896,7 @@ jobs:
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
       - name: Verify two simultaneous iOS devices and isolated native UI state
-        if: "!cancelled() && inputs.peer_network != 'android' && !startsWith(inputs.peer_network, 'overlay') && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && inputs.peer_network != 'android' && inputs.peer_network != 'concurrent' && !startsWith(inputs.peer_network, 'overlay') && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
@@ -915,12 +915,13 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/android-peer-evidence.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Qualify isolated UI sessions on one bounded runner
-        if: "!cancelled() && endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && (endsWith(inputs.ui_latency, '-colocated') || inputs.peer_network == 'concurrent') && steps.uikit.outcome == 'success'"
         timeout-minutes: ${{ inputs.ui_latency == '5-colocated' && 51 || inputs.ui_latency == '4-colocated' && 43 || 35 }}
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
-          COLOCATED_MODE: ${{ inputs.ui_latency }}
+          COLOCATED_MODE: ${{ inputs.peer_network == 'concurrent' && '3-colocated' || inputs.ui_latency }}
+          PEER_CONCURRENT: ${{ inputs.peer_network == 'concurrent' }}
         run: |
           test "$BOOT_EXPERIMENT" = v0.11.0-no-watchdog-software-compositing
           case "$COLOCATED_MODE" in
@@ -1291,7 +1292,7 @@ jobs:
           if command -v x86sim >/dev/null; then
             x86sim stop qualification || true
             x86sim stop qualification-peer || true
-            if [[ '${{ endsWith(inputs.ui_latency, '-colocated') }}' == true ]]; then
+            if [[ '${{ endsWith(inputs.ui_latency, '-colocated') || inputs.peer_network == 'concurrent' }}' == true ]]; then
               x86sim stop qualification-third || true
             fi
             if [[ '${{ inputs.ui_latency }}' == 4-colocated ]]; then

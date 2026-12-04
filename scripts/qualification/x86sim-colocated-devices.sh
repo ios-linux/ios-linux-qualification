@@ -109,6 +109,10 @@ for device in "${devices[@]}"; do
       and (.ocr | not) and (.offscreen | not) and (.covered | not))
   ' "$evidence/$device-isolated-tree.json" > /dev/null
 done
+if [[ "${PEER_CONCURRENT:-false}" == true ]]; then
+  bash scripts/qualification/x86sim-concurrent-peer-network.sh "$primary" "${peers[@]}" "$evidence/room"
+  exit 0
+fi
 timeout 60 x86sim --phone "$primary" launch --terminate-running-process "$bundle"
 timeout 70 x86sim --phone "$primary" wait-for 'Qualification count: 0' --timeout 60
 

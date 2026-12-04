@@ -58,25 +58,63 @@ static BOOL transfer(int fd, NSData *frame, BOOL sending) {
     return YES;
 }
 
+static NSData *frame(NSString *verb, NSString *token, NSUInteger round) {
+    return [[NSString stringWithFormat:@"%@ %@ %lu\n", verb, token, (unsigned long)round]
+        dataUsingEncoding:NSUTF8StringEncoding];
+}
+
 static NSString *exchange(int fd, NSString *token, NSUInteger round, BOOL host) {
-    NSData *request = [[NSString stringWithFormat:@"JOIN %@ %lu\n", token, (unsigned long)round]
-        dataUsingEncoding:NSUTF8StringEncoding];
-    NSData *reply = [[NSString stringWithFormat:@"ACK %@ %lu\n", token, (unsigned long)round]
-        dataUsingEncoding:NSUTF8StringEncoding];
     if (!configureConnection(fd)) {
         return socketError(@"setsockopt");
     }
-    if (!transfer(fd, request, !host)) {
+    if (!transfer(fd, frame(@"JOIN", token, round), !host)) {
         return socketError(@"join frame");
     }
-    if (!transfer(fd, reply, host)) {
+    if (!transfer(fd, frame(@"ACK", token, round), host)) {
         return socketError(@"ack frame");
     }
     return nil;
 }
 
+static NSString *exchangeWithConcurrentClient(int fd, NSString *token, NSUInteger rounds,
+                                               NSMutableIndexSet *seen, NSMutableArray<NSNumber *> *order) {
+    if (!configureConnection(fd)) {
+        return socketError(@"setsockopt");
+    }
+    uint8_t request[64];
+    NSUInteger length = 0;
+    while (length < sizeof(request)) {
+        ssize_t received = recv(fd, request + length, 1, 0);
+        if (received < 0 && errno == EINTR) {
+            continue;
+        }
+        if (received <= 0) {
+            if (received == 0) {
+                errno = ECONNRESET;
+            }
+            return socketError(@"concurrent join frame");
+        }
+        if (request[length++] == '\n') {
+            break;
+        }
+    }
+    NSData *wire = [NSData dataWithBytes:request length:length];
+    NSString *message = [[NSString alloc] initWithData:wire encoding:NSUTF8StringEncoding];
+    NSArray<NSString *> *parts = [message componentsSeparatedByString:@" "];
+    NSUInteger round = parts.count == 3 ? parts[2].integerValue : 0;
+    if (round < 1 || round > rounds || [seen containsIndex:round] || ![wire isEqualToData:frame(@"JOIN", token, round)]) {
+        return @"concurrent join frame has an invalid or duplicate sequence";
+    }
+    if (!transfer(fd, frame(@"ACK", token, round), YES)) {
+        return socketError(@"concurrent ack frame");
+    }
+    [seen addIndex:round];
+    [order addObject:@(round)];
+    return nil;
+}
+
 static NSString *hostSession(int listener, struct sockaddr_in address, NSString *directory, NSString *token,
-                             NSUInteger rounds, int acceptTimeout, int firstAcceptTimeout) {
+                             NSUInteger rounds, int acceptTimeout, int firstAcceptTimeout, BOOL concurrent) {
     socklen_t length = sizeof(address);
     if (bind(listener, (struct sockaddr *)&address, length) != 0
         || listen(listener, 2) != 0
@@ -84,6 +122,8 @@ static NSString *hostSession(int listener, struct sockaddr_in address, NSString 
         return socketError(@"bind/listen/getsockname");
     }
     writeMarker(directory, @"peer-ready.txt", [NSString stringWithFormat:@"%u\n", ntohs(address.sin_port)]);
+    NSMutableIndexSet *seen = concurrent ? [NSMutableIndexSet indexSet] : nil;
+    NSMutableArray<NSNumber *> *order = concurrent ? [NSMutableArray array] : nil;
     for (NSUInteger round = 1; round <= rounds; round++) {
         struct pollfd state = { .fd = listener, .events = POLLIN };
         int ready = poll(&state, 1, round == 1 ? firstAcceptTimeout : acceptTimeout);
@@ -97,18 +137,35 @@ static NSString *hostSession(int listener, struct sockaddr_in address, NSString 
         if (connection < 0) {
             return socketError(@"accept");
         }
-        NSString *error = exchange(connection, token, round, YES);
+        NSString *error = concurrent ? exchangeWithConcurrentClient(connection, token, rounds, seen, order)
+            : exchange(connection, token, round, YES);
         close(connection);
         if (error) {
             return error;
+        }
+    }
+    if (concurrent) {
+        NSData *summary = [NSJSONSerialization dataWithJSONObject:order options:0 error:NULL];
+        if (![summary writeToFile:[directory stringByAppendingPathComponent:@"peer-host-order.json"] atomically:YES]) {
+            return @"could not write host frame order";
         }
     }
     return nil;
 }
 
 static NSString *joinSession(struct sockaddr_in address, NSString *token, NSUInteger firstRound,
-                             NSUInteger rounds, NSMutableArray<NSDictionary *> *timings) {
+                             NSUInteger rounds, NSTimeInterval readyAt, NSMutableArray<NSDictionary *> *timings) {
+    if (readyAt > 0) {
+        NSTimeInterval delay = readyAt - NSDate.date.timeIntervalSince1970;
+        if (delay < -10 || delay > 30) {
+            return @"common client start is outside the scheduled window";
+        }
+        if (delay > 0) {
+            [NSThread sleepForTimeInterval:delay];
+        }
+    }
     for (NSUInteger round = firstRound; round < firstRound + rounds; round++) {
+        NSTimeInterval wallStarted = NSDate.date.timeIntervalSince1970;
         NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
         int connection = openSocket();
         if (connection < 0) {
@@ -121,7 +178,12 @@ static NSString *joinSession(struct sockaddr_in address, NSString *token, NSUInt
             return error;
         }
         NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - started;
-        [timings addObject:@{@"round": @(round), @"connect_and_exchange_ms": @(elapsed * 1000.0)}];
+        [timings addObject:@{@"round": @(round), @"connect_and_exchange_ms": @(elapsed * 1000.0),
+                             @"started_unix_seconds": @(wallStarted),
+                             @"finished_unix_seconds": @(NSDate.date.timeIntervalSince1970)}];
+        if (readyAt > 0 && round + 1 < firstRound + rounds) {
+            [NSThread sleepForTimeInterval:1.0];
+        }
     }
     return nil;
 }
@@ -136,6 +198,8 @@ void qualificationStartPeerNetwork(NSString *directory) {
     BOOL host = [role isEqualToString:@"host"];
     BOOL privateOverlay = [environment[@"QUALIFICATION_PEER_PRIVATE_OVERLAY"] isEqualToString:@"1"];
     BOOL waitForAndroid = [environment[@"QUALIFICATION_PEER_WAIT_FOR_ANDROID"] isEqualToString:@"1"];
+    BOOL concurrent = [environment[@"QUALIFICATION_PEER_CONCURRENT"] isEqualToString:@"1"];
+    NSTimeInterval readyAt = environment[@"QUALIFICATION_PEER_START_AT"].doubleValue;
     NSInteger port = environment[@"QUALIFICATION_PEER_PORT"].integerValue;
     NSInteger firstRound = environment[@"QUALIFICATION_PEER_FIRST_ROUND"]
         ? environment[@"QUALIFICATION_PEER_FIRST_ROUND"].integerValue : 1;
@@ -156,7 +220,7 @@ void qualificationStartPeerNetwork(NSString *directory) {
             BOOL validJoin = [role isEqualToString:@"join"] && port >= 1 && port <= UINT16_MAX;
             BOOL validRounds = firstRound >= 1 && firstRound <= 16 && rounds >= 1 && rounds <= 16
                 && firstRound + rounds <= 17 && (!host || firstRound == 1);
-            if (token.length != 32 || (!host && !validJoin) || !validRounds) {
+            if (token.length != 32 || (!host && !validJoin) || !validRounds || (concurrent && privateOverlay)) {
                 error = @"invalid role, token, port or round range";
             } else if (host) {
                 int listener = openSocket();
@@ -165,12 +229,12 @@ void qualificationStartPeerNetwork(NSString *directory) {
                 } else {
                     int acceptTimeout = privateOverlay ? 180000 : 90000;
                     error = hostSession(listener, address, directory, token, (NSUInteger)rounds,
-                                        acceptTimeout, waitForAndroid ? 300000 : acceptTimeout);
+                                        acceptTimeout, waitForAndroid ? 300000 : acceptTimeout, concurrent);
                     close(listener);
                 }
             } else {
                 NSMutableArray<NSDictionary *> *timings = [NSMutableArray array];
-                error = joinSession(address, token, (NSUInteger)firstRound, (NSUInteger)rounds, timings);
+                error = joinSession(address, token, (NSUInteger)firstRound, (NSUInteger)rounds, readyAt, timings);
                 if (!error) {
                     NSDictionary *summary = @{@"pid": @(NSProcessInfo.processInfo.processIdentifier),
                                               @"samples": timings};
