@@ -318,6 +318,29 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/xtool-xcode-27-2-build.json",
       "artifacts": []
+    },
+    {
+      "name": "macos-ios-27-2-uikit-reference",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47261549477",
+      "requirements": [
+        "SIM-003",
+        "PERF-001"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-27-2-uikit-reference.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47261549477/artifacts/15806682858"
+      ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-ios-entry-point",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262745736",
+      "requirements": [
+        "UIA-001"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-ios-entry-point.json",
+      "artifacts": []
     }
   ]
 }
