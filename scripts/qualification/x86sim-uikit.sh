@@ -26,6 +26,9 @@ fi
     compile_flags+=(-DQUALIFICATION_PEER_NETWORK=1)
     sources+=(fixtures/x86sim-uikit/PeerNetwork.m)
   fi
+  if [[ "${UI_TEST_VERIFY_GESTURES:-false}" == true ]]; then
+    compile_flags+=(-DQUALIFICATION_UI_GESTURES=1)
+  fi
   for fixture_source in "${sources[@]}"; do
     object="$work/$(basename "$fixture_source" .m).o"
     /usr/bin/time -v clang-18 "${compile_flags[@]}" -c "$fixture_source" -o "$object"

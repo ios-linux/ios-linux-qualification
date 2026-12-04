@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from contract import CommandError
 
-CAPABILITIES = frozenset(("device.info", "tree.snapshot", "pointer.click",
+CAPABILITIES = frozenset(("device.info", "tree.snapshot", "pointer.click", "pointer.swipe", "pointer.long_press",
                           "app.launch", "app.terminate"))
 
 
@@ -119,6 +119,18 @@ class X86Sim:
             "performance": {"engine": "x86sim_ax", "excluded_ocr_nodes": excluded_ocr_nodes},
         }
 
+    def _validate_point(self, x, y):
+        if self.viewport is None or self.capture_size is None:
+            raise CommandError("backend_failed", "x86Sim display geometry is unavailable.", 503)
+        width, height = self.viewport
+        if not (0 <= x < width and 0 <= y < height):
+            raise CommandError("invalid_arguments", "The touch lies outside the x86Sim viewport.")
+
+    def _pixels(self, x, y):
+        self._validate_point(x, y)
+        width, height = self.viewport
+        return str(int(x * self.capture_size[0] / width)), str(int(y * self.capture_size[1] / height))
+
     def execute(self, command, params):
         if command == "device.info":
             width, height = self.viewport or (0, 0)
@@ -131,16 +143,21 @@ class X86Sim:
             if (params.get("button", "left") != "left" or params.get("count", 1) != 1
                     or params.get("hold_ms", 0)):
                 raise CommandError("invalid_arguments", "x86Sim pointer.click currently supports a single tap.")
-            if self.viewport is None or self.capture_size is None:
-                raise CommandError("backend_failed", "x86Sim display geometry is unavailable.", 503)
             x, y = params["x"], params["y"]
-            width, height = self.viewport
-            if not (0 <= x < width and 0 <= y < height):
-                raise CommandError("invalid_arguments", "The tap lies outside the x86Sim viewport.")
-            pixel_x = int(x * self.capture_size[0] / width)
-            pixel_y = int(y * self.capture_size[1] / height)
-            self._run("tap", str(pixel_x), str(pixel_y))
+            self._run("tap", *self._pixels(x, y))
             return {"ok": True, "x": x, "y": y}
+        if command == "pointer.swipe":
+            if "steps" in params:
+                raise CommandError("invalid_arguments", "x86Sim controls the swipe interpolation.")
+            start = self._pixels(params["x"], params["y"])
+            end = self._pixels(params["end_x"], params["end_y"])
+            self._run("swipe", *start, *end, str(params.get("duration_ms", 400)))
+            return {"ok": True}
+        if command == "pointer.long_press":
+            x, y = params["x"], params["y"]
+            self._validate_point(x, y)
+            self._run("long-press", f"{x} {y}", "--ms", str(params.get("duration_ms", 800)), "--after", "none")
+            return {"ok": True}
         if command in ("app.launch", "app.terminate"):
             app_id = params["id"]
             if app_id not in self.app_ids:
@@ -152,10 +169,15 @@ class X86Sim:
         raise CommandError("unsupported_command", "This command is unavailable on the x86Sim backend.")
 
     def pointer(self, kind, points, duration):
-        if kind != "click":
-            raise CommandError("unsupported_command", "Use a supported x86Sim touch operation.")
         x, y = points[0]
-        return self.execute("pointer.click", {"x": x, "y": y})
+        if kind == "click":
+            return self.execute("pointer.click", {"x": x, "y": y})
+        if kind == "swipe":
+            end_x, end_y = points[1]
+            return self.execute("pointer.swipe", {
+                "x": x, "y": y, "end_x": end_x, "end_y": end_y, "duration_ms": round(duration * 1000),
+            })
+        raise CommandError("unsupported_command", "Use a supported x86Sim touch operation.")
 
     def type_text(self, _entry):
         raise CommandError("unsupported_command", "Text input is not qualified on this backend.")

@@ -31,9 +31,10 @@ on:
         type: boolean
         default: false
       ui_latency:
-        description: Measure native interaction, repeated observations and screenshot latency
-        type: boolean
-        default: false
+        description: Measure UI latency (true) or verify native swipe and long press (gestures)
+        type: choice
+        options: ['false', 'true', gestures]
+        default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
         type: boolean
@@ -368,6 +369,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           PEER_NETWORK: ${{ inputs.peer_network }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
+          UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify the x86Sim-built SwiftUI project in the guest
         if: "!cancelled() && steps.sim.outcome == 'success' && steps.x86sim-project-build.outcome == 'success'"
@@ -417,7 +419,8 @@ jobs:
         if: "!cancelled() && !inputs.clone_erase_only && steps.uikit.outcome == 'success' && (!inputs.distributed || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency }}
+          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' }}
+          UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
@@ -429,7 +432,7 @@ jobs:
           PARALLEL_UI: ${{ inputs.parallel_ui }}
           PEER_NETWORK: ${{ inputs.peer_network }}
           PEER_STAGED_BOOT: ${{ inputs.peer_staged_boot }}
-          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency }}
+          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify Compose rendering and native interaction on the Ubuntu guest
         if: "!cancelled() && inputs.hybrid_compose && steps.sim.outcome == 'success'"

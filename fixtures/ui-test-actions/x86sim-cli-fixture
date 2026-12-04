@@ -15,10 +15,11 @@ count = int(state.read_text()) if state.exists() else 0
 app = "org.ioslinuxqualification.reference"
 if command == "snapshot":
     assert args == ["--json"]
+    gesture = ("Gesture ready", "Gesture swiped", "Gesture long pressed")[max(0, count - 1)]
     print(json.dumps({
         "schema": 1, "platform": "ios", "screen": [400, 800], "front": [app],
         "elements": [
-            {"ref": "e1", "role": "text", "label": f"Qualification count: {count}", "frame": [20, 20, 240, 30], "app": app},
+            {"ref": "e1", "role": "text", "label": f"Qualification count: {min(count, 1)}", "frame": [20, 20, 240, 30], "app": app},
             {"ref": "e2", "role": "button", "label": "Increment", "frame": [20, 60, 120, 40], "app": app},
             {"ref": "e3", "role": "securefield", "label": "fixture-secret-value", "value": "fixture-secret-value",
              "frame": [20, 100, 160, 35], "app": app},
@@ -26,6 +27,8 @@ if command == "snapshot":
              "id": "reference-password", "frame": [20, 140, 160, 35], "app": app},
             {"ref": "e5", "role": "text", "label": "Pixel-only counter", "ocr": True,
              "frame": [20, 175, 160, 35], "app": app},
+            {"ref": "e6", "role": "text", "label": gesture, "id": "gesture-surface",
+             "frame": [40, 250, 200, 100], "app": app},
         ],
     }))
 elif command == "screenshot":
@@ -33,6 +36,14 @@ elif command == "screenshot":
 elif command == "tap":
     assert args == ["160", "160"], args
     state.write_text(str(count + 1))
+elif command == "swipe":
+    assert args == ["180", "600", "380", "600", "350"], args
+    assert count == 1
+    state.write_text("2")
+elif command == "long-press":
+    assert args == ["140 300", "--ms", "800", "--after", "none"], args
+    assert count == 2
+    state.write_text("3")
 elif command == "launch":
     assert args == [app]
     state.write_text("0")

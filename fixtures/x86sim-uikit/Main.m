@@ -20,12 +20,17 @@ void qualificationStartPeerNetwork(NSString *documents);
 
 @interface UIColor : NSObject
 + (instancetype)whiteColor;
++ (instancetype)lightGrayColor;
 @end
 
+@class UIGestureRecognizer;
 @interface UIView : UIResponder
 - (instancetype)initWithFrame:(CGRect)frame;
 - (void)setBackgroundColor:(UIColor *)color;
 - (void)addSubview:(UIView *)view;
+- (void)setUserInteractionEnabled:(BOOL)enabled;
+- (void)setAccessibilityIdentifier:(NSString *)identifier;
+- (void)addGestureRecognizer:(UIGestureRecognizer *)recognizer;
 @end
 
 @interface UIViewController : UIResponder
@@ -52,6 +57,17 @@ void qualificationStartPeerNetwork(NSString *documents);
 - (void)setText:(NSString *)text;
 @end
 
+@interface UIGestureRecognizer : NSObject
+- (instancetype)initWithTarget:(id)target action:(SEL)action;
+- (NSInteger)state;
+@end
+
+@interface UILongPressGestureRecognizer : UIGestureRecognizer
+@end
+
+@interface UISwipeGestureRecognizer : UIGestureRecognizer
+@end
+
 @interface UIButton : UIView
 + (instancetype)buttonWithType:(NSInteger)type;
 - (void)setFrame:(CGRect)frame;
@@ -71,6 +87,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 @interface QualificationSceneDelegate : UIResponder QUALIFICATION_SCENE_DELEGATE
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) UILabel *count;
+#if QUALIFICATION_UI_GESTURES
+@property(nonatomic, strong) UILabel *gestureStatus;
+#endif
 @end
 
 @implementation QualificationSceneDelegate
@@ -88,6 +107,16 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     [increment setTitle:@"Increment" forState:0];
     [increment addTarget:self action:@selector(increment:) forControlEvents:1U << 6];
     [content addSubview:increment];
+#if QUALIFICATION_UI_GESTURES
+    self.gestureStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 300, 270, 150)];
+    [self.gestureStatus setText:@"Gesture ready"];
+    [self.gestureStatus setAccessibilityIdentifier:@"gesture-surface"];
+    [self.gestureStatus setBackgroundColor:[UIColor lightGrayColor]];
+    [self.gestureStatus setUserInteractionEnabled:YES];
+    [self.gestureStatus addGestureRecognizer:[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swiped:)]];
+    [self.gestureStatus addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(pressed:)]];
+    [content addSubview:self.gestureStatus];
+#endif
     [controller setView:content];
     [self.window setRootViewController:controller];
     [self.window makeKeyAndVisible];
@@ -98,6 +127,18 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     qualificationStartPeerNetwork(documents);
 #endif
 }
+
+#if QUALIFICATION_UI_GESTURES
+- (void)swiped:(UISwipeGestureRecognizer *)recognizer {
+    [self.gestureStatus setText:@"Gesture swiped"];
+}
+
+- (void)pressed:(UILongPressGestureRecognizer *)recognizer {
+    if ([recognizer state] == 1) { // UIGestureRecognizerStateBegan
+        [self.gestureStatus setText:@"Gesture long pressed"];
+    }
+}
+#endif
 
 - (void)increment:(id)sender {
     [self.count setText:@"Qualification count: 1"];

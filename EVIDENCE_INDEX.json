@@ -870,6 +870,23 @@
       "repository_evidence": "evidence/results/ui-test-actions-ocr-exclusion-contract.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47297008641/artifacts/15822980424"],
       "scope": "The patched authenticated client filtered an OCR-tagged node at the synthetic CLI boundary."
+    },
+    {
+      "name": "ubuntu-kmp-ios-tests-with-source-symbolication-disabled",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295557654",
+      "requirements": ["TST-001", "TST-008"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-kmp-ios-native-tests-noop-source-info.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295557654/artifacts/15822661643"],
+      "scope": "The Ubuntu guest executed the synthetic Kotlin Native executable produced on hosted macOS, with source symbolication disabled."
+    },
+    {
+      "name": "macos-ios-compose-semantics-test",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47296011266",
+      "requirements": ["TST-002", "TST-010"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-compose-semantics-test.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47296011266/artifacts/15822322179"]
     }
   ]
 }
