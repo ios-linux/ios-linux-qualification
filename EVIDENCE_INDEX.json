@@ -1770,6 +1770,30 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47332163561/artifacts/15841833904"
       ]
+    },
+    {
+      "name": "xcross-ubuntu-local-objcinterop-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47334982968",
+      "requirements": [
+        "KMP-008"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-ubuntu-local-objcinterop-runtime.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47334982968/artifacts/15842409100"
+      ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-takeover-settle-diff-recovery",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47336794184",
+      "requirements": [
+        "UIA-016"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-takeover-settle-diff-recovery.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47336794184/artifacts/15842349359"
+      ]
     }
   ]
 }
