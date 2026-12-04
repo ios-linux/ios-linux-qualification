@@ -255,14 +255,17 @@ def benchmark_taps(ui, observation, wait_for_count, output):
         for method in ("selector", "coordinates"):
             started = monotonic()
             if method == "selector":
-                ui.click(selector={"label": "Increment"}, settle="off")
+                response = ui.action("element.click", {"selector": {"label": "Increment"}, "settle": "off"})
+                source = response["result"].get("source")
             else:
                 ui.action("pointer.click", {**point, "settle": "off"})
+                source = None
             responded = monotonic()
             count += 1
             wait_for_count(ui, count)
             samples.append({
                 "method": method,
+                "action_source": source,
                 "observed_count": count,
                 "response_seconds": round(responded - started, 6),
                 "observed_state_seconds": round(monotonic() - started, 6),

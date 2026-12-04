@@ -185,25 +185,23 @@ class X86Sim:
                     return element
         raise CommandError("element_not_actionable", "Focus a visible non-secure field in an allowed app.", 422)
 
-    def try_semantic_click(self, node, _snapshot, *, force=False):
+    def try_semantic_click(self, node, snapshot, *, force=False):
         application = node.get("owner_app")
         identifier = node.get("accessibility_id")
-        if application not in self.app_ids or not identifier:
+        reference = node.get("id")
+        if (application not in self.app_ids or not identifier or snapshot.get("truncated")
+                or not isinstance(reference, str) or not re.fullmatch(r"e[0-9]+", reference)):
             return None
-        live = self._snapshot()
-        if live.get("front", [])[:1] != [application]:
+        if snapshot.get("foreground_app") != application:
             raise CommandError("element_not_actionable", "The target app is no longer in the foreground.", 422)
         matches = [
-            element for element in live["elements"]
-            if element.get("app") == application and element.get("id") == identifier
-            and element.get("enabled", True)
-            and not any(element.get(key) for key in ("covered", "offscreen", "ocr"))
+            candidate["id"] for candidate in snapshot["nodes"]
+            if candidate.get("owner_app") == application and candidate.get("accessibility_id") == identifier
+            and candidate.get("visible") and candidate.get("enabled", True)
         ]
-        if len(matches) != 1:
+        if matches != [reference]:
             return None
-        reference = matches[0].get("ref")
-        if not isinstance(reference, str) or not re.fullmatch(r"e[0-9]+", reference):
-            return None
+        # The action resolver just captured this tree. The CLI checks the same reference on the live screen.
         self._run("tap", f"@{reference}", "--after", "none")
         return {"ok": True, "source": "x86sim-native-element"}
 

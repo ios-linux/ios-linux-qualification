@@ -3672,6 +3672,19 @@
       ]
     },
     {
+      "name": "x86sim-authenticated-iphone-native-element-and-coordinate-taps",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47417637366",
+      "requirements": [
+        "UIA-022",
+        "PERF-012"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-authenticated-iphone-native-element-and-coordinate-taps.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47417637366/artifacts/15886655772"
+      ]
+    },
+    {
       "name": "x86sim-authenticated-ipad-native-element-tap",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47415294006",
       "requirements": [
