@@ -4,6 +4,7 @@ set -euo pipefail
 sdk=$1
 output=$2
 konan="$HOME/.konan/kotlin-native-prebuilt-linux-x86_64-2.2.20"
+konan_properties="$konan/konan/konan.properties"
 llvm=/usr/lib/llvm-18
 native="$PWD/shared/src/nativeInterop/cinterop"
 targets=(
@@ -13,10 +14,16 @@ targets=(
 )
 test -d "$sdk"
 test -x "$konan/bin/cinterop"
+test -f "$konan_properties"
 overrides=("additionalToolsDir.linux_x64=$llvm")
 for target in "${targets[@]}"; do
   overrides+=("targetSysRoot.$target=$sdk" "targetToolchain.linux_x64-$target=$llvm")
 done
+# The CLI creates its first PlatformManager before applying the argument overrides.
+backup=$(mktemp "${konan_properties}.qualification.XXXXXX")
+cp -p "$konan_properties" "$backup"
+trap 'mv -f "$backup" "$konan_properties"' EXIT
+printf '\n%s\n' "${overrides[@]}" >> "$konan_properties"
 properties=$(IFS=';'; printf '%s' "${overrides[*]}")
 sha256sum "$native/qualification.h" "$native/qualification.def"
 /usr/bin/time -v timeout 150 "$konan/bin/cinterop" -target ios_simulator_arm64 \
