@@ -67,6 +67,11 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
       swift_args+=(-D QUALIFICATION_FRAMEWORKS "$(dirname "$source_file")/FrameworksQualification.swift"
                    -framework AVFoundation -framework WebKit)
     fi
+    if [[ "${REFERENCE_NETWORK:-false}" == true ]]; then
+      network_source="$(dirname "$source_file")/NetworkQualification.swift"
+      shasum -a 256 "$network_source" | tee "$evidence/https-source.txt"
+      swift_args+=(-D QUALIFICATION_NETWORK "$network_source" -framework Security)
+    fi
     if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
       swift_args+=(-F "$REFERENCE_FRAMEWORK_DIR" -framework ComposeProbe -Xlinker -ObjC)
     fi
@@ -162,6 +167,10 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   start=$SECONDS
   xcrun simctl install "$device" "$app"
   printf 'install_wall_seconds=%s\n' "$((SECONDS - start))"
+  if [[ "${REFERENCE_NETWORK:-false}" == true ]]; then
+    bash scripts/qualification/https-evidence.sh macos "$device" "$bundle_id" "$evidence"
+    exit 0
+  fi
   if [[ "${REFERENCE_SYSTEM_FRAMEWORKS:-false}" == true ]]; then
     bash scripts/qualification/frameworks-evidence.sh macos "$device" "$bundle_id" "$evidence"
     exit 0

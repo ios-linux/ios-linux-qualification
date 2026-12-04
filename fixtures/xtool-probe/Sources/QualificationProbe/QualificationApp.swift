@@ -12,6 +12,8 @@ struct QualificationApp: App {
         WindowGroup {
             #if QUALIFICATION_FRAMEWORKS
             FrameworksQualificationView()
+            #elseif QUALIFICATION_NETWORK
+            NetworkQualificationView()
             #else
             VStack {
                 Text("SwiftUI reference")
