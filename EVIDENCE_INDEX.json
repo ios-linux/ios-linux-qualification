@@ -3267,6 +3267,16 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47394786302/artifacts/15873801328"
       ]
+    },
+    {
+      "name": "x86sim-twelve-hosted-native-interactions",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47394778019",
+      "requirements": ["MULTI-001", "MULTI-019", "COST-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-twelve-hosted-native-interactions.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47399157912/artifacts/15876057284"
+      ]
     }
   ]
 }

@@ -56,6 +56,9 @@ The table separates end-to-end run time from the sum of GitHub job windows. The 
 | Four synchronized Ubuntu guests | 20m 53s | 83m 12s | 84 |
 | Six synchronized Ubuntu guests | 21m 06s | 125m 56s | 128 |
 | Eight synchronized Ubuntu guests | 24m 12s | 192m 48s | 200 |
+| Twelve synchronized Ubuntu guests, first attempt (nine passed) | 20m 15s | 240m 30s | 249 |
+| Twelve synchronized Ubuntu guests, verified retry | 22m 25s | 266m 23s | 276 |
+| Four Ubuntu guests on one runner | 32m 35s | 32m 31s | 33 |
 | Five warm launches on Ubuntu | 12m 10s | 12m 06s | 13 |
 | Five warm launches on macOS ARM64 | 10m 06s | 10m 00s | 10 |
 | Single Ubuntu 30-minute idle workload | 41m 39s | 41m 35s | 42 |
