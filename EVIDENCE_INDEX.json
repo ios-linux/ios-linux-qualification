@@ -366,6 +366,16 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47261773108/artifacts/15806519368"
       ]
+    },
+    {
+      "name": "x86sim-xcode-27-2-development-build",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262028697",
+      "requirements": [
+        "XSM-002"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-xcode-27-2-development-build.json",
+      "artifacts": []
     }
   ]
 }
