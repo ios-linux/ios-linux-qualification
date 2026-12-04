@@ -59,6 +59,7 @@ The table separates end-to-end run time from the sum of GitHub job windows. The 
 | Twelve synchronized Ubuntu guests, first attempt (nine passed) | 20m 15s | 240m 30s | 249 |
 | Twelve synchronized Ubuntu guests, verified retry | 22m 25s | 266m 23s | 276 |
 | Four Ubuntu guests on one runner | 32m 35s | 32m 31s | 33 |
+| Five Ubuntu guests on one runner, preinstalled app | 35m 14s | 35m 11s | 36 |
 | Five warm launches on Ubuntu | 12m 10s | 12m 06s | 13 |
 | Five warm launches on macOS ARM64 | 10m 06s | 10m 00s | 10 |
 | Single Ubuntu 30-minute idle workload | 41m 39s | 41m 35s | 42 |
@@ -71,7 +72,7 @@ The private input for the six-runner test took 1m 52s from dispatch to reported 
 
 For the matched native UIKit workload, the five successful Ubuntu jobs consumed 75 rounded runner minutes and the five successful macOS ARM64 jobs consumed 39. Two additional macOS setup failures consumed 23 rounded minutes. The figures are derived from the recorded GitHub job start and completion times. They exclude the prior encrypted input preparation and artifact storage charges. All of these qualification jobs used public standard compute. [Hosted analysis](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47395258045/artifacts/15873740126) · [Timing and scope](../performance/ios-27-2-runtime.md#hosted-native-uikit-pipeline)
 
-The Compose pair used 47 rounded minutes across two public standard jobs. The Ubuntu job includes runtime download, private component receipt, and the xcross build. The earlier Apple components producer is outside these two job windows. [Hosted comparison](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47425539515/artifacts/15891100333)
+The two successful matched Compose jobs per platform used 56 rounded minutes on standard Ubuntu and 33 on macOS ARM64. The Ubuntu jobs include runtime download, private component receipt and the xcross build. The earlier Apple components producer is outside these job windows. A separate hybrid Compose run used seven rounded minutes on standard macOS for the original build and 25 rounded minutes across its two Ubuntu consumers. [Hosted repeated comparison](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47444400770/artifacts/15899531384) · [Hybrid job measurements](../../evidence/results/ios-27-2-hybrid-compose-two-ubuntu-runners.json)
 
 The matched XCUITest pair used 32 rounded runner minutes. The preceding Apple job that compiled and packaged the Ubuntu test product and simulator support took 137 seconds of occupancy, or three rounded minutes. The Ubuntu job also includes runtime preparation and native UIKit preflight. [Hosted comparison](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47431679894/artifacts/15890719180) · [Private handoff preparation job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47427119651)
 
