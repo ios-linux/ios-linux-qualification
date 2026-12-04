@@ -29,6 +29,8 @@ For the Ubuntu-built Compose app, dispatch `linux-x86sim-runtime.yml` with `comp
 
 With the private simulator and SDK handoff, set `swiftpm_tests=true` to build the SwiftPM XCTest and Swift Testing fixture. Set `swiftpm_tests=failure-modes` for crash, timeout and empty-selection checks. Select `swiftpm_tests=xcode-project` to try both Xcode project build engines and run the resulting SwiftUI executable in the same Ubuntu job. The latter publishes build engine logs, Mach-O metadata and runtime observations. Set `xtool_app=mixed` for the Swift, Objective-C and C++ fixture.
 
+Dispatch `linux-hosted-xcode-sdk.yml` with `tool=xtool-arm64` and the private SDK handoff to build the original SwiftUI app on `ubuntu-24.04-arm`. The workflow records the host, native Swift target and output Mach-O. [ARM64 build](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47304783554)
+
 For coordinated UI workloads, set `distributed=true` for two runners or `distributed=3` for three, with one guest per runner and `boot_experiment=no-watchdog`. The artifact barrier verifies distinct run-scoped runner hashes and identical fixture source hashes before authenticated interactions start. Each runner downloads the private input in its setup step. [Verified two-runner trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47299179311)
 
 For two-guest networking, use the private simulator handoff and set `peer_staged_boot=true`. Use `peer_network=true` for checked request and reply frames on a supplied TCP endpoint. Use `peer_network=bonjour` to test publication and lookup by service name from both guests. [Direct TCP run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295464997/artifacts/15822719752)

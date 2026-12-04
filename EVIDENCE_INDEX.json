@@ -1012,6 +1012,15 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301571944/artifacts/15825776603"
       ],
       "scope": "All three runners passed the native fixture and readiness barrier. The third returned HTTP 503 during the authenticated app.terminate operation."
+    },
+    {
+      "name": "xtool-native-ubuntu-arm64-simulator-build",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47304783554",
+      "requirements": ["ENV-002", "XTL-003", "XTL-006"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xtool-ubuntu-arm64-simulator-build.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47304783554/artifacts/15826765608"],
+      "scope": "The standard ARM64 Ubuntu runner used the native release and privately staged Xcode SDK to build the original SwiftUI app."
     }
   ]
 }

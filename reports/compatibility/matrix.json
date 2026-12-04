@@ -41,20 +41,21 @@
     },
     {
       "configuration": "Ubuntu ARM64 xtool",
-      "capability": "Verify the upstream ARM64 CLI release",
+      "capability": "Build the original SwiftUI simulator app with native xtool",
       "qualification": "verified",
-      "toolchain": "xtool 1.24.0",
+      "toolchain": "xtool 1.24.0; Swift 6.4.3; Xcode 27.2 inputs",
       "runtime": "No runtime",
-      "dependencies": "Standard ARM64 runner; pinned release archive",
-      "modifications": "None for the CLI check",
-      "limitations": "SDK imports, application compilation and simulator execution on this architecture remain open",
-      "performance": "Application timing pending",
-      "reliability": "CLI proof only",
-      "security": "Verified release artifact",
-      "recommendation": "CLI proof of concept",
+      "dependencies": "Standard Ubuntu ARM64 runner; pinned release; private hosted macOS SDK handoff",
+      "modifications": "Use the pinned native aarch64 release on ubuntu-24.04-arm",
+      "limitations": "Verified arm64 iOS Simulator build. The pinned x86Sim release requires x86-64 Linux.",
+      "performance": "SDK install 9.75 s; build command 44.15 s",
+      "reliability": "One original-source build verified",
+      "security": "Verified package and output digests; privately staged SDK",
+      "recommendation": "Scoped build proof of concept",
       "licensing": "Formal production assessment deferred",
       "evidence": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243750315"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243750315",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47304783554"
       ]
     },
     {
