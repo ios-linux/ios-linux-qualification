@@ -23,9 +23,10 @@ on:
         type: boolean
         default: false
       distributed:
-        description: Test one iOS guest per runner and coordinate readiness across two standard Ubuntu runners
-        type: boolean
-        default: false
+        description: Coordinate one iOS guest per runner across two (true) or three (3) standard Ubuntu runners
+        type: choice
+        options: ['false', 'true', '3']
+        default: 'false'
       parallel_ui:
         description: Run independent authenticated ui-test-actions sessions on two simultaneous guests
         type: boolean
@@ -135,13 +136,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   runtime:
-    name: ${{ inputs.distributed && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
+    name: ${{ inputs.distributed != 'false' && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.swiftpm_tests != 'false') && 75 || 60 }}
     strategy:
       fail-fast: false
       matrix:
-        slot: ${{ fromJSON(inputs.distributed && '[1,2]' || '[1]') }}
+        slot: ${{ fromJSON(inputs.distributed == '3' && '[1,2,3]' || inputs.distributed == 'true' && '[1,2]' || '[1]') }}
     steps:
       - name: Fetch and verify the signed component package handoff
         if: inputs.component_package && github.ref == 'refs/heads/main'
@@ -390,7 +391,7 @@ jobs:
           persist-credentials: false
       - name: Record the verified native fixture on the distributed guest
         id: fanout-ready
-        if: "!cancelled() && inputs.distributed && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && inputs.distributed != 'false' && steps.uikit.outcome == 'success'"
         env:
           SLOT: ${{ matrix.slot }}
           GH_TOKEN: ${{ github.token }}
@@ -411,16 +412,17 @@ jobs:
           path: ${{ runner.temp }}/fanout-ready.json
           if-no-files-found: error
           retention-days: 14
-      - name: Synchronize both hosted runners before authenticated interactions
+      - name: Synchronize hosted runners before authenticated interactions
         id: fanout-barrier
         if: "!cancelled() && steps.fanout-upload.outcome == 'success'"
         timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence"
+          FANOUT_SIZE: ${{ strategy.job-total }}
+        run: bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && steps.uikit.outcome == 'success' && (!inputs.distributed || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' }}
@@ -595,7 +597,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: ${{ inputs.distributed && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
+          name: ${{ inputs.distributed != 'false' && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
           path: ${{ runner.temp }}/runtime-evidence
           if-no-files-found: error
           retention-days: 14
