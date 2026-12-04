@@ -30,9 +30,9 @@ on:
         type: boolean
         default: false
       x86sim_project:
-        description: Build the original Xcode project (true) or workspace (workspace)
+        description: Build the original project, workspace, or matched incremental Xcode fixture
         type: choice
-        options: ['false', 'true', workspace]
+        options: ['false', 'true', workspace, incremental]
         default: 'false'
 permissions:
   contents: read
@@ -207,7 +207,7 @@ jobs:
         if: matrix.tool == 'x86sim-dev'
         with:
           repository: x86sim/x86sim
-          ref: 253294d6ad1b5229e86a62ac814f9c9d5d3422de
+          ref: ${{ inputs.x86sim_project == 'incremental' && 'fad3d771930c05f526d7c92d43740f1eb3d3cb24' || '253294d6ad1b5229e86a62ac814f9c9d5d3422de' }}
           path: .deps/x86sim
           sparse-checkout: ci
           persist-credentials: false
@@ -225,7 +225,19 @@ jobs:
           X86SIM_PROJECT: ${{ inputs.x86sim_project }}
         run: |
           export X86SIM_CI_DIR="$RUNNER_TEMP/x86sim-ci"
-          .deps/x86sim/ci/x86sim-ci.sh install v0.10.2
+          if [[ "$X86SIM_PROJECT" == incremental ]]; then
+            asset=x86sim-0.11.0-x86_64.AppImage
+            curl -fsSL --retry 3 --max-time 300 \
+              "https://github.com/x86sim/x86sim/releases/download/v0.11.0/$asset" -o "$RUNNER_TEMP/$asset"
+            (cd "$RUNNER_TEMP" && sha256sum -c "$GITHUB_WORKSPACE/manifests/x86sim-0.11.0.sha256") |
+              tee "$RUNNER_TEMP/x86sim-integrity.txt"
+            .deps/x86sim/ci/x86sim-ci.sh install "$RUNNER_TEMP/$asset"
+            rm "$RUNNER_TEMP/$asset"
+            mkdir -p "$HOME/xcode-apple-sdk-src"
+            ln -s "$SDK_SRC/Xcode.app" "$HOME/xcode-apple-sdk-src/Xcode.app"
+          else
+            .deps/x86sim/ci/x86sim-ci.sh install v0.10.2
+          fi
           app="$X86SIM_CI_DIR/appimage/AppRun"
           /usr/bin/time -v "$app" dev setup toolchain --mode full
           "$app" dev status
@@ -233,7 +245,7 @@ jobs:
             /usr/bin/time -v "$app" dev setup verify
           fi
       - name: Build the selected Xcode container with x86Sim
-        if: inputs.x86sim_project != 'false' && steps.x86sim-development.outcome == 'success'
+        if: inputs.x86sim_project != 'false' && inputs.x86sim_project != 'incremental' && steps.x86sim-development.outcome == 'success'
         shell: bash
         env:
           X86SIM_PROJECT: ${{ inputs.x86sim_project }}
@@ -245,10 +257,21 @@ jobs:
           fi
           bash scripts/qualification/x86sim-project-build.sh "$RUNNER_TEMP/x86sim-xcode-project" "$fixture"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && inputs.x86sim_project != 'false' && matrix.tool == 'x86sim-dev'
+        if: always() && inputs.x86sim_project != 'false' && inputs.x86sim_project != 'incremental' && matrix.tool == 'x86sim-dev'
         with:
           name: x86sim-xcode-project-observations
           path: ${{ runner.temp }}/x86sim-xcode-project
+          if-no-files-found: warn
+      - name: Benchmark clean and incremental Xcode project builds with x86Sim
+        if: inputs.x86sim_project == 'incremental' && steps.x86sim-development.outcome == 'success'
+        env:
+          X86SIM_CI_DIR: ${{ runner.temp }}/x86sim-ci
+        run: bash scripts/qualification/benchmark-xcode-container.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && inputs.x86sim_project == 'incremental' && matrix.tool == 'x86sim-dev'
+        with:
+          name: ubuntu-xcode-container-timings
+          path: ${{ runner.temp }}/xcode-container-timings
           if-no-files-found: warn
       - name: Benchmark UIKit source compilation and linking on Ubuntu
         if: matrix.tool == 'uikit-benchmark'
@@ -309,4 +332,22 @@ jobs:
         with:
           name: macos-uikit-build-timings
           path: ${{ runner.temp }}/uikit-build-timings
+          if-no-files-found: warn
+  macos-incremental-reference:
+    if: github.ref == 'refs/heads/main' && inputs.tool == 'x86sim-dev' && inputs.x86sim_project == 'incremental'
+    runs-on: xcode-27
+    timeout-minutes: 18
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Benchmark the same clean and incremental builds with native Xcode
+        run: bash scripts/qualification/benchmark-xcode-container.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-xcode-container-timings
+          path: ${{ runner.temp }}/xcode-container-timings
           if-no-files-found: warn

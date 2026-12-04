@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+work=$(mktemp -d "$RUNNER_TEMP/xcode-container-benchmark.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+evidence="$RUNNER_TEMP/xcode-container-timings"
+mkdir -p "$evidence"
+cp -R fixtures/swiftui "$work/fixture"
+fixture="$work/fixture"
+derived="$work/derived"
+
+case "$(uname -s)" in
+  Darwin)
+    build=(xcodebuild)
+    inspect=(xcrun vtool -show-build)
+    xcodebuild -version | tee "$evidence/toolchain.txt"
+    grep -Fx 'Build version 27B52' "$evidence/toolchain.txt"
+    ;;
+  Linux)
+    app="$X86SIM_CI_DIR/appimage/AppRun"
+    build=("$app" tool xcodebuild)
+    inspect=(llvm-readobj-18 --file-headers --macho-version-min)
+    export XCODEBUILD_ENGINE=xcbuild
+    {
+      grep -F 'x86sim-0.11.0-x86_64.AppImage' "$RUNNER_TEMP/x86sim-integrity.txt"
+      "$app" --version
+      swift --version
+    } | tee "$evidence/toolchain.txt"
+    ;;
+esac
+uname -sm >> "$evidence/toolchain.txt"
+printf 'stage,configuration,seconds,swift_or_link_log_lines,binary_sha256,resource_sha256\n' > "$evidence/timings.csv"
+
+build_stage() {
+  local stage=$1 configuration=$2 optimization=$3 marker=$4
+  local app_path="$derived/Build/Products/${configuration}-iphonesimulator/Qualification.app"
+  local log="$evidence/$stage.log"
+  /usr/bin/time -p "${build[@]}" -project "$fixture/Qualification.xcodeproj" -scheme Qualification \
+    -configuration "$configuration" -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$derived" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO SWIFT_OPTIMIZATION_LEVEL="$optimization" build \
+    2>&1 | tee "$log"
+  test -s "$app_path/Qualification"
+  "${inspect[@]}" "$app_path/Qualification" > "$evidence/$stage-macho.txt"
+  grep -Ei 'platform[[:space:]:]+(iossimulator|7)([[:space:]]|$)' "$evidence/$stage-macho.txt"
+  LC_ALL=C strings "$app_path/Qualification" | grep -F "$marker" > "$evidence/$stage-source-marker.txt"
+  cmp "$fixture/BuildFixture.txt" "$app_path/BuildFixture.txt"
+  local binary_hash resource_hash seconds steps
+  binary_hash=$(shasum -a 256 "$app_path/Qualification" | awk '{print $1}')
+  resource_hash=$(shasum -a 256 "$app_path/BuildFixture.txt" | awk '{print $1}')
+  seconds=$(awk '$1 == "real" { value=$2 } END { print value }' "$log")
+  steps=$(awk '/^(SwiftCompile|Ld |\[[0-9]+\/[0-9]+\] (Swift|Link))/{n++} END{print n+0}' "$log")
+  [[ -n "$seconds" ]]
+  printf '%s,%s,%s,%s,%s,%s\n' "$stage" "$configuration" "$seconds" "$steps" "$binary_hash" "$resource_hash" |
+    tee -a "$evidence/timings.csv"
+}
+
+original='SwiftUI reference'
+updated='SwiftUI reference updated for incremental benchmark'
+test ! -e "$derived"
+build_stage clean-debug Debug -Onone "$original"
+build_stage no-change Debug -Onone "$original"
+python3 - "$fixture/QualificationApp.swift" "$original" "$updated" <<'PY'
+from pathlib import Path
+import sys
+
+source = Path(sys.argv[1])
+text = source.read_text()
+assert text.count(sys.argv[2]) == 1
+source.write_text(text.replace(sys.argv[2], sys.argv[3]))
+PY
+build_stage swift-change Debug -Onone "$updated"
+printf 'Updated synthetic build resource.\n' > "$fixture/BuildFixture.txt"
+build_stage resource-change Debug -Onone "$updated"
+cp fixtures/swiftui/{BuildFixture.txt,QualificationApp.swift} "$fixture/"
+build_stage clean-release Release -O "$original"
