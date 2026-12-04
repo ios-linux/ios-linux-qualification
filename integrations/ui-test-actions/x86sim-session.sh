@@ -76,6 +76,11 @@ else
       timeout 20 "$driver" --phone "$device" snapshot --json > "$evidence/keyboard-failure-guest.json" || true
       timeout 20 "$driver" --phone "$device" screenshot "$evidence/keyboard-failure-guest.png" || true
     fi
+    if [[ "${UI_TEST_FOREGROUND_READY:-false}" == true ]]; then
+      timeout 20 "$driver" --phone "$device" app-state "$UI_TEST_APP_IDS" > "$evidence/fanout-failure-state.txt" || true
+      timeout 20 "$driver" --phone "$device" snapshot --json > "$evidence/fanout-failure-guest.json" || true
+      timeout 20 "$driver" --phone "$device" screenshot "$evidence/fanout-failure-guest.png" || true
+    fi
     exit "$status"
   fi
 fi

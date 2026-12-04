@@ -36,6 +36,9 @@ def wait_for_count(ui, count):
             assert "fixture-secret-value" not in text
             return observation
         time.sleep(0.25)
+    if os.environ.get("UI_TEST_FOREGROUND_READY") == "true":
+        (evidence / f"uita-fanout-missing-count-{count}.json").write_text(
+            json.dumps(observation, indent=2) + "\n")
     raise AssertionError(f"The native tree never reported count {count}")
 
 def wait_for_fixture_node(ui, bundle, identifier, label=None, *, focused=False):
@@ -128,6 +131,7 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     diagnostics = evidence / "uita-lifecycle-error.json"
     foreground_ready = os.environ.get("UI_TEST_FOREGROUND_READY") == "true"
     if foreground_ready:
+        (evidence / "uita-fanout-preflight-tree.json").write_text(json.dumps(tree, indent=2) + "\n")
         target_unix = int(os.environ["UI_TEST_FANOUT_START_UNIX"])
         time.sleep(max(0, target_unix - time.time()))
     elif os.environ.get("UI_TEST_FRESH_INSTALL") == "true":

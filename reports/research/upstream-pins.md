@@ -1,6 +1,12 @@
 # Initial upstream source review
 
-The [manifest](../../manifests/upstreams.tsv) records distinct research snapshots and tagged release revisions. Findings below follow the research snapshots. CLI and release integrity qualification are still pending.
+The [manifest](../../manifests/upstreams.tsv) records distinct research snapshots and baseline release revisions. The [evidence index](../../EVIDENCE_INDEX.json) links the observed release integrity, compilation and runtime results for those versions.
+
+## Current stable versions
+
+On December 4, 2026 the upstream release endpoints listed xtool 1.24.0, xcross v2.1.3 and x86Sim v0.11.0 as stable. Xcode 27.2 remains the latest stable Xcode listed by Apple, with iOS 27.2 SDK and Simulator support. The qualification uses runtime build 24B8117 on both hosts. [xtool release](https://github.com/xtool-org/xtool/releases/tag/1.24.0) · [xcross release](https://github.com/arxdeus/xcross/releases/tag/v2.1.3) · [Apple toolchain matrix](https://developer.apple.com/xcode/system-requirements)
+
+The x86Sim v0.11.0 AppImage is published for Linux x86-64. The release consolidates the auxiliary binaries under `x86sim`, version-controls its JSON contract and integrates the development toolchain in Rust. The [candidate SHA-256](../../manifests/x86sim-0.11.0.sha256) and workflow source commit pin the current trials. Verified v0.10.2 results remain tied to their earlier runs. [Release notes](https://github.com/x86sim/x86sim/releases/tag/v0.11.0) · [JSON contract](https://github.com/x86sim/x86sim/blob/fad3d771930c05f526d7c92d43740f1eb3d3cb24/docs/JSON.md)
 
 ## xtool
 
@@ -20,7 +26,7 @@ JetBrains documents stock Linux x86-64 support for Apple-target KLIB output with
 
 ## x86Sim development mode without Xcode
 
-The pinned omarchy-apple-dev dependency describes handwritten headers and a no-Xcode mode that derives link stubs from a device's system libraries or an Apple firmware download. That still needs a component-specific authorization review before acquiring or extracting the required proprietary files. The candidate remains separate from the fully SDK-free Clang object probe. [Pinned no-Xcode mode documentation](https://github.com/x86sim/omarchy-apple-dev/blob/3de456a9051f96bc77766532ebcd90080238d61e/sdk-free/README.md)
+The earlier omarchy-apple-dev dependency describes handwritten headers and a no-Xcode mode that derives link stubs from a device's system libraries or an Apple firmware download. The technical trials use permitted inputs and keep Apple files in the private handoff. The fully SDK-free Clang object probe has separate evidence. [Pinned no-Xcode mode documentation](https://github.com/x86sim/omarchy-apple-dev/blob/3de456a9051f96bc77766532ebcd90080238d61e/sdk-free/README.md)
 
 ## Rendering and simulator constraints
 

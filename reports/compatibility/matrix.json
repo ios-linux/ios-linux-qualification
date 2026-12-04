@@ -178,7 +178,7 @@
       "runtime": "iOS 27.2 (24B8117)",
       "dependencies": "Private hosted macOS SDK and simulator component preparation; Apple runtime catalogue; Mesa",
       "modifications": "Select the original SwiftUI scene host and bypass the install-time app AOT update",
-      "limitations": "The executed app targets iPhone and is converted at install. Direct simulator app execution remains open.",
+      "limitations": "This configuration targets iPhone and converts the app at install. See the direct simulator configuration for the native artifact.",
       "performance": "Build 475.93 s; conversion and install 21.04 s; launch 1.97 s",
       "reliability": "Two successful build and guest configurations cover the original and extended Compose surfaces",
       "security": "Synthetic source and observations; private SDK material",
@@ -197,7 +197,7 @@
       "runtime": "No runtime in the framework trial",
       "dependencies": "Private hosted macOS simulator SDK handoff and public Kotlin toolchain",
       "modifications": "Defer app signing, generate the KLIB with stock Gradle and populate the simulator overlay",
-      "limitations": "The static framework contains arm64 iOS Simulator objects. App linking and execution remain open.",
+      "limitations": "This configuration verifies the static framework. See the direct simulator app configuration for linking and execution.",
       "performance": "Framework build 418.62 s; peak RSS 1,659,648 KiB",
       "reliability": "One successful framework build after two diagnostic failures",
       "security": "Synthetic source and Mach-O headers; private SDK material",
@@ -205,6 +205,24 @@
       "licensing": "Formal production assessment deferred",
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47312076723"
+      ]
+    },
+    {
+      "configuration": "Ubuntu x86-64 direct xcross simulator app with x86Sim",
+      "capability": "Build a simulator-native original Compose app and verify native scrolling, dialog and animation",
+      "qualification": "verified",
+      "toolchain": "Patched xcross v2.1.3; Kotlin/Native overlay 2.2.20; Xcode 27.2 inputs; x86Sim v0.10.2",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private hosted macOS SDK and simulator component preparation; Apple runtime catalogue; Mesa",
+      "modifications": "Use the stock Gradle KLIB, simulator overlay and SwiftUI host with linker ad-hoc signing",
+      "limitations": "One direct simulator rendering workload. Bundled resources, keyboard and repeated startup remain under test.",
+      "performance": "App build 588.41 s; install 22.04 s; launch command 2.76 s",
+      "reliability": "One successful end-to-end run after correcting a Dart host lookup",
+      "security": "Synthetic app and observations with private SDK material",
+      "recommendation": "Scoped build and execution proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47316608374"
       ]
     },
     {
@@ -299,13 +317,13 @@
     },
     {
       "configuration": "Ubuntu x86-64 ui-test-actions",
-      "capability": "Verify authenticated UIKit observation, tap, swipe, long press, text entry and screenshot",
+      "capability": "Verify authenticated UIKit observation, tap, swipe, long press, text entry, Return and screenshot",
       "qualification": "verified",
       "toolchain": "Pinned ui-test-actions bdb80c8 with downstream x86Sim patch; x86Sim v0.10.2",
       "runtime": "iOS 27.2 (24B8117)",
       "dependencies": "Running Linux iOS guest; loopback HTTP; pinned upstream client",
       "modifications": "Use explicit ios_x86sim backend",
-      "limitations": "Secure redaction needs a known ID when the guest reports a generic role. Hardware text passed and Return is under test.",
+      "limitations": "Secure redaction needs a known ID when the guest reports a generic role. The input trial used short printable ASCII and Return.",
       "performance": "Two solo and two co-resident native observation samples, 15 observations per session",
       "reliability": "Single and simultaneous same-host client sessions verified",
       "security": "Authenticated loopback and restricted app list",
@@ -318,7 +336,7 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47298569570",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303430524",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306071709",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47307476268"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47313263834"
       ]
     },
     {

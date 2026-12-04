@@ -1256,6 +1256,37 @@
       "repository_evidence": "evidence/results/ubuntu-ios-27-2-xtool-keychain-signature-launch-error.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47317658004/artifacts/15832217708"],
       "scope": "The correct XML entitlement group was present in the xtool signature and app install succeeded. The x86Sim launch stopped before a Keychain query could execute."
+    },
+    {
+      "name": "ubuntu-three-guests-foreground-rendezvous",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318384454",
+      "requirements": ["MULTI-006"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-three-distributed-guests-foreground-ready.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318384454/artifacts/15833177509",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318384454/artifacts/15833147547",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318384454/artifacts/15833052848"
+      ],
+      "scope": "All three guests initially reported the fixture ready. Two clients completed native interactions whose recorded intervals overlapped. The remaining client could not observe the initial counter at execution time."
+    },
+    {
+      "name": "xcross-ubuntu-direct-arm64-simulator-app-through-native-ui",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47316608374",
+      "requirements": ["XCR-008"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-ubuntu-direct-simulator-app-runtime.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47316608374/artifacts/15833362678"],
+      "scope": "Ubuntu linked the original SwiftUI and Compose app directly for arm64 iOS Simulator with Xcode 27.2 SDK metadata. The guest passed startup, native scrolling, dialog and animated drawing checks."
+    },
+    {
+      "name": "ubuntu-ios-27-2-webkit-pasteboard-audio-matched-with-macos",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47319609278",
+      "requirements": ["FWK-008"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-webkit-pasteboard-audio.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47319609278/artifacts/15831994545"],
+      "scope": "xtool built the original SwiftUI framework fixture on Ubuntu. x86Sim and Apple's simulator both verified the local WebKit DOM update, named pasteboard and simulated audio playback progress."
     }
   ]
 }
