@@ -7,6 +7,7 @@ peers=(qualification-peer qualification-third)
 case "$3" in
   3) resources=three-devices ;;
   4) peers+=(qualification-fourth); resources=four-devices ;;
+  5) peers+=(qualification-fourth qualification-fifth); resources=five-devices ;;
   *) exit 2 ;;
 esac
 devices=("$primary" "${peers[@]}")
@@ -28,6 +29,10 @@ record_resources() {
     df -h /mnt
     systemctl --user show x86sim.slice -p CPUUsageNSec -p MemoryCurrent -p MemoryPeak \
       -p MemoryMax -p MemorySwapCurrent -p IOReadBytes -p IOWriteBytes
+    if [[ "${X86SIM_DEVICE_SWAP:-}" == on ]]; then
+      cat /proc/swaps
+      zramctl --output NAME,ALGORITHM,DISKSIZE,DATA,COMPR,TOTAL
+    fi
     systemctl --user list-units 'x86sim-*' --all --plain --no-legend
   } > "$evidence/$stage-host.txt" 2>&1
   x86sim limits --json > "$evidence/$stage-limits.json"

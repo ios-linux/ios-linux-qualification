@@ -39,6 +39,8 @@ Use `distributed=3-fresh` to synchronize after installing the original fixture o
 
 Use `distributed=4-recover`, `6-recover`, `8-recover` or `12-recover` with `boot_experiment=v0.11.0-no-watchdog-software-compositing` for a one-guest-per-runner progression. Use `ui_latency=3-colocated` or `4-colocated` instead for single-runner density, with the same software compositor. The co-resident trial uses a 13 GiB guest memory cap, a 5 GiB admission floor and a bounded load wait. [Fanout evidence](reports/performance/simulator-fanout.md)
 
+`ui_latency=5-colocated` tests five software-composited guests under the same 13 GiB shared cap and 5 GiB admission floor. The runner adds an 8 GiB zstd swap device capped at 3 GiB of compressed backing memory, keeps the existing disk swap at its original priority, and removes the new device after shutting down the guests. The run captures swap usage and cgroup data at each admission. [Linux zram documentation](https://docs.kernel.org/admin-guide/blockdev/zram.html)
+
 The `12-retry-recover` mode gives each authenticated client 180 seconds from the latest guest readiness marker and permits two bounded relaunch attempts. It still checks the native zero state before a synchronized tap and requires the exact result and screenshot. [First twelve-guest run](evidence/results/x86sim-twelve-ready-nine-native-interactions.json)
 
 Use `xtool_app=storage` with the private simulator and SDK handoff to run the original Swift storage fixture on x86Sim. Set `storage=true` on `macos-xcode-27-reference.yml` to run the same Swift source on macOS ARM64. Both publish per-launch observations and checked outcomes for persistence and hashing.
