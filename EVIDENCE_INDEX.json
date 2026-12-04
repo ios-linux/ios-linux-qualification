@@ -792,6 +792,17 @@
       "repository_evidence": "evidence/results/xcross-ubuntu-swift-host-runtime.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290209385/artifacts/15820359637"],
       "scope": "Ubuntu built the original Kotlin and SwiftUI scene host with privately staged Xcode components. The iPhone app converted to the simulator with the install-time AOT cache update disabled."
+    },
+    {
+      "name": "ubuntu-distributed-readiness-and-post-barrier-relaunch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290979366",
+      "requirements": ["MULTI-001"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-distributed-readiness-and-guest-relaunch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290979366/artifacts/15820932011",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290979366/artifacts/15820577360"
+      ]
     }
   ]
 }
