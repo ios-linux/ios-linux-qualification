@@ -10,6 +10,10 @@ on:
         description: Use system Darling, prepare on this runner and let load settle before invoking the unchanged Action
         type: boolean
         default: false
+      cold_pool_wait:
+        description: Qualify a cold composite with a bounded wait between its internal preparation and pool boot
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,11 +63,23 @@ jobs:
             ci
             build/sdk
           persist-credentials: false
+      - name: Apply the pinned cold pool admission patch
+        if: inputs.cold_pool_wait
+        env:
+          PREPARE_BEFORE_ACTION: ${{ inputs.prepare_before_action }}
+        run: |
+          test "$PREPARE_BEFORE_ACTION" = false
+          evidence="$RUNNER_TEMP/official-action-evidence"
+          mkdir -p "$evidence"
+          patch="$GITHUB_WORKSPACE/patches/x86sim/v0.11.0-cold-pool-admission.patch"
+          sha256sum "$patch" > "$evidence/cold-pool-patch.sha256"
+          git -C .deps/x86sim apply "$patch"
+          git -C .deps/x86sim diff -- action.yml > "$evidence/cold-pool-patch.diff"
       - name: Verify the release and prepare its Apple simulator components
         id: prepare
         timeout-minutes: 10
         env:
-          USE_SYSTEM_DARLING: ${{ inputs.system_darling || inputs.prepare_before_action }}
+          USE_SYSTEM_DARLING: ${{ inputs.system_darling || inputs.prepare_before_action || inputs.cold_pool_wait }}
           KEEP_INSTALLED_CLI: ${{ inputs.prepare_before_action }}
         run: |
           evidence="$RUNNER_TEMP/official-action-evidence"
@@ -152,8 +168,8 @@ jobs:
         uses: ./.deps/x86sim
         env:
           A64_BOOTWATCH: '0'
-          X86SIM_MAX_LOAD: ${{ inputs.system_darling && !inputs.prepare_before_action && '6x' || '2x' }}
-          X86SIM_TOTAL_MEM_MAX: ${{ (inputs.system_darling || inputs.prepare_before_action) && '13G' || '' }}
+          X86SIM_MAX_LOAD: ${{ ((inputs.system_darling || inputs.cold_pool_wait) && !inputs.prepare_before_action) && '6x' || '2x' }}
+          X86SIM_TOTAL_MEM_MAX: ${{ (inputs.system_darling || inputs.prepare_before_action || inputs.cold_pool_wait) && '13G' || '' }}
         with:
           version: ${{ steps.prepare.outputs.appimage }}
           runtime: '24B8117'
@@ -164,7 +180,7 @@ jobs:
           data-dir: /mnt/x86sim
       - name: Resume official pool boot after checking or preparing the saved base
         id: resume-pool
-        if: steps.sim.outcome == 'failure' && !inputs.system_darling && !inputs.prepare_before_action
+        if: steps.sim.outcome == 'failure' && !inputs.system_darling && !inputs.prepare_before_action && !inputs.cold_pool_wait
         timeout-minutes: 27
         env:
           A64_BOOTWATCH: '0'
@@ -199,7 +215,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device || steps.resume-pool.outputs.device }}
           POOL: ${{ steps.sim.outputs.pool || steps.resume-pool.outputs.pool }}
           ACTION_OUTCOME: ${{ steps.sim.outcome }}
-          REQUIRE_ACTION_OUTPUT: ${{ inputs.system_darling || inputs.prepare_before_action }}
+          REQUIRE_ACTION_OUTPUT: ${{ inputs.system_darling || inputs.prepare_before_action || inputs.cold_pool_wait }}
         run: |
           evidence="$RUNNER_TEMP/official-action-evidence"
           printf 'device=%s\npool=%s\ncomposite_outcome=%s\n' "$DEVICE" "$POOL" "$ACTION_OUTCOME" |
@@ -253,7 +269,7 @@ jobs:
         if: always() && env.QUALIFICATION_USERNS_ORIGINAL == '1'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
       - name: Uninstall the qualification runner's system Darling
-        if: always() && (inputs.system_darling || inputs.prepare_before_action)
+        if: always() && (inputs.system_darling || inputs.prepare_before_action || inputs.cold_pool_wait)
         run: |
           trap 'rm -rf "$RUNNER_TEMP/x86sim-component-extraction"' EXIT
           helper="$RUNNER_TEMP/x86sim-system-install-helper.sh"
