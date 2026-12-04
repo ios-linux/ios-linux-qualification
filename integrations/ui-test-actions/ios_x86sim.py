@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 from contract import CommandError
 
@@ -92,7 +93,9 @@ class X86Sim:
                 raise CommandError("backend_failed", "x86Sim frame and accessibility viewport are unavailable or misaligned.", 503) from None
 
     def _tree(self, params):
+        started = monotonic()
         snapshot = self._snapshot()
+        cli_and_parse_ms = round((monotonic() - started) * 1000, 2)
         nodes = []
         excluded_ocr_nodes = 0
         front = snapshot.get("front", [])
@@ -130,7 +133,12 @@ class X86Sim:
         return {
             "nodes": nodes[:limit],
             "truncated": len(nodes) > limit,
-            "performance": {"engine": "x86sim_ax", "excluded_ocr_nodes": excluded_ocr_nodes},
+            "performance": {
+                "engine": "x86sim_ax",
+                "excluded_ocr_nodes": excluded_ocr_nodes,
+                "x86sim_cli_and_parse_ms": cli_and_parse_ms,
+                "x86sim_reported_ms": snapshot.get("ms"),
+            },
         }
 
     def _validate_point(self, x, y):
