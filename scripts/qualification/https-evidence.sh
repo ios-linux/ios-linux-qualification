@@ -59,6 +59,7 @@ export SIMCTL_CHILD_QUALIFICATION_HTTPS_PORT
 SIMCTL_CHILD_QUALIFICATION_HTTPS_PORT=$(< "$work/port")
 export SIMCTL_CHILD_QUALIFICATION_HTTPS_ANCHOR
 SIMCTL_CHILD_QUALIFICATION_HTTPS_ANCHOR=$(openssl base64 -A -in "$work/ca.der")
+export SIMCTL_CHILD_QUALIFICATION_WEBSOCKET="${QUALIFICATION_WEBSOCKET:-false}"
 if [[ "$backend" == macos ]]; then
   xcrun simctl launch "$device" "$bundle"
   data=$("${simulator[@]}" get_app_container "$device" "$bundle" data)
@@ -79,3 +80,7 @@ cp "$data/Documents/qualification-https.json" "$evidence/https-client.json"
 jq -e '.verified and .http_status == 200 and .body_matches and
   (.default_rejection_code == -1202 or .default_rejection_code == -1203)' "$evidence/https-client.json"
 grep -Eq '^fixture_response status=200 tls=TLSv1\.[23] bytes=33$' "$work/server.log"
+if [[ "${QUALIFICATION_WEBSOCKET:-false}" == true ]]; then
+  jq -e '.websocket_matches and .websocket_seconds > 0' "$evidence/https-client.json"
+  grep -Eq '^fixture_websocket exchanged=true tls=TLSv1\.[23] request_bytes=28 reply_bytes=26$' "$work/server.log"
+fi

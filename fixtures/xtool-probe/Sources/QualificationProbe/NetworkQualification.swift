@@ -59,8 +59,33 @@ private enum NetworkQualification {
             let (data, response) = try await trustedSession.data(from: url)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             let responseMatches = data == Data("synthetic-qualification-response\n".utf8)
-            return ["verified": status == 200 && responseMatches, "http_status": status,
-                    "body_matches": responseMatches, "default_rejection_code": rejectionCode]
+            var result: [String: Any] = ["verified": status == 200 && responseMatches, "http_status": status,
+                                         "body_matches": responseMatches, "default_rejection_code": rejectionCode]
+            if environment["QUALIFICATION_WEBSOCKET"] == "true", status == 200 && responseMatches,
+               let websocketURL = URL(string: "wss://localhost:\(port)/websocket") {
+                let socket = trustedSession.webSocketTask(with: websocketURL)
+                let clock = ContinuousClock()
+                let started = clock.now
+                socket.resume()
+                defer { socket.cancel(with: .normalClosure, reason: nil) }
+                do {
+                    try await socket.send(.string("qualification-ws-request-479"))
+                    let message = try await socket.receive()
+                    let elapsed = started.duration(to: clock.now).components
+                    result["websocket_seconds"] = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+                    if case .string("qualification-ws-reply-480") = message {
+                        result["websocket_matches"] = true
+                    } else {
+                        result["websocket_matches"] = false
+                    }
+                } catch {
+                    let failure = error as NSError
+                    result["websocket_matches"] = false
+                    result["websocket_error"] = "\(failure.domain):\(failure.code)"
+                }
+                result["verified"] = result["websocket_matches"]
+            }
+            return result
         } catch {
             let failure = error as NSError
             return ["verified": false, "stage": "fixture-trust", "domain": failure.domain,
