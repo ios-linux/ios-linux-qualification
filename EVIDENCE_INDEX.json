@@ -4169,6 +4169,20 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47439340063/artifacts/15899242090"
       ]
+    },
+    {
+      "name": "ios-27-2-hybrid-compose-two-ubuntu-runners",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47444022582",
+      "requirements": [
+        "MULTI-022"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-hybrid-compose-two-ubuntu-runners.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47444022582/artifacts/15898109119",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47444022582/artifacts/15899481896",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47444022582/artifacts/15899079608"
+      ]
     }
   ]
 }
