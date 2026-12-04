@@ -508,6 +508,14 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/x86sim-ubuntu-extended-watchdog.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47273026017/artifacts/15813216029"]
+    },
+    {
+      "name": "x86sim-ubuntu-hybrid-compose-launch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272125747",
+      "requirements": ["CMP-001", "CMP-002"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-hybrid-compose-launch.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272125747/artifacts/15813090537"]
     }
   ]
 }

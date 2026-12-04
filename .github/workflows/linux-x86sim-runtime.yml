@@ -26,6 +26,10 @@ on:
         description: Compile the original Compose fixture on hosted macOS and test it on the Ubuntu guest
         type: boolean
         default: false
+      compose_fixture_run:
+        description: Reuse the synthetic fixture artifact from a prior job in this repository
+        type: string
+        default: ''
       hybrid_xcuitest:
         description: Run the privately staged XCUITest fixture and platform support on the Ubuntu guest
         type: boolean
@@ -51,7 +55,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   compose-fixture:
-    if: inputs.hybrid_compose
+    if: inputs.hybrid_compose && inputs.compose_fixture_run == ''
     runs-on: xcode-27
     timeout-minutes: 22
     env:
@@ -279,6 +283,7 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           GH_TOKEN: ${{ github.token }}
+          COMPOSE_FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Supply the LLVM tools x86Sim uses to thin XCTest support
         if: "!cancelled() && inputs.hybrid_xcuitest && steps.sim.outcome == 'success'"
