@@ -1,5 +1,7 @@
 # Qualification status
 
+x86Sim v0.11.0 also booted the general iOS 27.0 runtime on a standard Ubuntu runner. The original UIKit app installed in 27.05 seconds. The direct CLI and authenticated `ui-test-actions` each verified the native counter changing from zero to one. iOS 27.2 remains the primary qualification baseline. [Logs and frames](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414475348/artifacts/15884521683) · [UIKit screenshot](evidence/screenshots/x86sim-linux-ios-27-0-uikit-after.png)
+
 Standard Ubuntu built and ran native UIKit, SwiftUI and the xcross Compose scene host on iOS 27.2 with privately staged Xcode components. It verified native automation, SwiftPM tests and two-guest TCP. The checkpoint tracks the remaining reliability, test coverage, framework and concurrency experiments. [Checklist](QUALIFICATION_CHECKPOINT.md) · [Compatibility matrix](reports/compatibility/initial.md)
 
 The xtool and x86Sim developer builds both passed the original HTTPS fixture on Ubuntu. xcross passed two pinned third-party xxHash vectors in the running Compose app. [xtool HTTPS](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47346920973/artifacts/15848662677) · [x86Sim developer HTTPS](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339817311/artifacts/15846563845) · [xcross interop](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47345767248/artifacts/15849827732)

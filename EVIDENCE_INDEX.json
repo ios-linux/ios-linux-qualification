@@ -3587,6 +3587,18 @@
       ]
     },
     {
+      "name": "x86sim-ios-27-0-native-uikit",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414475348",
+      "requirements": [
+        "SIM-007"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ios-27-0-native-uikit.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414475348/artifacts/15884521683"
+      ]
+    },
+    {
       "name": "x86sim-authenticated-iphone-and-ipad-logical-tap",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410514514",
       "requirements": [
