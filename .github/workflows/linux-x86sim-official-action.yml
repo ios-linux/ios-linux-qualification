@@ -87,12 +87,20 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
           vulkaninfo --summary > "$RUNNER_TEMP/official-action-evidence/vulkan.txt" 2>&1
+      - name: Record timestamped frames and logs before the action deletes temporary guests
+        run: |
+          evidence="$RUNNER_TEMP/official-action-evidence/boot-trace"
+          mkdir -p "$evidence"
+          bash scripts/qualification/x86sim-observe-official-boot.sh "$evidence" \
+            "$RUNNER_TEMP/official-boot-observer.stop" </dev/null > "$evidence/observer.log" 2>&1 &
+          printf '%s\n' "$!" > "$RUNNER_TEMP/official-boot-observer.pid"
+          kill -0 "$!"
       - name: Prepare a saved state and boot a device with the official action
         id: sim
         continue-on-error: true
         uses: ./.deps/x86sim
         env:
-          A64_STALL_NOFRAME: '420'
+          A64_BOOTWATCH: '0'
         with:
           version: ${{ steps.prepare.outputs.appimage }}
           runtime: '24B8117'
@@ -101,19 +109,35 @@ jobs:
           fidelity: fast
           cache: 'false'
           data-dir: /mnt/x86sim
-      - name: Resume official pool boot after the temporary base cleanup error
+      - name: Resume official pool boot after checking or preparing the saved base
         id: resume-pool
         if: steps.sim.outcome == 'failure'
-        timeout-minutes: 20
+        timeout-minutes: 27
         env:
-          A64_STALL_NOFRAME: '420'
+          A64_BOOTWATCH: '0'
           X86SIM_MAX_LOAD: '2x'
+          X86SIM_NO_AUTO_AOT: '1'
         run: |
           evidence="$RUNNER_TEMP/official-action-evidence"
-          # Continue only if the action saved its base and left the known Darling overlay work directory.
-          x86sim saved list --json | tee "$evidence/saved-after-prepare.json" |
-            jq -e 'any(.saved[]; .id == "ci-base")'
-          compgen -G "$X86SIM_CACHE/a64prefix-ci-prep-*.workdir" > "$evidence/leftover-base-workdir.txt"
+          x86sim saved list --json > "$evidence/saved-after-prepare.json"
+          if jq -e 'any(.saved[]; .id == "ci-base")' "$evidence/saved-after-prepare.json"; then
+            echo composite > "$evidence/base-origin.txt"
+            compgen -G "$X86SIM_CACHE/a64prefix-ci-prep-*.workdir" > "$evidence/leftover-base-workdir.txt" || true
+          else
+            # Reuse the freshly translated runtime, then save a separately booted guest for the official pool.
+            test -s "$evidence/aot-config.json"
+            test -d "$X86SIM_DATA/runtimes/ios-27.2-24B8117-arm64"
+            base=qualification-ci-base
+            echo manual-software-compositing > "$evidence/base-origin.txt"
+            x86sim device create --model 'iPhone 17 Pro' "$base"
+            x86sim fidelity "$base" fast
+            bash scripts/qualification/x86sim-software-compositing.sh "$base" "$evidence/recovery-graphics-mode.json"
+            timeout 150 x86sim start "$base" --wait 120 2>&1 | tee "$evidence/recovery-start.txt"
+            timeout 620 x86sim --phone "$base" wait home 600 2>&1 | tee "$evidence/recovery-home.txt"
+            x86sim --phone "$base" screenshot "$evidence/recovery-home.png"
+            x86sim stop "$base"
+            x86sim saved save "$base" ci-base --replace 2>&1 | tee "$evidence/recovery-save.txt"
+          fi
           # Leave headroom for the template copy before x86Sim applies its 2x admission limit.
           cpus=$(nproc)
           deadline=$((SECONDS + 420))
@@ -161,11 +185,17 @@ jobs:
         run: |
           evidence="$RUNNER_TEMP/official-action-evidence"
           mkdir -p "$evidence"
+          touch "$RUNNER_TEMP/official-boot-observer.stop"
+          if [[ -s "$RUNNER_TEMP/official-boot-observer.pid" ]]; then
+            observer=$(cat "$RUNNER_TEMP/official-boot-observer.pid")
+            timeout 30 bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done' observer "$observer" || true
+          fi
           rm -rf "$RUNNER_TEMP/simulator-input"
           { date -u; df -h /mnt; free -m; } > "$evidence/finish.txt"
           if command -v x86sim >/dev/null; then
             timeout 15 x86sim device list > "$evidence/devices.txt" 2>&1 || true
             timeout 15 x86sim aot sim status --json > "$evidence/guest-status.json" 2>&1 || true
+            timeout 30 x86sim stop qualification-ci-base > "$evidence/recovery-stop.txt" 2>&1 || true
           fi
           for log in "$X86SIM_CACHE"/launcher-boot-device-a64-ci*.log; do
             [[ ! -f "$log" ]] || tail -n 150 "$log" > "$evidence/$(basename "$log")"
