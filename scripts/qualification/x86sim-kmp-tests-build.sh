@@ -45,7 +45,8 @@ overrides="llvmHome.macos_x64=$llvm;libffiDir.macos_x64=$ffi;dependencies.macos_
 KONAN_USE_INTERNAL_SERVER=1 /usr/bin/time -p "$distribution/bin/kotlinc-native" \
   -Dos.name='Mac OS X' -Dos.arch=x86_64 \
   "-Xoverride-konan-properties=$overrides" "-Xkonan-data-dir=$data" \
-  -produce program -target "$target" -generate-test-runner -Xbinary=sourceInfoType=noop \
+  -opt -Xadd-light-debug=disable -produce program -target "$target" \
+  -generate-test-runner -Xbinary=sourceInfoType=noop \
   "-Xinclude=${includes[0]}" "${libraries[@]}" -o "$output" 2>&1 | tee "$evidence/native-test-link.log"
 test -s "$output"
 llvm-readobj-18 --file-headers --macho-version-min "$output" | tee "$evidence/test-executable-macho.txt"
