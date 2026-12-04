@@ -90,6 +90,41 @@ EOF
   } > "$evidence/build-inputs.txt" 2>&1
 fi
 
+if [[ "${KMP_PRECOMPILED_XCODE:-false}" == true ]]; then
+  test -n "$producer_run"
+  # Use the same archive and Swift source with an explicit framework link.
+  rm "$project/Package.swift" "$project/xtool.yml"
+  cp -R fixtures/swiftui/Qualification.xcodeproj "$project/"
+  cp fixtures/swiftui/{BuildFixture.txt,QualificationUITests.swift} "$project/"
+  cp "$project/Sources/Qualification/ComposeHost.swift" "$project/QualificationApp.swift"
+  python3 - "$project" <<'PY'
+import plistlib
+from pathlib import Path
+import sys
+
+project = Path(sys.argv[1])
+plist = project / "Info.plist"
+with Path("fixtures/swiftui/Info.plist").open("rb") as template:
+    settings = plistlib.load(template)
+settings.update(plistlib.loads(plist.read_bytes()))
+settings["CFBundleIdentifier"] = "org.ioslinuxqualification.compose"
+plist.write_bytes(plistlib.dumps(settings))
+
+container = project / "Qualification.xcodeproj/project.pbxproj"
+source = container.read_text()
+base = "        PRODUCT_BUNDLE_IDENTIFIER = org.ioslinuxqualification.reference;"
+assert source.count(base) == 2, "Unexpected app target configurations"
+source = source.replace(base, """        PRODUCT_BUNDLE_IDENTIFIER = org.ioslinuxqualification.compose;
+        FRAMEWORK_SEARCH_PATHS = ("$(SRCROOT)/Frameworks/ComposeProbe.xcframework/ios-arm64-simulator");
+        OTHER_LDFLAGS = ("-framework", ComposeProbe, "-lc++");""")
+container.write_text(source)
+PY
+  cp "$project/Qualification.xcodeproj/project.pbxproj" "$evidence/explicit-framework-link.pbxproj"
+  test ! -d "$fixture/shared"
+  bash scripts/qualification/x86sim-project-build.sh "$evidence" "$project"
+  exit 0
+fi
+
 /usr/bin/time -p x86sim dev build "$project" --platform ios \
   > "$evidence/app-path.txt" 2> >(tee "$evidence/build.log" >&2)
 app=$(<"$evidence/app-path.txt")

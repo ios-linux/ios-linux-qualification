@@ -73,7 +73,7 @@ on:
       swiftpm_tests:
         description: Run SwiftPM tests (true), runner failure cases, or build and run an Xcode container
         type: choice
-        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, kmp-development, kmp-precompiled, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
+        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, kmp-development, kmp-precompiled, kmp-precompiled-xcode, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -334,7 +334,8 @@ jobs:
         timeout-minutes: 23
         env:
           GH_TOKEN: ${{ github.token }}
-          PRECOMPILED_FRAMEWORK: ${{ inputs.swiftpm_tests == 'kmp-precompiled' }}
+          PRECOMPILED_FRAMEWORK: ${{ startsWith(inputs.swiftpm_tests, 'kmp-precompiled') }}
+          KMP_PRECOMPILED_XCODE: ${{ inputs.swiftpm_tests == 'kmp-precompiled-xcode' }}
           COMPOSE_FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence/x86sim-kmp"
