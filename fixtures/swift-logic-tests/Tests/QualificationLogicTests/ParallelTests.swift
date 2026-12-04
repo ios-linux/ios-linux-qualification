@@ -2,16 +2,9 @@ import Foundation
 import QualificationLogic
 import XCTest
 
-private func exerciseCounter(worker: String) {
-    let pid = ProcessInfo.processInfo.processIdentifier
-    func mark(_ phase: String) {
-        let stamp = Date().timeIntervalSince1970
-        FileHandle.standardError.write(Data("QUALIFICATION_WORKER \(worker) \(phase) \(pid) \(stamp)\n".utf8))
-    }
-
-    mark("start")
-    defer { mark("end") }
-    Thread.sleep(forTimeInterval: 3)
+private func exerciseCounter() {
+    // Allow both worker processes to initialize before measuring their test overlap.
+    Thread.sleep(forTimeInterval: 15)
     var counter = Counter(startingAt: 41)
     counter.increment()
     XCTAssertEqual(counter.value, 42)
@@ -23,9 +16,9 @@ private func exerciseCounter(worker: String) {
 }
 
 final class ParallelCounterA: XCTestCase {
-    func testFirstWorker() { exerciseCounter(worker: "a") }
+    func testFirstWorker() { exerciseCounter() }
 }
 
 final class ParallelCounterB: XCTestCase {
-    func testSecondWorker() { exerciseCounter(worker: "b") }
+    func testSecondWorker() { exerciseCounter() }
 }

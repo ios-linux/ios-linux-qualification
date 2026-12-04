@@ -7,6 +7,8 @@ mkdir -p "$evidence"
 device=''
 cleanup() {
   if [[ -n "$device" ]]; then
+    xcrun simctl spawn "$device" log show --last 5m --info \
+      --predicate 'subsystem == "org.ioslinuxqualification.share"' > "$evidence/share-extension-guest.log" 2>&1 || true
     xcrun simctl shutdown "$device" || true
     xcrun simctl delete "$device" || true
   fi
