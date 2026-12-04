@@ -1,6 +1,6 @@
 # Security and supply-chain observations
 
-Public jobs use standard hosted runners, read-only token scopes and pinned actions. Checkout credentials are discarded after checkout. Repository secret scanning and push protection are enabled. No production inputs are needed for the synthetic fixtures.
+Public jobs use standard hosted runners and pinned actions. Build and runtime jobs use read-only token scopes, and the encrypted input publisher and cleanup jobs have narrowly scoped package write access. Checkout credentials are discarded after checkout. Repository secret scanning and push protection are enabled. The experiments use synthetic fixtures. [Publisher and cleanup permissions](../../.github/workflows/private-xcode-registry-handoff.yml)
 
 | Input | Observed handling | Scope that still needs review |
 | --- | --- | --- |
