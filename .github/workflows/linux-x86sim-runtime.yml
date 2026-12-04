@@ -37,19 +37,60 @@ jobs:
             ci
             build/sdk
           persist-credentials: false
-      - name: Route AOT to the stable AppImage entry point
+      - name: Configure the ephemeral x86Sim paths
         shell: bash
         run: |
-          python3 scripts/setup/x86sim-ci-wrapper.py .deps/x86sim/ci/x86sim-ci.sh
-      - name: Prepare and boot one iPhone
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/x86sim
+          {
+            echo "X86SIM_DATA=/mnt/x86sim/data"
+            echo "X86SIM_CACHE=/mnt/x86sim/cache"
+            echo "X86SIM_CI_DIR=$RUNNER_TEMP/x86sim-ci"
+          } >> "$GITHUB_ENV"
+      - name: Install stable x86Sim using upstream CI setup
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: .deps/x86sim/ci/x86sim-ci.sh install v0.10.2
+      - name: Supply Xcode simulator components when the archive is available
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          XCODE_XIP_URL: ${{ secrets.XCODE_XIP_URL }}
+        run: |
+          if [[ -z "$XCODE_XIP_URL" ]]; then
+            echo "No authenticated Xcode archive configured."
+            exit 0
+          fi
+          archive=/mnt/x86sim/Xcode.xip
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 2 --max-time 900 --output "$archive" --url "$XCODE_XIP_URL"
+          [[ "$(head -c 4 "$archive")" == 'xar!' ]]
+          /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup sdk --xip "$archive"
+      - name: Fetch and unpack the iOS 27.2 runtime
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/runtime-evidence"
+          /usr/bin/time -p x86sim runtime fetch 24B8117 2>&1 | tee "$evidence/runtime-fetch.txt"
+      - name: Attempt documented device creation and direct JIT boot
         id: sim
-        uses: ./.deps/x86sim
-        with:
-          devices: '1'
-          model: iPhone 17 Pro
-          runtime: 24B8117
-          version: v0.10.2
-          cache: 'false'
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/runtime-evidence"
+          restrict=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [[ -r "$restrict" && "$(cat "$restrict")" == 1 ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            echo 'X86SIM_RESTORE_USERNS=1' >> "$GITHUB_ENV"
+          fi
+          "$X86SIM_CI_DIR/appimage/AppRun" aot setup check > "$evidence/setup-check.txt" 2>&1 || true
+          cat "$evidence/setup-check.txt"
+          export X86SIM_NO_AUTO_AOT=1
+          device=qualification
+          /usr/bin/time -p x86sim device create --model 'iPhone 17 Pro' "$device" 2>&1 | tee "$evidence/create.txt"
+          x86sim fidelity "$device" fast
+          /usr/bin/time -p timeout 300 x86sim start "$device" --wait 120 2>&1 | tee "$evidence/boot.txt"
+          /usr/bin/time -p timeout 300 x86sim --phone "$device" wait home 240 2>&1 | tee "$evidence/home.txt"
+          echo "device=$device" >> "$GITHUB_OUTPUT"
       - name: Verify the booted device and observe a native app
         shell: bash
         env:
@@ -83,6 +124,13 @@ jobs:
           path: ${{ runner.temp }}/runtime-evidence
           if-no-files-found: error
           retention-days: 14
-      - name: Shut down test devices
+      - name: Shut down the fixture and restore runner settings
         if: always()
-        uses: ./.deps/x86sim/ci/cleanup
+        shell: bash
+        run: |
+          if command -v x86sim >/dev/null; then
+            x86sim stop qualification || true
+          fi
+          if [[ "${X86SIM_RESTORE_USERNS:-}" == 1 ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          fi
