@@ -1202,6 +1202,18 @@
       "repository_evidence": "evidence/results/ui-test-actions-ubuntu-hardware-text-submit.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47313263834/artifacts/15831790199"],
       "scope": "The authenticated native session denied input without focus, inserted printable ASCII, refocused the field and submitted the exact value with Return."
+    },
+    {
+      "name": "compose-resources-source-set-configuration-on-both-hosts",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47316397128",
+      "requirements": ["CMP-008"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/compose-resource-source-set-configuration-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47316397128/artifacts/15832290032",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47316397128/artifacts/15830597562"
+      ],
+      "scope": "Ubuntu and macOS reproduced a fixture source-set configuration error before packaging or runtime verification."
     }
   ]
 }

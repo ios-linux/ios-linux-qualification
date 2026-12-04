@@ -47,7 +47,8 @@ kotlin {
         }
         getByName("desktopMain").dependencies { implementation(compose.desktop.currentOs) }
         if (qualificationResources) {
-            getByName("iosMain").kotlin.srcDir("src/qualificationResources/kotlin")
+            getByName("iosArm64Main").kotlin.srcDir("src/qualificationResources/kotlin")
+            getByName("iosSimulatorArm64Main").kotlin.srcDir("src/qualificationResources/kotlin")
         }
         if (qualificationCInterop) {
             getByName("iosArm64Main").kotlin.srcDir("src/qualificationInterop/kotlin")
