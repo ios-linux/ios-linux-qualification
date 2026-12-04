@@ -412,6 +412,25 @@
       "recommendation": "Production assessment deferred",
       "licensing": "Formal production assessment deferred",
       "evidence": []
+    },
+    {
+      "configuration": "Ubuntu x86-64 xcross resource app and matched macOS ARM64",
+      "capability": "Verify bundled Compose text, raw bytes, vector colors and custom glyph pixels",
+      "qualification": "verified",
+      "toolchain": "xcross v2.1.3; x86Sim v0.10.2; Xcode 27.2",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private hosted macOS SDK and simulator component preparation; Apple runtime catalogue; Mesa",
+      "modifications": "Use the resource-specific SwiftUI scene host and convert the iPhone app at installation",
+      "limitations": "Single original string, raw text file, vector image and glyph. Direct simulator resource packaging remains separate.",
+      "performance": "Ubuntu app build 568.53 s; conversion and install 14.19 s; launch command 1.78 s",
+      "reliability": "The Ubuntu runtime retry and the separate matched macOS run both passed",
+      "security": "Synthetic resources and screenshot evidence with private SDK material",
+      "recommendation": "Scoped rendering proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47321539687",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318027416"
+      ]
     }
   ]
 }

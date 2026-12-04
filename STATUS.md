@@ -29,6 +29,8 @@ The new x86Sim v0.11.0 release passed the standard Ubuntu boot, native UIKit and
 - xcross discovered the original Compose module and reached toolchain resolution. It exited with errors for a missing Darwin SDK and a linker it could not use. Separate build experiments import selected SDK resources from hosted Xcode 27.2. [xcross build attempt](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47255813647) · [Archive acquisition](reports/research/xcode-input.md)
 - The repeated two-device macOS workload completed in 798 seconds. CPU idle was zero in 24 of 27 host samples and swap usage reached 786.81 MiB. That leaves higher same-host counts unqualified. [Resource run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47253355549)
 
+The original Compose resource app built on Ubuntu in 568.53 seconds. It verified the bundled string and raw bytes, and its screenshot contained both vector colors and all three bars of the custom glyph. The app used the iPhone build target and x86Sim converted it at installation. The same resource fixture passed separately on macOS. [Ubuntu observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47321539687/artifacts/15834674130) · [macOS observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318027416/artifacts/15833126651) · [Ubuntu framebuffer](evidence/screenshots/ubuntu-ios-27-2-compose-resources.png)
+
 ## Xcode 27.2 acquisition
 
 - The Apple archive endpoint redirected anonymous Ubuntu requests to the unauthorized page. The macOS ARM64 `xcode-27` preview runner supplied installable Apple inputs from Xcode 27.2 build 27B52. [Metadata probe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769)
