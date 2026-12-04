@@ -5,8 +5,11 @@ plugins {
 }
 
 kotlin {
-    iosArm64()
-    iosSimulatorArm64()
+    jvm("desktop")
+    if (System.getProperty("os.name").startsWith("Mac")) {
+        iosArm64()
+        iosSimulatorArm64()
+    }
 
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
         binaries.framework {
@@ -16,10 +19,15 @@ kotlin {
     }
 
     sourceSets {
-        iosMain.dependencies {
+        commonMain.dependencies {
             implementation(compose.foundation)
             implementation(compose.runtime)
             implementation(compose.ui)
         }
+        getByName("desktopMain").dependencies { implementation(compose.desktop.currentOs) }
     }
+}
+
+compose.desktop {
+    application { mainClass = "qualification.DesktopProbeKt" }
 }
