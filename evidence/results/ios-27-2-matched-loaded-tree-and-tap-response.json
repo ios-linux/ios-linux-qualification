@@ -1,6 +1,7 @@
 {
   "run": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352493268",
   "artifact": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352493268/artifacts/15852415842",
+  "macos_reference_artifact": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352467132/artifacts/15852736095",
   "result": "verified",
   "host": "Standard Ubuntu x86-64 and macOS ARM64 with the same iOS 27.2 fixture",
   "workload": "15 forced observations, 100 scans of a loaded tree, one native button tap and one screenshot per host",

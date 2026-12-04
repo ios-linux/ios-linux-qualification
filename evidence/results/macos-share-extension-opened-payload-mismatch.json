@@ -7,7 +7,7 @@
     156,
     227
   ],
-  "invitation_source": "tesseract_ocr",
+  "selection_source": "tesseract_ocr",
   "rendered_result": "Extension text mismatched",
   "retry": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47354601267"
 }

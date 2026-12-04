@@ -2370,8 +2370,7 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/ios-27-2-matched-loaded-tree-and-tap-response.json",
       "artifacts": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352493268/artifacts/15852415842",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352467132/artifacts/15852736095"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352493268/artifacts/15852415842"
       ]
     }
   ]

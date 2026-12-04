@@ -70,7 +70,7 @@ The AppImage's bundled Mesa 26.2.5 CPU driver, with one llvmpipe thread, retaine
 
 ## Loaded tree lookup and tap response
 
-One matched authenticated UIKit session per host verified the native counter and completed the same 15 forced observations. Looking up the Increment label in each already loaded native tree had a median of 0.562 microseconds across 100 scans on Ubuntu and 1.042 microseconds on macOS. The trees contained six and eight nodes respectively. The single settled-disabled tap returned after 615.7 ms on Ubuntu and 5,771.9 ms on macOS. The native counter was subsequently verified at 1.103 and 6.001 seconds respectively. [Ubuntu timings and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352493268/artifacts/15852415842) · [Apple timings and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352467132/artifacts/15852736095)
+One matched authenticated UIKit session per host verified the native counter and completed the same 15 forced observations. Looking up the Increment label in each already loaded native tree had a median of 0.562 microseconds across 100 scans on Ubuntu and 1.042 microseconds on macOS. The trees contained six and eight nodes respectively. The single tap with automatic settling disabled returned after 615.7 ms on Ubuntu and 5,771.9 ms on macOS. The native counter was subsequently verified at 1.103 and 6.001 seconds respectively. [Ubuntu timings and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352493268/artifacts/15852415842) · [Apple timings and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352467132/artifacts/15852736095)
 
 ## Original performance targets
 
