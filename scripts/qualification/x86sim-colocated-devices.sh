@@ -4,13 +4,18 @@ set -euo pipefail
 primary=$1
 evidence=$2
 peers=(qualification-peer qualification-third)
+case "$3" in
+  3) resources=three-devices ;;
+  4) peers+=(qualification-fourth); resources=four-devices ;;
+  *) exit 2 ;;
+esac
 devices=("$primary" "${peers[@]}")
 bundle=org.ioslinuxqualification.reference
 app="$RUNNER_TEMP/Qualification.app"
 driver=$(command -v x86sim)
 mkdir -p "$evidence"
 
-export X86SIM_MAX_DEVICES=3 X86SIM_MIN_FREE_MEM=5G X86SIM_MAX_LOAD=4x
+export X86SIM_MAX_DEVICES=${#devices[@]} X86SIM_MIN_FREE_MEM=5G X86SIM_MAX_LOAD=4x
 export X86SIM_TOTAL_MEM_MAX=13G X86SIM_NO_AUTO_AOT=1 A64_BOOTWATCH=0
 unset SIMFB_RING SIMFB_RING_LINUX
 
@@ -62,9 +67,9 @@ for device in "${peers[@]}"; do
     date -u +%FT%T.%NZ
   } 2>&1 | tee "$evidence/$device-boot.log"
 done
-record_resources three-devices
-jq -e --arg primary "$primary" --arg peer "${peers[0]}" --arg third "${peers[1]}" \
-  '.usage.running | sort == ([$primary, $peer, $third] | sort)' "$evidence/three-devices-limits.json"
+record_resources "$resources"
+jq -e --args '.usage.running | sort == ($ARGS.positional | sort)' \
+  "${devices[@]}" < "$evidence/$resources-limits.json"
 for device in "${devices[@]}"; do
   launcher="$X86SIM_CACHE/launcher-boot-device-a64-$device.log"
   test -s "$launcher"
@@ -87,7 +92,7 @@ for device in "${devices[@]}"; do
   grep -Fx 'uikit-app-started' "$container/Documents/qualification.txt"
   printf '%s' "$container" | sha256sum | cut -d ' ' -f 1 >> "$evidence/data-container-paths.sha256"
 done
-test "$(sort -u "$evidence/data-container-paths.sha256" | wc -l)" -eq 3
+test "$(sort -u "$evidence/data-container-paths.sha256" | wc -l)" -eq "${#devices[@]}"
 timeout 30 x86sim --phone "$primary" tap 'button:Increment'
 for device in "${devices[@]}"; do
   expected=0

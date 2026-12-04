@@ -35,7 +35,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, location, recording, stability, or session control
         type: choice
-        options: ['false', 'true', 4-cold, 3-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, location, notifications, biometric, recording, soak, soak-30m, session-control, lifecycle-api]
+        options: ['false', 'true', 4-cold, 3-colocated, 4-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, location, notifications, biometric, recording, soak, soak-30m, session-control, lifecycle-api]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -499,7 +499,7 @@ jobs:
           PRETRANSLATE: ${{ inputs.pretranslate }}
           EARLY_FRAME_CAPTURE: ${{ inputs.early_frame_capture }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
-          COLOCATED: ${{ inputs.ui_latency == '3-colocated' }}
+          COLOCATED_DEVICE_COUNT: ${{ inputs.ui_latency == '4-colocated' && '4' || inputs.ui_latency == '3-colocated' && '3' || '' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           restrict=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
@@ -510,8 +510,8 @@ jobs:
           "$X86SIM_CI_DIR/appimage/AppRun" aot setup check > "$evidence/setup-check.txt" 2>&1 || true
           cat "$evidence/setup-check.txt"
           export X86SIM_NO_AUTO_AOT=1
-          if [[ "$COLOCATED" == true ]]; then
-            export X86SIM_TOTAL_MEM_MAX=13G X86SIM_MAX_DEVICES=3 X86SIM_MIN_FREE_MEM=5G
+          if [[ -n "$COLOCATED_DEVICE_COUNT" ]]; then
+            export X86SIM_TOTAL_MEM_MAX=13G X86SIM_MAX_DEVICES="$COLOCATED_DEVICE_COUNT" X86SIM_MIN_FREE_MEM=5G
           fi
           case "$BOOT_EXPERIMENT" in
             no-watchdog|v0.11.0-no-watchdog*) export A64_BOOTWATCH=0 ;;
@@ -589,7 +589,7 @@ jobs:
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
-          UI_PERFORMANCE_ONLY: ${{ inputs.ui_latency == 'repeated-taps' || inputs.ui_latency == 'repeated-launches' || inputs.ui_latency == 'screenshots' || inputs.ui_latency == '3-colocated' }}
+          UI_PERFORMANCE_ONLY: ${{ inputs.ui_latency == 'repeated-taps' || inputs.ui_latency == 'repeated-launches' || inputs.ui_latency == 'screenshots' || endsWith(inputs.ui_latency, '-colocated') }}
           QUALIFICATION_LOCATION: ${{ inputs.ui_latency == 'location' }}
           QUALIFICATION_NOTIFICATIONS: ${{ inputs.ui_latency == 'notifications' }}
           QUALIFICATION_BIOMETRIC: ${{ inputs.ui_latency == 'biometric' }}
@@ -690,7 +690,7 @@ jobs:
           bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE" "$FANOUT_FIXTURE_STATE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != '3-colocated' && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
@@ -725,15 +725,18 @@ jobs:
           PEER_RECONNECT: ${{ inputs.peer_network == 'reconnect' }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
-      - name: Qualify three isolated UI sessions on one bounded runner
-        if: "!cancelled() && inputs.ui_latency == '3-colocated' && steps.uikit.outcome == 'success'"
-        timeout-minutes: 35
+      - name: Qualify isolated UI sessions on one bounded runner
+        if: "!cancelled() && endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success'"
+        timeout-minutes: ${{ inputs.ui_latency == '4-colocated' && 43 || 35 }}
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
+          COLOCATED_MODE: ${{ inputs.ui_latency }}
         run: |
           test "$BOOT_EXPERIMENT" = v0.11.0-no-watchdog-software-compositing
-          bash scripts/qualification/x86sim-three-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/three-colocated"
+          evidence=three-colocated
+          [[ "$COLOCATED_MODE" != 4-colocated ]] || evidence=four-colocated
+          bash scripts/qualification/x86sim-colocated-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/$evidence" "${COLOCATED_MODE%-colocated}"
       - name: Verify the x86Sim-built Compose app in its guest
         if: "!cancelled() && steps.x86sim-kmp.outcome == 'success' && steps.sim.outcome == 'success'"
         timeout-minutes: 12
@@ -976,8 +979,11 @@ jobs:
           if command -v x86sim >/dev/null; then
             x86sim stop qualification || true
             x86sim stop qualification-peer || true
-            if [[ '${{ inputs.ui_latency }}' == 3-colocated ]]; then
+            if [[ '${{ endsWith(inputs.ui_latency, '-colocated') }}' == true ]]; then
               x86sim stop qualification-third || true
+            fi
+            if [[ '${{ inputs.ui_latency }}' == 4-colocated ]]; then
+              x86sim stop qualification-fourth || true
             fi
             x86sim stop qualification-clone || true
           fi
