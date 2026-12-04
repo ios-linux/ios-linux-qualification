@@ -30,6 +30,10 @@ on:
         description: Run the privately staged XCUITest fixture and platform support on the Ubuntu guest
         type: boolean
         default: false
+      xtool_app:
+        description: Build the independent xtool SwiftUI app on Ubuntu, then run it in the x86Sim guest
+        type: boolean
+        default: false
       boot_experiment:
         description: Use the stock boot path or isolate a startup control
         type: choice
@@ -39,7 +43,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.hybrid_compose }}-${{ inputs.hybrid_xcuitest }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.hybrid_compose }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -71,6 +75,7 @@ jobs:
         env:
           PACKAGE_HANDOFF_URL: ${{ secrets.XCODE_SIMULATOR_HANDOFF_URL }}
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
+          XTOOL_APP: ${{ inputs.xtool_app }}
         run: |
           : "${PACKAGE_HANDOFF_URL:?No short-lived component handoff configured}"
           umask 077
@@ -86,6 +91,12 @@ jobs:
             sha256sum --check xctest.sha256
             mkdir -m 700 "$RUNNER_TEMP/xctest-input"
             tar -xzf XCTestQualification.tar.gz -C "$RUNNER_TEMP/xctest-input"
+          fi
+          if [[ "$XTOOL_APP" == true ]]; then
+            unzip -q artifact.zip xcode-sdk-input.tar.zst sdk.sha256
+            sha256sum --check sdk.sha256
+            sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /mnt/qualification/Xcode.app
+            /usr/bin/time -p tar --warning=no-unknown-keyword --zstd -xf xcode-sdk-input.tar.zst -C /mnt/qualification/Xcode.app
           fi
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -270,6 +281,15 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-xcuitest.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Select Swift for the combined xtool and x86Sim workflow
+        if: "!cancelled() && inputs.xtool_app && steps.sim.outcome == 'success'"
+        id: xtool-swift
+        run: bash scripts/setup/swift-linux.sh
+      - name: Build with xtool and verify SwiftUI accessibility in x86Sim
+        if: "!cancelled() && steps.xtool-swift.outcome == 'success'"
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Collect runtime diagnostics and capacity after the attempt
         if: always()
         shell: bash
@@ -277,7 +297,7 @@ jobs:
           evidence="$RUNNER_TEMP/runtime-evidence"
           mkdir -p "$evidence"
           { date -u; df -h / /mnt; free -m; } > "$evidence/finish.txt"
-          rm -rf "$RUNNER_TEMP/simulator-input" "$RUNNER_TEMP/xctest-input"
+          rm -rf "$RUNNER_TEMP/simulator-input" "$RUNNER_TEMP/xctest-input" /mnt/qualification/Xcode.app
           sudo journalctl -k -n 300 --no-pager |
             awk 'tolower($0) ~ /out of memory|oom-kill|segfault|apparmor|killed process/' > "$evidence/kernel-events.txt"
           if command -v x86sim >/dev/null && x86sim device path qualification >/dev/null 2>&1; then

@@ -55,17 +55,7 @@ jobs:
           persist-credentials: false
       - name: Select Swift 6.4.3 for Linux
         shell: bash
-        run: |
-          if swift --version | grep -q '^Swift version 6\.4\.3 '; then
-            exit 0
-          fi
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 2 https://download.swift.org/swiftly/linux/swiftly-x86_64.tar.gz -o swiftly.tar.gz
-          tar -xzf swiftly.tar.gz
-          ./swiftly init --skip-install --quiet-shell-followup --assume-yes
-          source "$HOME/.local/share/swiftly/env.sh"
-          swiftly install --use 6.4.3
-          echo "$HOME/.local/share/swiftly/bin" >> "$GITHUB_PATH"
+        run: bash scripts/setup/swift-linux.sh
       - name: Install the Ubuntu LLVM tools used by xcross
         if: matrix.tool == 'xcross'
         shell: bash
