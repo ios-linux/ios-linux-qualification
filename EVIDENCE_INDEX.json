@@ -4133,6 +4133,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47438996013/artifacts/15896903142"
       ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-automatic-secure-classification",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47440648087",
+      "requirements": [
+        "UIA-025"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-automatic-secure-classification.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47440648087/artifacts/15898874001"
+      ]
     }
   ]
 }
