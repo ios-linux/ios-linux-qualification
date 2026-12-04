@@ -347,15 +347,19 @@ jobs:
         if: inputs.component_package
         shell: bash
         run: |
+          sampler="$GITHUB_WORKSPACE/scripts/qualification/observe-runner-resources.py"
+          evidence="$RUNNER_TEMP/runtime-evidence"
           cd "$RUNNER_TEMP/simulator-input"
           trap 'rm -rf "$RUNNER_TEMP/simulator-input"' EXIT
           if [[ "$X86SIM_RELEASE" == v0.11.0 ]]; then
-            /usr/bin/time -p x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM" \
-              2>&1 | tee "$RUNNER_TEMP/runtime-evidence/package-extraction.txt"
+            python3 "$sampler" "$evidence/package-extraction-resources.csv" /mnt/x86sim \
+              /usr/bin/time -p x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM" \
+              2>&1 | tee "$evidence/package-extraction.txt"
           else
-            /usr/bin/time -p env SHELL=/bin/bash "$X86SIM_CI_DIR/appimage/AppRun" shell -c \
+            python3 "$sampler" "$evidence/package-extraction-resources.csv" /mnt/x86sim \
+              /usr/bin/time -p env SHELL=/bin/bash "$X86SIM_CI_DIR/appimage/AppRun" shell -c \
               'exec "$X86SIM_APP/tools/launcher/target/release/x86sim-ctl" xip applesim "$1" --out "$X86SIM_APPLESIM"' \
-              x86sim-package "$PWD/XcodeSystemResources.pkg" 2>&1 | tee "$RUNNER_TEMP/runtime-evidence/package-extraction.txt"
+              x86sim-package "$PWD/XcodeSystemResources.pkg" 2>&1 | tee "$evidence/package-extraction.txt"
           fi
       - name: Supply Xcode simulator components when the archive is available
         if: '!inputs.component_package && github.ref == ''refs/heads/main'''
@@ -375,7 +379,10 @@ jobs:
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup sdk --xip "$archive"
       - name: Fetch and unpack the iOS 27.2 runtime
         shell: bash
-        run: bash scripts/qualification/x86sim-fetch-runtime.sh "$RUNNER_TEMP/runtime-evidence"
+        run: |
+          evidence="$RUNNER_TEMP/runtime-evidence"
+          python3 scripts/qualification/observe-runner-resources.py "$evidence/runtime-fetch-resources.csv" /mnt/x86sim \
+            bash scripts/qualification/x86sim-fetch-runtime.sh "$evidence"
       - name: Select Linux Swift and LLVM for the combined xcross workflow
         if: inputs.xcross_app != 'false'
         shell: bash
