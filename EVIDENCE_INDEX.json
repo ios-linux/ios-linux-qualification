@@ -3333,11 +3333,28 @@
       "name": "macos-27-2-compose-native-pipeline",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47398785628",
       "requirements": ["PERF-017", "PERF-018"],
-      "qualification": "verified",
+      "qualification": "partial",
+      "verified_requirements": ["PERF-018"],
       "repository_evidence": "evidence/results/macos-27-2-compose-native-pipeline.json",
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47398785628/artifacts/15876854864"
       ]
+    },
+    {
+      "name": "android-api35-kvm-emulator-library-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401238134",
+      "requirements": ["P2P-007"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/android-api35-kvm-emulator-library-failure.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401238134/artifacts/15878885608"]
+    },
+    {
+      "name": "ui-test-actions-x86sim-first-private-startup-rejection",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401280003",
+      "requirements": ["UIA-021"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ui-test-actions-x86sim-first-private-startup-rejection.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401280003/artifacts/15879375709"]
     }
   ]
 }
