@@ -2774,6 +2774,18 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47370698697/artifacts/15858762916",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47370698697/artifacts/15859411134"
       ]
+    },
+    {
+      "name": "x86sim-provisional-local-and-simulated-push",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47369945746",
+      "requirements": [
+        "FWK-017"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-provisional-local-and-simulated-push.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47369945746/artifacts/15860117648"
+      ]
     }
   ]
 }
