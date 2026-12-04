@@ -59,9 +59,9 @@ on:
         type: boolean
         default: false
       compose_app_jit:
-        description: Skip the Compose AOT-cache update, with optional interaction, resource, or keyboard checks
+        description: Skip the Compose AOT-cache update, with optional interaction or a two-runner hybrid test
         type: choice
-        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, benchmark]
+        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, benchmark, hybrid-two-runners]
         default: 'false'
       compose_fixture_run:
         description: Reuse the prior run's synthetic Compose app, Kotlin framework, or framework fixture video
@@ -278,7 +278,7 @@ jobs:
       contents: read
       actions: read
       packages: read
-    name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold' || inputs.peer_network == 'overlay') && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
+    name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold' || inputs.peer_network == 'overlay' || inputs.compose_app_jit == 'hybrid-two-runners') && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.swiftpm_tests != 'false' || startsWith(inputs.ui_latency, '5-')) && 75 || 60 }}
     env:
@@ -296,6 +296,7 @@ jobs:
         slot: >-
           ${{ fromJSON(
             inputs.peer_network == 'overlay' && '[1,2]' ||
+            inputs.compose_app_jit == 'hybrid-two-runners' && '[1,2]' ||
             startsWith(inputs.distributed, '12-') && '[1,2,3,4,5,6,7,8,9,10,11,12]' ||
             inputs.distributed == '8-recover' && '[1,2,3,4,5,6,7,8]' ||
             inputs.distributed == '6-recover' && '[1,2,3,4,5,6]' ||
@@ -304,6 +305,9 @@ jobs:
             inputs.distributed == 'true' && '[1,2]' ||
             '[1]') }}
     steps:
+      - name: Require the macOS-produced app for the two-runner hybrid test
+        if: inputs.compose_app_jit == 'hybrid-two-runners'
+        run: test '${{ inputs.hybrid_compose }}' = true
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         if: inputs.component_package == 'registry' && github.ref == 'refs/heads/main'
         with:
@@ -739,7 +743,7 @@ jobs:
           X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') || inputs.swiftpm_tests == 'cancellation' || inputs.swiftpm_tests == 'xcuitest-development' || inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
-          COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.xcross_app != 'false' && inputs.compose_app_jit == 'benchmark' }}
+          COMPOSE_PIPELINE_BENCHMARK: ${{ (inputs.xcross_app != 'false' && inputs.compose_app_jit == 'benchmark') || inputs.compose_app_jit == 'hybrid-two-runners' }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           QUALIFICATION_PEER_WORKLOAD: ${{ inputs.peer_network == 'android' || inputs.peer_network == 'concurrent' || startsWith(inputs.peer_network, 'overlay') }}
@@ -783,7 +787,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && inputs.ui_latency != 'secure-role' && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && inputs.swiftpm_tests != 'xcuitest-development' && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && inputs.ui_latency != 'secure-role' && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && inputs.swiftpm_tests != 'xcuitest-development' && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && inputs.compose_app_jit != 'hybrid-two-runners' && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -960,6 +964,7 @@ jobs:
           evidence="$RUNNER_TEMP/runtime-evidence/x86sim-kmp"
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$evidence/runtime" "$(<"$evidence/app-path.txt")"
       - name: Verify Compose rendering and native interaction on the Ubuntu guest
+        id: hybrid-compose
         if: "!cancelled() && inputs.hybrid_compose && steps.sim.outcome == 'success'"
         timeout-minutes: 12
         env:
@@ -969,7 +974,20 @@ jobs:
           COMPOSE_CINTEROP: ${{ inputs.compose_cinterop }}
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
+          COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'hybrid-two-runners' }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Verify an independent authenticated Compose session and framebuffer on each Ubuntu runner
+        if: "!cancelled() && inputs.compose_app_jit == 'hybrid-two-runners' && steps.hybrid-compose.outcome == 'success'"
+        timeout-minutes: 8
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+          RUNNER_SLOT: ${{ matrix.slot }}
+        run: |
+          evidence="$RUNNER_TEMP/runtime-evidence/hybrid-compose-session"
+          mkdir -p "$evidence"
+          printf 'runner_slot=%s\nrunner_name=%s\n' "$RUNNER_SLOT" "$RUNNER_NAME" > "$evidence/runner-slot.txt"
+          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" "$evidence" \
+            "$(command -v x86sim)" compose-counter
       - name: Install the xcross app with x86Sim and verify Compose interaction
         id: xcross-runtime
         if: "!cancelled() && steps.xcross-build.outcome == 'success' && steps.sim.outcome == 'success'"
@@ -1314,7 +1332,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold' || inputs.peer_network == 'overlay') && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
+          name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold' || inputs.peer_network == 'overlay' || inputs.compose_app_jit == 'hybrid-two-runners') && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
           path: ${{ runner.temp }}/runtime-evidence
           if-no-files-found: error
           retention-days: 14

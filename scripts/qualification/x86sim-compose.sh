@@ -92,6 +92,7 @@ install_for_benchmark() {
     done
     printf 'fixture_producer_run=%s\n' "$fixture_run"
     (cd "$work" && sha256sum -c app.sha256 && tar -xf ComposeQualification.tar)
+    cp "$work/app.sha256" "$evidence/compose-fixture-archive.sha256"
     app="$work/Qualification.app"
     expect_marker=true
   else
