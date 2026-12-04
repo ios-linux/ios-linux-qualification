@@ -819,6 +819,14 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/x86sim-secure-field-sdk-not-extracted.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47293014333/artifacts/15821256745"]
+    },
+    {
+      "name": "ubuntu-staged-peer-boot-with-tap-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290926358",
+      "requirements": ["P2P-001", "MULTI-001"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-peer-staged-boot-tap-timeout.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290926358/artifacts/15821748665"]
     }
   ]
 }

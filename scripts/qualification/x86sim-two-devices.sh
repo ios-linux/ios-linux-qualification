@@ -72,7 +72,15 @@ esac
   fi
   x86sim device list
   x86sim limits --json > "$evidence/two-device-limits.json"
-  /usr/bin/time -p x86sim --phone "$peer" install "$app"
+  if [[ "${PEER_NETWORK:-false}" == true ]]; then
+    /usr/bin/time -p env X86SIM_APP_AOT=0 x86sim --phone "$peer" install "$app"
+    bash scripts/qualification/x86sim-peer-network.sh "$primary" "$peer" "$evidence" "$bundle"
+    if [[ "${PARALLEL_UI:-false}" != true ]]; then
+      exit 0
+    fi
+  else
+    /usr/bin/time -p x86sim --phone "$peer" install "$app"
+  fi
   x86sim --phone "$primary" terminate "$bundle" || true
   for device in "$primary" "$peer"; do
     x86sim --phone "$device" launch "$bundle"
@@ -95,9 +103,6 @@ esac
   done
   free -m
   df -h /mnt
-  if [[ "${PEER_NETWORK:-false}" == true ]]; then
-    bash scripts/qualification/x86sim-peer-network.sh "$primary" "$peer" "$evidence" "$bundle"
-  fi
   if [[ "${PARALLEL_UI:-false}" == true ]]; then
     primary_result=0
     peer_result=0
