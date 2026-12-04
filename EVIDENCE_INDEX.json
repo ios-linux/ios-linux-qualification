@@ -413,6 +413,20 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47266010284/artifacts/15808802044",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47266010284/artifacts/15808997514"
       ]
+    },
+    {
+      "name": "x86sim-xcode-27-2-mesa-boot",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47264259188",
+      "requirements": [
+        "XSM-003",
+        "SIM-002",
+        "ENV-004"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-xcode-27-2-component-boot.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47264259188/artifacts/15808986441"
+      ]
     }
   ]
 }

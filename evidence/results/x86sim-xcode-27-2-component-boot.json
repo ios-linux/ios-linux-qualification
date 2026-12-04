@@ -43,5 +43,25 @@
     "home_wait_seconds": 600.21,
     "home_screen": "no frame",
     "terminal_status": "qualification is not running (no launchd_sim of it)"
+  },
+  "mesa_software_vulkan": {
+    "run": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47264259188",
+    "driver": "llvmpipe (LLVM 20.1.2, 256 bits)",
+    "guest_services_observed": [
+      "SpringBoard",
+      "backboardd",
+      "CoreSimulatorBridge",
+      "iosurfaced",
+      "indigohid"
+    ],
+    "guest_frames": {
+      "resolution": "804x1748",
+      "last_periodic_frame_number": 6000,
+      "total_copied_at_last_report": 7200
+    },
+    "bridge_log": "CSBOrientationManager: failed to connect to SimFramebufferClient",
+    "host_home_wait_seconds": 600.19,
+    "host_home_wait_result": "no frame",
+    "terminal_status": "qualification is not running (no launchd_sim of it)"
   }
 }
