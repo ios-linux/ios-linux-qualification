@@ -103,10 +103,12 @@ jobs:
       - name: Exercise xcross framework build entry point with original KMP source and no SDK
         if: matrix.tool == 'xcross' && inputs.architecture == 'x64'
         run: |
+          bash scripts/setup/xtool-linker.sh "$WORK/xtool-tools"
+          tool_path="$JAVA_HOME_21_X64/bin:$WORK/xtool-tools/bin:$PATH"
           cd fixtures/compose
           set +e
           sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
-            env -i PATH="$PATH" HOME="$WORK/home" timeout 60 \
+            env -i PATH="$tool_path" JAVA_HOME="$JAVA_HOME_21_X64" HOME="$WORK/home" timeout 60 \
             "$WORK/xcross/bin/xcross" compose build --framework 2>&1 | tee "$EVIDENCE/compose-build.txt"
           status=${PIPESTATUS[0]}
           set -e
@@ -114,7 +116,7 @@ jobs:
           if [[ "$status" -eq 0 ]]; then
             find . -path '*.framework/*' -type f -print | tee "$EVIDENCE/framework-files.txt"
           else
-            grep -Ei 'sdk|xcode|gradle|kotlin|jdk|compose' "$EVIDENCE/compose-build.txt"
+            grep -F 'Missing Darwin SDK' "$EVIDENCE/compose-build.txt"
           fi
       - name: Run AppImage CLI help without invoking the AppImage wrapper or setup
         if: matrix.tool == 'xtool' || matrix.tool == 'x86Sim'
