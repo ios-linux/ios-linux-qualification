@@ -180,6 +180,7 @@ jobs:
           UI_TEST_MEASURE_SCREENSHOTS: ${{ inputs.screenshot_timings }}
           UI_TEST_VERIFY_SOAK: ${{ inputs.soak }}
           UI_TEST_SOAK_STABILIZE: ${{ inputs.soak_stabilize }}
+          UI_TEST_MACOS_STARTUP_TIMEOUT: ${{ (inputs.background_probe || inputs.soak_stabilize) && '180' || '90' }}
           UI_TEST_AXE_SERVE: ${{ inputs.axe_one_shot && '0' || '1' }}
           UI_TEST_SESSION_MINUTES: ${{ (inputs.soak && inputs.soak_stabilize) && '43' || inputs.soak && '36' || (inputs.repeated_taps || inputs.repeated_launches || inputs.screenshot_timings) && '8' || '3' }}
           PIP_ONLY_BINARY: Pillow

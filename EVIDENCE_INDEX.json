@@ -3311,6 +3311,23 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/macos-oneshot-axe-stabilization-session-ended.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47396319728/artifacts/15873439358"]
+    },
+    {
+      "name": "macos-uikit-background-commit-and-resume",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47400261556",
+      "requirements": ["FWK-030", "FWK-031"],
+      "qualification": "partial",
+      "verified_requirements": ["FWK-031"],
+      "repository_evidence": "evidence/results/macos-uikit-background-commit-and-resume.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47400261556/artifacts/15878316714"]
+    },
+    {
+      "name": "macos-instrumented-soak-startup-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47400298310",
+      "requirements": ["REL-016"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-instrumented-soak-startup-timeout.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47400298310/artifacts/15876529441"]
     }
   ]
 }
