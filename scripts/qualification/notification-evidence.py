@@ -12,14 +12,22 @@ evidence = Path(output) / "notifications"
 evidence.mkdir(parents=True, exist_ok=True)
 
 
-def simulator(command, *arguments):
+def simulator(command, *arguments, timeout=45):
     if platform == "macos":
         argv = ["xcrun", "simctl", command, device, *arguments]
     else:
         argv = ["x86sim", "--phone", device, command, *arguments]
-    result = subprocess.run(argv, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45)
     with (evidence / "commands.log").open("a") as log:
-        log.write(" ".join(argv) + "\n" + result.stdout)
+        log.write(" ".join(argv) + "\n")
+        try:
+            result = subprocess.run(argv, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            if error.stdout:
+                log.write(error.stdout.decode(errors="replace") if isinstance(error.stdout, bytes) else error.stdout)
+            log.write(f"{command} timeout after {timeout} seconds\n")
+            raise
+        log.write(result.stdout)
     result.check_returncode()
     return result.stdout.strip()
 
@@ -42,10 +50,11 @@ def read_state(name, seconds=45):
     raise TimeoutError(f"The original app did not record the {name} notification stage")
 
 
-started = monotonic()
-simulator("launch", bundle)
-data = Path(simulator("get_app_container", bundle, "data")) / "Documents"
+data = None
 try:
+    data = Path(simulator("get_app_container", bundle, "data")) / "Documents"
+    started = monotonic()
+    simulator("launch", bundle, timeout=120 if platform == "macos" else 45)
     read_state("start")
     authorization = read_state("authorization", 90)
     assert authorization == {"before": 0, "after": 3, "granted": True, "error": ""}, authorization
@@ -93,8 +102,9 @@ except Exception:
                 (evidence / f"{command}.log").write_text(f"{type(error).__name__}\n")
     raise
 finally:
-    marker = data / "qualification.txt"
-    if marker.is_file():
-        (evidence / "app-marker.txt").write_bytes(marker.read_bytes())
-    for path in data.glob("notification-*.json"):
-        (evidence / path.name).write_bytes(path.read_bytes())
+    if data is not None:
+        marker = data / "qualification.txt"
+        if marker.is_file():
+            (evidence / "app-marker.txt").write_bytes(marker.read_bytes())
+        for path in data.glob("notification-*.json"):
+            (evidence / path.name).write_bytes(path.read_bytes())

@@ -80,7 +80,7 @@ One matched authenticated UIKit session per host verified the native counter and
 | Warm native snapshot p95 under 250 ms | 4,865.2 ms with nearest-rank p95 across the same 75 observations. | Missed. |
 | Lookup in a loaded native tree p50 under 20 ms | The observed p50 was 0.562 microseconds for 100 scans of the fixture's six-node tree. | Met for this loaded tree. |
 | Tap command dispatch p50 under 100 ms | With settling disabled, the median authenticated response was 235.401 ms for native selectors and 170.274 ms for coordinates in one five-tap sample per route. | Both API-response medians exceeded 100 ms. Internal dispatch time remains unmeasured. |
-| Warm screenshot capture p50 under 300 ms | The median full screenshot request, including receipt by the client, was 269.9 ms across five sessions. | Full request met the timing budget. Capture-only distribution remains unmeasured. |
+| Warm screenshot capture p50 under 300 ms | The original five-session full request median was 269.9 ms. The separate 15-capture trial measured server capture at 108.5 ms median and 153.5 ms p95. | Met in both workloads. The separate capture series used one hosted session. |
 | Warm application launch p50 under 3 s | The median authenticated response across five new Ubuntu app processes was 1.367 s. Median native readiness was 5.081 s. | The launch response met the budget. Native readiness exceeded it. |
 | Cold simulator ready p50 under 60 s | Median Home wait was 228.23 s across five standard Ubuntu sessions, before the workload assertions. | Missed even at the earlier Home endpoint. |
 | Concurrent UI sessions on at least six devices | Six distinct standard Ubuntu runners passed native sessions in one software-composited trial with 223 ms of common tap-to-state overlap. Two co-resident guests passed separately. | Distributed six-device target met for this workload. Same-host density remains open. |
@@ -131,10 +131,12 @@ A standard Ubuntu runner hosted one iOS 27.2 guest with x86Sim v0.11.0 and Metal
 
 ## Warm screenshot capture and transfer
 
-The macOS ARM64 reference captured 15 frames in one authenticated UIKit session using AXe v2.1.1. Each call captured a single frame without waiting for stability or binding an accessibility snapshot. An independent loopback request retrieved the latest PNG and verified dimensions, byte count and SHA-256 against the capture metadata. The native counter was also verified at one. The Ubuntu run with the same client is active. [Apple logs and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47371460641/artifacts/15861360544) · [Apple samples](../../evidence/results/macos-native-screenshot-capture-and-transfer.json) · [Ubuntu run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47374467716)
+The original UIKit counter workload ran once per host with 15 warm captures in each session. Each call captured a single frame without waiting for stability or binding an accessibility snapshot. An independent loopback request retrieved the latest PNG and verified its format, dimensions, byte count and SHA-256 against the capture metadata. Both sessions verified the native counter at one. x86Sim returned 393 × 852 frames at 12,414 bytes. Apple AXe v2.1.1 returned 402 × 874 frames at 21,406–21,571 bytes. Rendering backend, device viewport and output encoding therefore differ between these two overall client paths. [Stage timing chart](screenshot-stage-timings.html) · [Ubuntu logs and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47374467716/artifacts/15861384682) · [Apple logs and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47371460641/artifacts/15861360544)
 
-| Measurement | macOS ARM64 median | macOS ARM64 p95 |
-| --- | ---: | ---: |
-| Capture at server | 1,475.6 ms | 2,252.1 ms |
-| Capture request round trip | 1,480.822 ms | 2,259.769 ms |
-| PNG retrieval round trip | 1.601 ms | 9.570 ms |
+| Measurement | Ubuntu median | Ubuntu p95 | macOS median | macOS p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Capture at server | 108.5 ms | 153.5 ms | 1,475.6 ms | 2,252.1 ms |
+| Capture request round trip | 109.664 ms | 154.526 ms | 1,480.822 ms | 2,259.769 ms |
+| PNG retrieval round trip | 0.498 ms | 0.705 ms | 1.601 ms | 9.570 ms |
+
+p95 uses nearest rank and equals the maximum with 15 observations. Times are warm operations after setup and native UI readiness. [Ubuntu samples](../../evidence/results/ubuntu-native-screenshot-capture-and-transfer.json) · [Apple samples](../../evidence/results/macos-native-screenshot-capture-and-transfer.json)

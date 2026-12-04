@@ -2822,6 +2822,42 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47372857069/artifacts/15861401734"
       ]
+    },
+    {
+      "name": "macos-native-screenshot-capture-and-transfer",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47371460641",
+      "requirements": [
+        "PERF-015"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-native-screenshot-capture-and-transfer.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47371460641/artifacts/15861360544"
+      ]
+    },
+    {
+      "name": "ubuntu-native-screenshot-capture-and-transfer",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47374467716",
+      "requirements": [
+        "PERF-015"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-native-screenshot-capture-and-transfer.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47374467716/artifacts/15861384682"
+      ]
+    },
+    {
+      "name": "macos-signed-notification-fixture-launch-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47373600739",
+      "requirements": [
+        "FWK-019"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-signed-notification-fixture-launch-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47373600739/artifacts/15861762378"
+      ]
     }
   ]
 }
