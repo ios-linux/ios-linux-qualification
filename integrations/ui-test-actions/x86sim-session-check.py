@@ -73,7 +73,7 @@ def recover_foreground_before_start(ui, app, start_unix, diagnostics):
     consecutive_snapshot_errors = 0
     while time.time() + 12 < start_unix:
         try:
-            observed = ui.action("tree.snapshot", {"scope": "active"}, timeout=8)["result"]
+            observed = ui.action("tree.snapshot", {"scope": "active"})["result"]
         except ClientError as error:
             if error.status != 503 or error.code != "backend_failed":
                 raise
