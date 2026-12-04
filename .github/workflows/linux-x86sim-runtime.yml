@@ -108,7 +108,7 @@ on:
       boot_experiment:
         description: Compare pinned x86Sim releases and startup watchdog settings
         type: choice
-        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog, v0.11.0-no-watchdog-one-render-thread]
+        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog, v0.11.0-no-watchdog-one-render-thread, v0.11.0-no-watchdog-bundled-lavapipe]
         default: stock
 permissions:
   contents: read
@@ -420,9 +420,19 @@ jobs:
             extended-watchdog|v0.11.0-extended-watchdog) export A64_STALL_NOFRAME=420 ;;
             signal-bootstrap) export A64_BOOTSTRAP_DONE=1 ;;
           esac
-          if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-one-render-thread ]]; then
+          if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-one-render-thread ||
+                "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-bundled-lavapipe ]]; then
             export LP_NUM_THREADS=1
             echo 'LP_NUM_THREADS=1' >> "$GITHUB_ENV"
+          fi
+          if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-bundled-lavapipe ]]; then
+            bundled_icd=$(find "$X86SIM_CI_DIR/appimage" -type f -path '*/lavapipe/lvp_icd.json' -print -quit)
+            test -n "$bundled_icd"
+            export VK_DRIVER_FILES="$bundled_icd"
+            printf 'VK_DRIVER_FILES=%s\n' "$VK_DRIVER_FILES" >> "$GITHUB_ENV"
+            shasum -a 256 "$bundled_icd" > "$evidence/bundled-lavapipe-icd.txt"
+            vulkaninfo --summary > "$evidence/bundled-vulkan.txt" 2>&1
+            grep -F 'DRIVER_ID_MESA_LLVMPIPE' "$evidence/bundled-vulkan.txt"
           fi
           printf '%s\n' "$BOOT_EXPERIMENT" > "$evidence/boot-experiment.txt"
           if [[ "$PRETRANSLATE" == true ]]; then
@@ -431,6 +441,9 @@ jobs:
           fi
           device=qualification
           /usr/bin/time -p x86sim device create --model 'iPhone 17 Pro' "$device" 2>&1 | tee "$evidence/create.txt"
+          if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-bundled-lavapipe ]]; then
+            x86sim --phone "$device" gpu set cpu | tee "$evidence/selected-gpu.txt"
+          fi
           x86sim fidelity "$device" fast
           /usr/bin/time -p timeout 300 x86sim start "$device" --wait 120 2>&1 | tee "$evidence/boot.txt"
           home_budget=600
@@ -475,6 +488,9 @@ jobs:
               for (pid in counts) printf "renderer_pid=%s named_threads=%s\n", pid, counts[pid]
             }'
           } > "$evidence/mesa-render-threads.txt"
+          if [[ -n "${VK_DRIVER_FILES:-}" ]]; then
+            x86sim --phone "$DEVICE" gpu list --json > "$evidence/x86sim-effective-gpu.json"
+          fi
           x86sim device list | tee "$evidence/devices.txt"
           x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
           if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true ||
