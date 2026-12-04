@@ -10,7 +10,7 @@ ctl() {
   env SHELL=/bin/bash "$app" shell -c \
     'exec "$X86SIM_APP/tools/launcher/target/release/x86sim-ctl" "$@"' x86sim-ring "$@"
 }
-stop_at=$((SECONDS + 240))
+stop_at=$((SECONDS + ${FRAME_OBSERVE_SECONDS:-240}))
 captured=0
 set +e
 while (( SECONDS < stop_at )); do
@@ -37,6 +37,14 @@ while (( SECONDS < stop_at )); do
   else
     printf '%s ring absent\n' "$(date -u +%FT%TZ)"
   fi
+  date -u +%FT%TZ
+  ps -eo pid,ppid,stat,time,comm | awk '$5 ~ /launchd_sim|simhost|darlingserver|backboardd|SpringBoard/'
+  for file in /sys/fs/cgroup/user.slice/user-"$(id -u)".slice/user@"$(id -u)".service/x86sim.slice/*/memory.events; do
+    if [[ -r "$file" ]]; then
+      printf '%s\n' "$file"
+      cat "$file"
+    fi
+  done
   sleep 12
 done | tee "$evidence/ring-observations.txt"
 test -s "$evidence/explicit-home-ready.txt"

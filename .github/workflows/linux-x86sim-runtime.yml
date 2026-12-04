@@ -18,10 +18,15 @@ on:
         description: Inspect the guest framebuffer ring during startup
         type: boolean
         default: false
+      boot_experiment:
+        description: Use the stock boot path or isolate a startup control
+        type: choice
+        options: [stock, no-watchdog, signal-bootstrap]
+        default: stock
 permissions:
   contents: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}
   cancel-in-progress: false
 jobs:
   runtime:
@@ -127,6 +132,7 @@ jobs:
         env:
           PRETRANSLATE: ${{ inputs.pretranslate }}
           EARLY_FRAME_CAPTURE: ${{ inputs.early_frame_capture }}
+          BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           restrict=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
@@ -137,6 +143,11 @@ jobs:
           "$X86SIM_CI_DIR/appimage/AppRun" aot setup check > "$evidence/setup-check.txt" 2>&1 || true
           cat "$evidence/setup-check.txt"
           export X86SIM_NO_AUTO_AOT=1
+          case "$BOOT_EXPERIMENT" in
+            no-watchdog) export A64_BOOTWATCH=0 ;;
+            signal-bootstrap) export A64_BOOTSTRAP_DONE=1 ;;
+          esac
+          printf '%s\n' "$BOOT_EXPERIMENT" > "$evidence/boot-experiment.txt"
           if [[ "$PRETRANSLATE" == true ]]; then
             /usr/bin/time -p timeout 1800 "$X86SIM_CI_DIR/appimage/AppRun" aot update --scope all --budget 2048 --workers 3 \
               2>&1 | tee "$evidence/pretranslate.txt"
@@ -147,11 +158,13 @@ jobs:
           /usr/bin/time -p timeout 300 x86sim start "$device" --wait 120 2>&1 | tee "$evidence/boot.txt"
           home_budget=600
           if [[ "$EARLY_FRAME_CAPTURE" == true ]]; then
-            home_budget=250
-            bash scripts/qualification/x86sim-frame-ring.sh "$device" "$evidence" &
+            if [[ "$BOOT_EXPERIMENT" == stock ]]; then
+              home_budget=250
+            fi
+            FRAME_OBSERVE_SECONDS="$((home_budget - 10))" bash scripts/qualification/x86sim-frame-ring.sh "$device" "$evidence" &
             observer=$!
             home_result=0
-            /usr/bin/time -p timeout 270 x86sim --phone "$device" wait home "$home_budget" \
+            /usr/bin/time -p timeout "$((home_budget + 20))" x86sim --phone "$device" wait home "$home_budget" \
               2>&1 | tee "$evidence/home.txt" || home_result=$?
             wait "$observer" || true
             if [[ -s "$evidence/explicit-home-ready.txt" ]]; then
@@ -206,6 +219,13 @@ jobs:
               tail -n 120 "$device_path/data/Library/Logs/system.log" > "$evidence/guest-system-log.txt"
             fi
             timeout 15 x86sim --phone qualification ps --json > "$evidence/processes.json" 2>&1 || true
+            for path in "$device_path/.stall-restart" \
+              "$X86SIM_DATA/var/launcher-boot-device-a64-qualification.log" \
+              "$X86SIM_DATA/var/run-a64-qualification/"{bootwatch.log,lsim.out,launchd.log,mtlvk-watch.log}; do
+              if [[ -f "$path" ]]; then
+                tail -n 500 "$path" > "$evidence/$(basename "$path")"
+              fi
+            done
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
