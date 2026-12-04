@@ -4,24 +4,55 @@ The original 41-section brief is the `pasted-text-3.txt` attachment in the proje
 
 ## Original scope
 
-The checkbox tracks closure of the whole group. The CSV and evidence index record narrower passes, failures and open items.
+Each number matches a section of the original brief. A checkbox marks closure of that section. The CSV and evidence index track individual claims and runs.
 
-- [x] Sections 2, 5–6, 31–32. Stand up public repo, workflows, issues, milestones, traceability and evidence structure.
-- [ ] Sections 3, 7–11, 29–30, 40. Maintain runner, provenance, security and maintenance controls. Runner baselines and private Xcode handoffs are verified. Formal legal and commercial assessment is deferred.
-- [ ] Sections 9, 12, 22. Qualify xtool, x86Sim development and xcross independently, then eligible combined and hybrid workflows. Initial Swift simulator builds and an xcross iPhone framework pass. Full SwiftPM/Xcode workspace, ObjC/C/C++, resources, extensions, artifact metadata and signing remain open.
-- [ ] Sections 13–14, 17. Verify original Kotlin and Compose across KLIB, interop, framework, final app, rendering, native accessibility, storage, networking and framework integrations. iPhone framework and macOS Compose controls pass. xcross's Linux Compose simulator command rejects the host. x86Sim and xtool KMP integration remain open.
-- [ ] Section 16. Verify repeatable Ubuntu boot, install, launch, screenshots, persistence, input, logs, and cleanup. Boot frames are verified. Home screen readiness failed with JIT, AOT and Mesa. Run 47266758744 captured eight boot frames, reaching frame sequence 5681 before launchd disappeared.
-- [ ] Sections 18–19. Verify XCTest, XCUITest, Swift Testing, Kotlin and Compose tests, native accessibility, full ui-test-actions sessions, faults, timing and concurrency. macOS AXe and XCUITest controls pass. The opt-in Ubuntu x86Sim adapter passes the authenticated HTTP contract against a deterministic CLI fixture. Verification on a real Linux guest remains open.
-- [ ] Section 20. Validate progressive 1/2/6/12-device capacity, isolation, concurrent automation, peer discovery and multiplayer on one runner and across runners. Two macOS sandboxes passed isolation. Ubuntu runtime prerequisite remains open.
-- [ ] Sections 15, 21. Physical devices, signing, packaging, distribution and production showcases (NativeCmpKit, Parlor, POS, KiraBot, PassVault and Veyra). Production activity stays deferred where the user deferred it. Actual credentials, hardware or source are separate prerequisites.
-- [ ] Sections 23–28. Benchmark matched Linux and macOS ARM64 workloads, preparation, cold/warm runs, capacity, cache, reliability, recovery, setup costs and availability. Five matched UIKit compile/link samples per host and macOS runtime observations exist.
-- [ ] Sections 33–39. Finish compatibility matrix, technical gates, migration, review, upstream findings and final reproducible evidence. Self-review is required when no independent review is performed.
+- [ ] 1. Qualify xtool, x86Sim and xcross from source through the relevant build, simulator and automation paths on standard Actions.
+- [x] 2. Create the public repository, contributor and reproduction documentation, issues and milestones.
+- [ ] 3. Complete the standard-runner environment matrix. Ubuntu x86-64, Ubuntu ARM64 and macOS ARM64 observations exist. Record the host and any macOS preparation per experiment.
+- [x] 4. Agent isolation and responsibilities. This phase uses the primary agent and its own review. Independent agents were optional in the brief.
+- [x] 5. Create the dependency-ordered roadmap and waves. Update dependencies whenever new evidence changes the next experiment.
+- [x] 6. Maintain issue links, traceability, evidence index and status. Keep verified, failed, pending and deferred results distinguishable.
+- [x] 7. Remove the mandatory legal gate per later steering. Production licensing review is deferred, and technical tests use the authorized preparation paths.
+- [x] 8. Keep private inputs out of the public repository and public evidence. SDK and runtime-support packages use a private signed handoff with post-receipt cleanup.
+- [ ] 9. Complete tool and supporting-project architecture coverage for build, translation, graphics, runtime, SDK acquisition and automation.
+- [ ] 10. Finish environment limits and availability. Record filesystem capacity, memory, CPU, kernel, dependencies, runner images and graphics paths per relevant job.
+- [ ] 11. Finish build provenance verification. Archive digests and selected Mach-O checks exist. Add compiler, linker, binary, dependency, entitlement and deployment-target evidence per fixture.
+- [ ] 12. Qualify SwiftPM, Xcode workspaces, UIKit, SwiftUI, Objective-C, C/C++, extensions and Apple resource tooling. The initial simulator builds and native UIKit qualification are separate evidence.
+- [ ] 13. Follow original Kotlin through KLIB, cinterop, Apple targets, framework and app. The xcross iPhone framework passed. Linux xcross simulator provisioning and broader KMP toolchain combinations remain open.
+- [ ] 14. Verify Compose rendering, layout, animation, text, scrolling, input, state changes and screenshot correctness in the Linux guest. macOS controls pass.
+- [ ] 15. Qualify technical packaging evidence. Physical deployment, production signing and distribution remain deferred and require hardware or authorized credentials.
+- [ ] 16. Repeat Linux simulator boot, install, launch, screenshot and input. Verify persistence, recovery, device lifecycle, logs and cleanup. The watchdog-disabled run reached home and passed the first native app interaction.
+- [ ] 17. Exercise remaining iOS framework capabilities across UI, storage, networking and multimedia. Native UIKit accessibility has first-run evidence on Ubuntu.
+- [ ] 18. Verify XCTest, XCUITest, Swift Testing and Kotlin/Compose tests including negative cases. macOS XCUITest has a proven control. Linux suites remain open.
+- [ ] 19. Verify ui-test-actions on the real Ubuntu guest, including lifecycle, gestures, native accessibility, secure fields, timing, error handling and concurrency. The pinned patch passed the Ubuntu HTTP contract with a deterministic CLI fixture. Native macOS AXe passed.
+- [ ] 20. Run 1/2/6/12-device capacity progression, same-runner and cross-runner isolation, discovery and multiplayer. Two macOS sandboxes passed isolation. The first Ubuntu two-device workflow is staged.
+- [ ] 21. Production applications NativeCmpKit, Parlor, POS, KiraBot, PassVault and Veyra. Production activity and formal readiness are deferred. Workspace access, authorized fixtures, credentials or hardware may be separate prerequisites.
+- [ ] 22. Compare configurations A–J in the brief. Preserve independent tool runs and explicitly identify macOS preparation in hybrid results. Runtime interoperability across the separate build tools remains open.
+- [ ] 23. Apply progressive repetitions, matched and practical configurations, artifact tracing and statistical reporting. Five matched UIKit compile/link samples per Linux and macOS ARM64 exist.
+- [ ] 24. Complete performance measurements across preparation, builds, boot, rendering, app lifecycle, UI automation, tests and multi-device execution. Separate success-only timing from failure counts.
+- [ ] 25. Evaluate each performance target in the brief against evidence.
+- [ ] 26. Evaluate safe cache, disk, graphics, startup and job-level optimizations. Some AOT and graphics variants have evidence. Repeat after successful Linux boot.
+- [ ] 27. Qualify cold/warm reliability, repeated boot, long-running stability and recovery from failure.
+- [ ] 28. Finish Actions standard-runner capacity, cost and parallelism analysis from measured workload durations and capacity.
+- [ ] 29. Finish technical security and supply-chain review. Formal licensing, production secrets and signing review are deferred.
+- [ ] 30. Evaluate upgrades, pinning, tool maintenance, rollback and future Xcode, iOS, Kotlin and runner compatibility.
+- [x] 31. Establish source fixtures, workflows, reports and evidence in the public repository.
+- [x] 32. Establish run-linked evidence and capability classification. Keep applying the criteria as results arrive.
+- [ ] 33. Complete the compatibility matrix with reproducible evidence and limitations by configuration.
+- [ ] 34. Complete scoped technical decision gates. Production gates remain deferred.
+- [ ] 35. Document migration options and the evidence needed for a later production decision.
+- [ ] 36. Finish primary-agent engineering review and challenge reproducibility, assumptions and regressions.
+- [ ] 37. Record reproducible upstream issues and attach minimal sanitized evidence for each remaining tool defect.
+- [ ] 38. Complete the executive summary, research, reproduction, performance, compatibility, KMP, automation, multi-device, security, cost and review deliverables. Mark production deliverables deferred as applicable.
+- [ ] 39. Verify the technical definition of done across all requested paths and inventory remaining production prerequisites.
+- [x] 40. Run qualification on standard GitHub Actions and preserve resulting evidence and source revisions. Keep this rule for later experiments.
+- [x] 41. Start execution with the repository baseline and independent tool probes.
 - [x] Current follow-up. Verify that a scheduled check launches a coding agent and skips duplicate qualification work. A one-time check completed at 05:01 UTC and observed active run 9 and queued continuation 10.
 - [ ] Current follow-up. Qualify the patched ui-test-actions backend with the Linux guest. Diagnose guest termination using launch wrapper, launchd, cgroup and timed framebuffer evidence.
 
 ## Next execution
 
-1. Inspect the independent Ubuntu simulator runs with the watchdog disabled ([47270115842](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270115842)) and with the iOS launchd bootstrap completion signal enabled ([47270538575](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270538575)). Compare observed process exits, guest launchd and compositor diagnostics, and frame timings to the stock capture. The bootstrap run will exercise UIKit and the patched session after verified home readiness.
+1. The watchdog-disabled run [47270115842](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270115842) completed successfully. Compare it with the default-watchdog bootstrap signal run [47270538575](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270538575) and inspect the watchdog decision log. Run [47271433611](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47271433611) repeats the proven setting and adds the real patched client session and second device.
 2. Verify the independent xcross iPhone `.app` build from original Compose sources ([47270867936](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270867936)). The signed SDK handoff completed and the private artifact and public workflow secret were removed. Review the build result separately from simulator compatibility.
 3. Update this file, the CSV and evidence after each result. Check for active qualification runs before dispatching the same experiment. Save the next concrete action so later automation can resume without repeats.
 

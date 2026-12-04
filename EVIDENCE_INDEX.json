@@ -450,6 +450,16 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47266758744/artifacts/15810145153"
       ]
+    },
+    {
+      "name": "x86sim-xcode-27-2-ubuntu-uikit-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270115842",
+      "requirements": ["ENV-004", "XSM-003", "SIM-002", "FWK-001", "PERF-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-xcode-27-2-ubuntu-uikit-runtime.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47270115842/artifacts/15811436241"
+      ]
     }
   ]
 }

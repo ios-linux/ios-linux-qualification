@@ -6,7 +6,9 @@ mkdir -p "$evidence"
 tool_dir=$(mktemp -d "$RUNNER_TEMP/gradle-tool.XXXXXX")
 trap 'rm -rf "$tool_dir"' EXIT
 frame_check="$tool_dir/compose-frame-check"
-xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check" 2>&1 | tee "$evidence/frame-check-build.log"
+if [[ -z "${REFERENCE_EXPORT_DIR:-}" ]]; then
+  xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check" 2>&1 | tee "$evidence/frame-check-build.log"
+fi
 export GRADLE_USER_HOME="$tool_dir/home"
 export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 export PATH="$JAVA_HOME/bin:$PATH"

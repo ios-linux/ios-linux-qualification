@@ -7,7 +7,7 @@ workspace=$(mktemp -d "$RUNNER_TEMP/reference-build.XXXXXX")
 app="$workspace/Qualification.app"
 source_file="${REFERENCE_OBJC_SOURCE:-${REFERENCE_SWIFT_SOURCE:-fixtures/swiftui/QualificationApp.swift}}"
 expected_marker="${REFERENCE_MARKER:-swiftui-view-task-executed}"
-bundle_id=org.ioslinuxqualification.reference
+bundle_id="${REFERENCE_BUNDLE_ID:-org.ioslinuxqualification.reference}"
 info_plist="${REFERENCE_INFO_PLIST:-fixtures/swiftui/Info.plist}"
 mkdir "$app"
 device=''
@@ -32,6 +32,9 @@ trap cleanup EXIT
 } | tee "$evidence/provenance.txt"
 
 cp "$info_plist" "$app/Info.plist"
+if [[ -n "${REFERENCE_BUNDLE_ID:-}" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" "$app/Info.plist"
+fi
 if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
   /usr/libexec/PlistBuddy -c 'Add :CADisableMinimumFrameDurationOnPhone bool true' "$app/Info.plist"
 fi
@@ -60,6 +63,18 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
   xcrun otool -L "$app/Qualification"
   shasum -a 256 "$app/Qualification" "$app/Info.plist"
 } | tee "$evidence/binary.txt"
+
+if [[ -n "${REFERENCE_EXPORT_DIR:-}" ]]; then
+  # Only the original app binary and its Info.plist leave the build job.
+  mkdir -p "$REFERENCE_EXPORT_DIR"
+  tar -cf "$REFERENCE_EXPORT_DIR/ComposeQualification.tar" -C "$workspace" \
+    Qualification.app/Info.plist Qualification.app/Qualification
+  (
+    cd "$REFERENCE_EXPORT_DIR"
+    shasum -a 256 ComposeQualification.tar > app.sha256
+  )
+  exit 0
+fi
 
 xcrun simctl list --json > "$workspace/simctl.json"
 selection=$(python3 - "$workspace/simctl.json" <<'PY'
