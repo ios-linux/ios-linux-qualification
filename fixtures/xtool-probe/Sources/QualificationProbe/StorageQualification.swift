@@ -66,15 +66,21 @@ enum StorageQualification {
     }
 
     private static func keychainStatuses(insert: Bool) -> [String: Any] {
-        let identity: [String: Any] = [
+        var identity: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "org.ioslinuxqualification.storage",
             kSecAttrAccount as String: "qualification"
         ]
+        if let group = ProcessInfo.processInfo.environment["QUALIFICATION_KEYCHAIN_GROUP"] {
+            identity[kSecAttrAccessGroup as String] = group
+        }
         let query = identity.merging([kSecReturnData as String: true]) { _, second in second }
         var existing: CFTypeRef?
         let before = SecItemCopyMatching(query as CFDictionary, &existing)
         var summary: [String: Any] = ["read_before": before, "matched_before": (existing as? Data) == payload]
+        if let group = identity[kSecAttrAccessGroup as String] {
+            summary["access_group"] = group
+        }
         if insert {
             var attributes = identity
             attributes[kSecValueData as String] = payload

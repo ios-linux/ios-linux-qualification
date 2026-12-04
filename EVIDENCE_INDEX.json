@@ -1192,6 +1192,16 @@
       "repository_evidence": "evidence/results/xcross-direct-simulator-app-dart-host-type-failure.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47314801917/artifacts/15831033132"],
       "scope": "The downstream patch referenced the environment on the wrong Dart host interface. Application build and execution did not start."
+    },
+    {
+      "name": "ubuntu-ios-27-2-authenticated-native-keyboard-submit",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47313263834",
+      "requirements": ["UIA-001", "UIA-011", "UIA-012"],
+      "qualification": "partial",
+      "verified_requirements": ["UIA-011", "UIA-012"],
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-hardware-text-submit.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47313263834/artifacts/15831790199"],
+      "scope": "The authenticated native session denied input without focus, inserted printable ASCII, refocused the field and submitted the exact value with Return."
     }
   ]
 }

@@ -55,6 +55,10 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
       swift_args+=(-D QUALIFICATION_STORAGE "$(dirname "$source_file")/StorageQualification.swift"
                    -framework Security -lsqlite3)
+      if [[ -n "${REFERENCE_KEYCHAIN_ENTITLEMENTS:-}" ]]; then
+        swift_args+=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements
+                     -Xlinker "$REFERENCE_KEYCHAIN_ENTITLEMENTS")
+      fi
     fi
     if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
       swift_args+=(-F "$REFERENCE_FRAMEWORK_DIR" -framework ComposeProbe -Xlinker -ObjC)
@@ -74,6 +78,11 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
 if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
   codesign --display --verbose=4 "$app/Qualification" > "$evidence/storage-signing.txt" 2>&1 || true
   codesign --display --entitlements - "$app/Qualification" > "$evidence/storage-entitlements.plist" 2>/dev/null || true
+  if [[ -n "${REFERENCE_KEYCHAIN_ENTITLEMENTS:-}" ]]; then
+    xcrun otool -s __TEXT __entitlements "$app/Qualification" | tee "$evidence/storage-entitlements-section.txt"
+    grep -Fq __entitlements "$evidence/storage-entitlements-section.txt"
+    export SIMCTL_CHILD_QUALIFICATION_KEYCHAIN_GROUP="$bundle_id"
+  fi
 fi
 
 if [[ -n "${REFERENCE_RESOURCE_DIR:-}" ]]; then

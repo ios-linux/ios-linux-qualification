@@ -53,3 +53,8 @@ jq -s '
   }
 ' "$evidence/storage-first.json" "$evidence/storage-second.json" | tee "$evidence/storage-verification.json"
 jq -e 'all(.[]; . == true)' "$evidence/storage-verification.json" >/dev/null
+if [[ -n "${SIMCTL_CHILD_QUALIFICATION_KEYCHAIN_GROUP:-}" ]]; then
+  jq -es --arg group "$SIMCTL_CHILD_QUALIFICATION_KEYCHAIN_GROUP" \
+    'all(.[]; .keychain.access_group == $group)' \
+    "$evidence/storage-first.json" "$evidence/storage-second.json" >/dev/null
+fi
