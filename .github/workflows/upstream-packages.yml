@@ -126,7 +126,8 @@ jobs:
           gh attestation verify "$asset" --repo arxdeus/xcross \
             --signer-workflow arxdeus/xcross/.github/workflows/release.yml \
             --source-digest "$release_commit" --source-ref "refs/tags/$release" \
-            --deny-self-hosted-runners | tee "$EVIDENCE/attestation.txt"
+            --deny-self-hosted-runners --format json > "$EVIDENCE/attestation.json"
+          jq -e 'type == "array" and length > 0' "$EVIDENCE/attestation.json"
       - name: Run the attested xcross CLI version check
         if: matrix.tool == 'xcross' && !inputs.stable_audit
         run: |

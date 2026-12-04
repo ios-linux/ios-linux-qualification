@@ -2074,6 +2074,20 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47344620512/artifacts/15847243138"
       ]
+    },
+    {
+      "name": "stable-upstream-packages-x64",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347504679",
+      "requirements": [
+        "SEC-003"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/stable-upstream-packages-x64.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347504679/artifacts/15847569236",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347504679/artifacts/15847958485",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347504679/artifacts/15847918679"
+      ]
     }
   ]
 }
