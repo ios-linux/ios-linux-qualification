@@ -88,3 +88,31 @@ One matched authenticated UIKit session per host verified the native counter and
 | Complete UI test workflow improves on macOS | Matched individual UI operations and build timing exist. A complete matched pipeline with failure and retry cost is still open. | Pending. |
 
 The target assessments use the repeated matching dataset where available and retain one-run observations separately. [Repeated native samples](../../evidence/results/ios-27-2-repeated-native-runtime-timing.json) · [Four-runner progression](simulator-fanout.md) · [TCP restart evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47326874816/artifacts/15838182854)
+
+## Matched build stages with SDK 27.2
+
+Both jobs built the original SwiftUI project with identical input hashes. Ubuntu used x86Sim v0.11.0 with xcbuild. The Apple host used Xcode 27.2 build 27B52. The reported durations cover each build command. Release used a fresh Release build tree after the Debug stages, with the SDK already installed. [Chart](xcode-27-2-build-timings.html) · [Ubuntu samples](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357973034/artifacts/15854611160) · [Apple samples](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357973034/artifacts/15853199572)
+
+| Stage | Ubuntu x86-64 | macOS ARM64 |
+| --- | ---: | ---: |
+| Clean Debug | 53.08 s | 35.59 s |
+| No-change Debug | 0.01 s | 3.52 s |
+| Swift edit | 0.87 s | 6.12 s |
+| Resource edit | 0.01 s | 2.74 s |
+| First Release | 4.19 s | 13.23 s |
+| Hosted job wall time | 969 s | 89 s |
+
+Both engines changed the implementation hash on the Swift edit and preserved it on the resource edit. The Apple Debug implementation lived in a separate dylib, and Apple reported dSYM UUIDs. Ubuntu linked the Swift implementation in the app binary and produced no dSYM in this sample. The Ubuntu wall time includes hosted input preparation within that job. The preceding private staging job and application execution are outside both wall times. [Machine-readable comparison](../../evidence/results/xcode-27-2-matched-incremental-builds.json)
+
+## Repeated authenticated native taps on iOS 27.2
+
+The original UIKit fixture used an incrementing counter for this workload. Each host recorded five selector taps and five coordinate taps in alternating order. Each tap verified the native label for the successive count, from two through eleven. Values are medians from one hosted session per platform. [Ubuntu samples](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47359397176/artifacts/15853509024) · [Apple samples](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47359355414/artifacts/15853398720)
+
+| Measurement | Ubuntu x86-64 | macOS ARM64 |
+| --- | ---: | ---: |
+| Selector response | 235.401 ms | 494.168 ms |
+| Selector tap through native state | 305.474 ms | 661.798 ms |
+| Coordinate response | 170.274 ms | 425.086 ms |
+| Coordinate tap through native state | 235.423 ms | 608.424 ms |
+
+Five warm Apple app launches produced five distinct process IDs and verified a native tap after every launch. Median authenticated launch response was 11.789 seconds, native readiness took 12.036 seconds and the subsequent verified tap took 13.597 seconds from launch. The matching Ubuntu trial tracks a separate runtime handoff. [Apple warm launch samples](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47360345642/artifacts/15855181608)

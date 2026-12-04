@@ -602,19 +602,20 @@
     },
     {
       "configuration": "Standard Ubuntu with x86Sim software compositing",
-      "capability": "Reach native readiness and coordinate four independent UIKit guests",
-      "qualification": "partial",
+      "capability": "Complete a synchronized authenticated UIKit interaction on four Ubuntu runners",
+      "qualification": "verified",
       "toolchain": "x86Sim v0.11.0; Metal disabled",
       "runtime": "iOS 27.2 (24B8117)",
       "dependencies": "Private hosted macOS simulator components and authorized Apple runtime",
       "modifications": "Set the per-device Metal mode to zero and verify the helper is absent",
-      "limitations": "One runner reached readiness early and exhausted the artifact barrier",
-      "performance": "Three observed tap transitions in 249–305 ms with 340 ms interval overlap",
-      "reliability": "All four native guest fixtures reached readiness; three authenticated taps passed",
+      "limitations": "One guest per runner. Larger counts need their own evidence.",
+      "performance": "Tap to state 266–356 ms with 238 ms shared overlap",
+      "reliability": "Four guests reached native readiness, captured screenshots and verified the tap.",
       "security": "Synthetic UIKit observations",
-      "recommendation": "Retest the four-runner gate with longer startup allowance",
+      "recommendation": "Advance to the six-runner trial",
       "licensing": "Formal production assessment deferred",
       "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357822785",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47353251342"
       ]
     },
@@ -638,21 +639,41 @@
     },
     {
       "configuration": "Standard Ubuntu Interface Builder",
-      "capability": "Compile and install storyboard and XIB and observe both native labels",
-      "qualification": "partial",
+      "capability": "Compile, install and visibly render storyboard and XIB on an Ubuntu-hosted guest",
+      "qualification": "verified",
       "toolchain": "x86Sim v0.11.0; xcbuild; Xcode 27.2 SDK",
       "runtime": "iOS 27.2 (24B8117)",
       "dependencies": "Private hosted macOS SDK and simulator preparation",
       "modifications": "Use xcbuild after the default engine failed",
-      "limitations": "The sampled framebuffer displayed a spinner",
-      "performance": "Build 90.42 s; install 70.20 s",
-      "reliability": "Resource hashes and both native labels verified in one run",
+      "limitations": "One original storyboard and one original XIB on the xcbuild path",
+      "performance": "Build 54.66 s / install 29.07 s",
+      "reliability": "Four installed hashes matched. UIKit, native accessibility and screenshot OCR observed both labels.",
       "security": "Synthetic project and screenshots",
-      "recommendation": "Repeat frame observation before accepting visible rendering",
+      "recommendation": "Verified for the two original resources",
       "licensing": "Formal production assessment deferred",
       "evidence": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47346330600",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47350803294"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47354783981",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47350803294",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47346330600"
+      ]
+    },
+    {
+      "configuration": "Standard Ubuntu Share extension",
+      "capability": "Build, install and invoke the original Share extension and verify exact received text",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0, xcbuild and Xcode 27.2 SDK",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private hosted macOS SDK and simulator preparation",
+      "modifications": "Portable embedding phase, explicit UTF-8 item, and a tap from settled screenshot OCR",
+      "limitations": "One synthetic text attachment",
+      "performance": "Build 106.40 s / install 34.09 s",
+      "reliability": "Installed executable matched. Native accessibility observed the exact-text success label.",
+      "security": "Original synthetic fixture",
+      "recommendation": "Verified for the original Share fixture",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357225145",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47350828833"
       ]
     }
   ]

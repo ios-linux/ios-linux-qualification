@@ -2459,6 +2459,142 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47353251342/artifacts/15851943404",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47353251342/artifacts/15852012498"
       ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-interface-builder-rendered",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47354783981",
+      "requirements": [
+        "SDK-012"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-interface-builder-rendered.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47354783981/artifacts/15853724542"
+      ]
+    },
+    {
+      "name": "x86sim-kmp-original-kotlin-llvm-checksum",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47356282536",
+      "requirements": [
+        "KMP-011"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-kmp-original-kotlin-llvm-checksum.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47356282536/artifacts/15854085137"
+      ]
+    },
+    {
+      "name": "paired-repeated-tap-fixed-counter",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47355522675",
+      "requirements": [
+        "PERF-012"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/paired-repeated-tap-fixed-counter.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47355522675/artifacts/15851959589"
+      ]
+    },
+    {
+      "name": "macos-warm-app-launch-bash-array",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47359742138",
+      "requirements": [
+        "PERF-013"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-warm-app-launch-bash-array.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47359742138/artifacts/15854165806"
+      ]
+    },
+    {
+      "name": "macos-compose-paste-menu-missing-tree-result",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357208155",
+      "requirements": [
+        "CMP-022"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-paste-menu-missing-tree-result.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357208155/artifacts/15853357998"
+      ]
+    },
+    {
+      "name": "xcode-27-2-matched-incremental-builds",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357973034",
+      "requirements": [
+        "PERF-007"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcode-27-2-matched-incremental-builds.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357973034/artifacts/15854611160",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357973034/artifacts/15853199572"
+      ]
+    },
+    {
+      "name": "x86sim-four-software-guests-authenticated-overlap",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357822785",
+      "requirements": [
+        "MULTI-012"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-four-software-guests-authenticated-overlap.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357822785/artifacts/15854189204",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357822785/artifacts/15853894468",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357822785/artifacts/15855011260",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357822785/artifacts/15854117069"
+      ]
+    },
+    {
+      "name": "macos-native-repeated-tap-responses",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47359355414",
+      "requirements": [
+        "PERF-014"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-native-repeated-tap-responses.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47359355414/artifacts/15853398720"
+      ]
+    },
+    {
+      "name": "ubuntu-native-repeated-tap-responses",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47359397176",
+      "requirements": [
+        "PERF-012"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-native-repeated-tap-responses.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47359397176/artifacts/15853509024"
+      ]
+    },
+    {
+      "name": "macos-five-warm-app-launches",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47360345642",
+      "requirements": [
+        "PERF-013"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-five-warm-app-launches.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47360345642/artifacts/15855181608"
+      ]
+    },
+    {
+      "name": "ubuntu-share-extension-native-payload",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357225145",
+      "requirements": [
+        "SDK-011"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-share-extension-native-payload.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357225145/artifacts/15854972101"
+      ]
     }
   ]
 }

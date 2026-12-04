@@ -41,3 +41,14 @@ With the AppImage's Mesa 26.2.5 CPU Vulkan driver and one renderer thread per ru
 The first software compositor attempt set a workflow environment variable and all four launchers still ran Metal. The corrected attempt set each device's launcher configuration and confirmed the absence of the Metal helper and named llvmpipe threads on all four runners. All four guests exposed the native UIKit fixture. Three completed authenticated tap-to-state checks in 249, 279 and 305 ms and shared 340 ms of their interaction windows. Native readiness varied by 544 seconds. Runner 4 exhausted its 540-second artifact wait before runner 3 published readiness, so it never attempted the synchronized tap. The repeat uses a 14-minute polling budget. [Corrected evidence](../../evidence/results/x86sim-four-software-compositing-guests.json) · [Extended wait run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357822785)
 
 The workflow accepts `6-recover`, `8-recover` and `12-recover` for the same readiness and authenticated interaction checks with one guest per standard Ubuntu runner. Begin the larger progression after all four guests pass one synchronized interaction trial. Same-host device density and cross-host networking use separate workloads.
+
+The 14-minute barrier retry synchronized all four software-composited iOS 27.2 guests. Every authenticated session observed its UIKit count change from zero to one and returned a screenshot. The workflow verified Metal mode zero and found no Metal helper startup or named Mesa renderer thread on any host. These are four separate standard Ubuntu hosts. [Run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357822785) · [Intervals and per-runner screenshots](../../evidence/results/x86sim-four-software-guests-authenticated-overlap.json)
+
+| Runner | Tap to native state | Screenshot |
+| --- | ---: | ---: |
+| 1 | 356 ms | 0.208 s |
+| 2 | 266 ms | 0.136 s |
+| 3 | 302 ms | 0.166 s |
+| 4 | 350 ms | 0.191 s |
+
+The four tap-to-state windows shared 238 ms. The complete interaction windows, including screenshots, shared 374 ms. Trials at six, eight and twelve guests track higher counts separately.
