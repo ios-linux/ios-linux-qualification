@@ -26,9 +26,10 @@ on:
         type: boolean
         default: false
       x86sim_project:
-        description: Exercise x86Sim's Swift Build integration on the original Xcode project
-        type: boolean
-        default: false
+        description: Build the original Xcode project (true) or workspace (workspace)
+        type: choice
+        options: ['false', 'true', workspace]
+        default: 'false'
 permissions:
   contents: read
   actions: read
@@ -54,7 +55,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.x86sim_project && 60 || 45 }}
+    timeout-minutes: ${{ inputs.x86sim_project != 'false' && 60 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -146,17 +147,23 @@ jobs:
           app="$X86SIM_CI_DIR/appimage/AppRun"
           /usr/bin/time -v "$app" dev setup toolchain --mode full
           "$app" dev status
-          if [[ "$X86SIM_PROJECT" != true ]]; then
+          if [[ "$X86SIM_PROJECT" == false ]]; then
             /usr/bin/time -v "$app" dev setup verify
           fi
-      - name: Build the original Xcode project with x86Sim's Swift Build toolchain
-        if: inputs.x86sim_project && steps.x86sim-development.outcome == 'success'
+      - name: Build the selected Xcode container with x86Sim
+        if: inputs.x86sim_project != 'false' && steps.x86sim-development.outcome == 'success'
         shell: bash
+        env:
+          X86SIM_PROJECT: ${{ inputs.x86sim_project }}
         run: |
           export X86SIM_CI_DIR="$RUNNER_TEMP/x86sim-ci"
-          bash scripts/qualification/x86sim-project-build.sh "$RUNNER_TEMP/x86sim-xcode-project"
+          fixture="$PWD/fixtures/swiftui"
+          if [[ "$X86SIM_PROJECT" == workspace ]]; then
+            fixture="$PWD/fixtures/swiftui-workspace"
+          fi
+          bash scripts/qualification/x86sim-project-build.sh "$RUNNER_TEMP/x86sim-xcode-project" "$fixture"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && inputs.x86sim_project && matrix.tool == 'x86sim-dev'
+        if: always() && inputs.x86sim_project != 'false' && matrix.tool == 'x86sim-dev'
         with:
           name: x86sim-xcode-project-observations
           path: ${{ runner.temp }}/x86sim-xcode-project
@@ -170,6 +177,37 @@ jobs:
         with:
           name: ubuntu-uikit-build-timings
           path: ${{ runner.temp }}/uikit-build-timings
+          if-no-files-found: warn
+  macos-workspace-reference:
+    if: github.ref == 'refs/heads/main' && inputs.tool == 'x86sim-dev' && inputs.x86sim_project == 'workspace'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Build the same workspace for the Apple simulator
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/workspace-reference"
+          build="$RUNNER_TEMP/workspace-build"
+          mkdir -p "$evidence"
+          xcodebuild -version | tee "$evidence/toolchain.txt"
+          /usr/bin/time -p xcodebuild -workspace fixtures/swiftui-workspace/Qualification.xcworkspace \
+            -scheme Qualification -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build \
+            2>&1 | tee "$evidence/build.log"
+          app="$build/Build/Products/Debug-iphonesimulator/Qualification.app"
+          info="$evidence/macho.txt"
+          xcrun vtool -show-build "$app/Qualification" | tee "$info"
+          grep -E 'platform[[:space:]]+IOSSIMULATOR' "$info"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-xcode-workspace-observations
+          path: ${{ runner.temp }}/workspace-reference
           if-no-files-found: warn
   macos-reference:
     if: github.ref == 'refs/heads/main' && inputs.tool == 'uikit-benchmark'
