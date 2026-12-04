@@ -4121,6 +4121,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47438164408/artifacts/15896931575"
       ]
+    },
+    {
+      "name": "ubuntu-xcuitest-source-build-bubblewrap-uid-map",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47438996013",
+      "requirements": [
+        "TST-019"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-xcuitest-source-build-bubblewrap-uid-map.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47438996013/artifacts/15896903142"
+      ]
     }
   ]
 }
