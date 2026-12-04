@@ -572,6 +572,22 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/x86sim-xcode-project-swift-build.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47276486414/artifacts/15814730076"]
+    },
+    {
+      "name": "x86sim-ubuntu-hybrid-compose-frame-and-native-ax",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47274980448",
+      "requirements": ["CMP-001", "CMP-002", "CMP-005"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-hybrid-compose-frame.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47274980448/artifacts/15814751747"]
+    },
+    {
+      "name": "x86sim-ubuntu-xcuitest-swiftui-interaction",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277343954",
+      "requirements": ["TST-002", "TST-005"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-xcuitest-swiftui-interaction.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277343954/artifacts/15814248407"]
     }
   ]
 }
