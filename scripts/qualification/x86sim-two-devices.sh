@@ -53,4 +53,19 @@ esac
   done
   free -m
   df -h /mnt
+  if [[ "${PARALLEL_UI:-false}" == true ]]; then
+    primary_result=0
+    peer_result=0
+    driver=$(command -v x86sim)
+    bash integrations/ui-test-actions/x86sim-session.sh "$primary" \
+      "$evidence/parallel-primary" "$driver" real-ios-guest &
+    primary_session=$!
+    bash integrations/ui-test-actions/x86sim-session.sh "$peer" \
+      "$evidence/parallel-peer" "$driver" real-ios-guest &
+    peer_session=$!
+    wait "$primary_session" || primary_result=$?
+    wait "$peer_session" || peer_result=$?
+    printf 'primary_session_exit=%s\npeer_session_exit=%s\n' "$primary_result" "$peer_result"
+    [[ "$primary_result" == 0 && "$peer_result" == 0 ]]
+  fi
 } 2>&1 | tee "$evidence/two-devices.log"

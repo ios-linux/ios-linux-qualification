@@ -1,6 +1,7 @@
 """Exercise the patched session over its authenticated client API."""
 
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -35,7 +36,9 @@ def wait_for_count(ui, count):
     raise AssertionError(f"The native tree never reported count {count}")
 
 with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
-    assert ui.device_info()["result"]["driver"]["name"] == "ios_x86sim"
+    device = ui.device_info()["result"]
+    assert device["driver"]["name"] == "ios_x86sim"
+    assert device["device_id"] == os.environ["UI_TEST_DEVICE"]
     try:
         ui.action("app.launch", {"id": "org.example.outside"})
     except ClientError as error:
@@ -55,5 +58,6 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
 
 (evidence / "uita-x86sim-verification.json").write_text(json.dumps({
     "execution": mode, "loopback_auth": "verified", "outside_bundle": "denied",
-    "driver": "ios_x86sim", "interaction": "Qualification count: 0 -> 1",
+    "driver": "ios_x86sim", "device": device["device_id"],
+    "interaction": "Qualification count: 0 -> 1",
 }, indent=2) + "\n")

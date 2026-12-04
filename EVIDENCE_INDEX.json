@@ -556,6 +556,14 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/macos-ios-27-2-warm-restart.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47275414751/artifacts/15813508741"]
+    },
+    {
+      "name": "x86sim-two-ubuntu-guests-with-isolated-native-ui",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47273665924",
+      "requirements": ["MULTI-001", "MULTI-004"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-two-devices.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47273665924/artifacts/15814381264"]
     }
   ]
 }

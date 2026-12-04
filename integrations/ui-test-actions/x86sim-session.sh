@@ -5,8 +5,8 @@ device=$1
 evidence=$2
 driver=$3
 mode=$4
-upstream="$PWD/.deps/ui-test-actions"
 work=$(mktemp -d "$RUNNER_TEMP/uita-x86sim.XXXXXX")
+upstream="$work/ui-test-actions"
 session=''
 cleanup() {
   if [[ -n "$session" ]]; then
@@ -20,6 +20,7 @@ cleanup() {
 }
 mkdir -p "$evidence"
 trap cleanup EXIT
+cp -a "$PWD/.deps/ui-test-actions" "$upstream"
 git -C "$upstream" apply "$PWD/integrations/ui-test-actions/x86sim-session.patch"
 cp integrations/ui-test-actions/ios_x86sim.py "$upstream/"
 python3 -m venv "$work/venv"
@@ -40,6 +41,7 @@ PY
 )
 export UI_TEST_TARGET=ios UI_TEST_TRANSPORT=local UI_TEST_DURATION=3 UI_TEST_STARTUP_TIMEOUT=120
 export UI_TEST_IOS_X86SIM="$driver" UI_TEST_DEVICE="$device"
+export UI_TEST_DEVICE_ISOLATION=1
 export UI_TEST_APP_IDS=org.ioslinuxqualification.reference
 export QUALIFICATION_X86SIM_FIXTURE_STATE="$work/fake-count"
 "$python" -u "$upstream/session.py" "$work" > "$work/server.log" 2>&1 &
