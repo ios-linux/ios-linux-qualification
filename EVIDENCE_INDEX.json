@@ -732,6 +732,25 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/macos-swiftpm-testing-package-collision.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47287341560/artifacts/15819352248"]
+    },
+    {
+      "name": "x86sim-peer-tcp-stalled-frame",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47284600143",
+      "requirements": ["MULTI-001", "P2P-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-peer-network-stalled-frame.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47284600143/artifacts/15818970682"]
+    },
+    {
+      "name": "x86sim-distributed-distinct-assignments-duplicate-hostname",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286456267",
+      "requirements": ["MULTI-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-distributed-duplicate-hostname.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286456267/artifacts/15819282303",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286456267/artifacts/15819001072"
+      ]
     }
   ]
 }

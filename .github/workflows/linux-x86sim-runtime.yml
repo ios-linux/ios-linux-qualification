@@ -42,6 +42,10 @@ on:
         description: Exchange and verify data over two direct TCP connections between guests
         type: boolean
         default: false
+      peer_staged_boot:
+        description: Cold boot the peer without the primary guest, then restart the primary
+        type: boolean
+        default: false
       hybrid_compose:
         description: Compile the original Compose fixture on hosted macOS and test it on the Ubuntu guest
         type: boolean
@@ -99,7 +103,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -404,6 +408,7 @@ jobs:
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
           PARALLEL_UI: ${{ inputs.parallel_ui }}
           PEER_NETWORK: ${{ inputs.peer_network }}
+          PEER_STAGED_BOOT: ${{ inputs.peer_staged_boot }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify Compose rendering and native interaction on the Ubuntu guest

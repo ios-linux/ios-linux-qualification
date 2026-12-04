@@ -35,6 +35,10 @@ esac
 
 {
   trap cleanup EXIT
+  if [[ "${PEER_STAGED_BOOT:-false}" == true ]]; then
+    /usr/bin/time -p timeout 120 x86sim stop "$primary"
+    date -u '+primary_stopped_before_peer_cold_boot=%Y-%m-%dT%H:%M:%SZ'
+  fi
   date -u '+second_boot_start=%Y-%m-%dT%H:%M:%SZ'
   /usr/bin/time -p x86sim device create --model 'iPhone 17 Pro' "$peer"
   x86sim fidelity "$peer" fast
@@ -59,6 +63,13 @@ esac
     echo 'Peer home was observed by the framebuffer capture.'
   fi
   date -u '+second_home_ready=%Y-%m-%dT%H:%M:%SZ'
+  if [[ "${PEER_STAGED_BOOT:-false}" == true ]]; then
+    {
+      date -u '+primary_warm_boot_while_peer_runs=%Y-%m-%dT%H:%M:%SZ'
+      X86SIM_MAX_LOAD=4x /usr/bin/time -p timeout 180 x86sim start "$primary" --wait 120
+      /usr/bin/time -p timeout 620 x86sim --phone "$primary" wait home 600
+    } 2>&1 | tee "$evidence/primary-resume-after-peer.log"
+  fi
   x86sim device list
   x86sim limits --json > "$evidence/two-device-limits.json"
   /usr/bin/time -p x86sim --phone "$peer" install "$app"
