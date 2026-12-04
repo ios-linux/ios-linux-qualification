@@ -3,7 +3,10 @@ set -euo pipefail
 
 work=/mnt/qualification
 app="$work/Xcode.app"
-test -d "$app/Contents/Developer"
+if [[ ! -d "$app/Contents/Developer" ]]; then
+  printf 'The staged Xcode Developer directory is missing from %s.\n' "$app" >&2
+  exit 1
+fi
 printf 'runner=%s image=%s\n' "$RUNNER_OS" "${ImageVersion:-unknown}"
 swift --version
 export JAVA_HOME="$JAVA_HOME_21_X64"

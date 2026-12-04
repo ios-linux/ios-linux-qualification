@@ -7,7 +7,7 @@ bundle=org.ioslinuxqualification.xtool
 app="$PWD/fixtures/xtool-probe/xtool/QualificationProbe.app"
 
 if [[ "${UI_SECURE_FIELD:-false}" == true ]]; then
-  export X86SIM_NO_AUTO_AOT=1
+  export X86SIM_APP_AOT=0
 fi
 TOOL=xtool bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 | tee "$evidence/xtool-build.log"
 cp "$RUNNER_TEMP/build-products.txt" "$evidence/xtool-macho.txt"

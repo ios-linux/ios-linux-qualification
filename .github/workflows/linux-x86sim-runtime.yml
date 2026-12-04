@@ -145,7 +145,7 @@ jobs:
         env:
           PACKAGE_HANDOFF_URL: ${{ secrets.XCODE_SIMULATOR_HANDOFF_URL }}
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
-          XTOOL_APP: ${{ inputs.xtool_app }}
+          XTOOL_APP: ${{ inputs.xtool_app || inputs.ui_secure_field }}
           XCROSS_APP: ${{ inputs.xcross_app }}
           SWIFTPM_TESTS: ${{ inputs.swiftpm_tests }}
         run: |
