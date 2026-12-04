@@ -1,0 +1,26 @@
+name: macOS Kotlin and Compose reference
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Build source into an iOS framework and link the Swift host
+        run: bash scripts/qualification/macos-compose.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-compose-reference
+          path: |
+            ${{ runner.temp }}/compose-evidence
+            ${{ runner.temp }}/reference-evidence
+          retention-days: 14
+          if-no-files-found: error

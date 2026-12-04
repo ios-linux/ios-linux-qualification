@@ -5,6 +5,8 @@ evidence="$RUNNER_TEMP/reference-evidence"
 mkdir -p "$evidence"
 workspace=$(mktemp -d "$RUNNER_TEMP/reference-build.XXXXXX")
 app="$workspace/Qualification.app"
+source_file="${REFERENCE_SWIFT_SOURCE:-fixtures/swiftui/QualificationApp.swift}"
+expected_marker="${REFERENCE_MARKER:-swiftui-view-task-executed}"
 mkdir "$app"
 device=''
 cleanup() {
@@ -24,7 +26,7 @@ trap cleanup EXIT
   xcrun swiftc --version
   xcrun --sdk iphonesimulator --show-sdk-version
   xcrun --sdk iphonesimulator --show-sdk-build-version
-  shasum -a 256 fixtures/swiftui/QualificationApp.swift fixtures/swiftui/Info.plist
+  shasum -a 256 "$source_file" fixtures/swiftui/Info.plist
 } | tee "$evidence/provenance.txt"
 
 cp fixtures/swiftui/Info.plist "$app/"
@@ -32,8 +34,12 @@ sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
 {
   set -x
-  /usr/bin/time -lp "$swift_compiler" -sdk "$sdk" -target arm64-apple-ios17.0-simulator \
-    -parse-as-library fixtures/swiftui/QualificationApp.swift -o "$app/Qualification"
+  swift_args=(-sdk "$sdk" -target arm64-apple-ios17.0-simulator
+              -parse-as-library "$source_file" -o "$app/Qualification")
+  if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
+    swift_args+=(-F "$REFERENCE_FRAMEWORK_DIR" -framework ComposeProbe -Xlinker -ObjC)
+  fi
+  /usr/bin/time -lp "$swift_compiler" "${swift_args[@]}"
   set +x
 } 2>&1 | tee "$evidence/build.log"
 
@@ -90,7 +96,7 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
     sleep 1
   done
   marker=$(cat "$data_root/Documents/qualification.txt")
-  [[ "$marker" == swiftui-view-task-executed ]]
+  [[ "$marker" == "$expected_marker" ]]
   printf 'marker=%s\nlaunch_to_marker_wall_seconds=%s\n' "$marker" "$((SECONDS - start))"
 } | tee "$evidence/execution.txt"
 xcrun simctl io "$device" screenshot "$evidence/fixture.png"

@@ -4,7 +4,8 @@ on:
   push:
     paths:
       - .github/workflows/macos-reference.yml
-      - fixtures/swiftui/**
+      - fixtures/swiftui/QualificationApp.swift
+      - fixtures/swiftui/Info.plist
       - scripts/qualification/macos-reference.sh
 
 permissions:

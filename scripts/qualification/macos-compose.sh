@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+evidence="$RUNNER_TEMP/compose-evidence"
+mkdir -p "$evidence"
+tool_dir=$(mktemp -d "$RUNNER_TEMP/gradle-tool.XXXXXX")
+trap 'rm -rf "$tool_dir"' EXIT
+export GRADLE_USER_HOME="$tool_dir/home"
+export JAVA_HOME=$(/usr/libexec/java_home -v 17)
+export PATH="$JAVA_HOME/bin:$PATH"
+
+version=8.14.3
+archive="$tool_dir/gradle.zip"
+url="https://services.gradle.org/distributions/gradle-$version-bin.zip"
+digest=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531
+{
+  printf 'gradle_archive=%s\ngradle_sha256=%s\n' "$url" "$digest"
+  printf 'commit=%s\nrun=%s\nattempt=%s\nimage=%s\n' \
+    "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${ImageVersion:-unknown}"
+  java -version
+  xcodebuild -version
+  shasum -a 256 fixtures/compose/build.gradle.kts fixtures/compose/settings.gradle.kts \
+    fixtures/compose/src/iosMain/kotlin/qualification/ComposeReference.kt
+} 2>&1 | tee "$evidence/toolchain.txt"
+curl --fail --silent --show-error --location --retry 2 --max-time 180 --output "$archive" "$url"
+printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
+unzip -q "$archive" -d "$tool_dir"
+
+gradle="$tool_dir/gradle-$version/bin/gradle"
+{
+  set -x
+  /usr/bin/time -lp "$gradle" --project-dir fixtures/compose --no-daemon --max-workers=2 \
+    --console=plain --info linkDebugFrameworkIosSimulatorArm64
+} 2>&1 | tee "$evidence/framework-build.log"
+
+framework_dir="$PWD/fixtures/compose/build/bin/iosSimulatorArm64/debugFramework"
+framework="$framework_dir/ComposeProbe.framework"
+test -s "$framework/ComposeProbe"
+test -s "$framework/Headers/ComposeProbe.h"
+{
+  file "$framework/ComposeProbe"
+  xcrun lipo -info "$framework/ComposeProbe"
+  shasum -a 256 "$framework/ComposeProbe" "$framework/Headers/ComposeProbe.h"
+} | tee "$evidence/framework.txt"
+
+env REFERENCE_SWIFT_SOURCE=fixtures/compose/ComposeHost.swift \
+  REFERENCE_MARKER=compose-effect-executed REFERENCE_FRAMEWORK_DIR="$framework_dir" \
+  bash scripts/qualification/macos-reference.sh
