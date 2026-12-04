@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       keyboard_unicode_paste_menu:
-        description: Verify the Unicode Compose fixture through the simulator pasteboard and native Paste menu
+        description: Verify the Unicode Compose fixture by selecting the system Paste item after Command-V
         type: boolean
         default: false
       keyboard_unicode_paste_shortcut:
@@ -54,6 +54,12 @@ jobs:
         with:
           python-version: '3.13.17'
           architecture: arm64
+      - name: Prepare the Paste menu screenshot reader
+        if: inputs.keyboard_unicode_paste_menu
+        run: |
+          if ! command -v tesseract >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install tesseract
+          fi
       - name: Build source into an iOS framework and link the Swift host
         if: '!inputs.framework_only'
         env:

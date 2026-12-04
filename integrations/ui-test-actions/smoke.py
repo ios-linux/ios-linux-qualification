@@ -56,18 +56,42 @@ def seed_compose_pasteboard(ui, sample):
     (evidence / "keyboard-pasteboard.txt").write_text(sample + "\n")
 
 
-def paste_compose_text(ui, sample, focused):
+def press_paste_shortcut(ui, sample):
     seed_compose_pasteboard(ui, sample)
-    field, = [node for node in focused["nodes"] if node.get("accessibility_id") == "keyboard-input"
-              and node.get("visible") and node.get("properties", {}).get("editable")]
-    bounds = field["bounds"]
-    ui.action("pointer.long_press", {"x": bounds["x"] + bounds["width"] // 2,
-                                    "y": bounds["y"] + bounds["height"] // 2,
-                                    "duration_ms": 800, "settle": "off"})
-    menu = wait_for_label(ui, "Paste")
-    (evidence / "keyboard-paste-menu.json").write_text(json.dumps(menu, indent=2) + "\n")
-    ui.click(selector={"label": "Paste"}, settle="off")
-    return "paste-menu"
+    response = ui.action("keyboard.press", {"keys": ["cmd", "v"], "settle": "off"})
+    (evidence / "keyboard-paste-shortcut.json").write_text(json.dumps(response, indent=2) + "\n")
+
+
+def choose_paste_item(ui):
+    screenshot = evidence / "keyboard-paste-menu.png"
+    viewport = ui.device_info()["result"]["viewport"]
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        try:
+            tree = ui.inspect(force_refresh=True).get("result", {})
+        except ClientError as error:
+            if error.status != 504 or error.code != "driver_timeout":
+                raise
+            tree = {}
+        buttons = [node for node in tree.get("nodes", []) if node.get("role") == "button" and
+                   node.get("label") == "Paste" and node.get("visible")]
+        if len(buttons) == 1:
+            (evidence / "keyboard-paste-menu.json").write_text(json.dumps(tree, indent=2) + "\n")
+            ui.click(selector={"label": "Paste", "role": "button"}, settle="off")
+            return
+
+        screenshot.write_bytes(ui.screenshot())
+        labels = read_share_sheet_text(screenshot, scale=3)
+        (evidence / "keyboard-paste-menu-ocr.json").write_text(json.dumps(labels, indent=2) + "\n")
+        options = [label for label in labels if label["text"] == "Paste" and label["y"] < 0.4]
+        if len(options) == 1 and any(label["text"] == "Compose keyboard probe" for label in labels):
+            item = options[0]
+            point = {"x": round(item["x"] * viewport["width"]), "y": round(item["y"] * viewport["height"])}
+            (evidence / "keyboard-paste-menu-target.json").write_text(json.dumps(point, indent=2) + "\n")
+            ui.action("pointer.click", {**point, "settle": "off"})
+            return
+        time.sleep(0.25)
+    raise RuntimeError("The simulator paste confirmation did not expose a selectable Paste item")
 
 
 def exercise_compose_keyboard(ui):
@@ -90,12 +114,10 @@ def exercise_compose_keyboard(ui):
         (evidence / "keyboard-focus-tree.json").write_text(json.dumps(focused, indent=2) + "\n")
         (evidence / "keyboard-focus.png").write_bytes(ui.screenshot())
         try:
-            if method == "paste-menu":
-                actual_method = paste_compose_text(ui, sample, focused)
-            elif method == "paste-shortcut":
-                seed_compose_pasteboard(ui, sample)
-                response = ui.action("keyboard.press", {"keys": ["cmd", "v"], "settle": "off"})
-                (evidence / "keyboard-paste-shortcut.json").write_text(json.dumps(response, indent=2) + "\n")
+            if method in ("paste-menu", "paste-shortcut"):
+                press_paste_shortcut(ui, sample)
+                if method == "paste-menu":
+                    choose_paste_item(ui)
                 actual_method = method
             else:
                 actual_method = ui.action("text.insert", {"text": sample, "method": method, "settle": "off"},

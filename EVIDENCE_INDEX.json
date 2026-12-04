@@ -2786,6 +2786,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47369945746/artifacts/15860117648"
       ]
+    },
+    {
+      "name": "macos-compose-paste-confirmation-visible",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47368966544",
+      "requirements": [
+        "CMP-023"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-paste-confirmation-visible.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47368966544/artifacts/15860312514"
+      ]
     }
   ]
 }
