@@ -7,14 +7,19 @@ if [[ ! -d "$app/Contents/Developer" ]]; then
   printf 'The staged Xcode Developer directory is missing from %s.\n' "$app" >&2
   exit 1
 fi
-printf 'runner=%s image=%s\n' "$RUNNER_OS" "${ImageVersion:-unknown}"
+printf 'runner=%s arch=%s image=%s\n' "$RUNNER_OS" "$RUNNER_ARCH" "${ImageVersion:-unknown}"
 swift --version
-export JAVA_HOME="$JAVA_HOME_21_X64"
-export PATH="$JAVA_HOME/bin:$PATH"
 
-row=$(awk -F '\t' -v tool="$TOOL" '$1 == tool { print }' manifests/upstreams.tsv)
-IFS=$'\t' read -r name repo _ release _ filename digest _ <<< "$row"
+asset_column=6
+if [[ "$RUNNER_ARCH" == ARM64 ]]; then
+  asset_column=8
+fi
+row=$(awk -F '\t' -v OFS='\t' -v tool="$TOOL" -v asset="$asset_column" \
+  '$1 == tool { print $1, $2, $4, $asset, $(asset + 1) }' manifests/upstreams.tsv)
+IFS=$'\t' read -r name repo release filename digest <<< "$row"
 test "$name" = "$TOOL"
+test -n "$filename"
+test -n "$digest"
 asset="$work/$filename"
 mkdir -p "$work/tool"
 curl -fsSL --retry 2 --max-time 150 "https://github.com/$repo/releases/download/$release/$filename" -o "$asset"
@@ -32,6 +37,8 @@ case "$TOOL" in
     /usr/bin/time -v "$xtool" dev build --triple arm64-apple-ios-simulator
     ;;
   xcross)
+    export JAVA_HOME="$JAVA_HOME_21_X64"
+    export PATH="$JAVA_HOME/bin:$PATH"
     python3 -m tarfile --extract "$asset" "$work/tool" --filter data
     xcross="$work/tool/bin/xcross"
     "$xcross" --version
