@@ -32,9 +32,9 @@ on:
         type: boolean
         default: false
       ui_latency:
-        description: Measure UI latency (true), verify native gestures, or verify text entry and Return (keyboard)
+        description: Measure UI latency on one runner (true) or four independent cold runners (4-cold), or verify gestures or keyboard
         type: choice
-        options: ['false', 'true', gestures, keyboard]
+        options: ['false', 'true', 4-cold, gestures, keyboard]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -164,7 +164,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   runtime:
-    name: ${{ inputs.distributed != 'false' && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
+    name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold') && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.swiftpm_tests != 'false') && 75 || 60 }}
     env:
@@ -176,7 +176,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slot: ${{ fromJSON(startsWith(inputs.distributed, '3') && '[1,2,3]' || inputs.distributed == 'true' && '[1,2]' || '[1]') }}
+        slot: ${{ fromJSON(startsWith(inputs.distributed, '3') && '[1,2,3]' || inputs.distributed == 'true' && '[1,2]' || inputs.ui_latency == '4-cold' && '[1,2,3,4]' || '[1]') }}
     steps:
       - name: Fetch and verify the signed component package handoff
         if: inputs.component_package && github.ref == 'refs/heads/main'
@@ -516,7 +516,7 @@ jobs:
         if: "!cancelled() && !inputs.clone_erase_only && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' }}
+          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
           UI_TEST_VERIFY_KEYBOARD: ${{ inputs.ui_latency == 'keyboard' }}
           UI_TEST_FRESH_INSTALL: ${{ inputs.distributed == '3-fresh' }}
@@ -534,7 +534,7 @@ jobs:
           PEER_NETWORK: ${{ inputs.peer_network == 'true' }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           PEER_STAGED_BOOT: ${{ inputs.peer_staged_boot }}
-          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' }}
+          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify Compose rendering and native interaction on the Ubuntu guest
         if: "!cancelled() && inputs.hybrid_compose && steps.sim.outcome == 'success'"
@@ -716,7 +716,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: ${{ inputs.distributed != 'false' && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
+          name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold') && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
           path: ${{ runner.temp }}/runtime-evidence
           if-no-files-found: error
           retention-days: 14
