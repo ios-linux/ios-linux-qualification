@@ -389,6 +389,17 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262812085/artifacts/15807494127"
       ]
+    },
+    {
+      "name": "xcross-xcode-27-2-iphone-framework",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47264004079",
+      "requirements": [
+        "XCR-002",
+        "CMP-001"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-xcode-27-2-simulator.json",
+      "artifacts": []
     }
   ]
 }
