@@ -596,6 +596,38 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/xcross-ubuntu-prebuilt-cinterop.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47278151623/artifacts/15814835092"]
+    },
+    {
+      "name": "x86sim-ubuntu-parallel-authenticated-ui-sessions",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277861605",
+      "requirements": ["UIA-003", "MULTI-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-parallel-ui-sessions.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277861605/artifacts/15814344720"]
+    },
+    {
+      "name": "x86sim-ubuntu-hybrid-compose-render-and-interact",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47279122795",
+      "requirements": ["CMP-001", "CMP-002", "CMP-006"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-hybrid-compose-interaction.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47279122795/artifacts/15815551224"]
+    },
+    {
+      "name": "xcross-x86sim-combined-watchdog-restart",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277129655",
+      "requirements": ["XCR-002", "XSM-003", "SIM-002"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-x86sim-combined-reboot.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277129655/artifacts/15815097356"]
+    },
+    {
+      "name": "x86sim-xcode-project-xcbuild-compile-without-link",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47278955616",
+      "requirements": ["XSM-005"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-xcode-project-xcbuild-unlinked.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47278955616/artifacts/15815785970"]
     }
   ]
 }
