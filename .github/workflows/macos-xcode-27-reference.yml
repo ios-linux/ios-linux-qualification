@@ -1,0 +1,29 @@
+name: macOS Xcode 27.2 and iOS 27.2 matched reference
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: xcode-27
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Run the same UIKit source with Apple's SDK and the matched runtime
+        shell: bash
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          REFERENCE_OBJC_SOURCE: fixtures/x86sim-uikit/Main.m
+          REFERENCE_MARKER: uikit-app-started
+          REFERENCE_RUNTIME_BUILD: 24B8117
+        run: |
+          xcodebuild -version | grep -Fx 'Build version 27B52'
+          bash scripts/qualification/macos-reference.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-xcode-27-matched
+          path: ${{ runner.temp }}/reference-evidence
+          if-no-files-found: warn

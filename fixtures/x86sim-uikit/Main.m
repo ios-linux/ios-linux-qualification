@@ -65,6 +65,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     [controller setView:content];
     [self.window setRootViewController:controller];
     [self.window makeKeyAndVisible];
+    NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    [@"uikit-app-started\n" writeToFile:[documents stringByAppendingPathComponent:@"qualification.txt"]
+        atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     return YES;
 }
 

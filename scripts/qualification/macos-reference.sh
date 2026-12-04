@@ -5,7 +5,7 @@ evidence="${REFERENCE_EVIDENCE:-$RUNNER_TEMP/reference-evidence}"
 mkdir -p "$evidence"
 workspace=$(mktemp -d "$RUNNER_TEMP/reference-build.XXXXXX")
 app="$workspace/Qualification.app"
-source_file="${REFERENCE_SWIFT_SOURCE:-fixtures/swiftui/QualificationApp.swift}"
+source_file="${REFERENCE_OBJC_SOURCE:-${REFERENCE_SWIFT_SOURCE:-fixtures/swiftui/QualificationApp.swift}}"
 expected_marker="${REFERENCE_MARKER:-swiftui-view-task-executed}"
 bundle_id=org.ioslinuxqualification.reference
 mkdir "$app"
@@ -38,12 +38,18 @@ sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
 {
   set -x
-  swift_args=(-sdk "$sdk" -target arm64-apple-ios17.0-simulator
-              -parse-as-library "$source_file" -o "$app/Qualification")
-  if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
-    swift_args+=(-F "$REFERENCE_FRAMEWORK_DIR" -framework ComposeProbe -Xlinker -ObjC)
+  if [[ -n "${REFERENCE_OBJC_SOURCE:-}" ]]; then
+    /usr/bin/time -lp xcrun --sdk iphonesimulator clang -isysroot "$sdk" \
+      -target arm64-apple-ios17.0-simulator -fobjc-arc -framework Foundation -framework UIKit \
+      "$source_file" -o "$app/Qualification"
+  else
+    swift_args=(-sdk "$sdk" -target arm64-apple-ios17.0-simulator
+                -parse-as-library "$source_file" -o "$app/Qualification")
+    if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
+      swift_args+=(-F "$REFERENCE_FRAMEWORK_DIR" -framework ComposeProbe -Xlinker -ObjC)
+    fi
+    /usr/bin/time -lp "$swift_compiler" "${swift_args[@]}"
   fi
-  /usr/bin/time -lp "$swift_compiler" "${swift_args[@]}"
   set +x
 } 2>&1 | tee "$evidence/build.log"
 
@@ -57,6 +63,7 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
 xcrun simctl list --json > "$workspace/simctl.json"
 selection=$(python3 - "$workspace/simctl.json" <<'PY'
 import json
+import os
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as source:
@@ -68,6 +75,9 @@ runtimes = sorted(
     reverse=True,
 )
 for runtime in runtimes:
+    required_build = os.environ.get("REFERENCE_RUNTIME_BUILD")
+    if required_build and runtime["buildversion"] != required_build:
+        continue
     for device in inventory["devices"].get(runtime["identifier"], []):
         device_type = device.get("deviceTypeIdentifier", "")
         if device["isAvailable"] and ".iPhone-" in device_type:
