@@ -33,7 +33,7 @@ def observe_label(label, filename, anchor=None):
 
 def screenshot(name):
     path = evidence / f"{name}.png"
-    subprocess.run([*command, "screenshot", str(path), "--scale", "1"], check=True, timeout=20)
+    subprocess.run([*command, "screenshot", str(path)], check=True, timeout=20)
     with path.open("rb") as stream:
         return struct.unpack(">II", stream.read(24)[16:24])
 
@@ -58,5 +58,10 @@ try:
         "tap_pixels": [x_pixel, y_pixel], "result": result["label"],
         "result_source": "ocr" if result.get("ocr") else "native",
     }, indent=2) + "\n")
-finally:
-    screenshot("share-final")
+except Exception:
+    try:
+        screenshot("share-final")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    raise
+screenshot("share-final")
