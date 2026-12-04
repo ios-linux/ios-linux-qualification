@@ -29,7 +29,7 @@ case "$(uname -s)" in
     ;;
 esac
 uname -sm >> "$evidence/toolchain.txt"
-printf 'stage,configuration,seconds,swift_or_link_log_lines,source_sha256,binary_sha256,resource_sha256\n' > "$evidence/timings.csv"
+printf 'stage,configuration,seconds,swift_or_link_log_lines,source_sha256,executable_sha256,resource_sha256,implementation_file,implementation_sha256\n' > "$evidence/timings.csv"
 
 build_stage() {
   local stage=$1 configuration=$2 optimization=$3
@@ -43,15 +43,32 @@ build_stage() {
   "${inspect[@]}" "$app_path/Qualification" > "$evidence/$stage-macho.txt"
   grep -Ei 'platform[[:space:]:]+(iossimulator|7)([[:space:]]|$)' "$evidence/$stage-macho.txt"
   cmp "$fixture/BuildFixture.txt" "$app_path/BuildFixture.txt"
-  local source_hash binary_hash resource_hash seconds steps
+  local implementation="$app_path/Qualification"
+  if [[ -s "$app_path/Qualification.debug.dylib" ]]; then
+    implementation="$app_path/Qualification.debug.dylib"
+    "${inspect[@]}" "$implementation" > "$evidence/$stage-debug-dylib-macho.txt"
+    grep -Ei 'platform[[:space:]:]+(iossimulator|7)([[:space:]]|$)' "$evidence/$stage-debug-dylib-macho.txt"
+  fi
+  local source_hash binary_hash resource_hash implementation_hash seconds steps
   source_hash=$(shasum -a 256 "$fixture/QualificationApp.swift" | awk '{print $1}')
   binary_hash=$(shasum -a 256 "$app_path/Qualification" | awk '{print $1}')
   resource_hash=$(shasum -a 256 "$app_path/BuildFixture.txt" | awk '{print $1}')
+  implementation_hash=$(shasum -a 256 "$implementation" | awk '{print $1}')
   seconds=$(awk '$1 == "real" { value=$2 } END { print value }' "$log")
   steps=$(awk '/^(SwiftCompile|Ld |\[[0-9]+\/[0-9]+\] (Swift|Link))/{n++} END{print n+0}' "$log")
   [[ -n "$seconds" ]]
-  printf '%s,%s,%s,%s,%s,%s,%s\n' "$stage" "$configuration" "$seconds" "$steps" "$source_hash" "$binary_hash" "$resource_hash" |
+  printf '%s,%s,%s,%s,%s,%s,%s,%s,%s\n' "$stage" "$configuration" "$seconds" "$steps" \
+    "$source_hash" "$binary_hash" "$resource_hash" "${implementation##*/}" "$implementation_hash" |
     tee -a "$evidence/timings.csv"
+
+  local debug_symbols="$app_path.dSYM/Contents/Resources/DWARF"
+  if [[ -d "$debug_symbols" ]]; then
+    if [[ "$(uname -s)" == Darwin ]]; then
+      xcrun dwarfdump --uuid "$app_path/Qualification" "$debug_symbols"/* > "$evidence/$stage-debug-symbols.txt"
+    elif command -v llvm-dwarfdump-18 >/dev/null; then
+      llvm-dwarfdump-18 --uuid "$app_path/Qualification" "$debug_symbols"/* > "$evidence/$stage-debug-symbols.txt"
+    fi
+  fi
 }
 
 original='SwiftUI reference'
@@ -75,11 +92,11 @@ cp fixtures/swiftui/{BuildFixture.txt,QualificationApp.swift} "$fixture/"
 build_stage clean-release Release -O
 
 awk -F, '
-  $1 == "no-change" { warm_source = $5; warm_binary = $6 }
-  $1 == "swift-change" { edit_source = $5; edit_binary = $6 }
+  $1 == "no-change" { warm_source = $5; warm_implementation = $9 }
+  $1 == "swift-change" { edit_source = $5; edit_implementation = $9 }
   END {
-    if (!warm_source || !edit_source || warm_source == edit_source || warm_binary == edit_binary) {
-      print "The Swift source edit did not produce a different simulator executable."
+    if (!warm_source || !edit_source || warm_source == edit_source || warm_implementation == edit_implementation) {
+      print "The Swift source edit did not produce a different simulator implementation binary."
       exit 1
     }
   }

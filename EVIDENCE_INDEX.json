@@ -2142,24 +2142,16 @@
       "name": "x86sim-ubuntu-share-extension-package",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47345194115",
       "requirements": [
-        "SDK-008"
+        "SDK-008",
+        "SDK-011"
       ],
-      "qualification": "verified",
+      "qualification": "partial",
       "repository_evidence": "evidence/results/x86sim-ubuntu-share-extension-package.json",
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47345194115/artifacts/15848612589"
-      ]
-    },
-    {
-      "name": "x86sim-ubuntu-share-screenshot-argument",
-      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47345194115",
-      "requirements": [
-        "SDK-011"
       ],
-      "qualification": "failed",
-      "repository_evidence": "evidence/results/x86sim-ubuntu-share-screenshot-argument.json",
-      "artifacts": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47345194115/artifacts/15848612589"
+      "verified_requirements": [
+        "SDK-008"
       ]
     },
     {
