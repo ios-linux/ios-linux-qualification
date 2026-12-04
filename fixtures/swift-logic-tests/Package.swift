@@ -1,5 +1,8 @@
 // swift-tools-version: 6.0
+import Foundation
 import PackageDescription
+
+let includeRunnerFailures = ProcessInfo.processInfo.environment["QUALIFICATION_SWIFTPM_FAULTS"] == "true"
 
 let package = Package(
     name: "QualificationLogic",
@@ -7,6 +10,10 @@ let package = Package(
     products: [.library(name: "QualificationLogic", targets: ["QualificationLogic"])],
     targets: [
         .target(name: "QualificationLogic"),
-        .testTarget(name: "QualificationLogicTests", dependencies: ["QualificationLogic"]),
+        .testTarget(
+            name: "QualificationLogicTests",
+            dependencies: ["QualificationLogic"],
+            exclude: includeRunnerFailures ? [] : ["RunnerFailureTests.swift"]
+        ),
     ]
 )

@@ -69,9 +69,9 @@ on:
         type: boolean
         default: false
       swiftpm_tests:
-        description: Run SwiftPM tests (true) or the original SwiftUI Xcode project (xcode-project)
+        description: Run SwiftPM tests (true), runner failure cases, or the SwiftUI Xcode project
         type: choice
-        options: ['false', 'true', xcode-project]
+        options: ['false', 'true', failure-modes, xcode-project]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -460,7 +460,7 @@ jobs:
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/xcross-ios/ComposeQualification.app"
       - name: Supply the LLVM tools x86Sim uses to thin XCTest support
-        if: "!cancelled() && (inputs.hybrid_xcuitest || inputs.swiftpm_tests == 'true') && steps.sim.outcome == 'success'"
+        if: "!cancelled() && (inputs.hybrid_xcuitest || inputs.swiftpm_tests == 'true' || inputs.swiftpm_tests == 'failure-modes') && steps.sim.outcome == 'success'"
         id: xctest-llvm
         shell: bash
         run: |
@@ -482,6 +482,12 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-swiftpm-tests.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/swiftpm"
+      - name: Verify SwiftPM crash, timeout and empty-selection reporting
+        if: "!cancelled() && inputs.swiftpm_tests == 'failure-modes' && steps.swiftpm-toolchain.outcome == 'success' && steps.xctest-llvm.outcome == 'success'"
+        timeout-minutes: 16
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: bash scripts/qualification/x86sim-swiftpm-failures.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/swiftpm-failures"
       - name: Run the original Kotlin Native tests in the Ubuntu iOS guest
         if: "!cancelled() && inputs.kmp_test_fixture_run != '' && steps.sim.outcome == 'success'"
         timeout-minutes: 7
