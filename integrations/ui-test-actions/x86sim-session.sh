@@ -31,6 +31,9 @@ git -C "$upstream" apply "$PWD/integrations/ui-test-actions/x86sim-session.patch
 cp integrations/ui-test-actions/ios_x86sim.py "$upstream/"
 python3 -m venv "$work/venv"
 python="$work/venv/bin/python"
+if [[ "$mode" == compose-counter ]]; then
+  "$python" -m pip --disable-pip-version-check install Pillow==12.1.1
+fi
 export PATH="$work/venv/bin:$PATH"
 export UI_TEST_TOKEN_SHA256
 UI_TEST_TOKEN_SHA256=$("$python" - "$work/token" <<'PY'
@@ -47,6 +50,9 @@ PY
 )
 export UI_TEST_TARGET=ios UI_TEST_TRANSPORT=local UI_TEST_DURATION=3 UI_TEST_STARTUP_TIMEOUT=120
 if [[ "${UI_TEST_FANOUT_RECOVERY_ATTEMPTS:-1}" == 2 ]]; then
+  export UI_TEST_DURATION=5
+fi
+if [[ "$mode" == compose-counter ]]; then
   export UI_TEST_DURATION=5
 fi
 if [[ "${UI_TEST_MEASURE_TAPS:-false}" == true || "${UI_TEST_MEASURE_LAUNCHES:-false}" == true ||
@@ -68,7 +74,7 @@ if [[ "$mode" == secure-field ]]; then
   export UI_TEST_APP_IDS=org.ioslinuxqualification.xtool
   export UI_TEST_IOS_SECURE_FIELD_IDS=reference-password
   export SIMCTL_CHILD_QUALIFICATION_SECURE_SAMPLE=fixture-secret-value
-elif [[ "$mode" == compose-keyboard ]]; then
+elif [[ "$mode" == compose-keyboard || "$mode" == compose-counter ]]; then
   export UI_TEST_APP_IDS=org.ioslinuxqualification.compose
 fi
 "$python" -u "$upstream/session.py" "$work" > "$work/server.log" 2>&1 &

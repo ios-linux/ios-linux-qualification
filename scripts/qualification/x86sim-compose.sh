@@ -81,8 +81,10 @@ check_interaction() {
     "$app/Info.plist")
   test -s "$app/$executable"
   llvm-readobj-18 --macho-version-min "$app/$executable"
-  python3 -m venv "$work/.venv"
-  "$work/.venv/bin/python" -m pip --disable-pip-version-check install Pillow==12.1.1
+  if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" != true ]]; then
+    python3 -m venv "$work/.venv"
+    "$work/.venv/bin/python" -m pip --disable-pip-version-check install Pillow==12.1.1
+  fi
 
   if [[ "${COMPOSE_APP_JIT:-false}" == true ]]; then
     printf 'compose_install_aot_update=disabled\n'
@@ -99,6 +101,13 @@ check_interaction() {
   fi
   /usr/bin/time -p x86sim --phone "$device" launch --oslog "$bundle"
   x86sim --phone "$device" app-state "$bundle" | tee "$evidence/compose-launch-state.txt"
+  if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true ]]; then
+    data_root=$(timeout 25 x86sim --phone "$device" get_app_container "$bundle" data)
+    timeout 100 x86sim --phone "$device" wait-for 'Compose reference 42' --timeout 90
+    grep -Fx compose-effect-executed "$data_root/Documents/qualification.txt" |
+      tee "$evidence/compose-startup-marker.txt"
+    exit 0
+  fi
   if [[ "${COMPOSE_APPEARANCE_TEST:-false}" == true ]]; then
     data_root=$(x86sim --phone "$device" get_app_container "$bundle" data)
     bash scripts/qualification/compose-appearance-evidence.sh x86sim "$device" "$bundle" "$data_root" "$evidence"

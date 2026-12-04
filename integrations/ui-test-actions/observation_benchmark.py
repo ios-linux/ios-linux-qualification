@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
+import sys
 from statistics import median
 from time import monotonic, perf_counter_ns, sleep
 
@@ -92,6 +94,49 @@ def benchmark_screenshots(ui, evidence):
             }) + "\n")
             samples.flush()
     (evidence / "ui-test-actions-screenshot-timing.png").write_bytes(png)
+
+
+def verify_compose_counter(ui, bundle, evidence):
+    def check_state(count, stage):
+        expected = f"Compose reference {count}"
+        deadline = monotonic() + 45
+        while monotonic() < deadline:
+            try:
+                observation = ui.inspect(force_refresh=True)
+            except ClientError as error:
+                if error.status not in (503, 504):
+                    raise
+            else:
+                result = observation.get("result") or {}
+                if any(node.get("owner_app") == bundle and node.get("label") == expected and node.get("visible")
+                       for node in result.get("nodes", [])):
+                    (evidence / f"compose-{stage}.json").write_text(json.dumps(observation, indent=2) + "\n")
+                    break
+            sleep(0.5)
+        else:
+            raise RuntimeError(f"No visible native node named {expected!r} in {bundle}")
+
+        screenshot = evidence / f"compose-{stage}.png"
+        screenshot.write_bytes(ui.screenshot())
+        result = subprocess.run([sys.executable, "scripts/qualification/compose-frame-check.py", str(screenshot), stage],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        (evidence / f"compose-{stage}-pixels.txt").write_text(result.stdout)
+        result.check_returncode()
+
+    check_state(42, "before")
+    started = monotonic()
+    ui.click(selector={"label": "Compose reference 42"}, settle="off")
+    response = monotonic()
+    check_state(43, "after")
+    checked = monotonic()
+    timings = benchmark_observations(ui, "Compose reference 43")
+    (evidence / "compose-pipeline-verification.json").write_text(json.dumps({
+        "native_counter": [42, 43],
+        "pixel_checks": ["before", "after"],
+        "tap_response_seconds": round(response - started, 4),
+        "tap_to_verified_tree_and_frame_seconds": round(checked - started, 4),
+        **timings,
+    }, indent=2) + "\n")
 
 
 def native_counter_visible(observation, bundle):

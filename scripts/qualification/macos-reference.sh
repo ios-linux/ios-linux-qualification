@@ -359,6 +359,11 @@ if [[ "${REFERENCE_WARM_RESTART:-false}" == true ]]; then
   } | tee "$evidence/warm-restart.log"
 fi
 
+if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true ]]; then
+  bash integrations/ui-test-actions/loopback.sh "$device" "$bundle_id" "$evidence"
+  exit 0
+fi
+
 if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" && "${COMPOSE_KEYBOARD_TEST:-false}" != true ]]; then
   frame_check=("${REFERENCE_FRAME_CHECK:?Compose frame checker is required}")
   frame_args=()

@@ -15,7 +15,7 @@ from ui_sdk import LiveUI
 
 from observation_benchmark import (benchmark_idle_state, benchmark_loaded_label, benchmark_observations,
                                    benchmark_screenshots, benchmark_taps, benchmark_warm_launches, label_present,
-                                   wait_for_stable_native_state)
+                                   verify_compose_counter, wait_for_stable_native_state)
 from share_sheet_ocr import read_share_sheet_text
 
 control, evidence = map(Path, sys.argv[1:])
@@ -205,6 +205,10 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     if os.environ.get("UI_TEST_FIXTURE") == "background":
         observed = wait_for_label(ui, "Background work resumed")
         (evidence / "background" / "foreground-tree.json").write_text(json.dumps(observed, indent=2) + "\n")
+        ui.close_session()
+        sys.exit(0)
+    if os.environ.get("UI_TEST_FIXTURE") == "compose-counter":
+        verify_compose_counter(ui, "org.ioslinuxqualification.compose", evidence)
         ui.close_session()
         sys.exit(0)
     if os.environ.get("UI_TEST_FIXTURE") == "compose-keyboard":

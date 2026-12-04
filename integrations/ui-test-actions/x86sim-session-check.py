@@ -16,7 +16,8 @@ from agent import ClientError
 from ui_sdk import LiveUI
 
 from observation_benchmark import (benchmark_idle_state, benchmark_loaded_label, benchmark_observations,
-                                   benchmark_screenshots, benchmark_taps, benchmark_warm_launches, label_present)
+                                   benchmark_screenshots, benchmark_taps, benchmark_warm_launches, label_present,
+                                   verify_compose_counter)
 
 control, evidence = map(Path, sys.argv[1:3])
 mode = sys.argv[3]
@@ -305,6 +306,10 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         assert str(error) == "HTTP 403 (app_not_allowed)"
     else:
         raise AssertionError("App allowlist was not enforced")
+    if mode == "compose-counter":
+        verify_compose_counter(ui, "org.ioslinuxqualification.compose", evidence)
+        ui.close_session()
+        sys.exit(0)
     if mode == "compose-keyboard":
         (evidence / "keyboard-initial-tree.json").write_text(json.dumps(tree, indent=2) + "\n")
         exercise_keyboard(ui, "org.ioslinuxqualification.compose")

@@ -61,7 +61,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction, resource, or keyboard checks
         type: choice
-        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode]
+        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, benchmark]
         default: 'false'
       compose_fixture_run:
         description: Reuse the prior run's synthetic Compose app, Kotlin framework, or framework fixture video
@@ -587,6 +587,7 @@ jobs:
           X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
+          COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.xcross_app != 'false' && inputs.compose_app_jit == 'benchmark' }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           UI_PERFORMANCE_ONLY: ${{ inputs.ui_latency == 'repeated-taps' || inputs.ui_latency == 'repeated-launches' || inputs.ui_latency == 'screenshots' || endsWith(inputs.ui_latency, '-colocated') }}
@@ -614,7 +615,8 @@ jobs:
                 "$COMPOSE_KEYBOARD_TEST" == true || "$QUALIFICATION_FRAMEWORKS_SOURCE" == true ||
                 "$QUALIFICATION_NETWORK_SOURCE" == true || "$UI_PERFORMANCE_ONLY" == true ||
                 "$QUALIFICATION_LOCATION" == true || "$QUALIFICATION_NOTIFICATIONS" == true ||
-                "$QUALIFICATION_BIOMETRIC" == true || "$QUALIFICATION_BACKGROUND" == true ]]; then
+                "$QUALIFICATION_BIOMETRIC" == true || "$QUALIFICATION_BACKGROUND" == true ||
+                "$COMPOSE_PIPELINE_BENCHMARK" == true ]]; then
             exit 0
           fi
           /usr/bin/time -p x86sim --phone "$DEVICE" launch com.apple.Preferences 2>&1 | tee "$evidence/settings-launch.txt"
@@ -624,7 +626,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -653,7 +655,7 @@ jobs:
           XCODE_SHARE_EXTENSION: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') }}
         run: bash scripts/qualification/x86sim-project-runtime.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/x86sim-project"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || (inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))) && steps.sim.outcome == 'success'))"
+        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || (inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))) && steps.sim.outcome == 'success'))"
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
@@ -782,6 +784,7 @@ jobs:
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
           COMPOSE_KEYBOARD_TEST: ${{ startsWith(inputs.compose_app_jit, 'keyboard') }}
           COMPOSE_APPEARANCE_TEST: ${{ inputs.compose_app_jit == 'appearance' }}
+          COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'benchmark' }}
           XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
           XCROSS_OUTPUT: ${{ startsWith(inputs.xcross_app, 'simulator') && 'xcross-ios-simulator' || 'xcross-ios' }}
           COMPOSE_CINTEROP: ${{ inputs.xcross_app == 'simulator-cinterop' }}
@@ -790,6 +793,15 @@ jobs:
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/$XCROSS_OUTPUT/ComposeQualification.app"
+      - name: Verify the matched Compose native tap, frames and timing samples
+        if: "!cancelled() && inputs.compose_app_jit == 'benchmark' && steps.xcross-runtime.outcome == 'success'"
+        timeout-minutes: 8
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: |
+          git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-pipeline-source.sha256"
+          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-pipeline" \
+            "$(command -v x86sim)" compose-counter
       - name: Exercise the Compose text field through the patched native client
         if: "!cancelled() && startsWith(inputs.compose_app_jit, 'keyboard') && steps.xcross-runtime.outcome == 'success'"
         timeout-minutes: 8

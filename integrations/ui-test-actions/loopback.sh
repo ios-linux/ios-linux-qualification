@@ -54,6 +54,9 @@ test -x "$axe"
 
 python3 -m venv "$work/venv"
 venv_python="$work/venv/bin/python"
+if [[ "${UI_TEST_FIXTURE:-}" == compose-counter ]]; then
+  "$venv_python" -m pip --disable-pip-version-check install Pillow==12.1.1
+fi
 export UI_TEST_TOKEN_SHA256
 UI_TEST_TOKEN_SHA256=$("$venv_python" - "$work/token" <<'PY'
 import hashlib

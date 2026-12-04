@@ -12,7 +12,8 @@ if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
   python3 -m venv "$tool_dir/images"
   export REFERENCE_RESOURCE_PYTHON="$tool_dir/images/bin/python"
   "$REFERENCE_RESOURCE_PYTHON" -m pip --disable-pip-version-check install Pillow==12.1.1
-elif [[ -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" && -z "${REFERENCE_KMP_TEST_DIR:-}" &&
+elif [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" != true &&
+        -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" && -z "${REFERENCE_KMP_TEST_DIR:-}" &&
         -z "${REFERENCE_FRAMEWORK_EXPORT_DIR:-}" ]]; then
   xcrun swiftc scripts/qualification/ComposeFrameCheck.swift -o "$frame_check" 2>&1 | tee "$evidence/frame-check-build.log"
 fi
@@ -34,6 +35,9 @@ digest=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531
   shasum -a 256 fixtures/compose/shared/build.gradle.kts fixtures/compose/settings.gradle.kts fixtures/compose/gradle.properties \
     fixtures/compose/shared/src/iosMain/kotlin/qualification/ComposeReference.kt
 } 2>&1 | tee "$evidence/toolchain.txt"
+if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true ]]; then
+  git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$evidence/compose-pipeline-source.sha256"
+fi
 curl --fail --silent --show-error --location --retry 2 --max-time 180 --output "$archive" "$url"
 printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
 unzip -q "$archive" -d "$tool_dir"
