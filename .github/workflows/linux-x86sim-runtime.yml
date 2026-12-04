@@ -480,6 +480,9 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
           fi
+      - name: Select Swift for the pre-boot xtool network build
+        if: inputs.xtool_app == 'network-before-boot'
+        run: bash scripts/setup/swift-linux.sh
       - name: Build the xtool network fixture before guest boot
         if: inputs.xtool_app == 'network-before-boot'
         id: xtool-network-build
@@ -487,7 +490,6 @@ jobs:
           TOOL: xtool
           QUALIFICATION_NETWORK_SOURCE: 'true'
         run: |
-          bash scripts/setup/swift-linux.sh
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xtool-build.log"
       - name: Attempt documented device creation and boot

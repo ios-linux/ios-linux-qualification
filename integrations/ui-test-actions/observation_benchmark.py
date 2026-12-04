@@ -103,14 +103,17 @@ def benchmark_idle_state(ui, bundle, duration, evidence, observe, *, complete_se
             sleep(max(0, started + scheduled - monotonic()))
             observation_started = monotonic()
             try:
-                observation = observe()["result"]
+                response = observe()
+                observation = response.get("result") if isinstance(response, dict) else None
+                if not isinstance(observation, dict) or not isinstance(observation.get("nodes"), list):
+                    raise ClientError("Native observation returned no node list", status=200, payload=response)
             except ClientError as error:
                 samples.write(json.dumps({
                     "scheduled_seconds": scheduled,
                     "elapsed_seconds": round(monotonic() - started, 3),
                     "observation_seconds": round(monotonic() - observation_started, 3),
                     "error_status": error.status,
-                    "error_code": error.code,
+                    "error_code": error.code or "missing-native-node-list",
                     "host_load_1m": os.getloadavg()[0],
                 }) + "\n")
                 samples.flush()
