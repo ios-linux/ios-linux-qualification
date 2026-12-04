@@ -282,7 +282,7 @@
       "runtime": "iOS 27.2 (24B8117)",
       "dependencies": "Running Linux iOS guest; loopback HTTP; pinned upstream client",
       "modifications": "Use explicit ios_x86sim backend",
-      "limitations": "One matched timed session; gestures, secure controls and richer accessibility coverage tracked separately",
+      "limitations": "One matched timed session; secure redaction needs a known ID when the guest reports a generic role",
       "performance": "Median observation 666 ms; tap through state 9.163 s",
       "reliability": "Single and simultaneous same-host client sessions verified",
       "security": "Authenticated loopback and restricted app list",
@@ -290,7 +290,8 @@
       "licensing": "Formal production assessment deferred",
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286227923",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277861605"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277861605",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47294952563"
       ]
     },
     {
@@ -310,6 +311,24 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277861605",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286456267"
+      ]
+    },
+    {
+      "configuration": "Two Ubuntu iOS guests with direct TCP",
+      "capability": "Exchange and verify request and reply frames on two TCP connections",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.10.2; Mesa",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "One standard Ubuntu host with privately staged simulator components",
+      "modifications": "Cold boot the peer with the primary stopped, then restart the primary",
+      "limitations": "Runner-supplied IPv4 loopback port; Bonjour and cross-host traffic are separate",
+      "performance": "App launch and exchange 36 s; peer home wait 236.25 s",
+      "reliability": "One successful network run following separately recorded boot and input failures",
+      "security": "Synthetic payload verified in both app sandboxes",
+      "recommendation": "Scoped direct-connection proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295464997"
       ]
     },
     {

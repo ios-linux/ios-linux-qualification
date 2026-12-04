@@ -1,6 +1,6 @@
 # Qualification status
 
-Wave 0 review and Wave 1 feasibility are in progress. Wave 2 has a stock Kotlin/Native KLIB control. Wave 3 has a verified XCUITest control and a verified ui-test-actions loopback reference.
+Standard Ubuntu built and ran native UIKit, SwiftUI and the xcross Compose scene host on iOS 27.2 with privately staged Xcode components. It verified native automation, SwiftPM tests and two-guest TCP. The checkpoint tracks the remaining reliability, test coverage, framework and concurrency experiments. [Checklist](QUALIFICATION_CHECKPOINT.md) · [Compatibility matrix](reports/compatibility/initial.md)
 
 | Configuration | Verified outcome | Evidence |
 | --- | --- | --- |
