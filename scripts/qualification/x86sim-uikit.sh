@@ -22,6 +22,7 @@ fi
   sources=(fixtures/x86sim-uikit/Main.m)
   objects=()
   compile_flags=(-target arm64-apple-ios17.0-simulator -isysroot "$sdk" -fobjc-arc)
+  frameworks=(-framework Foundation -framework UIKit)
   if [[ "${PEER_NETWORK:-false}" == true ]]; then
     compile_flags+=(-DQUALIFICATION_PEER_NETWORK=1)
     sources+=(fixtures/x86sim-uikit/PeerNetwork.m)
@@ -45,18 +46,27 @@ fi
   if [[ "${UI_TEST_MEASURE_TAPS:-false}" == true ]]; then
     compile_flags+=(-DQUALIFICATION_UI_REPEATED_TAPS=1)
   fi
+  if [[ "${QUALIFICATION_LOCATION:-false}" == true ]]; then
+    compile_flags+=(-DQUALIFICATION_UI_LOCATION=1)
+    sources+=(fixtures/x86sim-uikit/LocationProbe.m)
+    frameworks+=(-framework CoreLocation)
+  fi
   for fixture_source in "${sources[@]}"; do
     object="$work/$(basename "$fixture_source" .m).o"
     /usr/bin/time -v clang-18 "${compile_flags[@]}" -c "$fixture_source" -o "$object"
     objects+=("$object")
   done
   /usr/bin/time -v "$work/toolset/bin/ld64.lld" -arch arm64 -platform_version ios-simulator 17.0 17.0 \
-    -syslibroot "$sdk" -framework Foundation -framework UIKit -lobjc -lSystem -adhoc_codesign \
+    -syslibroot "$sdk" "${frameworks[@]}" -lobjc -lSystem -adhoc_codesign \
     -o "$app/Qualification" "${objects[@]}"
   llvm-readobj-18 --file-headers --macho-version-min "$app/Qualification"
   sha256sum "${sources[@]}" "$app/Qualification"
   bundle=org.ioslinuxqualification.reference
   /usr/bin/time -p x86sim --phone "$device" install "$app"
+  if [[ "${QUALIFICATION_LOCATION:-false}" == true ]]; then
+    python3 scripts/qualification/location-evidence.py x86sim "$device" "$bundle" "$evidence"
+    exit 0
+  fi
   if [[ "${FRESH_DISTRIBUTED:-false}" == true ]]; then
     timeout 30 x86sim --phone "$device" listapps --json | jq -e --arg bundle "$bundle" 'has($bundle)'
     exit 0

@@ -7,6 +7,9 @@ void qualificationStartPeerNetwork(NSString *documents);
 #if QUALIFICATION_PEER_BONJOUR
 void qualificationStartPeerDiscovery(NSString *documents);
 #endif
+#if QUALIFICATION_UI_LOCATION
+id qualificationStartLocation(NSString *documents, void (^showStatus)(NSString *));
+#endif
 
 #if __has_include(<UIKit/UIKit.h>)
 #import <UIKit/UIKit.h>
@@ -112,6 +115,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 #if QUALIFICATION_UI_REPEATED_TAPS
 @property(nonatomic) NSUInteger tapCount;
 #endif
+#if QUALIFICATION_UI_LOCATION
+@property(nonatomic, strong) id locationProbe;
+#endif
 #if QUALIFICATION_UI_KEYBOARD
 @property(nonatomic, strong) UILabel *keyboardStatus;
 #endif
@@ -193,6 +199,15 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     [@"uikit-app-started\n" writeToFile:[documents stringByAppendingPathComponent:@"qualification.txt"]
         atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+#if QUALIFICATION_UI_LOCATION
+    UILabel *locationStatus = [[UILabel alloc] initWithFrame:CGRectMake(28, 308, bounds.size.width - 56, 48)];
+    [locationStatus setText:@"Waiting for simulated location"];
+    [locationStatus setAccessibilityIdentifier:@"qualification-location"];
+    [content addSubview:locationStatus];
+    self.locationProbe = qualificationStartLocation(documents, ^(NSString *status) {
+        [locationStatus setText:status];
+    });
+#endif
 #if QUALIFICATION_PEER_NETWORK
     qualificationStartPeerNetwork(documents);
 #endif

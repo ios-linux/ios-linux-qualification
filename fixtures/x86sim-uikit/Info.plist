@@ -13,6 +13,7 @@
   <key>UIDeviceFamily</key><array><integer>1</integer></array>
   <key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
   <key>NSLocalNetworkUsageDescription</key><string>Discover the synthetic qualification peer.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>Read simulated coordinates for the qualification fixture.</string>
   <key>NSBonjourServices</key><array><string>_iosqual._tcp</string></array>
   <key>UILaunchScreen</key><dict/>
   <key>UIApplicationSceneManifest</key>

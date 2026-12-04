@@ -18,6 +18,10 @@ on:
         description: With ui_latency enabled, time five fresh app processes and verify native readiness
         type: boolean
         default: false
+      location_probe:
+        description: Verify location permission and two matching synthetic coordinates in UIKit
+        type: boolean
+        default: false
       storage:
         description: Run the SwiftUI iOS storage and persistence fixture
         type: boolean
@@ -88,6 +92,7 @@ jobs:
           REFERENCE_RUNTIME_BUILD: 24B8117
           REFERENCE_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
           REFERENCE_WARM_RESTART: ${{ inputs.warm_restart }}
+          REFERENCE_LOCATION: ${{ inputs.location_probe }}
           REFERENCE_RUN_UI_TEST_ACTIONS: ${{ inputs.ui_latency && '1' || '0' }}
           UI_TEST_FIXTURE: uikit
           UI_TEST_MEASURE_TAPS: ${{ inputs.repeated_taps }}

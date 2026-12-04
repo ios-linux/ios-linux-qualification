@@ -32,9 +32,9 @@ on:
         type: boolean
         default: false
       ui_latency:
-        description: Measure UI latency or verify native gestures, text, recording, idle stability, or session control
+        description: Measure UI latency or verify native gestures, text, location, recording, stability, or session control
         type: choice
-        options: ['false', 'true', 4-cold, repeated-taps, repeated-launches, gestures, drag, multitouch, keyboard, recording, soak, soak-30m, session-control, lifecycle-api]
+        options: ['false', 'true', 4-cold, repeated-taps, repeated-launches, gestures, drag, multitouch, keyboard, location, recording, soak, soak-30m, session-control, lifecycle-api]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -538,6 +538,7 @@ jobs:
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           UI_PERFORMANCE_ONLY: ${{ inputs.ui_latency == 'repeated-taps' || inputs.ui_latency == 'repeated-launches' }}
+          QUALIFICATION_LOCATION: ${{ inputs.ui_latency == 'location' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           test -n "$DEVICE"
@@ -556,7 +557,8 @@ jobs:
           if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true ||
                 "$QUALIFICATION_MIXED_SOURCE" == true || "$FRESH_DISTRIBUTED" == true || "$WARM_DISTRIBUTED" == true ||
                 "$COMPOSE_KEYBOARD_TEST" == true || "$QUALIFICATION_FRAMEWORKS_SOURCE" == true ||
-                "$QUALIFICATION_NETWORK_SOURCE" == true || "$UI_PERFORMANCE_ONLY" == true ]]; then
+                "$QUALIFICATION_NETWORK_SOURCE" == true || "$UI_PERFORMANCE_ONLY" == true ||
+                "$QUALIFICATION_LOCATION" == true ]]; then
             exit 0
           fi
           /usr/bin/time -p x86sim --phone "$DEVICE" launch com.apple.Preferences 2>&1 | tee "$evidence/settings-launch.txt"
@@ -574,6 +576,7 @@ jobs:
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_TEST_MEASURE_TAPS: ${{ inputs.ui_latency == 'repeated-taps' }}
+          QUALIFICATION_LOCATION: ${{ inputs.ui_latency == 'location' }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
           UI_TEST_VERIFY_DRAG: ${{ inputs.ui_latency == 'drag' }}
           UI_TEST_VERIFY_MULTITOUCH: ${{ inputs.ui_latency == 'multitouch' }}
@@ -630,7 +633,7 @@ jobs:
           bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE" "$FANOUT_FIXTURE_STATE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && inputs.ui_latency != 'location' && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}

@@ -44,12 +44,16 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
   set -x
   if [[ -n "${REFERENCE_OBJC_SOURCE:-}" ]]; then
     repeated_taps=0
+    objc_inputs=(-framework Foundation -framework UIKit "$source_file")
     if [[ "${UI_TEST_MEASURE_TAPS:-false}" == true ]]; then
       repeated_taps=1
     fi
+    if [[ "${REFERENCE_LOCATION:-false}" == true ]]; then
+      objc_inputs+=(-framework CoreLocation -DQUALIFICATION_UI_LOCATION=1 fixtures/x86sim-uikit/LocationProbe.m)
+    fi
     /usr/bin/time -lp xcrun --sdk iphonesimulator clang -isysroot "$sdk" \
-      -target arm64-apple-ios17.0-simulator -fobjc-arc -framework Foundation -framework UIKit \
-      "-DQUALIFICATION_UI_REPEATED_TAPS=$repeated_taps" "$source_file" -o "$app/Qualification"
+      -target arm64-apple-ios17.0-simulator -fobjc-arc \
+      "-DQUALIFICATION_UI_REPEATED_TAPS=$repeated_taps" "${objc_inputs[@]}" -o "$app/Qualification"
   else
     swift_args=(-sdk "$sdk" -target arm64-apple-ios17.0-simulator
                 -parse-as-library "$source_file" -o "$app/Qualification")
@@ -189,6 +193,10 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   start=$SECONDS
   xcrun simctl install "$device" "$app"
   printf 'install_wall_seconds=%s\n' "$((SECONDS - start))"
+  if [[ "${REFERENCE_LOCATION:-false}" == true ]]; then
+    python3 scripts/qualification/location-evidence.py macos "$device" "$bundle_id" "$evidence"
+    exit 0
+  fi
   if [[ "${REFERENCE_NETWORK:-false}" == true ]]; then
     bash scripts/qualification/https-evidence.sh macos "$device" "$bundle_id" "$evidence"
     exit 0
@@ -252,6 +260,10 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   fi
   printf 'marker=%s\nlaunch_to_marker_wall_seconds=%s\n' "$marker" "$((SECONDS - start))"
 } | tee "$evidence/execution.txt"
+
+if [[ "${REFERENCE_LOCATION:-false}" == true ]]; then
+  exit 0
+fi
 
 if [[ "${REFERENCE_WARM_RESTART:-false}" == true ]]; then
   {
