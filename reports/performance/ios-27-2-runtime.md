@@ -28,11 +28,22 @@ Four independent sessions used iPhone 17 Pro, iOS 27.2 build `24B8117`, the same
 | Screenshot request | 3.3312 s | 430.3 ms | 1.2906 s | 1.234 s |
 | Verified observations per second | 0.753 | 2.98 | 7.204 | 9.92 |
 
-An earlier Ubuntu run skipped the solo client timing after the optional Settings check failed, then hit a 600.87-second second-device wait. The completed solo runs time the native client independently of Settings. Five independent successful sessions per host remain open. [Earlier Ubuntu failure](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47282304430/artifacts/15817607535)
+An earlier Ubuntu run skipped the solo client timing after the optional Settings check failed, then hit a 600.87-second second-device wait. The completed solo runs time the native client independently of Settings. Those older Ubuntu sessions are retained as v0.10.2 evidence. [Earlier Ubuntu failure](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47282304430/artifacts/15817607535)
 
-## x86Sim v0.11.0
+## Repeated x86Sim v0.11.0 and macOS ARM64 samples
 
-The new release passed the same authenticated UIKit workload with the watchdog disabled on one standard Ubuntu runner. Home wait took 228.23 seconds. The median of 15 fresh native observations was 139.5 ms, and the slowest was 271.3 ms. Tap through observed state change took 2.063 seconds, and screenshot capture took 201.8 ms. Treat the v0.11.0 timings as one sample until repeated. [New release observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320753729/artifacts/15834316709)
+Five standard Ubuntu sessions used the released x86Sim v0.11.0 with the startup watchdog disabled. Four were independent jobs in one workflow launch. Each ran one guest and the same authenticated UIKit workload. Four macOS ARM64 reference sessions passed. Two later attempts exceeded the 180-second client dependency install budget. The retry pins Python 3.13.17 and asks pip for Pillow's published ARM64 wheel, keeping Pillow at 12.2.0. [Wheel-based retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47329116610)
+
+| Operation | Ubuntu x86-64 | macOS ARM64 |
+| --- | ---: | ---: |
+| Completed sessions | 5 | 4 |
+| Native observation request p50 | 238.2 ms | 90.0 ms |
+| Native observation request p95 | 4865.2 ms | 175.5 ms |
+| Session median tap through observed state change | 2.203 s | 0.8185 s |
+| Session median screenshot request | 0.2699 s | 1.2623 s |
+| Median Home or bootstatus wait | 228.23 s | 140.5 s |
+
+The requests are pooled across 75 Ubuntu and 60 macOS observations. The p95 uses nearest rank. Median Home or bootstatus wait uses the simulator's readiness command on each platform. The screenshot request combines capture and client receipt. Tap-to-state includes accessibility observation after dispatch. The Ubuntu workload missed the brief's 100 ms and 250 ms native observation goals and the 60-second cold readiness goal. [Raw samples](../../evidence/results/ios-27-2-repeated-native-runtime-timing.json) · [Four Ubuntu jobs](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325575337) · [First setup timeout](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325227399) · [Source wheel build timeout](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327177215)
 
 ## Two co-resident Ubuntu guests
 

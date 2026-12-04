@@ -1417,6 +1417,22 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47324313972/artifacts/15837643286"
       ],
       "scope": "The integrated development installer registered the privately staged Xcode 27.2 SDK. Swift Build exited 65 at CreateBuildOperation. The xcbuild fallback built the original SwiftUI app, which passed the native startup marker and counter tap."
+    },
+    {
+      "name": "ios-27-2-repeated-native-runtime-timing",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325575337",
+      "qualification": "verified",
+      "requirements": [
+        "PERF-005"
+      ],
+      "repository_evidence": "evidence/results/ios-27-2-repeated-native-runtime-timing.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325575337/artifacts/15837532559",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325575337/artifacts/15836714631",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325575337/artifacts/15836524629",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47325575337/artifacts/15837593877"
+      ],
+      "scope": "Four independent cold Ubuntu jobs and the earlier solo v0.11.0 trial all passed 15 fresh observations and the native state transition. The paired timing report states the stage boundaries and preserves setup failures."
     }
   ]
 }
