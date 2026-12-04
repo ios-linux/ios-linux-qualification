@@ -1122,6 +1122,28 @@
       "repository_evidence": "evidence/results/x86sim-ubuntu-two-guest-ui-timing.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306071709/artifacts/15827314775"],
       "scope": "Two simultaneously started authenticated sessions on one Ubuntu runner measured independent state changes, native observations and screenshots. Observation intervals were not independently synchronized."
+    },
+    {
+      "name": "ubuntu-direct-xcross-simulator-klib-and-missing-linker-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47310807135",
+      "requirements": ["XCR-007", "KMP-001"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/xcross-ubuntu-direct-simulator-link-overlay-missing.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47310807135/artifacts/15827284560"],
+      "scope": "The original simulator KLIB compiled through the stock Gradle path. Final framework production failed when the overlay lacked the simulator compiler interface."
+    },
+    {
+      "name": "ubuntu-three-guests-first-launch-after-barrier",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309150874",
+      "requirements": ["MULTI-006", "UIA-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-three-distributed-guests-first-launch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309150874/artifacts/15828677221",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309150874/artifacts/15829561199",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309150874/artifacts/15829341496"
+      ],
+      "scope": "All runners installed the fixture and reached the barrier. One passed the native state assertion, one failed launch, and one failed the state assertion after tapping."
     }
   ]
 }
