@@ -27,10 +27,19 @@ jobs:
           uname -sm
           printf 'commit=%s\nimage=%s\n' "$GITHUB_SHA" "${ImageVersion:-unknown}"
           clang-18 --version
-          linker="$(dirname "$(readlink -f "$(command -v swift)")")/ld64.lld"
-          if [[ ! -x "$linker" ]]; then
-            linker="$(command -v ld64.lld-18 || command -v ld64.lld)"
-          fi
+          case "$(uname -m)" in
+            x86_64) arch_suffix=x86_64; digest=652499a83fb316b0c13fb9f0caa83b7f6a8718b9b278fe7809b596e68e0b12e3 ;;
+            aarch64) arch_suffix=aarch64; digest=6ceb294f6412afb06c9e40392676c35857988153bf61081a29bca5c5878c2449 ;;
+            *) exit 1 ;;
+          esac
+          archive="$RUNNER_TEMP/toolset.tar.gz"
+          url="https://github.com/xtool-org/darwin-tools-linux-llvm/releases/download/v1.2.0/toolset-$arch_suffix.tar.gz"
+          /usr/bin/time -v curl -fsSL --retry 2 --max-time 120 "$url" -o "$archive"
+          printf '%s  %s\n' "$digest" "$archive" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/xtool-tools"
+          python3 -m tarfile --extract "$archive" "$RUNNER_TEMP/xtool-tools" --filter data
+          linker="$RUNNER_TEMP/xtool-tools/bin/ld64.lld"
+          result=0
           "$linker" --version
           sha256sum "$linker" fixtures/freestanding/Probe.c
           for variant in device-arm64 simulator-arm64 simulator-x86_64; do
@@ -41,10 +50,15 @@ jobs:
             esac
             clang-18 -target "$triple" -nostdinc -ffreestanding -fno-stack-protector \
               -c fixtures/freestanding/Probe.c -o "$RUNNER_TEMP/probe.o"
-            /usr/bin/time -v "$linker" -arch "$arch" -platform_version "$platform" 17.0 17.0 \
-              -e _main -static -o "$evidence/$variant.macho" "$RUNNER_TEMP/probe.o"
+            llvm-nm-18 "$RUNNER_TEMP/probe.o"
+            if ! /usr/bin/time -v "$linker" -arch "$arch" -platform_version "$platform" 17.0 17.0 \
+              -e _main -o "$evidence/$variant.macho" "$RUNNER_TEMP/probe.o"; then
+              result=1
+              continue
+            fi
             python3 scripts/provenance/verify-freestanding.py "$evidence/$variant.macho" "$arch" "$code"
           done
+          exit "$result"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
