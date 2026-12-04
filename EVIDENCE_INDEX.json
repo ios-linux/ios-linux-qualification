@@ -2628,9 +2628,36 @@
         "CMP-020"
       ],
       "qualification": "partial",
+      "verified_requirements": [
+        "CMP-020"
+      ],
       "repository_evidence": "evidence/results/xcross-compose-appearance-renderer-fault.json",
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47356791967/artifacts/15855699824"
+      ]
+    },
+    {
+      "name": "macos-location-permission-and-coordinates",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47361542711",
+      "requirements": [
+        "FWK-012"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-location-permission-and-coordinates.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47361542711/artifacts/15854368524"
+      ]
+    },
+    {
+      "name": "macos-compose-paste-menu-absent",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47360525047",
+      "requirements": [
+        "CMP-022"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-paste-menu-absent.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47360525047/artifacts/15854608155"
       ]
     }
   ]
