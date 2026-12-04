@@ -1,0 +1,38 @@
+{
+  "tool": "x86Sim v0.10.2",
+  "xcode": "27.2 (27B52)",
+  "runtime": "iOS 27.2 (24B8117)",
+  "device": "iPhone 17 Pro",
+  "public_runner": {
+    "label": "ubuntu-24.04 x86-64",
+    "available_disk_gib_initial": 85,
+    "ram_mib": 15983,
+    "cpu_threads": 4
+  },
+  "simulator_package": {
+    "version": "CoreSimulator 1174.21",
+    "extracted_files": 192,
+    "extract_seconds": 2.76,
+    "setup_check": "passed"
+  },
+  "runtime_fetch_seconds": 272.73,
+  "device_create_seconds": 0.13,
+  "start_seconds": 0.14,
+  "start_status": "booting",
+  "home_wait_seconds": 600.23,
+  "home_screen": "no frame",
+  "terminal_status": "qualification is not running (no launchd_sim of it)",
+  "setup_observations": {
+    "vulkan_driver": "absent",
+    "darling_user_namespace": "available"
+  },
+  "smaller_runner_retry": {
+    "initial_free_gib": 9.6,
+    "free_gib_after_cleanup": 46,
+    "runtime_fetch_seconds": 549.38,
+    "home_wait_seconds": 600.42,
+    "home_screen": "no frame",
+    "run": "https://github.com/ios-linux/ios-linux-private-ci/actions/runs/47260874383"
+  },
+  "pretranslation_run": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262812085"
+}

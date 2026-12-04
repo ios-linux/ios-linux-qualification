@@ -352,6 +352,20 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/xcross-xcode-27-2-simulator.json",
       "artifacts": []
+    },
+    {
+      "name": "x86sim-xcode-27-2-component-boot",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47261773108",
+      "requirements": [
+        "SIM-002",
+        "XSM-003",
+        "ENV-004"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-xcode-27-2-component-boot.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47261773108/artifacts/15806519368"
+      ]
     }
   ]
 }
