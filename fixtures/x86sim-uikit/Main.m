@@ -1,0 +1,80 @@
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+
+// The substitute SDK has runtime-derived link stubs but lacks UIKit headers.
+@interface UIResponder : NSObject
+@end
+
+@interface UIColor : NSObject
++ (instancetype)whiteColor;
+@end
+
+@interface UIView : UIResponder
+- (instancetype)initWithFrame:(CGRect)frame;
+- (void)setBackgroundColor:(UIColor *)color;
+- (void)addSubview:(UIView *)view;
+@end
+
+@interface UIViewController : UIResponder
+- (void)setView:(UIView *)view;
+@end
+
+@interface UIWindow : UIView
+- (void)setRootViewController:(UIViewController *)controller;
+- (void)makeKeyAndVisible;
+@end
+
+@interface UIScreen : NSObject
++ (instancetype)mainScreen;
+- (CGRect)bounds;
+@end
+
+@interface UILabel : UIView
+- (void)setText:(NSString *)text;
+@end
+
+@interface UIButton : UIView
++ (instancetype)buttonWithType:(NSInteger)type;
+- (void)setFrame:(CGRect)frame;
+- (void)setTitle:(NSString *)title forState:(NSUInteger)state;
+- (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
+@end
+
+extern int UIApplicationMain(int, char **, NSString *, NSString *);
+
+@interface QualificationDelegate : UIResponder
+@property(nonatomic, strong) UIWindow *window;
+@property(nonatomic, strong) UILabel *count;
+@end
+
+@implementation QualificationDelegate
+- (BOOL)application:(id)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    CGRect bounds = [[UIScreen mainScreen] bounds];
+    self.window = [[UIWindow alloc] initWithFrame:bounds];
+    UIViewController *controller = [UIViewController new];
+    UIView *content = [[UIView alloc] initWithFrame:bounds];
+    [content setBackgroundColor:[UIColor whiteColor]];
+    self.count = [[UILabel alloc] initWithFrame:CGRectMake(28, 120, 280, 56)];
+    [self.count setText:@"Qualification count: 0"];
+    [content addSubview:self.count];
+    UIButton *increment = [UIButton buttonWithType:1]; // UIButtonTypeSystem
+    [increment setFrame:CGRectMake(24, 200, 190, 60)];
+    [increment setTitle:@"Increment" forState:0];
+    [increment addTarget:self action:@selector(increment:) forControlEvents:1U << 6];
+    [content addSubview:increment];
+    [controller setView:content];
+    [self.window setRootViewController:controller];
+    [self.window makeKeyAndVisible];
+    return YES;
+}
+
+- (void)increment:(id)sender {
+    [self.count setText:@"Qualification count: 1"];
+}
+@end
+
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        return UIApplicationMain(argc, argv, nil, NSStringFromClass([QualificationDelegate class]));
+    }
+}

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+device=$1
+evidence=$2
+work=$(mktemp -d "$RUNNER_TEMP/x86sim-uikit.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+source="$PWD/.deps/x86sim/build/sdk"
+runtime="$X86SIM_DATA/runtimes/ios-27.2-24B8117-arm64"
+sdk="$work/iPhoneSimulator.sdk"
+test -d "$runtime"
+{
+  /usr/bin/time -v python3 "$source/macos-sdk.py" --out "$work/MacOSX.sdk"
+  /usr/bin/time -v python3 "$source/sim-sdk.py" --runtime "$runtime" --mac-sdk "$work/MacOSX.sdk" --out "$sdk"
+  bash scripts/setup/xtool-linker.sh "$work/toolset"
+  app="$work/Qualification.app"
+  mkdir -p "$app"
+  cp fixtures/swiftui/Info.plist "$app/"
+  /usr/bin/time -v clang-18 -target arm64-apple-ios17.0-simulator -isysroot "$sdk" -fobjc-arc \
+    -c fixtures/x86sim-uikit/Main.m -o "$work/Main.o"
+  /usr/bin/time -v "$work/toolset/bin/ld64.lld" -arch arm64 -platform_version ios-simulator 17.0 17.0 \
+    -syslibroot "$sdk" -framework Foundation -framework UIKit -lobjc -lSystem -adhoc_codesign \
+    -o "$app/Qualification" "$work/Main.o"
+  llvm-readobj-18 --file-headers --macho-version-min "$app/Qualification"
+  sha256sum fixtures/x86sim-uikit/Main.m "$app/Qualification"
+  bundle=org.ioslinuxqualification.reference
+  /usr/bin/time -p x86sim --phone "$device" install "$app"
+  /usr/bin/time -p x86sim --phone "$device" launch "$bundle"
+  x86sim --phone "$device" app-state "$bundle"
+  x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 120
+  x86sim --phone "$device" snapshot --json > "$evidence/fixture-before.json"
+  x86sim --phone "$device" screenshot "$evidence/fixture-before.png"
+  /usr/bin/time -p x86sim --phone "$device" tap 'button:Increment'
+  x86sim --phone "$device" wait-for 'Qualification count: 1' --timeout 30
+  x86sim --phone "$device" snapshot --json > "$evidence/fixture-after.json"
+  x86sim --phone "$device" screenshot "$evidence/fixture-after.png"
+} 2>&1 | tee "$evidence/fixture.log"

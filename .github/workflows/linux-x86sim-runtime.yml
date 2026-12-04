@@ -11,6 +11,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
       - name: Record available runner capacity
         shell: bash
         run: |
@@ -30,7 +33,9 @@ jobs:
           repository: x86sim/x86sim
           ref: 253294d6ad1b5229e86a62ac814f9c9d5d3422de
           path: .deps/x86sim
-          sparse-checkout: ci
+          sparse-checkout: |
+            ci
+            build/sdk
           persist-credentials: false
       - name: Prepare and boot one iPhone
         id: sim
@@ -56,6 +61,12 @@ jobs:
           x86sim --phone "$DEVICE" screenshot "$evidence/settings.png"
           x86sim --phone "$DEVICE" snapshot --json | tee "$evidence/settings-accessibility.txt"
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
+      - name: Build, install, render and interact with a synthetic UIKit app
+        if: steps.sim.outcome == 'success'
+        shell: bash
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Collect capacity after the attempt
         if: always()
         shell: bash
