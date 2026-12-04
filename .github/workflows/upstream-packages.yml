@@ -16,12 +16,14 @@ jobs:
     timeout-minutes: 12
     env:
       TOOL: ${{ matrix.tool }}
-      WORK: ${{ runner.temp }}/upstream-work
-      EVIDENCE: ${{ runner.temp }}/upstream-evidence
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
+      - name: Set paths for this runner
+        run: |
+          printf 'WORK=%s/upstream-work\nEVIDENCE=%s/upstream-evidence\n' \
+            "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Verify the release asset and inventory its contents
         run: |
           mkdir -p "$WORK" "$EVIDENCE"
