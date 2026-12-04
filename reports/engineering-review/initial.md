@@ -11,4 +11,4 @@ This is a self-review of the published qualification evidence.
 
 [Evidence index](../../EVIDENCE_INDEX.json) · [Requirements](../../REQUIREMENTS_TRACEABILITY.csv)
 
-The Compose fixture initially omitted `CADisableMinimumFrameDurationOnPhone` from its application plist. JetBrains documents this property as required for iOS rendering. The assembly now sets it for the Compose host, and the live frame check determines whether the correction is sufficient. [JetBrains UIKit integration](https://kotlinlang.org/docs/multiplatform/compose-uikit-integration.html)
+The Compose fixture initially omitted `CADisableMinimumFrameDurationOnPhone` from its application plist. JetBrains documents this property as required for iOS rendering. The assembly now sets it for the Compose host, and the live frame check verified the expected screenshot after the correction. [JetBrains UIKit integration](https://kotlinlang.org/docs/multiplatform/compose-uikit-integration.html)

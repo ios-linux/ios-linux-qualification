@@ -170,7 +170,11 @@
       "requirements": [
         "CMP-003"
       ],
-      "qualification": "pending"
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-compose-frame.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47247069556/artifacts/15793743874"
+      ]
     }
   ]
 }
