@@ -76,9 +76,11 @@ case "$language" in
     archive="$library_directory/libQualificationXxhash.a"
     definition="$library_directory/qualification-xxhash.def"
     clang --version
-    /usr/bin/time -p timeout 90 clang -target arm64-apple-ios18.0-simulator -isysroot "$sdk" \
+    /usr/bin/time -p timeout 90 clang -target arm64-apple-ios15.0-simulator -isysroot "$sdk" \
       -O2 -c "$upstream/xxhash.c" -o "$object"
-    llvm-readobj-18 --file-headers --macho-version-min "$object"
+    llvm-readobj-18 --file-headers --macho-version-min "$object" |
+      tee "$library_directory/xxhash-target.txt"
+    grep -E '^[[:space:]]+Version: 15\.0([[:space:]]|$)' "$library_directory/xxhash-target.txt"
     llvm-nm-18 "$object" | grep -E ' [Tt] _XXH64$'
     llvm-ar-18 rcs "$archive" "$object"
     cp "$native/qualification-xxhash.def" "$definition"

@@ -527,6 +527,60 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337863829",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47335107383"
       ]
+    },
+    {
+      "configuration": "Ubuntu x86-64 x86Sim with bundled Mesa",
+      "capability": "Retain native UIKit state through a six-minute idle interval",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0; Mesa 26.2.5; one renderer thread",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Standard Ubuntu x86-64 and private hosted macOS preparation of Xcode 27.2 inputs",
+      "modifications": "Select the AppImage Vulkan ICD explicitly",
+      "limitations": "Single guest and single idle workload",
+      "performance": "12 observations, 47.5 ms median and 286 ms maximum",
+      "reliability": "One six-minute run completed with native state visible at every observation",
+      "security": "Synthetic source and observations with private Apple inputs",
+      "recommendation": "Technical proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47341538823"
+      ]
+    },
+    {
+      "configuration": "Ubuntu x86-64 x86Sim development toolchain",
+      "capability": "Build and run the original URLSession HTTPS fixture",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0; Xcode 27.2 SDK; xcbuild",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Standard Ubuntu x86-64 and private hosted macOS preparation of Xcode 27.2 inputs",
+      "modifications": "Use xcbuild after the Swift Build engine fails",
+      "limitations": "One runner-local endpoint and an ephemeral test CA",
+      "performance": "Build 55.85 s and install 28.57 s",
+      "reliability": "One test passed negative and positive trust assertions in the same app",
+      "security": "Synthetic source and observations with private Apple inputs",
+      "recommendation": "Technical proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339817311"
+      ]
+    },
+    {
+      "configuration": "Ubuntu x86-64 xcross with third-party C interop",
+      "capability": "Verify pinned xxHash through the original Swift and Kotlin call",
+      "qualification": "verified",
+      "toolchain": "xcross v2.1.3; Kotlin/Native 2.2.20 overlay; x86Sim v0.11.0",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Standard Ubuntu x86-64 and private hosted macOS preparation of Xcode 27.2 inputs",
+      "modifications": "Compile the pinned archive for the simulator and embed it in the KLIB",
+      "limitations": "Linker warned about archive minimum iOS 18.0 and app minimum 15.0",
+      "performance": "C build 3.72 s, cinterop 9.65 s, app build 577.58 s",
+      "reliability": "One runtime verified both digests and a native Compose tap",
+      "security": "Synthetic source and observations with private Apple inputs",
+      "recommendation": "Technical proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339630062"
+      ]
     }
   ]
 }

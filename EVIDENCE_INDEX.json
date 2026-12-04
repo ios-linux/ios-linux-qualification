@@ -1942,6 +1942,90 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47338303338/artifacts/15846546813"
       ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-idle-bundled-mesa",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47341538823",
+      "requirements": [
+        "REL-007"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-idle-bundled-mesa.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47341538823/artifacts/15845792561"
+      ]
+    },
+    {
+      "name": "x86sim-ubuntu-ios-27-2-urlsession-tls",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339817311",
+      "requirements": [
+        "FWK-013"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-ios-27-2-urlsession-tls.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339817311/artifacts/15846563845"
+      ]
+    },
+    {
+      "name": "xcross-ubuntu-xxhash-interop-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339630062",
+      "requirements": [
+        "KMP-009"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-ubuntu-xxhash-interop-runtime.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339630062/artifacts/15845877754"
+      ]
+    },
+    {
+      "name": "ui-test-actions-x86sim-lifecycle-contract",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47344458112",
+      "requirements": [
+        "UIA-019"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-x86sim-lifecycle-contract.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47344458112/artifacts/15846727570"
+      ]
+    },
+    {
+      "name": "ui-test-actions-x86sim-invalid-app-state-envelope",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47340541661",
+      "requirements": [
+        "UIA-020"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ui-test-actions-x86sim-invalid-app-state-envelope.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47340541661/artifacts/15846368094"
+      ]
+    },
+    {
+      "name": "x86sim-ubuntu-share-extension-copy-graph-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47341329551",
+      "requirements": [
+        "SDK-008"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-share-extension-copy-graph-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47341329551/artifacts/15847266799"
+      ]
+    },
+    {
+      "name": "macos-share-extension-remote-sheet-observation",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47342422581",
+      "requirements": [
+        "SDK-009"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-share-extension-remote-sheet-observation.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47342422581/artifacts/15846123577"
+      ]
     }
   ]
 }
