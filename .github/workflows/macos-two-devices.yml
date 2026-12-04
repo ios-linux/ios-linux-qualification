@@ -1,0 +1,25 @@
+name: macOS two-simulator isolation
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  two-devices:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Verify independently addressed apps on two concurrent devices
+        shell: bash
+        run: bash scripts/qualification/macos-two-devices.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-two-devices
+          path: ${{ runner.temp }}/multi-device-evidence
+          retention-days: 14
+          if-no-files-found: error

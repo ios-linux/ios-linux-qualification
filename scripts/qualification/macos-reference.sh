@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-evidence="$RUNNER_TEMP/reference-evidence"
+evidence="${REFERENCE_EVIDENCE:-$RUNNER_TEMP/reference-evidence}"
 mkdir -p "$evidence"
 workspace=$(mktemp -d "$RUNNER_TEMP/reference-build.XXXXXX")
 app="$workspace/Qualification.app"
@@ -87,8 +87,14 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   xcrun simctl install "$device" "$app"
   printf 'install_wall_seconds=%s\n' "$((SECONDS - start))"
   start=$SECONDS
-  xcrun simctl launch "$device" "$bundle_id"
+  if [[ -n "${REFERENCE_NONCE:-}" ]]; then
+    SIMCTL_CHILD_QUALIFICATION_NONCE="$REFERENCE_NONCE" xcrun simctl launch "$device" "$bundle_id"
+  else
+    xcrun simctl launch "$device" "$bundle_id"
+  fi
   data_root=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
+  container_digest=$(printf '%s' "$data_root" | shasum -a 256)
+  printf 'data_container_id_sha256=%s\n' "${container_digest%% *}"
   for (( attempt=1; attempt<=30; attempt++ )); do
     if [[ -s "$data_root/Documents/qualification.txt" ]]; then
       break

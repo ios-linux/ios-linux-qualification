@@ -22,7 +22,10 @@ struct QualificationApp: App {
                 let documents = URL.documentsDirectory
                 let marker = documents.appendingPathComponent("qualification.txt")
                 do {
-                    try "swiftui-view-task-executed\n".write(to: marker, atomically: true, encoding: .utf8)
+                    let nonce = ProcessInfo.processInfo.environment["QUALIFICATION_NONCE"]
+                    let payload = nonce.map { "swiftui-view-task-executed:\($0)" }
+                        ?? "swiftui-view-task-executed"
+                    try (payload + "\n").write(to: marker, atomically: true, encoding: .utf8)
                 } catch {
                     print("Unable to write qualification marker: \(error)")
                 }
