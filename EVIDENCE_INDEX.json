@@ -1021,6 +1021,15 @@
       "repository_evidence": "evidence/results/xtool-ubuntu-arm64-simulator-build.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47304783554/artifacts/15826765608"],
       "scope": "The standard ARM64 Ubuntu runner used the native release and privately staged Xcode SDK to build the original SwiftUI app."
+    },
+    {
+      "name": "macos-ios-27-2-matched-uikit-axe-repeat",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303233023",
+      "requirements": ["UIA-007", "PERF-002"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-27-2-uikit-axe-repeat.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303233023/artifacts/15825746709"],
+      "scope": "Independent fresh macOS session with 15 native observations, a checked interaction and a screenshot."
     }
   ]
 }
