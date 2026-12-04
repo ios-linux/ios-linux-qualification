@@ -1659,6 +1659,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47331757522/artifacts/15840763155"
       ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-native-drag",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47333017146",
+      "requirements": [
+        "UIA-014"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-native-drag.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47333017146/artifacts/15839938504"
+      ]
     }
   ]
 }
