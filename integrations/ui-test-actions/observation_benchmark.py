@@ -94,6 +94,41 @@ def benchmark_screenshots(ui, evidence):
     (evidence / "ui-test-actions-screenshot-timing.png").write_bytes(png)
 
 
+def native_counter_visible(observation, bundle):
+    return any(node.get("owner_app") == bundle and node.get("label") == "Qualification count: 1"
+               and node.get("visible") for node in observation["nodes"])
+
+
+def wait_for_stable_native_state(bundle, evidence, observe):
+    started = monotonic()
+    consecutive = 0
+    with (evidence / "uita-ios-idle-preflight.jsonl").open("w") as samples:
+        while monotonic() - started < 300:
+            observation_started = monotonic()
+            record = {"matched": False}
+            try:
+                response = observe()
+                result = response.get("result") if isinstance(response, dict) else None
+                if isinstance(result, dict) and isinstance(result.get("nodes"), list):
+                    record["matched"] = native_counter_visible(result, bundle)
+                else:
+                    record["error_code"] = "missing-native-node-list"
+            except ClientError as error:
+                record.update(error_code=error.code, error_status=error.status)
+            now = monotonic()
+            duration = now - observation_started
+            consecutive = consecutive + 1 if record["matched"] and duration <= 10 else 0
+            record.update(elapsed_seconds=round(now - started, 3),
+                          observation_seconds=round(duration, 3),
+                          host_load_1m=os.getloadavg()[0], consecutive=consecutive)
+            samples.write(json.dumps(record) + "\n")
+            samples.flush()
+            if consecutive == 3 and now - started <= 300:
+                return
+            sleep(max(0, min(started + 300, observation_started + 20) - now))
+    raise RuntimeError("Three consecutive native counter checks did not stabilize within 300 seconds")
+
+
 def benchmark_idle_state(ui, bundle, duration, evidence, observe, *, complete_series=False):
     started = monotonic()
     failed = 0
@@ -121,8 +156,7 @@ def benchmark_idle_state(ui, bundle, duration, evidence, observe, *, complete_se
                     raise
                 failed += 1
                 continue
-            observed = any(node.get("owner_app") == bundle and node.get("label") == "Qualification count: 1"
-                           and node.get("visible") for node in observation["nodes"])
+            observed = native_counter_visible(observation, bundle)
             stages = observation.get("performance", {})
             memory = {}
             if meminfo.is_file():

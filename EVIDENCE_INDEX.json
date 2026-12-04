@@ -3237,6 +3237,16 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47395258045/artifacts/15873740126"
       ]
+    },
+    {
+      "name": "macos-oneshot-axe-30-minute-full-series",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388980755",
+      "requirements": ["REL-014"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-oneshot-axe-30-minute-full-series.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388980755/artifacts/15872683780"
+      ]
     }
   ]
 }

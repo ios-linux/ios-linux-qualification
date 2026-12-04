@@ -26,6 +26,10 @@ on:
         description: Verify the authenticated UIKit state every 30 seconds for 30 minutes
         type: boolean
         default: false
+      soak_stabilize:
+        description: With soak enabled, require three bounded native readiness observations before the timer starts
+        type: boolean
+        default: false
       axe_one_shot:
         description: Use one AXe process per command for the authenticated native UIKit workload
         type: boolean
@@ -170,8 +174,9 @@ jobs:
           UI_TEST_MEASURE_LAUNCHES: ${{ inputs.repeated_launches }}
           UI_TEST_MEASURE_SCREENSHOTS: ${{ inputs.screenshot_timings }}
           UI_TEST_VERIFY_SOAK: ${{ inputs.soak }}
+          UI_TEST_SOAK_STABILIZE: ${{ inputs.soak_stabilize }}
           UI_TEST_AXE_SERVE: ${{ inputs.axe_one_shot && '0' || '1' }}
-          UI_TEST_SESSION_MINUTES: ${{ inputs.soak && '36' || (inputs.repeated_taps || inputs.repeated_launches || inputs.screenshot_timings) && '8' || '3' }}
+          UI_TEST_SESSION_MINUTES: ${{ (inputs.soak && inputs.soak_stabilize) && '43' || inputs.soak && '36' || (inputs.repeated_taps || inputs.repeated_launches || inputs.screenshot_timings) && '8' || '3' }}
           PIP_ONLY_BINARY: Pillow
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
