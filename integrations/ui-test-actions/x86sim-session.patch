@@ -1,0 +1,85 @@
+diff --git a/session.py b/session.py
+index 9bc13df..f7d5bda 100644
+--- a/session.py
++++ b/session.py
+@@ -820,7 +820,11 @@ def main(control):
+     external_android = target == "android" and (
+         os.environ.get("UI_TEST_DEVICE") or os.environ.get("ADB_SERVER_SOCKET")
+     )
+-    if not external_android and TARGET_OS.get(target) != platform.system():
++    x86sim_path = os.environ.get("UI_TEST_IOS_X86SIM")
++    linux_ios = bool(x86sim_path and target == "ios" and platform.system() == "Linux")
++    if x86sim_path and not linux_ios:
++        raise ValueError("UI_TEST_IOS_X86SIM requires an iOS target on Linux.")
++    if not external_android and not linux_ios and TARGET_OS.get(target) != platform.system():
+         raise ValueError("Target must match the operating system of the runner")
+     digest = os.environ["UI_TEST_TOKEN_SHA256"]
+     if not re.fullmatch(r"[0-9a-f]{64}", digest):
+@@ -839,11 +843,19 @@ def main(control):
+             xctest_url = os.environ.get("UI_TEST_IOS_XCTEST_URL")
+             xctest_run = os.environ.get("UI_TEST_IOS_XCTEST_RUN")
+             xctest_token = os.environ.get("UI_TEST_IOS_XCTEST_TOKEN", "")
++            if linux_ios:
++                if os.environ.get("UI_TEST_TRANSPORT") != "local":
++                    raise ValueError("The x86Sim backend requires local loopback transport.")
++                if (webdriver_url or axe_path or xctest_url or xctest_run
++                        or os.environ.get("UI_TEST_IOS_PHYSICAL") == "1"):
++                    raise ValueError("Select only the x86Sim backend for this Linux session.")
++                from ios_x86sim import X86Sim
++                driver = X86Sim(x86sim_path, device, os.environ.get("UI_TEST_APP_IDS", ""))
+             if axe_path and (target != "ios" or webdriver_url):
+                 raise ValueError("ios-axe-path requires an iOS Simulator without Appium.")
+             if (xctest_url or xctest_run) and target != "ios":
+                 raise ValueError("ios-xctest-url/ios-xctest-run requires an iOS target.")
+-            native_ios = target == "ios" and bool(webdriver_url or axe_path or xctest_url or xctest_run)
++            native_ios = target == "ios" and bool(linux_ios or webdriver_url or axe_path or xctest_url or xctest_run)
+             checked_ios_device = None
+             android_backend = None
+             if os.environ.get("UI_TEST_DEVICE_ISOLATION") == "1":
+@@ -853,7 +865,7 @@ def main(control):
+                     from mobile import Android
+                     android_backend = Android("")
+                     device_id = android_backend.adb[-1]
+-                if target == "ios" and not device:
++                if target == "ios" and not linux_ios and not device:
+                     from mobile import selected_simulator
+                     device_id = selected_simulator("")
+                     checked_ios_device = device_id
+@@ -865,7 +877,7 @@ def main(control):
+                 )
+             if target != "android" and not native_ios:
+                 setup_desktop(target, processes)
+-            if target == "ios" and not webdriver_url and os.environ.get("UI_TEST_IOS_PHYSICAL") != "1":
++            if target == "ios" and not linux_ios and not webdriver_url and os.environ.get("UI_TEST_IOS_PHYSICAL") != "1":
+                 from mobile import open_simulator
+                 checked_ios_device = open_simulator(checked_ios_device or device)
+             exchange = None
+@@ -890,7 +902,9 @@ def main(control):
+                 backend = android_backend or Android(device)
+             else:
+                 backend = None if native_ios else Desktop(target)
+-            if native_ios:
++            if linux_ios:
++                backend = driver
++            elif native_ios:
+                 from mobile_driver import MobileDriver
+                 driver = MobileDriver(None, target, checked_ios_device=checked_ios_device)
+             else:
+@@ -938,7 +952,7 @@ def main(control):
+                          transport=transport, isolation_store=isolation_store,
+                          isolation_lease=isolation_lease) as session:
+                 session.startup = startup_observation
+-                if target in ("macos", "ios") and os.environ.get("UI_TEST_DISMISS_HOST_NETWORK_PROMPT", "1") != "0":
++                if not linux_ios and target in ("macos", "ios") and os.environ.get("UI_TEST_DISMISS_HOST_NETWORK_PROMPT", "1") != "0":
+                     try:
+                         from desktop_driver import dismiss_macos_host_network_prompt
+                         if dismiss_macos_host_network_prompt(driver=driver):
+@@ -954,7 +968,7 @@ def main(control):
+                     address = transport.start(session, cancelled)
+                     if cancelled():
+                         raise RuntimeError("Session startup was cancelled.")
+-                    if target in ("macos", "ios") and os.environ.get("UI_TEST_DISMISS_HOST_NETWORK_PROMPT", "1") != "0":
++                    if not linux_ios and target in ("macos", "ios") and os.environ.get("UI_TEST_DISMISS_HOST_NETWORK_PROMPT", "1") != "0":
+                         try:
+                             from desktop_driver import dismiss_macos_host_network_prompt
+                             if dismiss_macos_host_network_prompt(driver=driver, fast_check=True):

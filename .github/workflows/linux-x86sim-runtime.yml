@@ -193,11 +193,26 @@ jobs:
           x86sim --phone "$DEVICE" snapshot --json | tee "$evidence/settings-accessibility.txt"
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
+        id: uikit
         if: "!cancelled() && steps.sim.outcome == 'success'"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        if: steps.uikit.outcome == 'success'
+        with:
+          repository: ui-test-actions/ui-test-actions
+          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          path: .deps/ui-test-actions
+          persist-credentials: false
+      - name: Exercise the patched ui-test-actions session against the real guest
+        if: steps.uikit.outcome == 'success'
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: |
+          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
+            "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
       - name: Collect runtime diagnostics and capacity after the attempt
         if: always()
         shell: bash
@@ -220,7 +235,7 @@ jobs:
             fi
             timeout 15 x86sim --phone qualification ps --json > "$evidence/processes.json" 2>&1 || true
             for path in "$device_path/.stall-restart" \
-              "$X86SIM_DATA/var/launcher-boot-device-a64-qualification.log" \
+              "$X86SIM_CACHE/launcher-boot-device-a64-qualification.log" \
               "$X86SIM_DATA/var/run-a64-qualification/"{bootwatch.log,lsim.out,launchd.log,mtlvk-watch.log}; do
               if [[ -f "$path" ]]; then
                 tail -n 500 "$path" > "$evidence/$(basename "$path")"

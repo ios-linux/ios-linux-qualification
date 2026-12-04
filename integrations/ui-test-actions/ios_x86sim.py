@@ -1,0 +1,146 @@
+"""ui-test-actions driver for a local, prebooted x86Sim iOS device."""
+
+from io import BytesIO
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+
+from contract import CommandError
+
+CAPABILITIES = frozenset(("device.info", "tree.snapshot", "pointer.click",
+                          "app.launch", "app.terminate"))
+
+
+class X86Sim:
+    def __init__(self, executable, device, app_ids):
+        path = shutil.which(executable)
+        if path is None:
+            raise ValueError("UI_TEST_IOS_X86SIM must identify an executable x86sim CLI.")
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", device):
+            raise ValueError("UI_TEST_DEVICE must identify a prebooted x86Sim phone.")
+        self.command = (path, "--phone", device)
+        self.device = device
+        self.app_ids = frozenset(item.strip() for item in app_ids.split(",") if item.strip())
+        if not all(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", app) for app in self.app_ids):
+            raise ValueError("UI_TEST_APP_IDS must contain valid iOS bundle identifiers.")
+        self.viewport = None
+        self.capture_size = None
+
+    def capabilities(self):
+        return CAPABILITIES
+
+    def _run(self, *args, timeout=30):
+        try:
+            result = subprocess.run(
+                [*self.command, *args], check=True, capture_output=True, text=True, timeout=timeout,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            # Guest data and sensitive text may occur in CLI output. Keep it out of HTTP errors.
+            raise CommandError("backend_failed", f"x86Sim {args[0]} failed ({type(error).__name__}).", 503) from None
+        return result.stdout
+
+    def _snapshot(self):
+        try:
+            data = json.loads(self._run("snapshot", "--json"))
+            width, height = data["screen"]
+            if (data["schema"] != 1 or data.get("platform", "ios") != "ios"
+                    or not isinstance(data["elements"], list)
+                    or not all(type(n) in (float, int) and 1 <= n <= 8192 for n in (width, height))):
+                raise ValueError("unsupported x86Sim observation")
+        except (ValueError, KeyError, TypeError):
+            raise CommandError("backend_failed", "x86Sim returned an invalid native observation.", 503) from None
+        self.viewport = (round(width), round(height))
+        return data
+
+    def capture(self):
+        from PIL import Image
+
+        with TemporaryDirectory(prefix="x86sim-capture-") as directory:
+            path = Path(directory) / "frame.png"
+            self._run("screenshot", str(path))
+            try:
+                with Image.open(path, formats=["PNG"]) as image:
+                    self._snapshot()
+                    width, height = self.viewport
+                    if abs(image.width / width - image.height / height) > 0.04:
+                        raise ValueError("different frame and accessibility geometry")
+                    self.capture_size = image.size
+                    output = BytesIO()
+                    image.resize(self.viewport, Image.Resampling.BILINEAR).save(output, "PNG")
+                    return output.getvalue()
+            except (OSError, ValueError):
+                raise CommandError("backend_failed", "x86Sim frame and accessibility viewport are unavailable or misaligned.", 503) from None
+
+    def _tree(self, params):
+        snapshot = self._snapshot()
+        nodes = []
+        front = snapshot.get("front", [])
+        for element in snapshot["elements"]:
+            role = element["role"]
+            secure = role == "securefield"
+            visible = not (element.get("covered") or element.get("offscreen"))
+            if (not params.get("include_hidden", True) and not visible) or (
+                params.get("scope") == "active" and front
+                and element.get("app") != front[0]
+                and element.get("layer") not in ("system", "status")
+            ):
+                continue
+            nodes.append({
+                "id": element["ref"],
+                "role": {"securefield": "textfield"}.get(role, role),
+                "label": "Secure field" if secure else element.get("label", ""),
+                "value": "" if secure else element.get("value", ""),
+                "password": secure,
+                "bounds": dict(zip(("x", "y", "width", "height"), (round(v) for v in element["frame"]))),
+                "visible": visible,
+                "enabled": element.get("enabled", True),
+                "focused": element.get("focused", False),
+                "selected": element.get("selected", False),
+                "owner_app": element.get("app", ""),
+            })
+        limit = params.get("limit", 2500)
+        return {"nodes": nodes[:limit], "truncated": len(nodes) > limit, "performance": {"engine": "x86sim_ax"}}
+
+    def execute(self, command, params):
+        if command == "device.info":
+            width, height = self.viewport or (0, 0)
+            return {"platform": "ios", "device_id": self.device, "form_factor_hardware": "simulator",
+                    "driver": {"name": "ios_x86sim"}, "viewport": {"width": width, "height": height},
+                    "capabilities": sorted(CAPABILITIES)}
+        if command == "tree.snapshot":
+            return self._tree(params)
+        if command == "pointer.click":
+            if (params.get("button", "left") != "left" or params.get("count", 1) != 1
+                    or params.get("hold_ms", 0)):
+                raise CommandError("invalid_arguments", "x86Sim pointer.click currently supports a single tap.")
+            if self.viewport is None or self.capture_size is None:
+                raise CommandError("backend_failed", "x86Sim display geometry is unavailable.", 503)
+            x, y = params["x"], params["y"]
+            width, height = self.viewport
+            if not (0 <= x < width and 0 <= y < height):
+                raise CommandError("invalid_arguments", "The tap lies outside the x86Sim viewport.")
+            pixel_x = int(x * self.capture_size[0] / width)
+            pixel_y = int(y * self.capture_size[1] / height)
+            self._run("tap", str(pixel_x), str(pixel_y))
+            return {"ok": True, "x": x, "y": y}
+        if command in ("app.launch", "app.terminate"):
+            app_id = params["id"]
+            if app_id not in self.app_ids:
+                raise CommandError("app_not_allowed", "The app is outside UI_TEST_APP_IDS.", 403)
+            if params.get("wait_ready"):
+                raise CommandError("invalid_arguments", "Use a separate native observation to verify app readiness.")
+            self._run(command.split(".")[1], app_id, timeout=params.get("timeout_ms", 30000) / 1000)
+            return {"ok": True, "id": app_id}
+        raise CommandError("unsupported_command", "This command is unavailable on the x86Sim backend.")
+
+    def pointer(self, kind, points, duration):
+        if kind != "click":
+            raise CommandError("unsupported_command", "Use a supported x86Sim touch operation.")
+        x, y = points[0]
+        return self.execute("pointer.click", {"x": x, "y": y})
+
+    def type_text(self, _entry):
+        raise CommandError("unsupported_command", "Text input is not qualified on this backend.")

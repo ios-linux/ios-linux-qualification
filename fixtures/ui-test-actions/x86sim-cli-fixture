@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Deterministic x86Sim CLI boundary for the hosted contract test."""
+
+import json
+import os
+from pathlib import Path
+import sys
+
+from PIL import Image
+
+state = Path(os.environ["QUALIFICATION_X86SIM_FIXTURE_STATE"])
+phone, device, command, *args = sys.argv[1:]
+assert phone == "--phone" and device == "qualification"
+count = int(state.read_text()) if state.exists() else 0
+app = "org.ioslinuxqualification.reference"
+if command == "snapshot":
+    assert args == ["--json"]
+    print(json.dumps({
+        "schema": 1, "platform": "ios", "screen": [400, 800], "front": [app],
+        "elements": [
+            {"ref": "e1", "role": "text", "label": f"Qualification count: {count}", "frame": [20, 20, 240, 30], "app": app},
+            {"ref": "e2", "role": "button", "label": "Increment", "frame": [20, 60, 120, 40], "app": app},
+            {"ref": "e3", "role": "securefield", "label": "fixture-secret-value", "value": "fixture-secret-value",
+             "frame": [20, 100, 160, 35], "app": app},
+        ],
+    }))
+elif command == "screenshot":
+    Image.new("RGB", (800, 1600), (255, 20 + count, 0)).save(args[0])
+elif command == "tap":
+    assert args == ["160", "160"], args
+    state.write_text(str(count + 1))
+elif command == "launch":
+    assert args == [app]
+    state.write_text("0")
+elif command == "terminate":
+    assert args == [app]
+else:
+    raise AssertionError(command)

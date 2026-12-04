@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+device=$1
+evidence=$2
+driver=$3
+mode=$4
+upstream="$PWD/.deps/ui-test-actions"
+work=$(mktemp -d "$RUNNER_TEMP/uita-x86sim.XXXXXX")
+session=''
+cleanup() {
+  if [[ -n "$session" ]]; then
+    touch "$work/stop"
+    wait "$session" || true
+  fi
+  if [[ -f "$work/server.log" ]]; then
+    cp "$work/server.log" "$evidence/uita-server.log"
+  fi
+  rm -rf "$work"
+}
+mkdir -p "$evidence"
+trap cleanup EXIT
+git -C "$upstream" apply "$PWD/integrations/ui-test-actions/x86sim-session.patch"
+cp integrations/ui-test-actions/ios_x86sim.py "$upstream/"
+python3 -m venv "$work/venv"
+python="$work/venv/bin/python"
+export PATH="$work/venv/bin:$PATH"
+export UI_TEST_TOKEN_SHA256
+UI_TEST_TOKEN_SHA256=$("$python" - "$work/token" <<'PY'
+import hashlib
+from pathlib import Path
+import secrets
+import sys
+
+token = secrets.token_hex(32)
+with Path(sys.argv[1]).open("x") as file:
+    file.write(token + "\n")
+print(hashlib.sha256(token.encode()).hexdigest())
+PY
+)
+export UI_TEST_TARGET=ios UI_TEST_TRANSPORT=local UI_TEST_DURATION=3 UI_TEST_STARTUP_TIMEOUT=120
+export UI_TEST_IOS_X86SIM="$driver" UI_TEST_DEVICE="$device"
+export UI_TEST_APP_IDS=org.ioslinuxqualification.reference
+export QUALIFICATION_X86SIM_FIXTURE_STATE="$work/fake-count"
+"$python" -u "$upstream/session.py" "$work" > "$work/server.log" 2>&1 &
+session=$!
+for ((attempt = 0; attempt < 145; attempt++)); do
+  [[ ! -s "$work/connection.json" ]] || break
+  kill -0 "$session" || { cat "$work/server.log"; exit 1; }
+  sleep 1
+done
+test -s "$work/connection.json"
+PYTHONPATH="$upstream" "$python" integrations/ui-test-actions/x86sim-session-check.py "$work" "$evidence" "$mode"
+touch "$work/stop"
+wait "$session"
+session=''
+test "$(cat "$work/outcome")" = success

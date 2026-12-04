@@ -1,0 +1,59 @@
+"""Exercise the patched session over its authenticated client API."""
+
+import json
+from pathlib import Path
+import sys
+import time
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+
+from agent import ClientError
+from ui_sdk import LiveUI
+
+control, evidence = map(Path, sys.argv[1:3])
+mode = sys.argv[3]
+connection = control / "connection.json"
+metadata = json.loads(connection.read_text())
+assert metadata["transport"] == "local" and urlsplit(metadata["url"]).hostname == "127.0.0.1"
+
+try:
+    with urlopen(metadata["url"] + "/v1/session", timeout=10):
+        raise AssertionError("Unauthenticated request was accepted")
+except HTTPError as error:
+    assert error.code == 401
+
+def wait_for_count(ui, count):
+    deadline = time.monotonic() + 35
+    while time.monotonic() < deadline:
+        observation = ui.inspect(force_refresh=True)
+        text = json.dumps(observation)
+        if f"Qualification count: {count}" in text:
+            assert "fixture-secret-value" not in text
+            return observation
+        time.sleep(0.5)
+    raise AssertionError(f"The native tree never reported count {count}")
+
+with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
+    assert ui.device_info()["result"]["driver"]["name"] == "ios_x86sim"
+    try:
+        ui.action("app.launch", {"id": "org.example.outside"})
+    except ClientError as error:
+        assert "outside UI_TEST_APP_IDS" in str(error)
+    else:
+        raise AssertionError("App allowlist was not enforced")
+    app = {"id": "org.ioslinuxqualification.reference"}
+    ui.action("app.terminate", app)
+    ui.action("app.launch", app)
+    before = wait_for_count(ui, 0)
+    ui.click(selector={"label": "Increment"}, settle="off")
+    after = wait_for_count(ui, 1)
+    (evidence / "uita-ios-before.json").write_text(json.dumps(before, indent=2) + "\n")
+    (evidence / "uita-ios-after.json").write_text(json.dumps(after, indent=2) + "\n")
+    (evidence / "uita-ios-after.png").write_bytes(ui.screenshot())
+    ui.close_session()
+
+(evidence / "uita-x86sim-verification.json").write_text(json.dumps({
+    "execution": mode, "loopback_auth": "verified", "outside_bundle": "denied",
+    "driver": "ios_x86sim", "interaction": "Qualification count: 0 -> 1",
+}, indent=2) + "\n")
