@@ -37,7 +37,7 @@ jobs:
           sha256sum --check sdk.sha256
           sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /mnt/qualification
           mkdir /mnt/qualification/Xcode.app
-          /usr/bin/time -p tar --zstd -xf xcode-sdk-input.tar.zst -C /mnt/qualification/Xcode.app
+          /usr/bin/time -p tar --warning=no-unknown-keyword --zstd -xf xcode-sdk-input.tar.zst -C /mnt/qualification/Xcode.app
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false

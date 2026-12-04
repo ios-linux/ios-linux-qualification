@@ -39,6 +39,18 @@ case "$TOOL" in
     /usr/bin/time -v "$xcross" compose build --framework
     ;;
 esac
-find . -type f \( -name QualificationProbe -o -name ComposeProbe \) -print0 |
-  xargs -0 -r file | tee "$RUNNER_TEMP/build-products.txt"
-grep -F Mach-O "$RUNNER_TEMP/build-products.txt"
+if [[ "$TOOL" == xtool ]]; then
+  product=xtool/QualificationProbe.app/QualificationProbe
+  test -s "$product"
+  file "$product"
+  llvm-readobj-18 --file-headers --macho-version-min "$product" |
+    tee "$RUNNER_TEMP/build-products.txt"
+else
+  framework=$(find . -type f -path '*/ComposeProbe.framework/ComposeProbe' -print -quit)
+  test -n "$framework"
+  file "$framework"
+  llvm-readobj-18 --file-headers --macho-version-min "$framework" |
+    tee "$RUNNER_TEMP/build-products.txt" >/dev/null
+  awk '/Platform:/ && !seen[$0]++' "$RUNNER_TEMP/build-products.txt"
+fi
+grep -Ei 'Platform: (iossimulator|7)([[:space:]]|$)' "$RUNNER_TEMP/build-products.txt" >/dev/null

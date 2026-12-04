@@ -15,4 +15,4 @@ Formal licensing, commercial assessment, and adoption decisions belong to a sepa
 
 [Milestones](https://github.com/ios-linux/ios-linux-qualification/milestones) · [Requirements](REQUIREMENTS_TRACEABILITY.csv)
 
-The component-based Xcode 27.2 route uses the hosted macOS ARM64 `xcode-27` image to stage Apple inputs in private Actions. The Linux qualification jobs consume those inputs on standard Ubuntu. [Acquisition and evidence](reports/research/xcode-input.md)
+The component-based Xcode 27.2 route uses the hosted macOS ARM64 `xcode-27` image to stage Apple inputs in private Actions. The public qualification jobs consume those inputs on standard Ubuntu through an expiring Actions secret. [Acquisition and evidence](reports/research/xcode-input.md)

@@ -33,3 +33,5 @@ The [smoke timings](evidence/results/smoke-timings.csv) are one observation per 
 
 - The first private Ubuntu runner had 13 GiB free and 7,932 MiB of RAM. Runtime decryption filled the filesystem after 175.12 seconds, before the boot step. A retry reclaims unused preinstalled software on the ephemeral runner. [Failure](https://github.com/ios-linux/ios-linux-private-ci/actions/runs/47260205094) · [Retry](https://github.com/ios-linux/ios-linux-private-ci/actions/runs/47260874383)
 - The selected SDKs and Swift resources fit in a 222,162,634-byte private archive. The Linux SDK build jobs verified and unpacked it. [Private SDK build run](https://github.com/ios-linux/ios-linux-private-ci/actions/runs/47260519295)
+
+- The public Ubuntu jobs verified both input handoffs from a staging-only private repository. xtool 1.24.0 imported the iOS 27.2 SDKs in 14.31 seconds and built an arm64 simulator app in 85.69 seconds. [Public SDK run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47261461788) · [Public runtime run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47261773108)
