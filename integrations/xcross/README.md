@@ -10,3 +10,5 @@ The qualification workflows check out xcross v2.1.3 at `d618293e1ac349a82a0002ad
 - Use `tool=xcross` and `xcross_product=simulator-framework-local-cinterop` in the hosted SDK build workflow to generate the binding with the standalone cinterop driver after xcross setup. The build uses the generated KLIB when linking the simulator framework and checks for the Swift-facing `qualificationCSeed()` export.
 
 The workflows publish the build logs, Mach-O metadata and synthetic observations.
+
+Select `xcross_app=simulator-cinterop` and `compose_app_jit=true` in the Ubuntu runtime workflow to build the local arm64 simulator C binding, link the original SwiftUI host and verify its call into Kotlin and C inside x86Sim. The staged Xcode SDK resolves the Kotlin compiler's platform queries.

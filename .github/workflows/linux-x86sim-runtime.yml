@@ -85,9 +85,9 @@ on:
         options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, frameworks]
         default: 'false'
       xcross_app:
-        description: Build the xcross iPhone app for x86Sim conversion (true) or build the direct simulator app (simulator)
+        description: Build the xcross iPhone or direct simulator app, with optional local C interop
         type: choice
-        options: ['false', 'true', simulator]
+        options: ['false', 'true', simulator, simulator-cinterop]
         default: 'false'
       xcross_swift_host:
         description: Use xcross's SwiftUI host discovery for the original Kotlin and Compose fixture
@@ -334,18 +334,18 @@ jobs:
           bash scripts/setup/swift-linux.sh
           bash scripts/setup/xcross-llvm.sh
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: inputs.xcross_app == 'simulator'
+        if: startsWith(inputs.xcross_app, 'simulator')
         with:
           repository: arxdeus/xcross
           ref: d618293e1ac349a82a0002ad67f31392f2980817
           path: .deps/xcross
           persist-credentials: false
       - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
-        if: inputs.xcross_app == 'simulator'
+        if: startsWith(inputs.xcross_app, 'simulator')
         with:
           sdk: '3.14.2'
       - name: Build the pinned xcross source for simulator app linking
-        if: inputs.xcross_app == 'simulator'
+        if: startsWith(inputs.xcross_app, 'simulator')
         env:
           USE_STOCK_KLIB_COMPILER: 'true'
           USE_SIMULATOR_OVERLAY: 'true'
@@ -357,10 +357,11 @@ jobs:
         shell: bash
         env:
           TOOL: xcross
-          XCROSS_TARGET: ${{ inputs.xcross_app == 'simulator' && 'simulator' || 'iphone' }}
+          XCROSS_TARGET: ${{ startsWith(inputs.xcross_app, 'simulator') && 'simulator' || 'iphone' }}
           XCROSS_PRODUCT: app
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
-          XCROSS_SIMULATOR_LINKER_SIGNING: ${{ inputs.xcross_app == 'simulator' && '1' || '0' }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
+          XCROSS_SIMULATOR_LINKER_SIGNING: ${{ startsWith(inputs.xcross_app, 'simulator') && '1' || '0' }}
+          XCROSS_LOCAL_SIMULATOR_CINTEROP: ${{ inputs.xcross_app == 'simulator-cinterop' }}
         run: |
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
@@ -562,8 +563,9 @@ jobs:
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
           COMPOSE_KEYBOARD_TEST: ${{ startsWith(inputs.compose_app_jit, 'keyboard') }}
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
-          XCROSS_OUTPUT: ${{ inputs.xcross_app == 'simulator' && 'xcross-ios-simulator' || 'xcross-ios' }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
+          XCROSS_OUTPUT: ${{ startsWith(inputs.xcross_app, 'simulator') && 'xcross-ios-simulator' || 'xcross-ios' }}
+          COMPOSE_CINTEROP: ${{ inputs.xcross_app == 'simulator-cinterop' }}
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/$XCROSS_OUTPUT/ComposeQualification.app"
