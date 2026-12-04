@@ -44,7 +44,7 @@ on:
       peer_network:
         description: Verify TCP, restart recovery, Bonjour, Multipeer, Android or guest-to-guest overlay routing
         type: choice
-        options: ['false', 'true', reconnect, bonjour, multipeer, android, overlay]
+        options: ['false', 'true', reconnect, bonjour, multipeer, android, overlay, overlay-macos]
         default: 'false'
       peer_staged_boot:
         description: Cold boot the peer without the primary guest, then restart the primary
@@ -118,6 +118,53 @@ concurrency:
   group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
   cancel-in-progress: false
 jobs:
+  macos-overlay-peer:
+    if: inputs.peer_network == 'overlay-macos'
+    runs-on: xcode-27
+    timeout-minutes: 38
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      REFERENCE_INFO_PLIST: fixtures/x86sim-uikit/Info.plist
+      REFERENCE_OBJC_SOURCE: fixtures/x86sim-uikit/Main.m
+      REFERENCE_RUNTIME_BUILD: 24B8117
+      REFERENCE_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
+      PEER_OVERLAY_JOIN: 'true'
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ui-test-actions/ui-test-actions
+          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          path: .deps/ui-test-actions
+          persist-credentials: false
+      - name: Prepare the Apple simulator peer and WireGuard identity
+        timeout-minutes: 6
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version | grep -Fx 'Build version 27B52'
+          bash scripts/qualification/macos-overlay-peer.sh prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wg-identity-peer-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/macos-overlay-peer/identity
+          retention-days: 1
+          if-no-files-found: error
+      - name: Verify four native replies from the Ubuntu simulator
+        timeout-minutes: 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/qualification/macos-reference.sh
+      - name: Remove the temporary macOS transport
+        if: always()
+        run: bash scripts/qualification/macos-overlay-peer.sh cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-overlay-peer-observations
+          path: ${{ runner.temp }}/reference-evidence
+          retention-days: 14
   private-controller:
     if: inputs.ui_latency == 'private-remote'
     runs-on: ubuntu-24.04
@@ -715,7 +762,7 @@ jobs:
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' || inputs.peer_network == 'android' || inputs.peer_network == 'overlay' }}
+          PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' || inputs.peer_network == 'android' || startsWith(inputs.peer_network, 'overlay') }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           PEER_MULTIPEER: ${{ inputs.peer_network == 'multipeer' }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
@@ -811,7 +858,7 @@ jobs:
           bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE" "$FANOUT_FIXTURE_STATE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && inputs.peer_network != 'overlay' && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != 'background' && inputs.ui_latency != 'private-remote' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && !startsWith(inputs.peer_network, 'overlay') && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != 'background' && inputs.ui_latency != 'private-remote' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
@@ -837,7 +884,7 @@ jobs:
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
       - name: Verify two simultaneous iOS devices and isolated native UI state
-        if: "!cancelled() && inputs.peer_network != 'android' && inputs.peer_network != 'overlay' && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && inputs.peer_network != 'android' && !startsWith(inputs.peer_network, 'overlay') && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
@@ -1074,7 +1121,7 @@ jobs:
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
         run: bash scripts/qualification/x86sim-lifecycle.sh clone "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Prepare the isolated WireGuard link for x86Sim
-        if: (inputs.ui_latency == 'private-remote' || inputs.peer_network == 'overlay') && steps.uikit.outcome == 'success'
+        if: (inputs.ui_latency == 'private-remote' || startsWith(inputs.peer_network, 'overlay')) && steps.uikit.outcome == 'success'
         run: |
           sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends wireguard-tools
           python3 -m venv "$RUNNER_TEMP/private-relay-venv"
@@ -1083,18 +1130,18 @@ jobs:
           cd .deps/ui-test-actions
           bash verification/transports/cross-host.sh identity "$WIREGUARD_ROLE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: (inputs.ui_latency == 'private-remote' || inputs.peer_network == 'overlay') && steps.uikit.outcome == 'success'
+        if: (inputs.ui_latency == 'private-remote' || startsWith(inputs.peer_network, 'overlay')) && steps.uikit.outcome == 'success'
         with:
           name: wg-identity-${{ env.WIREGUARD_ROLE }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/transport-proof/identity/
           retention-days: 1
       - name: Start the pinned private tunnel carrier
         id: remote-carrier
-        if: (inputs.ui_latency == 'private-remote' || inputs.peer_network == 'overlay') && steps.uikit.outcome == 'success'
+        if: (inputs.ui_latency == 'private-remote' || startsWith(inputs.peer_network, 'overlay')) && steps.uikit.outcome == 'success'
         timeout-minutes: 17
         env:
           GH_TOKEN: ${{ github.token }}
-          WAIT_FOR_OVERLAY_PEER: ${{ inputs.peer_network == 'overlay' }}
+          WAIT_FOR_OVERLAY_PEER: ${{ startsWith(inputs.peer_network, 'overlay') }}
         run: |
           export PATH="$RUNNER_TEMP/private-relay-venv/bin:$PATH"
           if [[ "$WAIT_FOR_OVERLAY_PEER" == true ]]; then
@@ -1140,7 +1187,7 @@ jobs:
         run: bash integrations/ui-test-actions/private-x86sim-session.sh finish
       - name: Bind the original iOS TCP listener only on the private interface
         id: overlay-listener
-        if: steps.remote-carrier.outcome == 'success' && inputs.peer_network == 'overlay' && matrix.slot == 1
+        if: steps.remote-carrier.outcome == 'success' && startsWith(inputs.peer_network, 'overlay') && matrix.slot == 1
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-overlay-peers.sh advertise "$DEVICE" 1
@@ -1151,7 +1198,7 @@ jobs:
           path: ${{ runner.temp }}/runtime-evidence/overlay/ready.json
           retention-days: 1
       - name: Verify four app-to-app TCP exchanges across two hosted runners
-        if: steps.remote-carrier.outcome == 'success' && inputs.peer_network == 'overlay'
+        if: steps.remote-carrier.outcome == 'success' && startsWith(inputs.peer_network, 'overlay')
         timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1162,7 +1209,7 @@ jobs:
           [[ "$SLOT" == 2 ]] || mode=assert-host
           bash scripts/qualification/x86sim-overlay-peers.sh "$mode" "$DEVICE" "$SLOT"
       - name: Shut down the private origin and host overlay
-        if: always() && (inputs.ui_latency == 'private-remote' || inputs.peer_network == 'overlay')
+        if: always() && (inputs.ui_latency == 'private-remote' || startsWith(inputs.peer_network, 'overlay'))
         run: |
           bash integrations/ui-test-actions/private-x86sim-session.sh cleanup
           cd .deps/ui-test-actions

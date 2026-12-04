@@ -70,6 +70,10 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
       objc_inputs+=(-framework MultipeerConnectivity -DQUALIFICATION_PEER_MULTIPEER=1 fixtures/x86sim-uikit/PeerMultipeer.m)
       shasum -a 256 fixtures/x86sim-uikit/PeerMultipeer.m > "$evidence/multipeer-source.txt"
     fi
+    if [[ "${PEER_OVERLAY_JOIN:-false}" == true ]]; then
+      objc_inputs+=(-DQUALIFICATION_PEER_NETWORK=1 fixtures/x86sim-uikit/PeerNetwork.m)
+      shasum -a 256 fixtures/x86sim-uikit/PeerNetwork.m > "$evidence/peer-source.txt"
+    fi
     /usr/bin/time -lp xcrun --sdk iphonesimulator clang -isysroot "$sdk" \
       -target arm64-apple-ios17.0-simulator -fobjc-arc \
       "-DQUALIFICATION_UI_REPEATED_TAPS=$repeated_taps" "${objc_inputs[@]}" -o "$app/Qualification"
@@ -227,6 +231,10 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   start=$SECONDS
   xcrun simctl install "$device" "$app"
   printf 'install_wall_seconds=%s\n' "$((SECONDS - start))"
+  if [[ "${PEER_OVERLAY_JOIN:-false}" == true ]]; then
+    bash scripts/qualification/macos-overlay-peer.sh join "$device" "$bundle_id" "$evidence"
+    exit 0
+  fi
   if [[ "${PEER_MULTIPEER:-false}" == true ]]; then
     host_container=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
     test -d "$host_container"
