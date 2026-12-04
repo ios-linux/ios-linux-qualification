@@ -35,7 +35,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, location, recording, stability, or session control
         type: choice
-        options: ['false', 'true', 4-cold, 3-colocated, 4-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api]
+        options: ['false', 'true', 4-cold, 3-colocated, 4-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -118,6 +118,68 @@ concurrency:
   group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
   cancel-in-progress: false
 jobs:
+  private-controller:
+    if: inputs.ui_latency == 'private-remote'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ui-test-actions/ui-test-actions
+          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          path: .deps/ui-test-actions
+          persist-credentials: false
+      - name: Prepare the pinned private transport controller
+        run: |
+          sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends wireguard-tools
+          python3 -m venv "$RUNNER_TEMP/private-relay-venv"
+          export PATH="$RUNNER_TEMP/private-relay-venv/bin:$PATH"
+          python3 -m pip --disable-pip-version-check install websockets==15.0.1
+          cd .deps/ui-test-actions
+          bash verification/transports/cross-host.sh identity peer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wg-identity-peer-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transport-proof/identity/
+          retention-days: 1
+      - name: Verify native iOS access from the separate Ubuntu runner
+        timeout-minutes: 28
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export PATH="$RUNNER_TEMP/private-relay-venv/bin:$PATH"
+          work="$RUNNER_TEMP/transport-proof"
+          for ((attempt=0; attempt<150; attempt++)); do
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" \
+              -n "wg-relay-$GITHUB_RUN_ATTEMPT" -D "$work/carrier-ready" 2>/dev/null && break
+            sleep 9
+          done
+          test -s "$work/carrier-ready/origin"
+          (cd .deps/ui-test-actions && bash verification/transports/cross-host.sh link peer)
+          for ((attempt=0; attempt<35; attempt++)); do
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" \
+              -n "private-ios-connection-$GITHUB_RUN_ATTEMPT" -D "$work/connection" 2>/dev/null && break
+            sleep 3
+          done
+          test -s "$work/connection/connection.json"
+          ping -n -c 2 -w 15 10.204.0.1
+          PYTHONPATH="$PWD/.deps/ui-test-actions" python3 integrations/ui-test-actions/private-x86sim-client.py \
+            "$work/connection/connection.json" "$work/token" "$RUNNER_TEMP/private-x86sim-observations"
+      - name: Remove remote transport resources
+        if: always()
+        run: |
+          cd .deps/ui-test-actions
+          bash verification/transports/cross-host.sh cleanup peer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: private-x86sim-controller-observations
+          path: ${{ runner.temp }}/private-x86sim-observations
+          if-no-files-found: warn
+          retention-days: 14
   compose-resources-reference:
     if: inputs.compose_app_jit == 'resources'
     runs-on: xcode-27
@@ -696,7 +758,7 @@ jobs:
           bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE" "$FANOUT_FIXTURE_STATE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != 'background' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != 'background' && inputs.ui_latency != 'private-remote' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
@@ -952,6 +1014,60 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
         run: bash scripts/qualification/x86sim-lifecycle.sh clone "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Prepare the isolated WireGuard link for the x86Sim origin
+        if: inputs.ui_latency == 'private-remote' && steps.uikit.outcome == 'success'
+        run: |
+          sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends wireguard-tools
+          python3 -m venv "$RUNNER_TEMP/private-relay-venv"
+          export PATH="$RUNNER_TEMP/private-relay-venv/bin:$PATH"
+          python3 -m pip --disable-pip-version-check install websockets==15.0.1
+          cd .deps/ui-test-actions
+          bash verification/transports/cross-host.sh identity host
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.ui_latency == 'private-remote' && steps.uikit.outcome == 'success'
+        with:
+          name: wg-identity-host-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transport-proof/identity/
+          retention-days: 1
+      - name: Start the pinned private tunnel carrier
+        id: remote-carrier
+        if: inputs.ui_latency == 'private-remote' && steps.uikit.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export PATH="$RUNNER_TEMP/private-relay-venv/bin:$PATH"
+          cd .deps/ui-test-actions
+          bash verification/transports/cross-host.sh link host
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.remote-carrier.outcome == 'success'
+        with:
+          name: wg-relay-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transport-proof/relay/origin
+          retention-days: 1
+      - name: Start the patched iOS session on private HTTPS
+        id: private-origin
+        if: steps.remote-carrier.outcome == 'success'
+        env:
+          PRIVATE_SESSION_TOKEN_DIGEST: ${{ steps.remote-carrier.outputs.digest }}
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: bash integrations/ui-test-actions/private-x86sim-session.sh start
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.private-origin.outcome == 'success'
+        with:
+          name: private-ios-connection-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/private-x86sim-control/connection.json
+          retention-days: 1
+      - name: Verify the remote action in the native origin guest
+        if: steps.private-origin.outcome == 'success'
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: bash integrations/ui-test-actions/private-x86sim-session.sh finish
+      - name: Shut down the private origin and host overlay
+        if: always() && inputs.ui_latency == 'private-remote'
+        run: |
+          bash integrations/ui-test-actions/private-x86sim-session.sh cleanup
+          cd .deps/ui-test-actions
+          bash verification/transports/cross-host.sh cleanup host
       - name: Collect runtime diagnostics and capacity after the attempt
         if: always()
         shell: bash
