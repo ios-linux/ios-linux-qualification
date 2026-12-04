@@ -10,35 +10,40 @@ on:
         description: Verify a printable Unicode sample in the original Compose field
         type: boolean
         default: false
+      keyboard_unicode_clipboard:
+        description: Verify the same Unicode Compose fixture using the AXe clipboard route
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   compose:
-    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode) && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard) && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: inputs.keyboard || inputs.keyboard_unicode
+        if: inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
           path: .deps/ui-test-actions
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: inputs.keyboard || inputs.keyboard_unicode
+        if: inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard
         with:
           python-version: '3.13.17'
           architecture: arm64
       - name: Build source into an iOS framework and link the Swift host
         env:
-          COMPOSE_KEYBOARD_TEST: ${{ inputs.keyboard || inputs.keyboard_unicode }}
-          UI_TEST_KEYBOARD_UNICODE: ${{ inputs.keyboard_unicode }}
-          UI_TEST_AXE_SERVE: ${{ inputs.keyboard_unicode && '0' || '1' }}
+          COMPOSE_KEYBOARD_TEST: ${{ inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard }}
+          UI_TEST_KEYBOARD_UNICODE: ${{ inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard }}
+          UI_TEST_KEYBOARD_METHOD: ${{ inputs.keyboard_unicode_clipboard && 'clipboard' || 'native' }}
+          UI_TEST_AXE_SERVE: ${{ (inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard) && '0' || '1' }}
         run: |
           if [[ "$COMPOSE_KEYBOARD_TEST" == true ]]; then
             export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer

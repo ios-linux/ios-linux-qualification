@@ -42,6 +42,7 @@ def wait_for_label(ui, expected):
 
 def exercise_compose_keyboard(ui):
     sample = "Café Ω 中文" if os.environ.get("UI_TEST_KEYBOARD_UNICODE") == "true" else "Synthetic sample"
+    method = os.environ.get("UI_TEST_KEYBOARD_METHOD", "native")
     wait_for_label(ui, "Compose keyboard probe")
     try:
         ui.click(selector={"label": "Compose input"}, settle="off")
@@ -55,7 +56,15 @@ def exercise_compose_keyboard(ui):
                 time.sleep(0.5)
         (evidence / "keyboard-focus-tree.json").write_text(json.dumps(focused, indent=2) + "\n")
         (evidence / "keyboard-focus.png").write_bytes(ui.screenshot())
-        ui.action("text.insert", {"text": sample, "method": "native", "settle": "off"}, timeout=45)
+        try:
+            result = ui.action("text.insert", {"text": sample, "method": method, "settle": "off"},
+                               timeout=45)["result"]
+        except ClientError as error:
+            (evidence / "keyboard-input-error.json").write_text(
+                json.dumps({"method": method, "status": error.status, "code": error.code}) + "\n")
+            raise
+        if result["method"] != method:
+            raise RuntimeError(f"The requested {method!r} input method did not run")
         wait_for_label(ui, f"Typed: {sample}")
         ui.click(selector={"label": "Compose input"}, settle="off")
         ui.action("keyboard.press", {"keys": ["return"], "settle": "off"})
@@ -64,6 +73,7 @@ def exercise_compose_keyboard(ui):
         (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
     (evidence / "keyboard-results.json").write_text(json.dumps({
         "driver": "ios_axe",
+        "method": method,
         "typed": f"Typed: {sample}",
         "submitted": f"Submitted: {sample}",
     }, indent=2) + "\n")
