@@ -18,6 +18,10 @@ on:
         description: With ui_latency enabled, time five fresh app processes and verify native readiness
         type: boolean
         default: false
+      screenshot_timings:
+        description: With ui_latency enabled, compare 15 native captures and separate PNG transfers
+        type: boolean
+        default: false
       soak:
         description: Verify the authenticated UIKit state every 30 seconds for 30 minutes
         type: boolean
@@ -106,8 +110,9 @@ jobs:
           UI_TEST_FIXTURE: uikit
           UI_TEST_MEASURE_TAPS: ${{ inputs.repeated_taps }}
           UI_TEST_MEASURE_LAUNCHES: ${{ inputs.repeated_launches }}
+          UI_TEST_MEASURE_SCREENSHOTS: ${{ inputs.screenshot_timings }}
           UI_TEST_VERIFY_SOAK: ${{ inputs.soak }}
-          UI_TEST_SESSION_MINUTES: ${{ inputs.soak && '36' || (inputs.repeated_taps || inputs.repeated_launches) && '8' || '3' }}
+          UI_TEST_SESSION_MINUTES: ${{ inputs.soak && '36' || (inputs.repeated_taps || inputs.repeated_launches || inputs.screenshot_timings) && '8' || '3' }}
           PIP_ONLY_BINARY: Pillow
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'

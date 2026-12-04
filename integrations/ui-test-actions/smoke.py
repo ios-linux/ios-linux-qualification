@@ -13,7 +13,8 @@ from urllib.request import urlopen
 from agent import ClientError
 from ui_sdk import LiveUI
 
-from observation_benchmark import benchmark_idle_state, benchmark_loaded_label, benchmark_observations, benchmark_taps, benchmark_warm_launches, label_present
+from observation_benchmark import (benchmark_idle_state, benchmark_loaded_label, benchmark_observations,
+                                   benchmark_screenshots, benchmark_taps, benchmark_warm_launches, label_present)
 from share_sheet_ocr import read_share_sheet_text
 
 control, evidence = map(Path, sys.argv[1:])
@@ -212,6 +213,9 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     screenshot = ui.screenshot()
     screenshot_seconds = round(time.monotonic() - start, 4)
     (evidence / "ui-test-actions.png").write_bytes(screenshot)
+    if uikit and os.environ.get("UI_TEST_MEASURE_SCREENSHOTS") == "true":
+        benchmark_screenshots(ui, evidence)
+        wait_for_label(ui, changed)
     if uikit and os.environ.get("UI_TEST_VERIFY_SOAK") == "true":
         benchmark_idle_state(ui, "org.ioslinuxqualification.reference", 1800, evidence,
                              lambda: ui.inspect(force_refresh=True))

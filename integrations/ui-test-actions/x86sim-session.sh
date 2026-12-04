@@ -46,7 +46,8 @@ print(hashlib.sha256(token.encode()).hexdigest())
 PY
 )
 export UI_TEST_TARGET=ios UI_TEST_TRANSPORT=local UI_TEST_DURATION=3 UI_TEST_STARTUP_TIMEOUT=120
-if [[ "${UI_TEST_MEASURE_TAPS:-false}" == true || "${UI_TEST_MEASURE_LAUNCHES:-false}" == true ]]; then
+if [[ "${UI_TEST_MEASURE_TAPS:-false}" == true || "${UI_TEST_MEASURE_LAUNCHES:-false}" == true ||
+      "${UI_TEST_MEASURE_SCREENSHOTS:-false}" == true ]]; then
   export UI_TEST_DURATION=8
 fi
 if [[ "${UI_TEST_VERIFY_SOAK:-false}" == true ]]; then

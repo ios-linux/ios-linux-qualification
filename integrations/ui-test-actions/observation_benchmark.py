@@ -1,8 +1,10 @@
 """Measure fresh native observations through the same authenticated API."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 from statistics import median
 from time import monotonic, perf_counter_ns, sleep
 
@@ -60,6 +62,34 @@ def benchmark_observations(ui, expected_label):
     if x86sim_stages:
         result["x86sim_snapshot_stage_ms"] = x86sim_stages
     return result
+
+
+def benchmark_screenshots(ui, evidence):
+    with (evidence / "ui-test-actions-screenshot-timings.jsonl").open("w") as samples:
+        for sample in range(1, 16):
+            started = monotonic()
+            capture = ui.action("screenshot.capture", {"bind_snapshot": False, "wait_stable_ms": 0})["result"]
+            captured = monotonic()
+            png = ui.client.fetch("/v2/screenshot/latest")
+            transferred = monotonic()
+            if len(png) < 24 or not png.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise RuntimeError("The screenshot transfer did not return a PNG")
+            width, height = struct.unpack(">II", png[16:24])
+            if ([width, height] != capture["viewport"] or len(png) != capture["bytes"]
+                    or hashlib.sha256(png).hexdigest() != capture["sha256"]
+                    or capture["frames_sampled"] != 1 or capture["timed_out"]):
+                raise RuntimeError("The transferred screenshot did not match its capture metadata")
+            samples.write(json.dumps({
+                "sample": sample,
+                "capture_server_ms": capture["elapsed_ms"],
+                "capture_roundtrip_ms": round((captured - started) * 1000, 3),
+                "png_transfer_roundtrip_ms": round((transferred - captured) * 1000, 3),
+                "png_bytes": capture["bytes"],
+                "png_sha256": capture["sha256"],
+                "viewport": capture["viewport"],
+            }) + "\n")
+            samples.flush()
+    (evidence / "ui-test-actions-screenshot-timing.png").write_bytes(png)
 
 
 def benchmark_idle_state(ui, bundle, duration, evidence, observe):

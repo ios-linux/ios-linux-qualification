@@ -15,7 +15,8 @@ from urllib.request import urlopen
 from agent import ClientError
 from ui_sdk import LiveUI
 
-from observation_benchmark import benchmark_idle_state, benchmark_loaded_label, benchmark_observations, benchmark_taps, benchmark_warm_launches, label_present
+from observation_benchmark import (benchmark_idle_state, benchmark_loaded_label, benchmark_observations,
+                                   benchmark_screenshots, benchmark_taps, benchmark_warm_launches, label_present)
 
 control, evidence = map(Path, sys.argv[1:3])
 mode = sys.argv[3]
@@ -354,6 +355,9 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     screenshot = ui.screenshot()
     screenshot_seconds = round(time.monotonic() - start, 4)
     (evidence / "uita-ios-after.png").write_bytes(screenshot)
+    if mode == "real-ios-guest" and os.environ.get("UI_TEST_MEASURE_SCREENSHOTS") == "true":
+        benchmark_screenshots(ui, evidence)
+        wait_for_count(ui, 1)
     if record:
         verify_recording(ui, recording_bounds, before_png, screenshot)
     if foreground_ready:
