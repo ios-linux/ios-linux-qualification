@@ -21,7 +21,11 @@ esac
 
 marker="$data_root/Documents/qualification-frameworks.json"
 states='[.clipboard, .audio, .webKit]'
-if [[ -n "${QUALIFICATION_VIDEO_PATH:-}" ]]; then
+if [[ "${QUALIFICATION_VIDEO_ONLY:-false}" == true ]]; then
+  test -s "${QUALIFICATION_VIDEO_PATH:?Missing original video input}"
+  export SIMCTL_CHILD_QUALIFICATION_VIDEO_ONLY=true
+  states='[(.video.status // "pending")]'
+elif [[ -n "${QUALIFICATION_VIDEO_PATH:-}" ]]; then
   states='[.clipboard, .audio, .webKit, (.video.status // "pending")]'
 fi
 started=$SECONDS

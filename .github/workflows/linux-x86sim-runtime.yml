@@ -64,7 +64,7 @@ on:
         options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode]
         default: 'false'
       compose_fixture_run:
-        description: Reuse the prior run's synthetic Compose app, Kotlin framework, or video with xtool_app=frameworks
+        description: Reuse the prior run's synthetic Compose app, Kotlin framework, or framework fixture video
         type: string
         default: ''
       hybrid_xcuitest:
@@ -83,7 +83,7 @@ on:
       xtool_app:
         description: Run xtool with the SwiftUI, mixed-source, storage, entitlement, or iOS framework fixture
         type: choice
-        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, frameworks-audio, network, network-before-boot, network-websocket, network-udp]
+        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, frameworks-audio, frameworks-video, network, network-before-boot, network-websocket, network-udp]
         default: 'false'
       xcross_app:
         description: Build the xcross iPhone or direct simulator app, with optional local C interop
@@ -872,13 +872,17 @@ jobs:
           QUALIFICATION_KEYCHAIN_SECTION: ${{ inputs.xtool_app == 'storage-entitled-section' }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_HARDWARE_SOURCE: ${{ inputs.xtool_app == 'frameworks-audio' }}
+          QUALIFICATION_VIDEO_ONLY: ${{ inputs.xtool_app == 'frameworks-video' }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           QUALIFICATION_WEBSOCKET: ${{ inputs.xtool_app == 'network-websocket' }}
           QUALIFICATION_UDP: ${{ inputs.xtool_app == 'network-udp' }}
           QUALIFICATION_PREBUILT_NETWORK_APP: ${{ inputs.xtool_app == 'network-before-boot' }}
-          VIDEO_FIXTURE_RUN: ${{ inputs.xtool_app == 'frameworks' && inputs.compose_fixture_run || '' }}
+          VIDEO_FIXTURE_RUN: ${{ (inputs.xtool_app == 'frameworks' || inputs.xtool_app == 'frameworks-video') && inputs.compose_fixture_run || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ "$QUALIFICATION_VIDEO_ONLY" == true ]]; then
+            test -n "$VIDEO_FIXTURE_RUN"
+          fi
           if [[ -n "$VIDEO_FIXTURE_RUN" ]]; then
             [[ "$QUALIFICATION_FRAMEWORKS_SOURCE" == true && "$VIDEO_FIXTURE_RUN" =~ ^[0-9]+$ ]]
             video="$RUNNER_TEMP/video-fixture"

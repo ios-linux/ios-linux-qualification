@@ -115,15 +115,18 @@ struct HardwareQualificationView: View {
 @MainActor
 struct FrameworksQualificationView: View {
     @StateObject private var probe = FrameworksProbe()
+    private let videoOnly = ProcessInfo.processInfo.environment["QUALIFICATION_VIDEO_ONLY"] == "true"
 
     var body: some View {
         VStack(alignment: .leading) {
             Text("iOS framework qualification")
-            Text("Pasteboard: \(probe.results.clipboard)")
-            Text("Audio: \(probe.results.audio)")
-            Text("Web content: \(probe.results.webKit)")
-            QualificationWebView(probe: probe)
-                .frame(height: 270)
+            if !videoOnly {
+                Text("Pasteboard: \(probe.results.clipboard)")
+                Text("Audio: \(probe.results.audio)")
+                Text("Web content: \(probe.results.webKit)")
+                QualificationWebView(probe: probe)
+                    .frame(height: 270)
+            }
             if let video = probe.video {
                 Text("Video: \(probe.results.video?.status ?? "pending")")
                 QualificationVideoSurface(player: video.player)
@@ -133,7 +136,9 @@ struct FrameworksQualificationView: View {
             }
         }
         .padding(20)
-        .task { await probe.exerciseLocalServices() }
+        .task {
+            if !videoOnly { await probe.exerciseLocalServices() }
+        }
     }
 }
 
