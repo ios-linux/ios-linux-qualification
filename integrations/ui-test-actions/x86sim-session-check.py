@@ -63,6 +63,7 @@ def checked_action(ui, command, params, timeout_seconds, diagnostics):
         diagnostics.write_text(json.dumps({
             "command": command, "status": error.status, "code": error.code,
             "failure": details.get("failure"),
+            "backend_reason": details.get("backend_reason"),
             "elapsed_seconds": round(time.monotonic() - started, 3),
         }, indent=2) + "\n")
         raise

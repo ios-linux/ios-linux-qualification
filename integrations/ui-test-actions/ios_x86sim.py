@@ -28,9 +28,10 @@ class X86Sim:
         if not all(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", app) for app in self.app_ids):
             raise ValueError("UI_TEST_APP_IDS must contain valid iOS bundle identifiers.")
         text_mode = os.environ.get("UI_TEST_IOS_X86SIM_TEXT_MODE", "hardware")
-        if text_mode not in ("hardware", "software"):
-            raise ValueError("UI_TEST_IOS_X86SIM_TEXT_MODE must be hardware or software.")
-        self.text_command = "type" if text_mode == "software" else "text"
+        if text_mode not in ("hardware", "software", "software-targeted"):
+            raise ValueError("UI_TEST_IOS_X86SIM_TEXT_MODE must be hardware, software, or software-targeted.")
+        self.text_command = "text" if text_mode == "hardware" else "type"
+        self.target_text = text_mode == "software-targeted"
         secure_ids = os.environ.get("UI_TEST_IOS_SECURE_FIELD_IDS", "")
         self.secure_field_ids = frozenset(item.strip() for item in secure_ids.split(",") if item.strip())
         self.viewport = None
@@ -47,8 +48,15 @@ class X86Sim:
         except (OSError, subprocess.SubprocessError) as error:
             # Guest data and sensitive text may occur in CLI output. Keep it out of HTTP errors.
             failure = type(error).__name__
+            details = {"operation": args[0], "failure": failure}
+            if args[0] == "type" and isinstance(error, subprocess.CalledProcessError):
+                diagnostic = error.stderr or ""
+                if "no focused text field" in diagnostic or "no text field took the focus" in diagnostic:
+                    details["backend_reason"] = "no_text_responder"
+                elif "the text would land there" in diagnostic or "the focus moved from" in diagnostic:
+                    details["backend_reason"] = "wrong_text_responder"
             raise CommandError("backend_failed", f"x86Sim {args[0]} failed ({failure}).", 503,
-                               details={"operation": args[0], "failure": failure}) from None
+                               details=details) from None
         return result.stdout
 
     def _snapshot(self):
@@ -146,7 +154,7 @@ class X86Sim:
                         and element.get("focused") and not element.get("ocr")
                         and not element.get("covered") and not element.get("offscreen")
                         and element.get("id") not in self.secure_field_ids):
-                    return
+                    return element
         raise CommandError("element_not_actionable", "Focus a visible non-secure field in an allowed app.", 422)
 
     def execute(self, command, params):
@@ -182,8 +190,14 @@ class X86Sim:
                     or params.get("method", "auto") == "clipboard"
                     or not re.fullmatch(r"[ -~]{1,256}", entry) or entry.startswith("-")):
                 raise CommandError("invalid_arguments", "This x86Sim route supports appending non-sensitive printable text.")
-            self._focused_plain_text()
-            self._run(self.text_command, entry)
+            field = self._focused_plain_text()
+            if self.target_text:
+                reference = field.get("ref", "")
+                if not isinstance(reference, str) or not re.fullmatch(r"e[0-9]+", reference):
+                    raise CommandError("element_not_actionable", "The focused field has no native reference.", 422)
+                self._run("type", "--into", f"@{reference}", entry)
+            else:
+                self._run(self.text_command, entry)
             return {"ok": True}
         if command == "keyboard.press":
             if params["keys"] not in (["return"], ["enter"]):

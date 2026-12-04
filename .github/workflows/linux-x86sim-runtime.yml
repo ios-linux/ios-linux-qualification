@@ -60,7 +60,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction, resource, or keyboard checks
         type: choice
-        options: ['false', 'true', interaction, resources, resources-ubuntu, keyboard, keyboard-software]
+        options: ['false', 'true', interaction, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted]
         default: 'false'
       compose_fixture_run:
         description: Reuse the synthetic fixture artifact from a prior job in this repository
@@ -574,7 +574,7 @@ jobs:
         timeout-minutes: 8
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          UI_TEST_IOS_X86SIM_TEXT_MODE: ${{ inputs.compose_app_jit == 'keyboard-software' && 'software' || 'hardware' }}
+          UI_TEST_IOS_X86SIM_TEXT_MODE: ${{ inputs.compose_app_jit == 'keyboard-targeted' && 'software-targeted' || inputs.compose_app_jit == 'keyboard-software' && 'software' || 'hardware' }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence/xcross-keyboard" "$(command -v x86sim)" compose-keyboard

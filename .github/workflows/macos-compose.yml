@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
-      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1f1b8685f8e4a348a
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         if: inputs.keyboard
         with:
           repository: ui-test-actions/ui-test-actions
