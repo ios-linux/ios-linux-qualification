@@ -49,7 +49,7 @@ The end-to-end Ubuntu xcross trial locally generated the arm64 C binding and use
 
 ## Xcode 27.2 acquisition
 
-- The Apple archive endpoint redirected anonymous Ubuntu requests to the unauthorized page. The macOS ARM64 `xcode-27` preview runner supplied installable Apple inputs from Xcode 27.2 build 27B52. [Metadata probe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769)
+- The Apple archive endpoint redirected anonymous Ubuntu requests to the unauthorized page. The standard macOS ARM64 `xcode-27` runner supplied installable Apple inputs from Xcode 27.2 build 27B52. [Metadata probe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769)
 - The signed 152,235,308-byte simulator component package transferred privately from macOS to Ubuntu. x86Sim v0.10.2 extracted SimulatorHID and CoreSimulatorBridge on Ubuntu. [Private experiment](https://github.com/ios-linux/ios-linux-private-ci/actions/runs/47260205094)
 
 - The first private Ubuntu runner had 13 GiB free and 7,932 MiB of RAM. Runtime decryption filled the filesystem after 175.12 seconds, before the boot step. A retry reclaims unused preinstalled software on the ephemeral runner. [Failure](https://github.com/ios-linux/ios-linux-private-ci/actions/runs/47260205094) · [Retry](https://github.com/ios-linux/ios-linux-private-ci/actions/runs/47260874383)

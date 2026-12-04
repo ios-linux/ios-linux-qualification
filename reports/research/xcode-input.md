@@ -12,7 +12,9 @@ The first target is Xcode 27.2 (27B52), which includes the iOS 27.2 SDK and Swif
 
 ## Use installed Xcode 27.2 for component preparation
 
-The standard GitHub-hosted macOS ARM64 `xcode-27` preview runner supplied Xcode 27.2 build 27B52 at `/Applications/Xcode_27.2.app`. Set `DEVELOPER_DIR` explicitly. One dispatch with the default selection reported Xcode 27.1. The selected 27.2 installation supplied the iPhoneOS, iPhoneSimulator and macOS 27.2 SDKs. [Hosted image inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md) · [Component probe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769)
+The standard GitHub-hosted macOS ARM64 `xcode-27` runner supplied Xcode 27.2 build 27B52 at `/Applications/Xcode_27.2.app`. Set `DEVELOPER_DIR` explicitly. One dispatch with the default selection reported Xcode 27.1. The selected 27.2 installation supplied the iPhoneOS, iPhoneSimulator and macOS 27.2 SDKs. [Generally available image](https://blog.github.com/changelog/2026-10-15-xcode-27-runner-image-generally-available/) · [Hosted image inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md) · [Component probe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769)
+
+Two recent private staging jobs ended before a runner was assigned. Their check-run annotation was “The job was not acquired by Runner of type hosted even after multiple attempts.” A later staging job on the same label supplied the screenshot benchmark input successfully. Count these as hosted scheduling failures when measuring CI throughput. [Successful Ubuntu handoff](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47374467716)
 
 Its Apple-signed `Contents/Resources/Packages/XcodeSystemResources.pkg` was 152,235,308 bytes. Packages expanded on macOS in 2.43 seconds in the recorded run. The iPhoneOS platform payload contained the following inputs. The public workflow uploaded their size and checksum metadata. [Metadata artifact](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769/artifacts/15804529324)
 
