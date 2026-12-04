@@ -1597,6 +1597,18 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47330346436/artifacts/15841250661"
       ],
       "scope": "AXe and ui-test-actions clicked the original Compose field on Apple's simulator and observed the exact typed and submitted values."
+    },
+    {
+      "name": "x86sim-0-11-0-extended-watchdog-native-ui",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47331395394",
+      "requirements": [
+        "XSM-012"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-0-11-0-extended-watchdog.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47331395394/artifacts/15840976813"
+      ]
     }
   ]
 }
