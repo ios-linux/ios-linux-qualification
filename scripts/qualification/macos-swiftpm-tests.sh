@@ -32,21 +32,30 @@ xcodebuild -list -json > "$evidence/schemes.json"
 args=(-scheme QualificationLogic -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath "$work/derived" -parallel-testing-enabled NO)
 if [[ "${QUALIFICATION_XCTEST_CANCELLATION:-false}" == true ]]; then
+  xcodebuild -help > "$work/xcodebuild-help.txt" 2>&1
+  grep -F -- '-collect-test-diagnostics' "$work/xcodebuild-help.txt" > "$evidence/diagnostic-option.txt"
   /usr/bin/time -p xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$evidence/build-for-testing.log"
+  interrupt_exit=0
   QUALIFICATION_XCTEST_INTERRUPT_GRACE_SECONDS=120 \
     python3 "$GITHUB_WORKSPACE/scripts/qualification/interrupt-running-xctest.py" "$evidence" \
     xcodebuild "${args[@]}" -only-testing:QualificationLogicTests/RunnerFailureTests/testFixtureExceedsAllowance \
-    -resultBundlePath "$work/interrupted.xcresult" test-without-building
+    -collect-test-diagnostics never -resultBundlePath "$work/interrupted.xcresult" test-without-building ||
+    interrupt_exit=$?
+  jq -e '.native_case_started == true and .signal_sent == "SIGINT"' "$evidence/interruption.json"
+  grep -Fx 'QUALIFICATION_XCTEST_TIMEOUT_STARTED' "$evidence/interrupted.log"
   /usr/bin/time -p xcodebuild "${args[@]}" \
     -only-testing:QualificationLogicTests/XCTestCounter/testCounterAdvancesWithXCTest \
-    -resultBundlePath "$work/recovery.xcresult" test-without-building 2>&1 | tee "$evidence/recovery.log"
+    -collect-test-diagnostics never -resultBundlePath "$work/recovery.xcresult" test-without-building \
+    2>&1 | tee "$evidence/recovery.log"
   xcrun xcresulttool get test-results tests --path "$work/recovery.xcresult" > "$evidence/recovery.json"
   jq -e '[.. | objects | select(.nodeType == "Test Case")] |
     length == 1 and (.[0] | (.name | contains("testCounterAdvancesWithXCTest")) and .result == "Passed")' \
     "$evidence/recovery.json"
-  jq '. + {recovered_with_one_passing_case_on_same_guest:true}' "$evidence/interruption.json" \
+  jq --argjson status "$interrupt_exit" \
+    '. + {interrupt_harness_exit:$status, diagnostic_collection:"never", recovered_with_one_passing_case_on_same_guest:true}' \
+    "$evidence/interruption.json" \
     > "$evidence/cancellation-verification.json"
-  exit 0
+  exit "$interrupt_exit"
 fi
 selector='QualificationLogicTests/SwiftTestingCounter/injectedFailure()'
 positive=0
