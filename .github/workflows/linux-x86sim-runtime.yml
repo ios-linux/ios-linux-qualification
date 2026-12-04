@@ -108,7 +108,7 @@ on:
       boot_experiment:
         description: Compare pinned x86Sim releases and startup watchdog settings
         type: choice
-        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog, v0.11.0-no-watchdog-one-render-thread, v0.11.0-no-watchdog-bundled-lavapipe]
+        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog, v0.11.0-no-watchdog-one-render-thread, v0.11.0-no-watchdog-bundled-lavapipe, v0.11.0-no-watchdog-software-compositing]
         default: stock
 permissions:
   contents: read
@@ -452,6 +452,11 @@ jobs:
             shasum -a 256 "$bundled_icd" > "$evidence/bundled-lavapipe-icd.txt"
             vulkaninfo --summary > "$evidence/bundled-vulkan.txt" 2>&1
             grep -F 'DRIVER_ID_MESA_LLVMPIPE' "$evidence/bundled-vulkan.txt"
+          fi
+          if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-software-compositing ]]; then
+            export X86SIM_METAL=0
+            printf 'X86SIM_METAL=0\n' >> "$GITHUB_ENV"
+            printf 'Metal disabled for software compositing\n' > "$evidence/x86sim-graphics-mode.txt"
           fi
           printf '%s\n' "$BOOT_EXPERIMENT" > "$evidence/boot-experiment.txt"
           if [[ "$PRETRANSLATE" == true ]]; then

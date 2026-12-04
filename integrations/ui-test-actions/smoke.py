@@ -68,12 +68,20 @@ def exercise_compose_keyboard(ui):
             raise
         if result["method"] != method:
             raise RuntimeError(f"The requested {method!r} input method did not run")
+        (evidence / "keyboard-input-method.json").write_text(json.dumps({"method": method}) + "\n")
         wait_for_label(ui, f"Typed: {sample}")
+        (evidence / "keyboard-typed.txt").write_text(sample + "\n")
         ui.click(selector={"label": "Compose input"}, settle="off")
         ui.action("keyboard.press", {"keys": ["return"], "settle": "off"})
         wait_for_label(ui, f"Submitted: {sample}")
-    finally:
-        (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
+    except Exception:
+        try:
+            (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
+        except ClientError as error:
+            (evidence / "keyboard-screenshot-error.json").write_text(
+                json.dumps({"status": error.status, "code": error.code}) + "\n")
+        raise
+    (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
     (evidence / "keyboard-results.json").write_text(json.dumps({
         "driver": "ios_axe",
         "method": method,

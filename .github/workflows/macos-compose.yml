@@ -44,6 +44,7 @@ jobs:
           UI_TEST_KEYBOARD_UNICODE: ${{ inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard }}
           UI_TEST_KEYBOARD_METHOD: ${{ inputs.keyboard_unicode_clipboard && 'clipboard' || 'native' }}
           UI_TEST_AXE_SERVE: ${{ (inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard) && '0' || '1' }}
+          UI_TEST_SESSION_MINUTES: ${{ (inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard) && '8' || '3' }}
         run: |
           if [[ "$COMPOSE_KEYBOARD_TEST" == true ]]; then
             export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer

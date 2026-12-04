@@ -62,7 +62,7 @@ print(hashlib.sha256(token.encode()).hexdigest())
 PY
 )
 
-env UI_TEST_TARGET=ios UI_TEST_DURATION=3 UI_TEST_STARTUP_TIMEOUT=90 \
+env UI_TEST_TARGET=ios UI_TEST_DURATION="${UI_TEST_SESSION_MINUTES:-3}" UI_TEST_STARTUP_TIMEOUT=90 \
   UI_TEST_TRANSPORT=local UI_TEST_ORIGIN_PORT=0 UI_TEST_DEVICE="$device" \
   UI_TEST_APP_IDS="$bundle" UI_TEST_IOS_AXE="$axe" UI_TEST_DISMISS_HOST_NETWORK_PROMPT=0 \
   "$venv_python" -u "$tool/session.py" "$work" > "$work/server.log" 2>&1 &
