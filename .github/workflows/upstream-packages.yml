@@ -7,6 +7,10 @@ on:
         type: choice
         options: [x64, arm64]
         default: x64
+      stable_audit:
+        description: Verify current release metadata, provenance and archives without running binaries
+        type: boolean
+        default: false
 
 defaults:
   run:
@@ -35,6 +39,9 @@ jobs:
           printf 'WORK=%s/upstream-work\nEVIDENCE=%s/upstream-evidence\n' \
             "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Verify the release asset and inventory its contents
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STABLE_AUDIT: ${{ inputs.stable_audit }}
         run: |
           mkdir -p "$WORK" "$EVIDENCE"
           row=$(awk -F '\t' -v tool="$TOOL" '$1 == tool { print }' manifests/upstreams.tsv)
@@ -42,6 +49,12 @@ jobs:
           if [[ "$RUNNER_ARCH" == ARM64 ]]; then
             filename=$arm_asset
             digest=$arm_digest
+          fi
+          if [[ "$STABLE_AUDIT" == true && "$TOOL" == x86Sim ]]; then
+            release=v0.11.0
+            release_commit=fad3d771930c05f526d7c92d43740f1eb3d3cb24
+            research=$release_commit
+            read -r digest filename < manifests/x86sim-0.11.0.sha256
           fi
           test -n "$filename"
           test -n "$digest"
@@ -58,6 +71,17 @@ jobs:
             --output "$asset" "$url" 2> "$EVIDENCE/download.log"
           printf '%s  %s\n' "$digest" "$asset" | sha256sum --check
           stat --printf='download_bytes=%s\n' "$asset" | tee -a "$EVIDENCE/provenance.txt"
+          if [[ "$STABLE_AUDIT" == true ]]; then
+            actual_commit=$(gh api "repos/$repo/commits/$release" --jq .sha)
+            [[ "$actual_commit" == "$release_commit" ]]
+            gh api "repos/$repo/releases/tags/$release" | jq -e \
+              --arg file "$filename" --arg sha "sha256:$digest" --arg commit "$actual_commit" \
+              --argjson size "$(stat -c '%s' "$asset")" \
+              '{tag_name, immutable, prerelease, commit: $commit,
+                asset: (.assets[] | select(.name == $file and .digest == $sha and .size == $size)
+                  | {name, size, digest})}
+                | select(.asset.name == $file and (.prerelease | not))' > "$EVIDENCE/release-metadata.json"
+          fi
           if [[ "$filename" == *.AppImage ]]; then
             if command -v unsquashfs >/dev/null; then
               unsquashfs_bin=$(command -v unsquashfs)
@@ -83,6 +107,17 @@ jobs:
           fi
           printf 'asset=%s\nrelease=%s\nrelease_commit=%s\n' \
             "$asset" "$release" "$release_commit" >> "$GITHUB_ENV"
+      - name: Check the xtool or x86Sim release for an upstream build attestation
+        if: inputs.stable_audit && matrix.tool != 'xcross'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo=$(awk -F '\t' -v tool="$TOOL" '$1 == tool { print $2 }' manifests/upstreams.tsv)
+          status=0
+          gh attestation verify "$asset" --repo "$repo" --source-digest "$release_commit" \
+            --source-ref "refs/tags/$release" --deny-self-hosted-runners \
+            > "$EVIDENCE/attestation.txt" 2>&1 || status=$?
+          printf 'verification_exit=%s\n' "$status" | tee -a "$EVIDENCE/attestation.txt"
       - name: Verify xcross build attestation
         if: matrix.tool == 'xcross'
         env:
@@ -93,7 +128,7 @@ jobs:
             --source-digest "$release_commit" --source-ref "refs/tags/$release" \
             --deny-self-hosted-runners | tee "$EVIDENCE/attestation.txt"
       - name: Run the attested xcross CLI version check
-        if: matrix.tool == 'xcross'
+        if: matrix.tool == 'xcross' && !inputs.stable_audit
         run: |
           mkdir -p "$WORK/xcross" "$WORK/home"
           python3 -m tarfile --extract "$asset" "$WORK/xcross" --filter data
@@ -101,7 +136,7 @@ jobs:
             timeout 30 "$WORK/xcross/bin/xcross" --version | tee "$EVIDENCE/version.txt"
           grep -F "${release#v}" "$EVIDENCE/version.txt"
       - name: Exercise xcross framework build entry point with original KMP source and no SDK
-        if: matrix.tool == 'xcross' && inputs.architecture == 'x64'
+        if: matrix.tool == 'xcross' && inputs.architecture == 'x64' && !inputs.stable_audit
         run: |
           bash scripts/setup/xtool-linker.sh "$WORK/xtool-tools"
           tool_path="$JAVA_HOME_21_X64/bin:$WORK/xtool-tools/bin:$PATH"
@@ -119,7 +154,7 @@ jobs:
             grep -F 'Missing Darwin SDK' "$EVIDENCE/compose-build.txt"
           fi
       - name: Run AppImage CLI help without invoking the AppImage wrapper or setup
-        if: matrix.tool == 'xtool' || matrix.tool == 'x86Sim'
+        if: (matrix.tool == 'xtool' || matrix.tool == 'x86Sim') && !inputs.stable_audit
         run: |
           dir="$WORK/extracted"
           mkdir -p "$WORK/home"

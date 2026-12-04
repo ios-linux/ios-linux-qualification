@@ -2026,6 +2026,54 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47342422581/artifacts/15846123577"
       ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-native-lifecycle-and-cancellation",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47344482042",
+      "requirements": [
+        "UIA-020"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-native-lifecycle-and-cancellation.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47344482042/artifacts/15846179634"
+      ]
+    },
+    {
+      "name": "ubuntu-xtool-https-preboot-install-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47343267136",
+      "requirements": [
+        "XTL-009"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-xtool-https-preboot-install-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47343267136/artifacts/15847387805"
+      ]
+    },
+    {
+      "name": "macos-compose-unicode-axe-native-insertion-error",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47343177775",
+      "requirements": [
+        "CMP-016"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-unicode-axe-native-insertion-error.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47343177775/artifacts/15847179212"
+      ]
+    },
+    {
+      "name": "macos-share-extension-readiness-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47344620512",
+      "requirements": [
+        "SDK-009"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-share-extension-readiness-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47344620512/artifacts/15847243138"
+      ]
     }
   ]
 }
