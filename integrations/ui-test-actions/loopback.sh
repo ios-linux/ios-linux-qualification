@@ -7,8 +7,14 @@ evidence=$3
 tool="$PWD/.deps/ui-test-actions"
 work=$(mktemp -d "$RUNNER_TEMP/uita-loopback.XXXXXX")
 session=''
+heartbeat=''
+owner=$$
 cleanup() {
   touch "$work/stop"
+  if [[ -n "$heartbeat" ]]; then
+    kill "$heartbeat" 2>/dev/null || true
+    wait "$heartbeat" 2>/dev/null || true
+  fi
   if [[ -n "$session" ]]; then
     kill -TERM "$session" 2>/dev/null || true
     wait "$session" 2>/dev/null || true
@@ -67,6 +73,15 @@ env UI_TEST_TARGET=ios UI_TEST_DURATION="${UI_TEST_SESSION_MINUTES:-3}" UI_TEST_
   UI_TEST_APP_IDS="$bundle" UI_TEST_IOS_AXE="$axe" UI_TEST_DISMISS_HOST_NETWORK_PROMPT=0 \
   "$venv_python" -u "$tool/session.py" "$work" > "$work/server.log" 2>&1 &
 session=$!
+if [[ "${UI_TEST_VERIFY_SOAK:-false}" == true ]]; then
+  (
+    while kill -0 "$owner" "$session" 2>/dev/null && [[ ! -e "$work/stop" ]]; do
+      touch "$work/hold-heartbeat"
+      sleep 5
+    done
+  ) &
+  heartbeat=$!
+fi
 for (( attempt=1; attempt<=120; attempt++ )); do
   if [[ -s "$work/connection.json" ]] || ! kill -0 "$session" 2>/dev/null; then
     break

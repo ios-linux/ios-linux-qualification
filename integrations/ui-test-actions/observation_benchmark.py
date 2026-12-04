@@ -1,6 +1,8 @@
 """Measure fresh native observations through the same authenticated API."""
 
 import json
+import os
+from pathlib import Path
 from statistics import median
 from time import monotonic, perf_counter_ns, sleep
 
@@ -58,6 +60,42 @@ def benchmark_observations(ui, expected_label):
     if x86sim_stages:
         result["x86sim_snapshot_stage_ms"] = x86sim_stages
     return result
+
+
+def benchmark_idle_state(ui, bundle, duration, evidence, observe):
+    started = monotonic()
+    meminfo = Path("/proc/meminfo")
+    with (evidence / "uita-ios-idle-samples.jsonl").open("w") as samples:
+        for scheduled in range(30, duration + 1, 30):
+            sleep(max(0, started + scheduled - monotonic()))
+            observation_started = monotonic()
+            observation = observe()["result"]
+            observed = any(node.get("owner_app") == bundle and node.get("label") == "Qualification count: 1"
+                           and node.get("visible") for node in observation["nodes"])
+            stages = observation.get("performance", {})
+            memory = {}
+            if meminfo.is_file():
+                for line in meminfo.read_text().splitlines():
+                    field, _, value = line.partition(":")
+                    if field in ("MemAvailable", "SwapFree"):
+                        memory[field] = int(value.split()[0])
+            samples.write(json.dumps({
+                "scheduled_seconds": scheduled,
+                "elapsed_seconds": round(monotonic() - started, 3),
+                "observation_seconds": round(monotonic() - observation_started, 3),
+                "backend_total_ms": stages.get("total_ms"),
+                "cli_and_parse_ms": stages.get("x86sim_cli_and_parse_ms"),
+                "x86sim_reported_ms": stages.get("x86sim_reported_ms"),
+                "native_count_1_visible": observed,
+                "host_memory_available_kib": memory.get("MemAvailable"),
+                "host_swap_free_kib": memory.get("SwapFree"),
+                "host_load_1m": os.getloadavg()[0],
+            }) + "\n")
+            samples.flush()
+            if not observed:
+                (evidence / "uita-ios-idle-failure-tree.json").write_text(json.dumps(observation, indent=2) + "\n")
+                raise AssertionError("The original native count did not persist during idle sampling")
+    (evidence / "uita-ios-idle-final.png").write_bytes(ui.screenshot())
 
 
 def benchmark_taps(ui, observation, wait_for_count, output):
