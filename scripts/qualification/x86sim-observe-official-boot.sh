@@ -3,7 +3,7 @@ set -euo pipefail
 
 evidence=$1
 stop_file=$2
-cli="$RUNNER_TEMP/x86sim-ci/bin/x86sim"
+cli=${X86SIM_OBSERVER_CLI:-$RUNNER_TEMP/x86sim-ci/bin/x86sim}
 runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 deadline=$((SECONDS + 52 * 60))
 declare -A last_sequence frames
