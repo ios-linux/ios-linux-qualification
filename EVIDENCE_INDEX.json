@@ -4267,6 +4267,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447188368/artifacts/15902510329"
       ]
+    },
+    {
+      "name": "ubuntu-kmp-native-test-link-debug-info-abort",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447192819",
+      "requirements": [
+        "TST-020"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-kmp-native-test-link-debug-info-abort.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447192819/artifacts/15902186689"
+      ]
     }
   ]
 }
