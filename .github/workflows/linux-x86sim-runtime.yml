@@ -453,11 +453,6 @@ jobs:
             vulkaninfo --summary > "$evidence/bundled-vulkan.txt" 2>&1
             grep -F 'DRIVER_ID_MESA_LLVMPIPE' "$evidence/bundled-vulkan.txt"
           fi
-          if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-software-compositing ]]; then
-            export X86SIM_METAL=0
-            printf 'X86SIM_METAL=0\n' >> "$GITHUB_ENV"
-            printf 'Metal disabled for software compositing\n' > "$evidence/x86sim-graphics-mode.txt"
-          fi
           printf '%s\n' "$BOOT_EXPERIMENT" > "$evidence/boot-experiment.txt"
           if [[ "$PRETRANSLATE" == true ]]; then
             /usr/bin/time -p timeout 1800 "$X86SIM_CI_DIR/appimage/AppRun" aot update --scope all --budget 2048 --workers 3 \
@@ -469,6 +464,16 @@ jobs:
             x86sim --phone "$device" gpu set cpu | tee "$evidence/selected-gpu.txt"
           fi
           x86sim fidelity "$device" fast
+          if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-software-compositing ]]; then
+            # The launcher sets the guest environment from its per-device settings.
+            settings="$(x86sim device path "$device")/launcher.json"
+            if [[ ! -f "$settings" ]]; then
+              printf '{}\n' > "$settings"
+            fi
+            jq '.metal = "0"' "$settings" > "$settings.tmp"
+            mv "$settings.tmp" "$settings"
+            jq -e '{metal} | select(.metal == "0")' "$settings" > "$evidence/x86sim-graphics-mode.json"
+          fi
           /usr/bin/time -p timeout 300 x86sim start "$device" --wait 120 2>&1 | tee "$evidence/boot.txt"
           home_budget=600
           if [[ "$EARLY_FRAME_CAPTURE" == true ]]; then
@@ -489,6 +494,16 @@ jobs:
           else
             /usr/bin/time -p timeout 620 x86sim --phone "$device" wait home "$home_budget" \
               2>&1 | tee "$evidence/home.txt"
+          fi
+          if [[ "$BOOT_EXPERIMENT" == v0.11.0-no-watchdog-software-compositing ]]; then
+            launcher_log="$X86SIM_CACHE/launcher-boot-device-a64-$device.log"
+            test -s "$launcher_log"
+            if grep -E 'mtlvk up|Metal for: (all|backboardd)' "$launcher_log" > "$evidence/unexpected-metal-startup.txt"; then
+              echo "The guest still started the Metal helper"
+              exit 1
+            fi
+            pgrep -a -x mtlvk > "$evidence/metal-helper-processes.txt" || true
+            test ! -s "$evidence/metal-helper-processes.txt"
           fi
           echo "device=$device" >> "$GITHUB_OUTPUT"
       - name: Verify the booted device and observe a native app

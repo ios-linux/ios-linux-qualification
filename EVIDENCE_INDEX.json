@@ -2221,7 +2221,7 @@
       "name": "macos-xcode-incremental-benchmark-debug-dylib",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47351223281",
       "requirements": [
-        "PERF-004"
+        "PERF-007"
       ],
       "qualification": "partial",
       "repository_evidence": "evidence/results/macos-xcode-incremental-benchmark-debug-dylib.json",
