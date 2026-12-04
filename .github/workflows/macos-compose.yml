@@ -38,6 +38,7 @@ jobs:
         env:
           COMPOSE_KEYBOARD_TEST: ${{ inputs.keyboard || inputs.keyboard_unicode }}
           UI_TEST_KEYBOARD_UNICODE: ${{ inputs.keyboard_unicode }}
+          UI_TEST_AXE_SERVE: ${{ inputs.keyboard_unicode && '0' || '1' }}
         run: |
           if [[ "$COMPOSE_KEYBOARD_TEST" == true ]]; then
             export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
