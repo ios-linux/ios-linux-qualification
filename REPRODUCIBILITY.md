@@ -12,5 +12,15 @@ Use GitHub Actions for all installations, builds, checks, tests and measurements
 | macOS Kotlin and Compose reference | macos-26 | Static framework provenance, Swift app build and simulator observations |
 | ui-test-actions macOS loopback reference | macos-15 | Native backend identity, authenticated interaction assertions and synthetic screen |
 | macOS simulator reference | macos-15 | Xcode, SDK and runtime provenance, build log, Mach-O inspection, app marker and screenshot |
+| Ubuntu iOS 27.2 build and runtime | ubuntu-24.04 | x86Sim home frame, UIKit install and launch, native accessibility snapshots, frame timestamps, guest diagnostics and cleanup |
+| ui-test-actions Ubuntu contract | ubuntu-24.04 | Pinned upstream session, patched backend, HTTP authentication and deterministic CLI fixture |
+| Hosted Xcode SDK builds on Ubuntu | ubuntu-24.04 | Independent xtool, xcross and x86Sim development logs and binary provenance |
+| Xcode 27.2 matched UIKit reference | xcode-27 ARM64 | Same source and iPhone 17 Pro with the iOS 27.2 runtime, stage timings and app marker |
 
 Download the run artifact and match its run ID, attempt, source commit and image to the evidence index. Runner images may roll between dispatches. The macOS reference selects the latest installed compatible iPhone pairing and records the runtime and build that it actually used. Pin the Xcode and runtime pairing before using it in a matched benchmark.
+
+## Verified Ubuntu simulator configuration
+
+The working iOS 27.2 path uses x86Sim v0.10.2, Mesa llvmpipe and `boot_experiment=extended-watchdog`. Enable `component_package`, `software_vulkan` and `early_frame_capture` after configuring the expiring signed package handoff. The extended configuration allows 420 seconds before the watchdog's no-frame decision. It preserves the watchdog's idle and input checks. The workflow builds the original UIKit fixture on Ubuntu and captures native screenshots and accessibility. [Input preparation](reports/research/xcode-input.md) · [Verified run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47273026017)
+
+The same runtime workflow runs the patched `ui-test-actions` session after the UIKit interaction. Enable the optional hybrid Compose, XCUITest, two-device, xtool or restart experiment to collect evidence for those scopes. Start from the [checkpoint](QUALIFICATION_CHECKPOINT.md) to see the latest tested outcome and avoid duplicating active experiments. [Patched automation reproduction](integrations/ui-test-actions/README.md)
