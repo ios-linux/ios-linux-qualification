@@ -9,6 +9,9 @@ source="$PWD/.deps/x86sim/build/sdk"
 runtime="$X86SIM_DATA/runtimes/ios-27.2-24B8117-arm64"
 sdk="$work/iPhoneSimulator.sdk"
 test -d "$runtime"
+if [[ "${CLONE_ERASE_ONLY:-false}" == true ]]; then
+  export X86SIM_NO_AUTO_AOT=1
+fi
 {
   /usr/bin/time -v python3 "$source/macos-sdk.py" --out "$work/MacOSX.sdk"
   /usr/bin/time -v python3 "$source/sim-sdk.py" --runtime "$runtime" --mac-sdk "$work/MacOSX.sdk" --out "$sdk"
@@ -46,7 +49,15 @@ test -d "$runtime"
   [[ "$marker" == uikit-app-started ]]
   printf 'marker=%s\nlaunch_to_marker_wall_seconds=%s\n' "$marker" "$((SECONDS - launch_start))"
   x86sim --phone "$device" app-state "$bundle"
-  x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 120
+  if [[ "${CLONE_ERASE_ONLY:-false}" == true ]]; then
+    if ! x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 45; then
+      printf 'clone_fixture=relaunching after the first foreground wait\n'
+      x86sim --phone "$device" launch --terminate-running-process "$bundle"
+      x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 60
+    fi
+  else
+    x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 120
+  fi
   x86sim --phone "$device" snapshot --json > "$evidence/fixture-before.json"
   x86sim --phone "$device" screenshot "$evidence/fixture-before.png"
   /usr/bin/time -p x86sim --phone "$device" tap 'button:Increment'

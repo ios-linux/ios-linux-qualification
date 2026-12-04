@@ -94,6 +94,10 @@ on:
         description: Verify app upgrade, uninstall, reinstall, device clone and clone erase
         type: boolean
         default: false
+      clone_erase_only:
+        description: Verify clone and erase directly after the original UIKit fixture writes state
+        type: boolean
+        default: false
       boot_experiment:
         description: Use the stock boot path or isolate a startup control
         type: choice
@@ -103,7 +107,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -336,12 +340,16 @@ jobs:
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
+          CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           test -n "$DEVICE"
           date -u '+device_ready=%Y-%m-%dT%H:%M:%SZ' | tee "$evidence/ready.txt"
           x86sim device list | tee "$evidence/devices.txt"
           x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
+          if [[ "$CLONE_ERASE_ONLY" == true ]]; then
+            exit 0
+          fi
           /usr/bin/time -p x86sim --phone "$DEVICE" launch com.apple.Preferences 2>&1 | tee "$evidence/settings-launch.txt"
           x86sim --phone "$DEVICE" wait app 120 2>&1 | tee "$evidence/settings-ready.txt"
           x86sim --phone "$DEVICE" screenshot "$evidence/settings.png"
@@ -354,9 +362,10 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           PEER_NETWORK: ${{ inputs.peer_network }}
+          CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: "!cancelled() && (steps.uikit.outcome == 'success' || (inputs.ui_secure_field && steps.sim.outcome == 'success'))"
+        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || (inputs.ui_secure_field && steps.sim.outcome == 'success'))"
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
@@ -364,7 +373,7 @@ jobs:
           persist-credentials: false
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && !inputs.clone_erase_only && steps.uikit.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency }}
@@ -502,14 +511,14 @@ jobs:
         run: bash scripts/qualification/x86sim-warm-restart.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify app upgrade persistence and clean uninstall and reinstall
         id: app-lifecycle
-        if: "!cancelled() && inputs.lifecycle && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && inputs.lifecycle && !inputs.clone_erase_only && steps.uikit.outcome == 'success'"
         timeout-minutes: 8
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
         run: bash scripts/qualification/x86sim-lifecycle.sh upgrade "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify clone state restoration and isolated erase
-        if: "!cancelled() && steps.app-lifecycle.outcome == 'success'"
+        if: "!cancelled() && (steps.app-lifecycle.outcome == 'success' || (inputs.clone_erase_only && steps.uikit.outcome == 'success'))"
         timeout-minutes: 34
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
