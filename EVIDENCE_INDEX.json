@@ -3587,6 +3587,55 @@
       ]
     },
     {
+      "name": "macos-27-2-multipeer-staged-discovery",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414454919",
+      "requirements": [
+        "P2P-006"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-27-2-multipeer-staged-discovery.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414454919/artifacts/15884892140"
+      ]
+    },
+    {
+      "name": "macos-27-2-xctest-sigint-120-second-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414462755",
+      "requirements": [
+        "TST-018"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-27-2-xctest-sigint-120-second-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414462755/artifacts/15883104892"
+      ]
+    },
+    {
+      "name": "macos-27-2-native-soak-warm-admission-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47411808654",
+      "requirements": [
+        "REL-015",
+        "REL-016"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-27-2-native-soak-warm-admission-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47411808654/artifacts/15884782229"
+      ]
+    },
+    {
+      "name": "ubuntu-27-2-compose-pipeline-install-error",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47412580034",
+      "requirements": [
+        "PERF-017"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-27-2-compose-pipeline-install-error.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47412580034/artifacts/15884692327"
+      ]
+    },
+    {
       "name": "x86sim-ios-27-0-native-uikit",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414475348",
       "requirements": [
