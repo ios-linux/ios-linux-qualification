@@ -47,11 +47,15 @@ def wait_for_label(ui, expected):
     raise RuntimeError(f"The expected native label {expected!r} was absent")
 
 
-def paste_compose_text(ui, sample, focused):
+def seed_compose_pasteboard(ui, sample):
     ui.action("clipboard.set", {"text": sample})
     if ui.action("clipboard.get", {}).get("result", {}).get("text") != sample:
         raise RuntimeError("The simulator pasteboard did not return the original UTF-8 text")
     (evidence / "keyboard-pasteboard.txt").write_text(sample + "\n")
+
+
+def paste_compose_text(ui, sample, focused):
+    seed_compose_pasteboard(ui, sample)
     field, = [node for node in focused["nodes"] if node.get("accessibility_id") == "keyboard-input"
               and node.get("visible") and node.get("properties", {}).get("editable")]
     bounds = field["bounds"]
@@ -76,6 +80,11 @@ def exercise_compose_keyboard(ui):
         try:
             if method == "paste-menu":
                 actual_method = paste_compose_text(ui, sample, focused)
+            elif method == "paste-shortcut":
+                seed_compose_pasteboard(ui, sample)
+                response = ui.action("keyboard.press", {"keys": ["cmd", "v"], "settle": "off"})
+                (evidence / "keyboard-paste-shortcut.json").write_text(json.dumps(response, indent=2) + "\n")
+                actual_method = method
             else:
                 actual_method = ui.action("text.insert", {"text": sample, "method": method, "settle": "off"},
                                           timeout=45)["result"]["method"]

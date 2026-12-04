@@ -115,4 +115,12 @@ The original UIKit fixture used an incrementing counter for this workload. Each 
 | Coordinate response | 170.274 ms | 425.086 ms |
 | Coordinate tap through native state | 235.423 ms | 608.424 ms |
 
-Five warm Apple app launches produced five distinct process IDs and verified a native tap after every launch. Median authenticated launch response was 11.789 seconds, native readiness took 12.036 seconds and the subsequent verified tap took 13.597 seconds from launch. The matching Ubuntu trial tracks a separate runtime handoff. [Apple warm launch samples](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47360345642/artifacts/15855181608)
+### Warm application launch
+
+Both hosts completed five authenticated launches of the same original UIKit fixture on a guest that was already booted. Each launch replaced the previous process and the client verified a native tap. Each host contributed one session. These times include the respective local automation driver. [Ubuntu samples](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362381537/artifacts/15856651926) · [Apple samples](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47360345642/artifacts/15855181608)
+
+| Median measurement | Ubuntu x86-64 | macOS ARM64 |
+| --- | ---: | ---: |
+| Authenticated launch response | 1.367 s | 11.789 s |
+| Native readiness from launch | 5.081 s | 12.036 s |
+| Verified native tap from launch | 6.332 s | 13.597 s |

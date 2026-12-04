@@ -2659,6 +2659,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47360525047/artifacts/15854608155"
       ]
+    },
+    {
+      "name": "ubuntu-five-warm-app-launches",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362381537",
+      "requirements": [
+        "PERF-013"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-five-warm-app-launches.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47362381537/artifacts/15856651926"
+      ]
     }
   ]
 }
