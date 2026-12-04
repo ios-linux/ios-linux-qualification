@@ -16,6 +16,11 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
                 let interopMarker = documents.appendingPathComponent("qualification-cinterop.txt")
                 try "\(seed)\n".write(to: interopMarker, atomically: true, encoding: .utf8)
                 #endif
+                #if QUALIFICATION_OBJC_INTEROP_RUNTIME
+                let advanced = QualificationObjcInteropKt.qualificationObjcAdvance(input: 39)
+                let interopMarker = documents.appendingPathComponent("qualification-objcinterop.txt")
+                try "\(advanced)\n".write(to: interopMarker, atomically: true, encoding: .utf8)
+                #endif
                 try "compose-effect-executed\n".write(to: marker, atomically: true, encoding: .utf8)
             } catch {
                 print("Unable to write Compose qualification marker: \(error)")

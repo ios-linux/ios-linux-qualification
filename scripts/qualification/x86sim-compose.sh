@@ -100,6 +100,10 @@ check_interaction() {
     interop_result=$(<"$data_root/Documents/qualification-cinterop.txt")
     printf 'swift_to_kotlin_to_c_result=%s\n' "$interop_result" | tee "$evidence/compose-cinterop.txt"
   fi
+  if [[ "${COMPOSE_OBJC_INTEROP:-false}" == true && -n "$data_root" && -s "$data_root/Documents/qualification-objcinterop.txt" ]]; then
+    objc_result=$(<"$data_root/Documents/qualification-objcinterop.txt")
+    printf 'swift_to_kotlin_to_objc_result=%s\n' "$objc_result" | tee "$evidence/compose-objcinterop.txt"
+  fi
   if ((render_status != 0)); then
     timeout 55 x86sim --phone "$device" launch --terminate-running-process --oslog --console \
       "$bundle" > "$evidence/compose-relaunch-console.log" 2>&1 || true
@@ -116,6 +120,9 @@ check_interaction() {
       tee "$evidence/compose-startup-marker.txt"
     if [[ "${COMPOSE_CINTEROP:-false}" == true ]]; then
       [[ "${interop_result:-}" == 42 ]]
+    fi
+    if [[ "${COMPOSE_OBJC_INTEROP:-false}" == true ]]; then
+      [[ "${objc_result:-}" == 46 ]]
     fi
   fi
 

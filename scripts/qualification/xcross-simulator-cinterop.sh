@@ -4,6 +4,7 @@ set -euo pipefail
 app=$1
 sdk="$app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk"
 output=$2
+language=${3:-c}
 konan="$HOME/.konan/kotlin-native-prebuilt-linux-x86_64-2.2.20"
 konan_properties="$konan/konan/konan.properties"
 llvm=/usr/lib/llvm-20
@@ -38,10 +39,35 @@ cleanup() {
 trap cleanup EXIT
 printf '\n%s\n' "${overrides[@]}" >> "$konan_properties"
 properties=$(IFS=';'; printf '%s' "${overrides[*]}")
-sha256sum "$native/qualification.h" "$native/qualification.def"
+case "$language" in
+  c)
+    definition="$native/qualification.def"
+    sha256sum "$native/qualification.h" "$definition"
+    ;;
+  objc)
+    library_directory="$(dirname "$output")"
+    object="$library_directory/QualificationArithmetic.o"
+    archive="$library_directory/libQualificationArithmetic.a"
+    definition="$library_directory/qualification-objc.def"
+    clang --version
+    /usr/bin/time -p timeout 90 clang -target arm64-apple-ios18.0-simulator -isysroot "$sdk" \
+      -fobjc-arc -fno-modules -c "$native/QualificationArithmetic.m" -o "$object"
+    llvm-readobj-18 --file-headers --macho-version-min "$object"
+    llvm-nm-18 "$object" | grep -F '_OBJC_CLASS_$_QualificationArithmetic'
+    llvm-ar-18 rcs "$archive" "$object"
+    cp "$native/qualification-objc.def" "$definition"
+    printf 'libraryPaths = %s\n' "$library_directory" >> "$definition"
+    sha256sum "$native/QualificationArithmetic.h" "$native/QualificationArithmetic.m" \
+      "$definition" "$archive"
+    ;;
+  *) exit 2 ;;
+esac
 /usr/bin/time -v timeout 150 "$konan/bin/cinterop" -target ios_simulator_arm64 \
-  -Xoverride-konan-properties "$properties" -def "$native/qualification.def" \
+  -Xoverride-konan-properties "$properties" -def "$definition" \
   -compiler-option "-I$native" -o "$output"
 test -s "$output.klib"
 sha256sum "$output.klib"
 unzip -p "$output.klib" default/manifest
+if [[ "$language" == objc ]]; then
+  unzip -Z -1 "$output.klib" | grep -F '/libQualificationArithmetic.a'
+fi

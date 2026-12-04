@@ -84,14 +84,22 @@ case "$TOOL" in
     if [[ "${XCROSS_LOCAL_SIMULATOR_CINTEROP:-false}" == true ]]; then
       [[ "$XCROSS_TARGET" == simulator ]]
       binding="$RUNNER_TEMP/qualificationNative"
-      bash "$GITHUB_WORKSPACE/scripts/qualification/xcross-simulator-cinterop.sh" "$app" "$binding"
+      language="${XCROSS_LOCAL_SIMULATOR_INTEROP_LANGUAGE:-c}"
+      bash "$GITHUB_WORKSPACE/scripts/qualification/xcross-simulator-cinterop.sh" "$app" "$binding" "$language"
       export XCROSS_CINTEROP=true XCROSS_CINTEROP_KLIB="$binding.klib"
       export ORG_GRADLE_PROJECT_qualificationCInteropKlib="$XCROSS_CINTEROP_KLIB"
       export ORG_GRADLE_PROJECT_qualificationCInteropSourceSet=iosSimulatorArm64Main
+      if [[ "$language" == objc ]]; then
+        export ORG_GRADLE_PROJECT_qualificationObjcInterop=true
+      fi
     fi
     if [[ "$XCROSS_PRODUCT" == app ]]; then
       if [[ "${XCROSS_LOCAL_SIMULATOR_CINTEROP:-false}" == true ]]; then
-        export QUALIFICATION_CINTEROP_RUNTIME=1
+        if [[ "$language" == objc ]]; then
+          export QUALIFICATION_OBJC_INTEROP_RUNTIME=1
+        else
+          export QUALIFICATION_CINTEROP_RUNTIME=1
+        fi
       fi
       if [[ "$XCROSS_TARGET" == simulator ]]; then
         [[ "${XCROSS_SWIFT_HOST:-false}" == true && "${XCROSS_SIMULATOR_LINKER_SIGNING:-0}" == 1 ]]
