@@ -4207,6 +4207,30 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47445109687/artifacts/15899729908"
       ]
+    },
+    {
+      "name": "ubuntu-x86sim-source-xcuitest-build-and-execution",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47442807941",
+      "requirements": [
+        "TST-019"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-source-xcuitest-build-and-execution.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47442807941/artifacts/15901078846"
+      ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-native-accessibility-traits-and-ancestry",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47445823338",
+      "requirements": [
+        "UIA-026"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-native-accessibility-traits-and-ancestry.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47445823338/artifacts/15900909308"
+      ]
     }
   ]
 }
