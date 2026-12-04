@@ -158,6 +158,18 @@
       "requirements": [
         "CMP-003"
       ],
+      "qualification": "failed",
+      "failure_class": "frame-check-helper-compile-error",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47245796239/artifacts/15794786937"
+      ]
+    },
+    {
+      "name": "macos-compose-frame-with-plist-setting",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47247069556",
+      "requirements": [
+        "CMP-003"
+      ],
       "qualification": "pending"
     }
   ]
