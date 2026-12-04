@@ -38,6 +38,10 @@ on:
         description: Build the independent xtool SwiftUI app on Ubuntu, then run it in the x86Sim guest
         type: boolean
         default: false
+      xcross_app:
+        description: Compile the xcross iPhone app on Ubuntu and test x86Sim's documented device-app conversion
+        type: boolean
+        default: false
       warm_restart:
         description: Time three warm restarts and verify the app container persists
         type: boolean
@@ -51,7 +55,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.hybrid_compose }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.warm_restart }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.hybrid_compose }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -84,6 +88,7 @@ jobs:
           PACKAGE_HANDOFF_URL: ${{ secrets.XCODE_SIMULATOR_HANDOFF_URL }}
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
           XTOOL_APP: ${{ inputs.xtool_app }}
+          XCROSS_APP: ${{ inputs.xcross_app }}
         run: |
           : "${PACKAGE_HANDOFF_URL:?No short-lived component handoff configured}"
           umask 077
@@ -100,7 +105,7 @@ jobs:
             mkdir -m 700 "$RUNNER_TEMP/xctest-input"
             tar -xzf XCTestQualification.tar.gz -C "$RUNNER_TEMP/xctest-input"
           fi
-          if [[ "$XTOOL_APP" == true ]]; then
+          if [[ "$XTOOL_APP" == true || "$XCROSS_APP" == true ]]; then
             unzip -q artifact.zip xcode-sdk-input.tar.zst sdk.sha256
             sha256sum --check sdk.sha256
             sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /mnt/qualification/Xcode.app
@@ -177,6 +182,24 @@ jobs:
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           /usr/bin/time -p x86sim runtime fetch 24B8117 2>&1 | tee "$evidence/runtime-fetch.txt"
+      - name: Select Linux Swift and LLVM for the combined xcross workflow
+        if: inputs.xcross_app
+        shell: bash
+        run: |
+          bash scripts/setup/swift-linux.sh
+          bash scripts/setup/xcross-llvm.sh
+      - name: Build the original Compose iPhone app using xcross on Ubuntu
+        if: inputs.xcross_app
+        id: xcross-build
+        shell: bash
+        env:
+          TOOL: xcross
+          XCROSS_TARGET: iphone
+          XCROSS_PRODUCT: app
+        run: |
+          bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
+            tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
+          cp "$RUNNER_TEMP/build-products.txt" "$RUNNER_TEMP/runtime-evidence/xcross-device-macho.txt"
       - name: Install the Ubuntu Mesa software Vulkan driver
         if: inputs.software_vulkan
         shell: bash
@@ -285,6 +308,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMPOSE_FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Install the xcross iPhone app through x86Sim conversion and verify Compose interaction
+        if: "!cancelled() && steps.xcross-build.outcome == 'success' && steps.sim.outcome == 'success'"
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: |
+          bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
+            "$PWD/fixtures/compose/build/xcross-ios/ComposeQualification.app"
       - name: Supply the LLVM tools x86Sim uses to thin XCTest support
         if: "!cancelled() && inputs.hybrid_xcuitest && steps.sim.outcome == 'success'"
         id: xctest-llvm
