@@ -20,8 +20,8 @@ index 9bc13df..f7d5bda 100644
              xctest_run = os.environ.get("UI_TEST_IOS_XCTEST_RUN")
              xctest_token = os.environ.get("UI_TEST_IOS_XCTEST_TOKEN", "")
 +            if linux_ios:
-+                if os.environ.get("UI_TEST_TRANSPORT") != "local":
-+                    raise ValueError("The x86Sim backend requires local loopback transport.")
++                if transport.kind not in {"local", "private"}:
++                    raise ValueError("The x86Sim backend requires local loopback or authenticated private HTTPS.")
 +                if (webdriver_url or axe_path or xctest_url or xctest_run
 +                        or os.environ.get("UI_TEST_IOS_PHYSICAL") == "1"):
 +                    raise ValueError("Select only the x86Sim backend for this Linux session.")

@@ -9,7 +9,8 @@ bundle=org.ioslinuxqualification.reference
 
 case "$mode" in
   start)
-    [[ "$PRIVATE_SESSION_TOKEN_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+    token_digest=$(<"$RUNNER_TEMP/transport-proof/remote/token-digest")
+    [[ "$token_digest" =~ ^[a-f0-9]{64}$ ]]
     umask 077
     mkdir -p "$control" "$evidence"
     timeout 60 x86sim --phone "$DEVICE" launch --terminate-running-process "$bundle"
@@ -20,11 +21,11 @@ case "$mode" in
     env UI_TEST_TARGET=ios UI_TEST_TRANSPORT=private UI_TEST_PRIVATE_ADDRESS=10.204.0.1 \
       UI_TEST_ORIGIN_PORT=8787 UI_TEST_DURATION=5 UI_TEST_STARTUP_TIMEOUT=120 UI_TEST_DEVICE="$DEVICE" \
       UI_TEST_DEVICE_ISOLATION=1 UI_TEST_APP_IDS="$bundle" UI_TEST_IOS_X86SIM="$(command -v x86sim)" \
-      UI_TEST_TOKEN_SHA256="$PRIVATE_SESSION_TOKEN_DIGEST" \
+      UI_TEST_TOKEN_SHA256="$token_digest" \
       "$python" -u "$upstream/session.py" "$control" > "$control/server.log" 2>&1 &
     server=$!
     "$python" integrations/ui-test-actions/hold-heartbeat.py "$control" "$server" "$server" \
-      "$evidence/hold-heartbeat.jsonl" &
+      "$evidence/hold-heartbeat.jsonl" > /dev/null 2>&1 &
     for ((attempt = 0; attempt < 135; attempt++)); do
       if [[ -s "$control/connection.json" ]]; then
         jq -e '.transport == "private" and .url == "https://10.204.0.1:8787" and has("ca_pem")' \
@@ -50,7 +51,7 @@ case "$mode" in
   cleanup)
     if [[ -d "$control" ]]; then
       touch "$control/stop"
-      grep -Ei 'hold step|session ready|timed out|session failed|session finished' "$control/server.log" \
+      grep -Ei 'hold step|session ready|timed out|session failed|session finished|^[a-z]+Error:' "$control/server.log" \
         > "$evidence/server-status.txt" || true
     fi
     ;;
