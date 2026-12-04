@@ -58,6 +58,19 @@ Both authenticated sessions started concurrently after the peer's staged cold bo
 
 The first aligned comparison sample passed on one Apple ARM64 runner with three vCPUs and 7 GiB of RAM. Both independently addressed UIKit apps advanced from zero to one, and the second app still showed zero after the first device's tap. Each AXe session completed 15 fresh observations. The windows overlapped for 14.370 seconds and produced 1.942 observations per second combined. Session medians were 852.6 ms and 808.6 ms. The concurrent bootstatus checks each took 501 seconds. [Apple sample and screenshots](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47435081203/artifacts/15893758958)
 
+The matching Ubuntu run used four x86-64 vCPUs and approximately 15 GiB of host RAM. It verified the same original UIKit source and plist, iOS build, directed isolation test and native counter on two x86Sim guests with software compositing. The peer cold Home wait took 266.24 seconds and the primary warm Home wait took 130.18 seconds. The Apple devices booted simultaneously while Ubuntu used staged guest startup. [Ubuntu artifact](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47437502013/artifacts/15898915820)
+
+| Two active sessions on one host | Ubuntu x86-64 and x86Sim | macOS ARM64 and AXe |
+| --- | ---: | ---: |
+| Fresh observations | 30 | 30 |
+| Pooled p50 observation time | 46.2 ms | 830.5 ms |
+| Pooled p95 observation time | 112.8 ms | 2,310.6 ms |
+| Common observation interval | 0.725 s | 14.370 s |
+| Combined observations per second | 29.508 | 1.942 |
+| Job occupancy | 1,305 s | 1,140 s |
+
+The pooled p95 uses nearest rank. The combined rate divides 30 observations by the interval from the first batch start to the last batch finish. The timings cover one job per platform and retain the different hardware, native backends and boot strategies. The Ubuntu job window starts after private component preparation. [Timing chart](concurrent-native-sessions.html) · [Samples and scope](../../evidence/results/ios-27-2-matched-two-native-sessions.json)
+
 ## Bounded cold pretranslation
 
 On one standard Ubuntu runner with x86Sim v0.10.2 and the watchdog disabled, image preparation took 101.69 seconds and Home wait took 492.48 seconds. The resulting 1,744 MB image contained 158 chunks. The combined preparation and Home wait took 594.17 seconds. The native counter changed from 0 to 1. The median of 15 fresh native observations was 848.2 ms. Tap through observed state change took 6.712 seconds and screenshot capture took 973.7 ms. Earlier cold no-pretranslation runs took 210.19, 226.22 and 418.41 seconds to reach Home. The boot record does not establish whether the guest consumed the generated image. [Bounded trial and timing logs](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320057449/artifacts/15837310280)
@@ -186,6 +199,8 @@ Gradle framework compilation took 277.38 seconds, Swift host link took 10.34 sec
 | Pixel matches before and after, out of 400 | 340 and 340 | 339 and 337 |
 
 Both jobs verified the same fixture source manifest and native counter from 42 to 43. Ubuntu runtime download and unpack took 239 seconds, the xcross app build step took 753 seconds, and guest creation and boot took 401 seconds. The comparison includes one hosted job per platform and excludes the earlier private component preparation job. [Timing chart](native-compose-pipeline.html) · [Complete measurements](../../evidence/results/ios-27-2-native-compose-pipeline.json) · [Ubuntu screenshot](../../evidence/screenshots/ubuntu-27-2-matched-compose-after.png) · [macOS screenshot](../../evidence/screenshots/macos-27-2-matched-compose-after.png)
+
+The Apple repeat verified the identical source manifest and both native counters and frames. Its Gradle framework build took 333.32 seconds, the Swift host link took 13.17 seconds, and the job occupied 949 seconds. Median native observation was 493.4 ms and the tap reached the verified tree and frame in 5.1299 seconds. The Ubuntu repeat used 467 job seconds and failed while fetching the Kotlin Gradle plugin BOM with HTTP 429. The runner had no Compose measurements for that attempt. The revised harness waits 60 seconds and retries this rate-limit result once. [Apple repeat](../../evidence/results/macos-27-2-compose-same-source-repeat.json) · [Ubuntu rate-limit failure](../../evidence/results/ubuntu-matched-compose-repeat-maven-rate-limit.json)
 
 ## Matched SwiftUI XCUITest pipeline
 

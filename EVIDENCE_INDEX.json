@@ -4085,6 +4085,42 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47436179501/artifacts/15895314331"
       ]
+    },
+    {
+      "name": "ios-27-2-matched-two-native-sessions",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47437502013",
+      "requirements": [
+        "UIA-003"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-matched-two-native-sessions.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47437502013/artifacts/15898915820"
+      ]
+    },
+    {
+      "name": "ubuntu-matched-compose-repeat-maven-rate-limit",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47439003143",
+      "requirements": [
+        "PERF-021"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-matched-compose-repeat-maven-rate-limit.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47439003143/artifacts/15897076288"
+      ]
+    },
+    {
+      "name": "macos-27-2-compose-same-source-repeat",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47438164408",
+      "requirements": [
+        "PERF-022"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-27-2-compose-same-source-repeat.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47438164408/artifacts/15896931575"
+      ]
     }
   ]
 }
