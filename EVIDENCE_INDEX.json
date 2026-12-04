@@ -4183,6 +4183,18 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47444022582/artifacts/15899481896",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47444022582/artifacts/15899079608"
       ]
+    },
+    {
+      "name": "ubuntu-kmp-original-tests-gradle-output-file",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47443917942",
+      "requirements": [
+        "TST-020"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-kmp-original-tests-gradle-output-file.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47443917942/artifacts/15900396081"
+      ]
     }
   ]
 }

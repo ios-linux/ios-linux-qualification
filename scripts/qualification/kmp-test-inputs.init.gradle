@@ -15,8 +15,8 @@ allprojects { project ->
         project.tasks.register('qualificationIosTestInputs') {
             dependsOn(mainCompile, testCompile, testDependencies)
             doLast {
-                println "KMP_TEST_INCLUDE\t${testArchive.get().asFile}"
-                println "KMP_TEST_LIBRARY\t${mainArchive.get().asFile}"
+                println "KMP_TEST_INCLUDE\t${testArchive.get().canonicalPath}"
+                println "KMP_TEST_LIBRARY\t${mainArchive.get().canonicalPath}"
                 testDependencies.files.each { println "KMP_TEST_LIBRARY\t${it}" }
             }
         }
