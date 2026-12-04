@@ -46,9 +46,15 @@ else
   if awk -v device="$device" '$1 == device { found = 1 } END { exit !found }' /proc/swaps; then
     timeout 90 sudo -n swapoff "$device"
   fi
-  sudo -n zramctl --reset "$device"
-  printf '%s\n' "$id" | sudo -n tee /sys/class/zram-control/hot_remove
+  if [[ -e "$zram_sysfs" ]]; then
+    sudo -n zramctl --reset "$device" > "$evidence/zram-reset.log" 2>&1 || test ! -e "$zram_sysfs"
+  fi
+  if [[ -e "$zram_sysfs" ]]; then
+    printf '%s\n' "$id" | sudo -n tee /sys/class/zram-control/hot_remove \
+      > "$evidence/zram-remove.log" 2>&1 || test ! -e "$zram_sysfs"
+  fi
   test ! -e "$zram_sysfs"
+  awk -v device="$device" '$1 == device { found = 1 } END { exit found }' /proc/swaps
   rm -f "$state"
   record_swap > "$evidence/zram-released.txt"
 fi

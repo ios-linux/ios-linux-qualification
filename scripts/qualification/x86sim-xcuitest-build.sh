@@ -25,42 +25,37 @@ git ls-files -z fixtures/swiftui | xargs -0 sha256sum > "$evidence/xcuitest-sour
 build_args=(-verbose -project "$PWD/fixtures/swiftui/Qualification.xcodeproj"
   -scheme Qualification -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$derived" ARCHS=arm64 build-for-testing)
-build_exit=0
-/usr/bin/time -p x86sim tool xcodebuild "${build_args[@]}" \
-  2>&1 | tee "$evidence/xcuitest-build-for-testing.log" || build_exit=$?
-printf 'initial_build_exit=%s\n' "$build_exit" > "$evidence/xcuitest-build-exit.txt"
-if (( build_exit != 0 )) && grep -Fxq CreateBuildOperation "$evidence/xcuitest-build-for-testing.log"; then
-  sweetpad_root="$HOME/.local/share/omarchy-apple-dev/swiftbuild/sweetpad-0.1.29"
-  sweetpad=$(find "$sweetpad_root" \( -type f -o -type l \) -name sweetpad -print -quit)
-  if [[ -n "$sweetpad" && -x "$sweetpad" ]]; then
-    raw="$RUNNER_TEMP/xcuitest-development"
-    mkdir -p "$raw"
-    sha256sum "$sweetpad" > "$evidence/xcuitest-sweetpad-checksum.txt"
-    mv "$sweetpad" "$sweetpad.qualification-original"
-    trap 'mv -f "$sweetpad.qualification-original" "$sweetpad"' EXIT
-    cat > "$sweetpad" <<'SWEETPAD_DIAGNOSTICS'
+sweetpad="$HOME/.local/share/omarchy-apple-dev/swiftbuild/current/sweetpad"
+raw="$RUNNER_TEMP/xcuitest-development"
+mkdir -p "$raw"
+test -x "$sweetpad"
+sha256sum "$sweetpad" > "$evidence/xcuitest-sweetpad-checksum.txt"
+mv "$sweetpad" "$sweetpad.qualification-original"
+trap 'mv -f "$sweetpad.qualification-original" "$sweetpad"' EXIT
+cat > "$sweetpad" <<'SWEETPAD_DIAGNOSTICS'
 #!/usr/bin/env bash
 set -o pipefail
 "$0.qualification-original" "$@" 2>&1 | tee -a "$QUALIFICATION_SWEETPAD_CAPTURE"
 SWEETPAD_DIAGNOSTICS
-    chmod 755 "$sweetpad"
-    build_exit=0
-    QUALIFICATION_SWEETPAD_CAPTURE="$raw/sweetpad.ndjson" \
-      XCODEBUILD_SWBUILD_EVENTS="$raw/swbuild.ndjson" \
-      timeout 480 x86sim tool xcodebuild "${build_args[@]}" \
-      2>&1 | tee "$evidence/xcuitest-diagnostic-retry.log" || build_exit=$?
-    mv -f "$sweetpad.qualification-original" "$sweetpad"
-    trap - EXIT
-    if [[ -s "$raw/sweetpad.ndjson" ]]; then
-      jq -Rc 'fromjson? | select(.event == "result" or .event == "diagnostic") |
-        {event, ok, severity, message, error}' "$raw/sweetpad.ndjson" > "$evidence/xcuitest-sweetpad-results.ndjson"
-    fi
-    if [[ -s "$raw/swbuild.ndjson" ]]; then
-      jq -Rc 'fromjson? | select((.kind // .event // "" | tostring | ascii_downcase | contains("diagnostic")))' \
-        "$raw/swbuild.ndjson" > "$evidence/xcuitest-swbuild-diagnostics.ndjson"
-    fi
-    printf 'diagnostic_retry_exit=%s\n' "$build_exit" >> "$evidence/xcuitest-build-exit.txt"
-  fi
+chmod 755 "$sweetpad"
+build_exit=0
+QUALIFICATION_SWEETPAD_CAPTURE="$raw/sweetpad.ndjson" \
+  XCODEBUILD_SWBUILD_EVENTS="$raw/swbuild.ndjson" \
+  /usr/bin/time -p timeout 480 x86sim tool xcodebuild "${build_args[@]}" \
+  2>&1 | tee "$evidence/xcuitest-build-for-testing.log" || build_exit=$?
+mv -f "$sweetpad.qualification-original" "$sweetpad"
+trap - EXIT
+printf 'initial_build_exit=%s\n' "$build_exit" > "$evidence/xcuitest-build-exit.txt"
+if [[ -s "$raw/sweetpad.ndjson" ]]; then
+  jq -Rc 'fromjson? | select(.event == "result" or .event == "diagnostic") |
+    {event, ok, severity, message, error: ((.error // {}) | {message, diagnostics})}' \
+    "$raw/sweetpad.ndjson" > "$evidence/xcuitest-sweetpad-results.ndjson"
+  jq -Rr 'fromjson? | .event // empty' "$raw/sweetpad.ndjson" |
+    sort | uniq -c > "$evidence/xcuitest-sweetpad-event-counts.txt"
+fi
+if [[ -s "$raw/swbuild.ndjson" ]]; then
+  jq -Rc 'fromjson? | select(.kind // .event // "" | tostring | ascii_downcase | contains("diagnostic"))' \
+    "$raw/swbuild.ndjson" > "$evidence/xcuitest-swbuild-diagnostics.ndjson"
 fi
 test "$build_exit" -eq 0 || exit "$build_exit"
 

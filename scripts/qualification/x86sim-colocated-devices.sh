@@ -14,6 +14,8 @@ devices=("$primary" "${peers[@]}")
 bundle=org.ioslinuxqualification.reference
 app="$RUNNER_TEMP/Qualification.app"
 driver=$(command -v x86sim)
+preinstalled=${COLOCATED_PREINSTALLED:-false}
+base=qualification-installed
 mkdir -p "$evidence"
 
 export X86SIM_MAX_DEVICES=${#devices[@]} X86SIM_MIN_FREE_MEM=5G X86SIM_MAX_LOAD=4x
@@ -47,30 +49,58 @@ cleanup() {
     fi
     timeout 30 x86sim stop "$device" > "$evidence/$device-stop.log" 2>&1 || true
   done
+  if [[ "$preinstalled" == true ]]; then
+    timeout 120 x86sim saved delete "$base" > "$evidence/saved-delete.log" 2>&1 || true
+  fi
 }
 trap cleanup EXIT
 
-test -s "$app/Qualification"
-record_resources one-device
-awk '/^MemoryMax=/{if ($0 == "MemoryMax=13958643712") ok=1} END{exit !ok}' \
-  "$evidence/one-device-host.txt"
-for device in "${peers[@]}"; do
-  x86sim device create --model 'iPhone 17 Pro' "$device"
-  x86sim fidelity "$device" fast
-  bash scripts/qualification/x86sim-software-compositing.sh "$device" "$evidence/$device-graphics.json"
-  record_resources "$device-admission"
-  df -Pk /mnt | awk 'NR == 2 {exit !($4 >= 18 * 1024 * 1024)}'
-  admission=0
-  x86sim limits check "$device" --json > "$evidence/$device-admission.json" || admission=$?
-  if (( admission != 0 && admission != 3 )); then
-    exit "$admission"
-  fi
+boot_device() {
+  local device=$1 log=$2
   {
     date -u +%FT%T.%NZ
     /usr/bin/time -p timeout 220 x86sim start "$device" --wait 120
     /usr/bin/time -p timeout 620 x86sim --phone "$device" wait home 600
     date -u +%FT%T.%NZ
-  } 2>&1 | tee "$evidence/$device-boot.log"
+  } 2>&1 | tee "$log"
+}
+
+test -s "$app/Qualification"
+record_resources one-device
+awk '/^MemoryMax=/{if ($0 == "MemoryMax=13958643712") ok=1} END{exit !ok}' \
+  "$evidence/one-device-host.txt"
+if [[ "$preinstalled" == true ]]; then
+  {
+    sha256sum "$app/Qualification"
+    timeout 120 x86sim --phone "$primary" uninstall "$bundle"
+    /usr/bin/time -p timeout 180 env X86SIM_APP_AOT=0 x86sim --phone "$primary" install "$app"
+    container=$(timeout 30 x86sim --phone "$primary" get_app_container "$bundle" data)
+    test -d "$container"
+    test ! -e "$container/Documents/qualification-state.txt"
+    timeout 120 x86sim stop "$primary"
+    /usr/bin/time -p timeout 180 x86sim saved save "$primary" "$base"
+    x86sim saved list --json | jq -e --arg base "$base" \
+      'any(.saved[]; .id == $base and .home_reached == true)'
+  } 2>&1 | tee "$evidence/saved-template.log"
+  boot_device "$primary" "$evidence/$primary-restart.log"
+fi
+for device in "${peers[@]}"; do
+  df -Pk /mnt | awk 'NR == 2 {exit !($4 >= 18 * 1024 * 1024)}'
+  if [[ "$preinstalled" == true ]]; then
+    /usr/bin/time -p timeout 180 x86sim saved restore "$base" "$device" \
+      > "$evidence/$device-restore.log" 2>&1
+  else
+    x86sim device create --model 'iPhone 17 Pro' "$device"
+  fi
+  x86sim fidelity "$device" fast
+  bash scripts/qualification/x86sim-software-compositing.sh "$device" "$evidence/$device-graphics.json"
+  record_resources "$device-admission"
+  admission=0
+  x86sim limits check "$device" --json > "$evidence/$device-admission.json" || admission=$?
+  if (( admission != 0 && admission != 3 )); then
+    exit "$admission"
+  fi
+  boot_device "$device" "$evidence/$device-boot.log"
 done
 record_resources "$resources"
 jq -e --args '.usage.running | sort == ($ARGS.positional | sort)' \
@@ -86,10 +116,12 @@ if pgrep -a -x mtlvk > "$evidence/metal-helper-processes.txt"; then
   exit 1
 fi
 
-for device in "${peers[@]}"; do
-  /usr/bin/time -p timeout 120 env X86SIM_APP_AOT=0 x86sim --phone "$device" install "$app" \
-    > "$evidence/$device-install.log" 2>&1
-done
+if [[ "$preinstalled" != true ]]; then
+  for device in "${peers[@]}"; do
+    /usr/bin/time -p timeout 120 env X86SIM_APP_AOT=0 x86sim --phone "$device" install "$app" \
+      > "$evidence/$device-install.log" 2>&1
+  done
+fi
 for device in "${devices[@]}"; do
   timeout 60 x86sim --phone "$device" launch --terminate-running-process "$bundle"
   timeout 85 x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 75
