@@ -367,7 +367,15 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
             "before": "Qualification count: 0", "after": "Qualification count: 1",
         } for node in feedback["diff"]["modified"])
     else:
-        ui.click(selector={"label": "Increment"}, settle="off")
+        feedback = ui.action("element.click", {
+            "selector": {"label": "Increment"}, "settle": "off",
+        })["result"]
+    source = feedback.get("source", "logical-point")
+    if mode == "cli-fixture" or os.environ.get("UI_TEST_VERIFY_NATIVE_TAP") == "true":
+        assert source == "x86sim-native-element", feedback
+    (evidence / "uita-ios-tap.json").write_text(json.dumps({
+        "source": source, "ok": feedback["ok"],
+    }, indent=2) + "\n")
     tap_response_seconds = round(time.monotonic() - start, 4)
     after = wait_for_count(ui, 1)
     transition_seconds = round(time.monotonic() - start, 3)

@@ -28,7 +28,8 @@ if command == "snapshot":
             *([system] if count == 0 else []),
             {"ref": "e1", "role": "text", "label": f"Qualification count: {min(count, 1)}",
              "id": "qualification-count", "frame": [20, 20, 240, 30], "app": app},
-            {"ref": "e2", "role": "button", "label": "Increment", "frame": [20, 60, 120, 40], "app": app},
+            {"ref": "e2", "role": "button", "label": "Increment", "id": "qualification-increment",
+             "frame": [20, 60, 120, 40], "app": app},
             {"ref": "e3", "role": "securefield", "label": "fixture-secret-value", "value": "fixture-secret-value",
              "frame": [20, 100, 160, 35], "app": app},
             {"ref": "e4", "role": "textfield", "label": "fixture-secret-value", "value": "fixture-secret-value",
@@ -57,7 +58,7 @@ elif command == "tap":
     if args == ["145 372", "--after", "none"]:
         keyboard_focus.touch()
     else:
-        assert args == ["80 80", "--after", "none"], args
+        assert args == ["@e2", "--after", "none"], args
         state.write_text(str(count + 1))
 elif command == "swipe":
     assert args == ["180", "600", "380", "600", "350"], args

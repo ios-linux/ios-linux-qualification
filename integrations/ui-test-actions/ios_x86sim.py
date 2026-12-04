@@ -185,6 +185,28 @@ class X86Sim:
                     return element
         raise CommandError("element_not_actionable", "Focus a visible non-secure field in an allowed app.", 422)
 
+    def try_semantic_click(self, node, _snapshot, *, force=False):
+        application = node.get("owner_app")
+        identifier = node.get("accessibility_id")
+        if application not in self.app_ids or not identifier:
+            return None
+        live = self._snapshot()
+        if live.get("front", [])[:1] != [application]:
+            raise CommandError("element_not_actionable", "The target app is no longer in the foreground.", 422)
+        matches = [
+            element for element in live["elements"]
+            if element.get("app") == application and element.get("id") == identifier
+            and element.get("enabled", True)
+            and not any(element.get(key) for key in ("covered", "offscreen", "ocr"))
+        ]
+        if len(matches) != 1:
+            return None
+        reference = matches[0].get("ref")
+        if not isinstance(reference, str) or not re.fullmatch(r"e[0-9]+", reference):
+            return None
+        self._run("tap", f"@{reference}", "--after", "none")
+        return {"ok": True, "source": "x86sim-native-element"}
+
     def execute(self, command, params):
         if command == "device.info":
             width, height = self.viewport or (0, 0)

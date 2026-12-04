@@ -76,7 +76,7 @@ static NSString *exchange(int fd, NSString *token, NSUInteger round, BOOL host) 
 }
 
 static NSString *hostSession(int listener, struct sockaddr_in address, NSString *directory, NSString *token,
-                             NSUInteger rounds, int acceptTimeout) {
+                             NSUInteger rounds, int acceptTimeout, int firstAcceptTimeout) {
     socklen_t length = sizeof(address);
     if (bind(listener, (struct sockaddr *)&address, length) != 0
         || listen(listener, 2) != 0
@@ -86,7 +86,7 @@ static NSString *hostSession(int listener, struct sockaddr_in address, NSString 
     writeMarker(directory, @"peer-ready.txt", [NSString stringWithFormat:@"%u\n", ntohs(address.sin_port)]);
     for (NSUInteger round = 1; round <= rounds; round++) {
         struct pollfd state = { .fd = listener, .events = POLLIN };
-        int ready = poll(&state, 1, acceptTimeout);
+        int ready = poll(&state, 1, round == 1 ? firstAcceptTimeout : acceptTimeout);
         if (ready == 0) {
             return [NSString stringWithFormat:@"accept timed out on round %lu", (unsigned long)round];
         }
@@ -135,6 +135,7 @@ void qualificationStartPeerNetwork(NSString *directory) {
     NSString *token = environment[@"QUALIFICATION_PEER_TOKEN"];
     BOOL host = [role isEqualToString:@"host"];
     BOOL privateOverlay = [environment[@"QUALIFICATION_PEER_PRIVATE_OVERLAY"] isEqualToString:@"1"];
+    BOOL waitForAndroid = [environment[@"QUALIFICATION_PEER_WAIT_FOR_ANDROID"] isEqualToString:@"1"];
     NSInteger port = environment[@"QUALIFICATION_PEER_PORT"].integerValue;
     NSInteger firstRound = environment[@"QUALIFICATION_PEER_FIRST_ROUND"]
         ? environment[@"QUALIFICATION_PEER_FIRST_ROUND"].integerValue : 1;
@@ -162,8 +163,9 @@ void qualificationStartPeerNetwork(NSString *directory) {
                 if (listener < 0) {
                     error = socketError(@"socket");
                 } else {
+                    int acceptTimeout = privateOverlay ? 180000 : 90000;
                     error = hostSession(listener, address, directory, token, (NSUInteger)rounds,
-                                        privateOverlay ? 180000 : 90000);
+                                        acceptTimeout, waitForAndroid ? 300000 : acceptTimeout);
                     close(listener);
                 }
             } else {

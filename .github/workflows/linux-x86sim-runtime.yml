@@ -819,6 +819,7 @@ jobs:
           UI_TEST_MEASURE_LAUNCHES: ${{ inputs.ui_latency == 'repeated-launches' }}
           UI_TEST_MEASURE_SCREENSHOTS: ${{ inputs.ui_latency == 'screenshots' }}
           UI_TEST_VERIFY_RECORDING: ${{ inputs.ui_latency == 'recording' }}
+          UI_TEST_VERIFY_NATIVE_TAP: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ipad-mini' }}
           UI_TEST_VERIFY_SOAK: ${{ inputs.ui_latency == 'soak' || inputs.ui_latency == 'soak-30m' }}
           UI_TEST_SOAK_SECONDS: ${{ inputs.ui_latency == 'soak-30m' && '1800' || '360' }}
           UI_TEST_VERIFY_SESSION_CONTROL: ${{ inputs.ui_latency == 'session-control' }}

@@ -67,6 +67,23 @@ cleanup() {
   "$tools/apksigner" verify "$work/peer.apk"
   sha256sum "$fixture/AndroidManifest.xml" "$fixture/PeerActivity.java" "$work/peer.apk"
 
+  token=$(openssl rand -hex 16)
+  documents=$(timeout 25 x86sim --phone "$device" get_app_container "$bundle" data)/Documents
+  rm -f "$documents/peer-ready.txt" "$documents/peer-result.txt"
+  printf 'ios_listener_launch_started=%s\n' "$(date -u +%FT%TZ)"
+  timeout 75 x86sim --phone "$device" launch --terminate-running-process --env QUALIFICATION_PEER_ROLE=host \
+    --env "QUALIFICATION_PEER_TOKEN=$token" --env QUALIFICATION_PEER_ROUNDS=4 \
+    --env QUALIFICATION_PEER_WAIT_FOR_ANDROID=1 "$bundle"
+  for (( attempt = 0; attempt < 45; attempt++ )); do
+    [[ ! -s "$documents/peer-ready.txt" ]] || break
+    sleep 1
+  done
+  port=$(< "$documents/peer-ready.txt")
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port > 0 && port < 65536 ))
+  ss -H -ltn "sport = :$port" | tee "$evidence/android-peer-loopback.txt" |
+    awk -v expected="127.0.0.1:$port" '$4 == expected { print; found = 1 } $4 != expected { foreign = 1 } END { exit !(found && !foreign) }'
+  printf 'ios_listener_verified_before_android_boot=%s\n' "$(date -u +%FT%TZ)"
+
   boot_start=$SECONDS
   "$sdk/emulator/emulator" -avd "$avd_name" -port 5554 -no-window -no-audio -no-boot-anim \
     -no-snapshot -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 \
@@ -83,18 +100,6 @@ cleanup() {
   timeout 60 "${adb[@]}" install -t "$work/peer.apk"
   "${adb[@]}" shell getprop ro.build.version.sdk
 
-  token=$(openssl rand -hex 16)
-  documents=$(timeout 25 x86sim --phone "$device" get_app_container "$bundle" data)/Documents
-  rm -f "$documents/peer-ready.txt" "$documents/peer-result.txt"
-  timeout 45 x86sim --phone "$device" launch --terminate-running-process --env QUALIFICATION_PEER_ROLE=host \
-    --env "QUALIFICATION_PEER_TOKEN=$token" --env QUALIFICATION_PEER_ROUNDS=4 "$bundle"
-  for (( attempt = 0; attempt < 45; attempt++ )); do
-    [[ ! -s "$documents/peer-ready.txt" ]] || break
-    sleep 1
-  done
-  port=$(< "$documents/peer-ready.txt")
-  [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port > 0 && port < 65536 ))
-  ss -H -ltn "sport = :$port" | tee "$evidence/android-peer-loopback.txt" | grep -F "127.0.0.1:$port"
   timeout 30 "${adb[@]}" shell am start -W -n "$package/.PeerActivity" --es room "$token" --ei port "$port"
   for (( attempt = 0; attempt < 45; attempt++ )); do
     if timeout 8 "${adb[@]}" shell run-as "$package" cat files/peer-observations.json > "$evidence/android-peer.json" 2>/dev/null &&
