@@ -11,3 +11,5 @@ GitHub documents no usage charges for standard GitHub-hosted runners in public r
 These values come from the runner inventory artifacts and describe the images observed in these runs. The [stage data](../../evidence/results/smoke-timings.csv) measures individual fixture operations. These intervals do not include all job setup, checkout, artifact transfer, retries or queueing, and the Ubuntu and macOS smoke workloads exercise different capabilities. Any migration estimate must use equivalent private and public workloads and record queue duration, job occupancy, retries, runner usage and storage separately.
 
 [Runner inventory](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240235768)
+
+The [job occupancy sample](../../evidence/results/job-occupancy.csv) contains 15 GitHub job start and completion pairs, including the failed first Compose link. The recorded job windows sum to 3097 seconds (51.6 minutes) across the sampled jobs. This sum represents those job windows and excludes queueing, provisioning outside the reported timestamps and runs omitted from the sample.

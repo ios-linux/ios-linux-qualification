@@ -130,7 +130,11 @@
       "requirements": [
         "UIA-004"
       ],
-      "qualification": "pending"
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-loopback.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243479904/artifacts/15793735963"
+      ]
     },
     {
       "name": "macos-two-devices",

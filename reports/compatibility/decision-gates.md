@@ -9,7 +9,7 @@
 | 4. Linux-native KMP | Final Apple-target binary, framework, cinterop and app integration traceable to original source | Stock Linux KLIB generation passes. Final Linux linking through candidate SDK-dependent toolchains remains blocked. |
 | 5. Compose | Rendering, input, native integrations and native semantics | The macOS reference is under qualification. Linux runtime testing is blocked. |
 | 6. Tests | Assertions, observed failures, reproducible diagnostics and crash/timeout handling | The native macOS interaction and injected failure pass the scoped XCUITest control. |
-| 7. ui-test-actions | Discovery, native backend, interaction, session and artifact isolation, repeated samples | The authenticated macOS loopback workflow is under qualification. |
+| 7. ui-test-actions | Discovery, native backend, interaction, session and artifact isolation, repeated samples | The synthetic macOS loopback interaction and 15 checked observations pass. Broad concurrency and Linux backend qualification remain open. |
 | 8. Multi-device | Per-count workload and concurrency evidence, isolation, communication and repeated resource measurements | The two-device macOS isolation experiment is under qualification. Six and twelve devices and distributed tests remain open. |
 | 9. Production applications | Existing functional coverage and performance on original application source | Blocked on separately authorized private infrastructure and inputs. |
 | 10. Economics | Correctness-matched samples, setup/cache effects, failures, actual runner usage and current pricing | Smoke timings and runner inventory exist. The matched comparison is incomplete. |

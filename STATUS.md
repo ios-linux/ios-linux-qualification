@@ -1,6 +1,6 @@
 # Qualification status
 
-Wave 0 review and Wave 1 feasibility are in progress. Wave 2 has a stock Kotlin/Native KLIB control. Wave 3 has a verified XCUITest control and an initial ui-test-actions loopback attempt.
+Wave 0 review and Wave 1 feasibility are in progress. Wave 2 has a stock Kotlin/Native KLIB control. Wave 3 has a verified XCUITest control and a verified ui-test-actions loopback reference.
 
 | Configuration | Verified outcome | Evidence |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Wave 0 review and Wave 1 feasibility are in progress. Wave 2 has a stock Kotlin/
 | Ubuntu ARM64 candidate packages | Verified the xtool AppImage and the attested xcross release. Both extracted CLIs responded. | [ARM64 package run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243750315) |
 | macOS ARM64 XCUITest | A native interaction passed and an injected assertion failed through the expected test result path. | [XCUITest run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47241105421) |
 | macOS ARM64 Compose | Framework linking reached the Gradle daemon heap limit. A standard-runner retry uses a 3 GiB heap. | [First attempt](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47241905939) · [Retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243558742) |
-| macOS ARM64 ui-test-actions | The first attempt supplied only baseline evidence. The retry requires UI-specific checks and screenshot. | [Retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243479904) |
+| macOS ARM64 ui-test-actions | Verified HTTP 401 for an unauthenticated request, native AXe backend, an authenticated tap, changed app state and a screenshot. Fresh observations had a 102.3 ms median across 15 samples from one session. | [Retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243479904) |
 | macOS two-simulator isolation | Two-device app sandbox checks dispatched. | [Two-device run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47244024087) |
 | Linux iOS build and simulator paths that require proprietary Apple components | Blocked pending an authorized SDK and runtime path. | [Apple component preflight](reports/licensing/apple-components.md) |
 | Production and physical devices | Blocked pending separately authorized private environments and hardware. | [Production issue](https://github.com/ios-linux/ios-linux-qualification/issues/10) |
