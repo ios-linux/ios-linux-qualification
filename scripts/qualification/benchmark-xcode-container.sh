@@ -29,10 +29,10 @@ case "$(uname -s)" in
     ;;
 esac
 uname -sm >> "$evidence/toolchain.txt"
-printf 'stage,configuration,seconds,swift_or_link_log_lines,binary_sha256,resource_sha256\n' > "$evidence/timings.csv"
+printf 'stage,configuration,seconds,swift_or_link_log_lines,source_sha256,binary_sha256,resource_sha256\n' > "$evidence/timings.csv"
 
 build_stage() {
-  local stage=$1 configuration=$2 optimization=$3 marker=$4
+  local stage=$1 configuration=$2 optimization=$3
   local app_path="$derived/Build/Products/${configuration}-iphonesimulator/Qualification.app"
   local log="$evidence/$stage.log"
   /usr/bin/time -p "${build[@]}" -project "$fixture/Qualification.xcodeproj" -scheme Qualification \
@@ -42,23 +42,23 @@ build_stage() {
   test -s "$app_path/Qualification"
   "${inspect[@]}" "$app_path/Qualification" > "$evidence/$stage-macho.txt"
   grep -Ei 'platform[[:space:]:]+(iossimulator|7)([[:space:]]|$)' "$evidence/$stage-macho.txt"
-  LC_ALL=C strings "$app_path/Qualification" | grep -F "$marker" > "$evidence/$stage-source-marker.txt"
   cmp "$fixture/BuildFixture.txt" "$app_path/BuildFixture.txt"
-  local binary_hash resource_hash seconds steps
+  local source_hash binary_hash resource_hash seconds steps
+  source_hash=$(shasum -a 256 "$fixture/QualificationApp.swift" | awk '{print $1}')
   binary_hash=$(shasum -a 256 "$app_path/Qualification" | awk '{print $1}')
   resource_hash=$(shasum -a 256 "$app_path/BuildFixture.txt" | awk '{print $1}')
   seconds=$(awk '$1 == "real" { value=$2 } END { print value }' "$log")
   steps=$(awk '/^(SwiftCompile|Ld |\[[0-9]+\/[0-9]+\] (Swift|Link))/{n++} END{print n+0}' "$log")
   [[ -n "$seconds" ]]
-  printf '%s,%s,%s,%s,%s,%s\n' "$stage" "$configuration" "$seconds" "$steps" "$binary_hash" "$resource_hash" |
+  printf '%s,%s,%s,%s,%s,%s,%s\n' "$stage" "$configuration" "$seconds" "$steps" "$source_hash" "$binary_hash" "$resource_hash" |
     tee -a "$evidence/timings.csv"
 }
 
 original='SwiftUI reference'
 updated='SwiftUI reference updated for incremental benchmark'
 test ! -e "$derived"
-build_stage clean-debug Debug -Onone "$original"
-build_stage no-change Debug -Onone "$original"
+build_stage clean-debug Debug -Onone
+build_stage no-change Debug -Onone
 python3 - "$fixture/QualificationApp.swift" "$original" "$updated" <<'PY'
 from pathlib import Path
 import sys
@@ -68,8 +68,19 @@ text = source.read_text()
 assert text.count(sys.argv[2]) == 1
 source.write_text(text.replace(sys.argv[2], sys.argv[3]))
 PY
-build_stage swift-change Debug -Onone "$updated"
+build_stage swift-change Debug -Onone
 printf 'Updated synthetic build resource.\n' > "$fixture/BuildFixture.txt"
-build_stage resource-change Debug -Onone "$updated"
+build_stage resource-change Debug -Onone
 cp fixtures/swiftui/{BuildFixture.txt,QualificationApp.swift} "$fixture/"
-build_stage clean-release Release -O "$original"
+build_stage clean-release Release -O
+
+awk -F, '
+  $1 == "no-change" { warm_source = $5; warm_binary = $6 }
+  $1 == "swift-change" { edit_source = $5; edit_binary = $6 }
+  END {
+    if (!warm_source || !edit_source || warm_source == edit_source || warm_binary == edit_binary) {
+      print "The Swift source edit did not produce a different simulator executable."
+      exit 1
+    }
+  }
+' "$evidence/timings.csv"

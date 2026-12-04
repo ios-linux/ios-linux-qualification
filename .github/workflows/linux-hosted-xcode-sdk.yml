@@ -34,6 +34,10 @@ on:
         type: choice
         options: ['false', 'true', workspace, incremental]
         default: 'false'
+      incremental_reference_only:
+        description: Run the macOS half of the incremental benchmark without SDK staging
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -57,7 +61,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.incremental_reference_only
     runs-on: ${{ matrix.tool == 'xtool-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.x86sim_project != 'false' && 60 || 45 }}
     strategy:
