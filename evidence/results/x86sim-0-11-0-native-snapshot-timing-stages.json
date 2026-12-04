@@ -131,5 +131,33 @@
     "median_cli_and_parse_minus_reported_ms": 35.88,
     "median_x86sim_reported_ms": 28
   },
-  "gross_tail_latency_reproduced": false
+  "gross_tail_latency_reproduced": false,
+  "host_conditions": {
+    "runner_image": "20261129.29.1",
+    "cpu_count": 4,
+    "ram_mib": 15701,
+    "vulkan": {
+      "device": "llvmpipe (LLVM 20.1.2, 256 bits)",
+      "device_type": "CPU",
+      "vendor": "Mesa 25.2.8"
+    },
+    "apparmor_user_namespace": {
+      "default": 1,
+      "during_fixture": 0,
+      "restored": 1
+    },
+    "reported_runtime_download_gb": 8.3,
+    "runtime_fetch_and_unpack_seconds": 241.17,
+    "simulator_support_package_extraction_seconds": 2.52,
+    "simulator_support_files": 192,
+    "runner_used_disk_gib_reported": {
+      "initial": 57,
+      "final": 90
+    },
+    "runner_available_memory_mib": {
+      "initial": 14797,
+      "final": 8898
+    },
+    "resource_sampling": "Start and finish of the job. No measured high-water marks."
+  }
 }

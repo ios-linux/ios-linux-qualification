@@ -1640,7 +1640,9 @@
       "name": "x86sim-0-11-0-native-snapshot-stage-timing",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47333732884",
       "requirements": [
-        "PERF-006"
+        "PERF-006",
+        "ENV-004",
+        "ENV-005"
       ],
       "qualification": "verified",
       "repository_evidence": "evidence/results/x86sim-0-11-0-native-snapshot-timing-stages.json",
@@ -1793,6 +1795,45 @@
       "repository_evidence": "evidence/results/ui-test-actions-ubuntu-takeover-settle-diff-recovery.json",
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47336794184/artifacts/15842349359"
+      ]
+    },
+    {
+      "name": "x86sim-0-11-0-four-runners-single-thread",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337353297",
+      "requirements": [
+        "MULTI-009"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-0-11-0-four-runners-single-thread.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337353297/artifacts/15844261495",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337353297/artifacts/15843116943",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337353297/artifacts/15843987089",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337353297/artifacts/15843516224"
+      ]
+    },
+    {
+      "name": "ui-test-actions-x86sim-foreground-diff-contract",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339170001",
+      "requirements": [
+        "UIA-017"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-x86sim-foreground-diff-contract.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339170001/artifacts/15844320625"
+      ]
+    },
+    {
+      "name": "macos-compose-unicode-axe-startup-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47336639822",
+      "requirements": [
+        "CMP-013"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-compose-unicode-axe-startup-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47336639822/artifacts/15843121904"
       ]
     }
   ]
