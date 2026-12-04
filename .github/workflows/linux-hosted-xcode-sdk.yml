@@ -16,7 +16,7 @@ on:
         description: Produce the framework, iPhone app, or test a simulator framework with the source patch
         type: choice
         default: framework
-        options: [framework, app, simulator-framework-source]
+        options: [framework, app, simulator-framework-source, simulator-framework-stock-klib]
       xcross_cinterop:
         description: Build the original Compose framework with a local C header and exported Kotlin call
         type: boolean
@@ -62,8 +62,8 @@ jobs:
         tool: ${{ fromJSON(inputs.tool == 'all' && '["xtool","xcross","x86sim-dev"]' || format('["{0}"]', inputs.tool)) }}
     env:
       TOOL: ${{ matrix.tool == 'xtool-arm64' && 'xtool' || matrix.tool }}
-      XCROSS_TARGET: ${{ inputs.xcross_product == 'simulator-framework-source' && 'simulator' || inputs.xcross_target }}
-      XCROSS_PRODUCT: ${{ inputs.xcross_product == 'simulator-framework-source' && 'framework' || inputs.xcross_product }}
+      XCROSS_TARGET: ${{ startsWith(inputs.xcross_product, 'simulator-framework-') && 'simulator' || inputs.xcross_target }}
+      XCROSS_PRODUCT: ${{ startsWith(inputs.xcross_product, 'simulator-framework-') && 'framework' || inputs.xcross_product }}
       XCROSS_CINTEROP: ${{ inputs.xcross_cinterop || inputs.xcross_prebuilt_cinterop }}
     steps:
       - name: Fetch and verify the short-lived SDK handoff
@@ -102,26 +102,31 @@ jobs:
         shell: bash
         run: bash scripts/setup/xcross-llvm.sh
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: matrix.tool == 'xcross' && inputs.xcross_product == 'simulator-framework-source'
+        if: matrix.tool == 'xcross' && startsWith(inputs.xcross_product, 'simulator-framework-')
         with:
           repository: arxdeus/xcross
           ref: d618293e1ac349a82a0002ad67f31392f2980817
           path: .deps/xcross
           persist-credentials: false
       - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
-        if: matrix.tool == 'xcross' && inputs.xcross_product == 'simulator-framework-source'
+        if: matrix.tool == 'xcross' && startsWith(inputs.xcross_product, 'simulator-framework-')
         with:
           sdk: '3.14.2'
       - name: Build xcross with deferred application signing
-        if: matrix.tool == 'xcross' && inputs.xcross_product == 'simulator-framework-source'
+        if: matrix.tool == 'xcross' && startsWith(inputs.xcross_product, 'simulator-framework-')
         shell: bash
+        env:
+          USE_STOCK_KLIB_COMPILER: ${{ inputs.xcross_product == 'simulator-framework-stock-klib' }}
         run: |
           evidence="$RUNNER_TEMP/xcross-simulator-evidence"
           mkdir -p "$evidence"
-          patch="$GITHUB_WORKSPACE/integrations/xcross/defer-simulator-signing.patch"
+          patches=("$GITHUB_WORKSPACE/integrations/xcross/defer-simulator-signing.patch")
+          if [[ "$USE_STOCK_KLIB_COMPILER" == true ]]; then
+            patches+=("$GITHUB_WORKSPACE/integrations/xcross/stock-gradle-simulator-compiler.patch")
+          fi
           git -C .deps/xcross rev-parse HEAD > "$evidence/xcross-source-commit.txt"
-          sha256sum "$patch" > "$evidence/xcross-patch-sha256.txt"
-          git -C .deps/xcross apply "$patch"
+          sha256sum "${patches[@]}" > "$evidence/xcross-patch-sha256.txt"
+          git -C .deps/xcross apply "${patches[@]}"
           dart --version > "$evidence/dart.txt" 2>&1
           (
             cd .deps/xcross
@@ -168,7 +173,7 @@ jobs:
             bash scripts/qualification/hosted-xcode-sdk-build.sh
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && matrix.tool == 'xcross' && inputs.xcross_product == 'simulator-framework-source'
+        if: always() && matrix.tool == 'xcross' && startsWith(inputs.xcross_product, 'simulator-framework-')
         with:
           name: xcross-ubuntu-simulator-framework-observations
           path: ${{ runner.temp }}/xcross-simulator-evidence
