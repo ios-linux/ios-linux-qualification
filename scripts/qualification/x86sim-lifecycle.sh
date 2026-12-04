@@ -34,6 +34,26 @@ boot() {
   /usr/bin/time -f 'home_wait_seconds=%e' timeout 620 x86sim --phone "$phone" wait home 600
 }
 
+after_shutdown() {
+  local operation=$1 output status attempt
+  for ((attempt = 1; attempt <= 20; attempt++)); do
+    if output=$(/usr/bin/time -f "${operation}_seconds=%e" timeout 240 x86sim "$@" 2>&1); then
+      printf '%s\n' "$output"
+      return 0
+    else
+      status=$?
+    fi
+    printf 'attempt=%s %s\n' "$attempt" "$output"
+    if [[ "$output" != *"stop the device first: it is running, starting or stopping"* ]]; then
+      return "$status"
+    fi
+    sleep 3
+  done
+  x86sim device list
+  x86sim limits --json
+  return "$status"
+}
+
 case "$operation" in
   upgrade)
     {
@@ -96,7 +116,7 @@ PY
       cp "$original_data/$state_file" "$work/original-state.txt"
       df -h /mnt
       timeout 120 x86sim stop "$device"
-      /usr/bin/time -f 'clone_seconds=%e' timeout 240 x86sim clone "$device" "$clone"
+      after_shutdown clone "$device" "$clone"
       x86sim device list
       df -h /mnt
       boot "$clone"
@@ -108,7 +128,7 @@ PY
       sim "$clone" screenshot "$evidence/lifecycle-clone.png"
       echo 'clone=separate app container restored the original stored state'
       timeout 120 x86sim stop "$clone"
-      /usr/bin/time -f 'erase_seconds=%e' timeout 240 x86sim erase "$clone"
+      after_shutdown erase "$clone"
       boot "$clone"
       app_absent "$clone"
       timeout 120 x86sim stop "$clone"

@@ -628,6 +628,15 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/x86sim-xcode-project-xcbuild-unlinked.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47278955616/artifacts/15815785970"]
+    },
+    {
+      "name": "x86sim-ubuntu-app-upgrade-and-reinstall",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47281914701",
+      "requirements": ["REL-001", "REL-003"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-app-upgrade-uninstall.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47281914701/artifacts/15815953890"],
+      "scope": "Upgrade, uninstall and clean reinstall passed. Clone failed in a later workflow step."
     }
   ]
 }
