@@ -329,7 +329,6 @@ jobs:
           cd "$RUNNER_TEMP/simulator-input"
           trap 'rm -f artifact.zip inputs.zip.age identity.txt registry.json' EXIT
           if [[ "$HANDOFF_KIND" == registry ]]; then
-            [[ "$HYBRID_XCUITEST" == false ]]
             bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
             unset PACKAGE_AGE_IDENTITY
           else
@@ -345,6 +344,9 @@ jobs:
             sha256sum --check xctest.sha256
             mkdir -m 700 "$RUNNER_TEMP/xctest-input"
             tar -xzf XCTestQualification.tar.gz -C "$RUNNER_TEMP/xctest-input"
+            if [[ "$HANDOFF_KIND" == registry ]]; then
+              test -s "$RUNNER_TEMP/xctest-input/xcuitest-source.sha256"
+            fi
           fi
           if [[ "$STAGE_SDK" == true ]]; then
             unzip -q artifact.zip xcode-sdk-input.tar.zst sdk.sha256

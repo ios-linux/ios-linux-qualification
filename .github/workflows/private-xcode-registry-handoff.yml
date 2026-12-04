@@ -12,6 +12,10 @@ on:
       stage_run:
         description: Run ID of the private package to delete after the receivers verify it
         type: string
+      xcuitest:
+        description: Include the original synthetic XCUITest build and its Apple simulator platform support
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -19,7 +23,7 @@ jobs:
   stage:
     if: inputs.operation == 'stage' && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
     runs-on: xcode-27
-    timeout-minutes: 12
+    timeout-minutes: ${{ inputs.xcuitest && 18 || 12 }}
     permissions:
       contents: read
       packages: write
@@ -35,6 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AGE_RECIPIENT: ${{ inputs.recipient }}
+          STAGE_XCUITEST: ${{ inputs.xcuitest }}
         run: |
           [[ "$AGE_RECIPIENT" =~ ^age1[a-z0-9]+$ ]]
           directory=$(mktemp -d "$RUNNER_TEMP/xcode-registry.XXXXXX")
@@ -42,8 +47,13 @@ jobs:
           umask 077
           bash scripts/setup/qualification-age.sh "$directory/tools"
           bash scripts/qualification/stage-xcode-linux-input.sh "$directory/input"
+          files=(XcodeSystemResources.pkg package.sha256 xcode-sdk-input.tar.zst sdk.sha256)
+          if [[ "$STAGE_XCUITEST" == true ]]; then
+            bash scripts/qualification/stage-xcode-xcuitest-input.sh "$directory/input"
+            files+=(XCTestQualification.tar.gz xctest.sha256)
+          fi
           cd "$directory"
-          (cd input && zip -q -0 - XcodeSystemResources.pkg package.sha256 xcode-sdk-input.tar.zst sdk.sha256) |
+          (cd input && zip -q -0 - "${files[@]}") |
             tools/age/age --encrypt --recipient "$AGE_RECIPIENT" --output inputs.zip.age
           rm -rf input
 
