@@ -1,0 +1,27 @@
+--- a/packages/xcross/lib/src/shared/compose/compose_setup_options.dart
++++ b/packages/xcross/lib/src/shared/compose/compose_setup_options.dart
+@@ -4,8 +4,8 @@
+ import 'package:xcross/src/shared/compose/compose_host.dart';
+ 
+ @internal
+-const kotlinNativeMavenBase =
+-    'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-native-prebuilt';
++const kotlinNativeReleaseBase =
++    'https://github.com/JetBrains/kotlin/releases/download';
+ 
+ @internal
+ final class ComposeSetupOptions<T extends PlatformHostInterface> {
+@@ -66,11 +66,11 @@
+       ),
+       konanCache: p.join(cacheRoot, 'cache'),
+       hostArchiveUrl:
+-          '$kotlinNativeMavenBase/$version/${host.hostArtifact(version)}',
++          '$kotlinNativeReleaseBase/v$version/${host.hostArtifact(version)}',
+       overlayArchiveUrl: host
+           .installationArtifacts(version)
+           .skip(1)
+-          .map((artifact) => '$kotlinNativeMavenBase/$version/$artifact')
++          .map((artifact) => '$kotlinNativeReleaseBase/v$version/$artifact')
+           .firstOrNull,
+       hostArchiveSha256: _sha256ByArtifact[host.hostArtifact(version)],
+       overlayArchiveSha256:

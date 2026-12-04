@@ -9,6 +9,7 @@ if [[ "${USE_STOCK_KLIB_COMPILER:-false}" == true ]]; then
 fi
 if [[ "${USE_SIMULATOR_OVERLAY:-false}" == true ]]; then
   patches+=("$GITHUB_WORKSPACE/integrations/xcross/install-simulator-kotlin-overlay.patch")
+  patches+=("$GITHUB_WORKSPACE/integrations/xcross/use-jetbrains-release-archives.patch")
 fi
 if [[ "${USE_SIMULATOR_LINKER_SIGNING:-false}" == true ]]; then
   patches+=("$GITHUB_WORKSPACE/integrations/xcross/simulator-swift-linker-signing.patch")
