@@ -22,6 +22,10 @@ on:
         description: Verify Core Data values persist across two app processes
         type: boolean
         default: false
+      assets:
+        description: Compile the original SwiftUI color catalogue and read its value on iOS
+        type: boolean
+        default: false
       frameworks:
         description: Run the WebKit, pasteboard, and playback fixture
         type: boolean
@@ -30,7 +34,7 @@ permissions:
   contents: read
 jobs:
   reference:
-    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks) || inputs.warm_restart || inputs.ui_latency"
+    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks && !inputs.assets) || inputs.warm_restart || inputs.ui_latency || inputs.assets"
     runs-on: xcode-27
     timeout-minutes: ${{ (inputs.warm_restart || inputs.ui_latency) && 30 || 18 }}
     steps:
@@ -50,6 +54,7 @@ jobs:
           python-version: '3.13.17'
           architecture: arm64
       - name: Run the same UIKit source with Apple's SDK and the matched runtime
+        if: '!inputs.assets || inputs.warm_restart || inputs.ui_latency'
         shell: bash
         env:
           DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -65,8 +70,25 @@ jobs:
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
           bash scripts/qualification/macos-reference.sh
+      - name: Compile and load the original SwiftUI color catalogue
+        if: inputs.assets
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          REFERENCE_ASSET_CATALOG: 'true'
+          REFERENCE_RUNTIME_BUILD: 24B8117
+          REFERENCE_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
+          REFERENCE_EVIDENCE: ${{ runner.temp }}/reference-assets
+        run: |
+          xcodebuild -version | grep -Fx 'Build version 27B52'
+          bash scripts/qualification/macos-reference.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
+        if: always() && inputs.assets
+        with:
+          name: macos-xcode-27-color-catalog-observations
+          path: ${{ runner.temp }}/reference-assets
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && (!inputs.assets || inputs.warm_restart || inputs.ui_latency)
         with:
           name: macos-xcode-27-matched
           path: ${{ runner.temp }}/reference-evidence

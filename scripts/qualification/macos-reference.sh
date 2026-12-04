@@ -82,6 +82,10 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
   shasum -a 256 "$app/Qualification" "$app/Info.plist"
 } | tee "$evidence/binary.txt"
 
+if [[ "${REFERENCE_ASSET_CATALOG:-false}" == true ]]; then
+  bash scripts/qualification/compile-swiftui-color-catalog.sh "$app" "$evidence" xcrun --sdk iphonesimulator actool
+fi
+
 if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
   codesign --display --verbose=4 "$app/Qualification" > "$evidence/storage-signing.txt" 2>&1 || true
   codesign --display --entitlements - "$app/Qualification" > "$evidence/storage-entitlements.plist" 2>/dev/null || true
@@ -170,6 +174,8 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   start=$SECONDS
   if [[ "${COMPOSE_KEYBOARD_TEST:-false}" == true ]]; then
     SIMCTL_CHILD_QUALIFICATION_COMPOSE_KEYBOARD=1 xcrun simctl launch "$device" "$bundle_id"
+  elif [[ "${REFERENCE_ASSET_CATALOG:-false}" == true ]]; then
+    SIMCTL_CHILD_QUALIFICATION_ASSET_CATALOG=1 xcrun simctl launch "$device" "$bundle_id"
   elif [[ -n "${REFERENCE_NONCE:-}" ]]; then
     SIMCTL_CHILD_QUALIFICATION_NONCE="$REFERENCE_NONCE" xcrun simctl launch "$device" "$bundle_id"
   else
@@ -193,6 +199,10 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   fi
   marker=$(cat "$data_root/Documents/qualification.txt")
   [[ "$marker" == "$expected_marker" ]]
+  if [[ "${REFERENCE_ASSET_CATALOG:-false}" == true ]]; then
+    jq -e 'select(. == [32, 128, 224, 255])' "$data_root/Documents/qualification-asset-rgba.json" |
+      tee "$evidence/asset-runtime-rgba.json"
+  fi
   printf 'marker=%s\nlaunch_to_marker_wall_seconds=%s\n' "$marker" "$((SECONDS - start))"
 } | tee "$evidence/execution.txt"
 
