@@ -645,6 +645,14 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/x86sim-peer-network-first-boot-timeout.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47280605170/artifacts/15817192426"]
+    },
+    {
+      "name": "x86sim-xcbuild-original-xcode-project-success",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47281417392",
+      "requirements": ["XSM-002", "XSM-005"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-xcode-project-xcbuild.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47281417392/artifacts/15816911192"]
     }
   ]
 }

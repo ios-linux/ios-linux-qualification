@@ -18,8 +18,14 @@ cleanup() {
 trap cleanup EXIT
 
 if [[ -n "${DEVELOPER_DIR:-}" ]]; then
-  export UI_TEST_IOS_SIMULATOR_APP="$DEVELOPER_DIR/Applications/Simulator.app"
-  test -d "$UI_TEST_IOS_SIMULATOR_APP"
+  simulator_app="$DEVELOPER_DIR/Applications/Simulator.app"
+  if [[ -d "$simulator_app" ]]; then
+    export UI_TEST_IOS_SIMULATOR_APP="$simulator_app"
+    printf 'Simulator startup will use %s\n' "$simulator_app"
+  else
+    export UI_TEST_IOS_HEADLESS=1
+    printf 'Simulator.app is absent at %s. AXe will use the verified booted device.\n' "$simulator_app"
+  fi
   git -C "$tool" apply "$PWD/integrations/ui-test-actions/macos-simulator-path.patch"
 fi
 
