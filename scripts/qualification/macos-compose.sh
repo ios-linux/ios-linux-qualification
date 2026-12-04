@@ -19,7 +19,8 @@ digest=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531
     "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${ImageVersion:-unknown}"
   java -version
   xcodebuild -version
-  shasum -a 256 fixtures/compose/build.gradle.kts fixtures/compose/settings.gradle.kts \
+  sysctl hw.ncpu hw.memsize
+  shasum -a 256 fixtures/compose/build.gradle.kts fixtures/compose/settings.gradle.kts fixtures/compose/gradle.properties \
     fixtures/compose/src/iosMain/kotlin/qualification/ComposeReference.kt
 } 2>&1 | tee "$evidence/toolchain.txt"
 curl --fail --silent --show-error --location --retry 2 --max-time 180 --output "$archive" "$url"
