@@ -53,6 +53,8 @@ printf '%s  %s\n' "$gradle_digest" "$gradle_archive" | sha256sum -c | tee "$evid
 unzip -q "$gradle_archive" -d "$work"
 rm "$gradle_archive"
 export X86SIM_KMP_GRADLE="$work/gradle-$gradle_version/bin/gradle"
+export KMP_X64_SUMS="$PWD/manifests/x86sim-kmp-kotlin-2.2.21-linux-x64.sha256"
+cp "$KMP_X64_SUMS" "$evidence/kotlin-native-dependencies.sha256"
 export JAVA_HOME="$JAVA_HOME_21_X64"
 export PATH="$JAVA_HOME/bin:$PATH"
 cat > "$fixture/gradlew" <<'EOF'
