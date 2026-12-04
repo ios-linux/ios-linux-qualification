@@ -36,11 +36,19 @@ if [[ -n "${REFERENCE_CINTEROP_DIR:-}" ]]; then
   ORG_GRADLE_PROJECT_qualificationCInterop=true /usr/bin/time -lp "$gradle" \
     --project-dir fixtures/compose --no-daemon --max-workers=2 --console=plain \
     :shared:cinteropQualificationNativeIosArm64
-  interop=$(find fixtures/compose/shared/build -name '*qualificationNative*.klib' -type f -print -quit)
-  test -s "$interop"
+  interop=$(find fixtures/compose/shared/build -name '*qualificationNative*.klib' -print -quit)
+  if [[ -z "$interop" ]]; then
+    interop=$(find fixtures/compose/shared/build -path '*/main/cinterop/*' -name '*qualificationNative*' -print -quit)
+  fi
+  if [[ ! -e "$interop" ]]; then
+    find fixtures/compose/shared/build -iname '*cinterop*' -print
+    exit 1
+  fi
+  file "$interop"
   mkdir -p "$REFERENCE_CINTEROP_DIR"
-  cp "$interop" "$REFERENCE_CINTEROP_DIR/qualificationNative.klib"
-  (cd "$REFERENCE_CINTEROP_DIR" && shasum -a 256 qualificationNative.klib > cinterop.sha256)
+  cp -R "$interop" "$tool_dir/qualificationNative.klib"
+  tar -czf "$REFERENCE_CINTEROP_DIR/qualificationNative.tar.gz" -C "$tool_dir" qualificationNative.klib
+  (cd "$REFERENCE_CINTEROP_DIR" && shasum -a 256 qualificationNative.tar.gz > cinterop.sha256)
   exit 0
 fi
 
