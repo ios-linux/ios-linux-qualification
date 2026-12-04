@@ -13,3 +13,36 @@ These values come from the runner inventory artifacts and describe the images ob
 [Runner inventory](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47240235768)
 
 The [job occupancy sample](../../evidence/results/job-occupancy.csv) contains 15 GitHub job start and completion pairs, including the failed first Compose link. The recorded job windows sum to 3097 seconds (51.6 minutes) across the sampled jobs. This sum represents those job windows and excludes queueing, provisioning outside the reported timestamps and runs omitted from the sample.
+
+## iOS 27.2 job windows on December 4, 2026
+
+The [updated occupancy data](../../evidence/results/ios-27-2-job-occupancy.csv) includes 12 public jobs and two private staging jobs. Public job windows totaled 103m 46s for ten successes and 45m 32s for two failures. Rounding each window up gives 109 and 47 runner minutes. Run creation through reported job start took 3–5 seconds in this sample. GitHub’s timestamps do not isolate runner provisioning inside the job window.
+
+| Observed job | Elapsed time | Rounded runner minutes |
+| --- | ---: | ---: |
+| xtool iOS simulator app build on Ubuntu | 2m 13s | 3 |
+| xcross iPhone Compose app build on Ubuntu | 9m 22s | 10 |
+| Ubuntu UIKit and native client workflow | 11m 08s | 12 |
+| macOS ARM64 UIKit launch workflow | 5m 53s | 6 |
+| Two Ubuntu guests with parallel native client sessions | 17m 29s | 18 |
+| Failed combined Ubuntu job after xcross build and simulator restart | 30m 03s | 31 |
+| Failed Ubuntu xcbuild job with an unlinked output bundle | 15m 29s | 16 |
+| Private simulator components stage | 13s | 1 |
+| Private simulator components and SDK stage | 38s | 1 |
+
+Both UIKit jobs used iOS 27.2 on iPhone 17 Pro. Ubuntu fetched the runtime and verified a native client interaction. macOS used its preinstalled runtime and verified launch through the app marker. The hybrid Compose producer used 4m 53s on public macOS. The successful consumer used 12m 43s on public Ubuntu in a later run. [macOS UIKit](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272544874) · [Ubuntu UIKit and client](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47273026017) · [Compose producer](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47272125747) · [Compose consumer](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47279122795)
+
+Public standard compute has zero usage charge. GitHub lists private standard rates of $0.006 per minute for two-core Linux x86-64, $0.005 for two-core Linux ARM64 and $0.062 for standard macOS. Public standard Ubuntu provides four CPUs and 16 GB, compared with two CPUs and 8 GB for the private Ubuntu configurations. The selected private staging repository’s December 4 billing snapshot showed 38 macOS minutes, $2.356 gross compute and $0 net after the recorded discount. Its artifact storage also showed $0 net at the snapshot. GitHub accrues artifact storage hourly and accounts for caches separately. [Runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [Published rates](https://docs.github.com/en/billing/reference/actions-runner-pricing) · [Billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+
+## Monthly scenarios
+
+The 30-day scenarios repeat one observed single-guest Ubuntu workflow and one private staging minute per run. The macOS column uses the separate public UIKit reference. Private staging figures are gross before included usage and exclude storage and retries.
+
+| Workflows per day | Workflows per month | Public Ubuntu minutes | Public macOS reference minutes | Private staging minutes | Private staging gross |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 300 | 3,600 | 1,800 | 300 | $18.60 |
+| 25 | 750 | 9,000 | 4,500 | 750 | $46.50 |
+| 50 | 1,500 | 18,000 | 9,000 | 1,500 | $93.00 |
+| 100 | 3,000 | 36,000 | 18,000 | 3,000 | $186.00 |
+
+The 18-minute two-device job gives planning figures of 54 Ubuntu runner minutes for six devices across three jobs and 108 for twelve across six jobs. Both figures assume an independent repeat on every runner. They exclude synchronized networking and job admission overhead. A separate private stage per job gives $0.186 and $0.372 in gross staging compute. GitHub currently lists a 20-job standard runner limit for Free, including at most five macOS jobs, $12 of included monthly compute for a Free organization, 500 MB of artifact storage and a 10 GB cache allowance per repository. Measured six- and twelve-device throughput, incremental build cost and full-suite cost remain open. [Published limits](https://docs.github.com/en/actions/reference/limits) · [Two-device run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277861605)
