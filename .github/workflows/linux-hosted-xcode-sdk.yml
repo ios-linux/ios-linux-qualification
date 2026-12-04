@@ -1,6 +1,12 @@
 name: Public Ubuntu build with hosted Xcode SDK inputs
 on:
   workflow_dispatch:
+    inputs:
+      tool:
+        description: Tool to exercise with the staged SDK
+        type: choice
+        default: all
+        options: [all, xtool, xcross, x86sim-dev]
 permissions:
   contents: read
 jobs:
@@ -11,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [xtool, xcross, x86sim-dev]
+        tool: ${{ fromJSON(inputs.tool == 'all' && '["xtool","xcross","x86sim-dev"]' || format('["{0}"]', inputs.tool)) }}
     env:
       TOOL: ${{ matrix.tool }}
     steps:
@@ -60,6 +66,10 @@ jobs:
           path: .deps/x86sim
           sparse-checkout: ci
           persist-credentials: false
+      - name: Install the libimobiledevice stack required by the x86Sim toolchain
+        if: matrix.tool == 'x86sim-dev'
+        shell: bash
+        run: bash scripts/setup/x86sim-libimobiledevice.sh
       - name: Import the SDK and verify the x86Sim development toolchain
         if: matrix.tool == 'x86sim-dev'
         shell: bash
@@ -67,8 +77,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           SDK_SRC: /mnt/qualification
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libimobiledevice-dev libssl-dev libusb-1.0-0-dev liblzma-dev
           export X86SIM_CI_DIR="$RUNNER_TEMP/x86sim-ci"
           .deps/x86sim/ci/x86sim-ci.sh install v0.10.2
           app="$X86SIM_CI_DIR/appimage/AppRun"
