@@ -22,8 +22,10 @@ test -n "$filename"
 test -n "$digest"
 asset="$work/$filename"
 mkdir -p "$work/tool"
-curl -fsSL --retry 2 --max-time 150 "https://github.com/$repo/releases/download/$release/$filename" -o "$asset"
-printf '%s  %s\n' "$digest" "$asset" | sha256sum --check
+if [[ "$TOOL" != xcross || -z "${XCROSS_SOURCE_BINARY:-}" ]]; then
+  curl -fsSL --retry 2 --max-time 150 "https://github.com/$repo/releases/download/$release/$filename" -o "$asset"
+  printf '%s  %s\n' "$digest" "$asset" | sha256sum --check
+fi
 case "$TOOL" in
   xtool)
     offset=$(python3 scripts/provenance/appimage-offset.py "$asset")
@@ -39,8 +41,11 @@ case "$TOOL" in
   xcross)
     export JAVA_HOME="$JAVA_HOME_21_X64"
     export PATH="$JAVA_HOME/bin:$PATH"
-    python3 -m tarfile --extract "$asset" "$work/tool" --filter data
-    xcross="$work/tool/bin/xcross"
+    xcross=${XCROSS_SOURCE_BINARY:-}
+    if [[ -z "$xcross" ]]; then
+      python3 -m tarfile --extract "$asset" "$work/tool" --filter data
+      xcross="$work/tool/bin/xcross"
+    fi
     "$xcross" --version
     /usr/bin/time -v timeout 180 "$xcross" sdk install "$app"
     cd fixtures/compose

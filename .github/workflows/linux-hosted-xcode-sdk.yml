@@ -13,10 +13,10 @@ on:
         default: simulator
         options: [simulator, iphone]
       xcross_product:
-        description: Produce the framework or assemble an iPhone app from the same source
+        description: Produce the framework, iPhone app, or test a simulator framework with the source patch
         type: choice
         default: framework
-        options: [framework, app]
+        options: [framework, app, simulator-framework-source]
       xcross_cinterop:
         description: Build the original Compose framework with a local C header and exported Kotlin call
         type: boolean
@@ -62,8 +62,8 @@ jobs:
         tool: ${{ fromJSON(inputs.tool == 'all' && '["xtool","xcross","x86sim-dev"]' || format('["{0}"]', inputs.tool)) }}
     env:
       TOOL: ${{ matrix.tool == 'xtool-arm64' && 'xtool' || matrix.tool }}
-      XCROSS_TARGET: ${{ inputs.xcross_target }}
-      XCROSS_PRODUCT: ${{ inputs.xcross_product }}
+      XCROSS_TARGET: ${{ inputs.xcross_product == 'simulator-framework-source' && 'simulator' || inputs.xcross_target }}
+      XCROSS_PRODUCT: ${{ inputs.xcross_product == 'simulator-framework-source' && 'framework' || inputs.xcross_product }}
       XCROSS_CINTEROP: ${{ inputs.xcross_cinterop || inputs.xcross_prebuilt_cinterop }}
     steps:
       - name: Fetch and verify the short-lived SDK handoff
@@ -101,6 +101,37 @@ jobs:
         if: matrix.tool == 'xcross'
         shell: bash
         run: bash scripts/setup/xcross-llvm.sh
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        if: matrix.tool == 'xcross' && inputs.xcross_product == 'simulator-framework-source'
+        with:
+          repository: arxdeus/xcross
+          ref: d618293e1ac349a82a0002ad67f31392f2980817
+          path: .deps/xcross
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
+        if: matrix.tool == 'xcross' && inputs.xcross_product == 'simulator-framework-source'
+        with:
+          sdk: '3.14.2'
+      - name: Build xcross with deferred application signing
+        if: matrix.tool == 'xcross' && inputs.xcross_product == 'simulator-framework-source'
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/xcross-simulator-evidence"
+          mkdir -p "$evidence"
+          patch="$GITHUB_WORKSPACE/integrations/xcross/defer-simulator-signing.patch"
+          git -C .deps/xcross rev-parse HEAD > "$evidence/xcross-source-commit.txt"
+          sha256sum "$patch" > "$evidence/xcross-patch-sha256.txt"
+          git -C .deps/xcross apply "$patch"
+          dart --version > "$evidence/dart.txt" 2>&1
+          (
+            cd .deps/xcross
+            dart pub get --enforce-lockfile
+            cd packages/xcross
+            dart run '-DXCROSS_VERSION=2.1.3' tool/build_xcross.dart
+          ) 2>&1 | tee "$evidence/xcross-source-build.log"
+          executable=$(find "$PWD/.deps/xcross/packages/xcross/build/cli" -type f -path '*/bundle/bin/xcross' -print -quit)
+          test -x "$executable"
+          echo "XCROSS_SOURCE_BINARY=$executable" >> "$GITHUB_ENV"
       - name: Receive and verify the original prebuilt C interop KLIB
         if: matrix.tool == 'xcross' && inputs.xcross_prebuilt_cinterop
         shell: bash
@@ -128,7 +159,20 @@ jobs:
       - name: Import the installed Xcode SDK and build the selected fixture
         if: matrix.tool == 'xtool' || matrix.tool == 'xtool-arm64' || matrix.tool == 'xcross'
         shell: bash
-        run: bash scripts/qualification/hosted-xcode-sdk-build.sh
+        run: |
+          if [[ -n "${XCROSS_SOURCE_BINARY:-}" ]]; then
+            evidence="$RUNNER_TEMP/xcross-simulator-evidence"
+            bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 | tee "$evidence/framework-build.log"
+            cp "$RUNNER_TEMP/build-products.txt" "$evidence/framework-macho.txt"
+          else
+            bash scripts/qualification/hosted-xcode-sdk-build.sh
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && matrix.tool == 'xcross' && inputs.xcross_product == 'simulator-framework-source'
+        with:
+          name: xcross-ubuntu-simulator-framework-observations
+          path: ${{ runner.temp }}/xcross-simulator-evidence
+          if-no-files-found: warn
       - name: Verify the ARM64 host and archive the simulator executable metadata
         if: matrix.tool == 'xtool-arm64'
         shell: bash
