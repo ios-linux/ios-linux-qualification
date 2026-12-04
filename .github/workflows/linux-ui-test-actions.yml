@@ -64,8 +64,10 @@ jobs:
           cp -a .deps/ui-test-actions "$work/source"
           git -C "$work/source" apply "$PWD/integrations/ui-test-actions/x86sim-session.patch"
           mkdir -p "$work/control" "$RUNNER_TEMP/uita-contract"
+          digest=$(printf 'synthetic-transport-guard' | sha256sum | cut -d ' ' -f 1)
           set +e
           timeout 20 env UI_TEST_TARGET=ios UI_TEST_TRANSPORT=cloudflare-quick \
+            UI_TEST_TOKEN_SHA256="$digest" \
             UI_TEST_IOS_X86SIM="$PWD/fixtures/ui-test-actions/x86sim-cli-fixture" \
             python3 "$work/source/session.py" "$work/control" \
             > "$RUNNER_TEMP/uita-contract/public-transport-rejection.txt" 2>&1
