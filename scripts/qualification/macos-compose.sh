@@ -36,12 +36,16 @@ if [[ -n "${REFERENCE_CINTEROP_DIR:-}" ]]; then
   ORG_GRADLE_PROJECT_qualificationCInterop=true /usr/bin/time -lp "$gradle" \
     --project-dir fixtures/compose --no-daemon --max-workers=2 --console=plain \
     :shared:cinteropQualificationNativeIosArm64
-  interop=$(find fixtures/compose/shared/build -name '*qualificationNative*.klib' -print -quit)
+  build_dir=fixtures/compose/shared/build
+  interop=$(find "$build_dir" -name '*qualificationNative*.klib' -type f -print -quit)
   if [[ -z "$interop" ]]; then
-    interop=$(find fixtures/compose/shared/build -path '*/main/cinterop/*' -name '*qualificationNative*' -print -quit)
+    manifest=$(find "$build_dir" -path '*/cinterop/*qualificationNative*/default/manifest' -print -quit)
+    if [[ -n "$manifest" ]]; then
+      interop=$(dirname "$(dirname "$manifest")")
+    fi
   fi
   if [[ ! -e "$interop" ]]; then
-    find fixtures/compose/shared/build -iname '*cinterop*' -print
+    find "$build_dir" \( -iname '*cinterop*' -o -name manifest \) -print
     exit 1
   fi
   file "$interop"
