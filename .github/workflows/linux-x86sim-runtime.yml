@@ -22,6 +22,10 @@ on:
         description: Boot a second device and verify independent UIKit state on the same runner
         type: boolean
         default: false
+      distributed:
+        description: Test one iOS guest per runner and coordinate readiness across two standard Ubuntu runners
+        type: boolean
+        default: false
       parallel_ui:
         description: Run independent authenticated ui-test-actions sessions on two simultaneous guests
         type: boolean
@@ -75,7 +79,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -99,8 +103,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   runtime:
+    name: ${{ inputs.distributed && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: ${{ fromJSON(inputs.distributed && '[1,2]' || '[1]') }}
     steps:
       - name: Fetch and verify the signed component package handoff
         if: inputs.component_package && github.ref == 'refs/heads/main'
@@ -305,20 +314,48 @@ jobs:
           PEER_NETWORK: ${{ inputs.peer_network }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: steps.uikit.outcome == 'success'
+        if: "!cancelled() && steps.uikit.outcome == 'success'"
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
           path: .deps/ui-test-actions
           persist-credentials: false
       - name: Exercise the patched ui-test-actions session against the real guest
-        if: steps.uikit.outcome == 'success'
+        id: uita
+        if: "!cancelled() && steps.uikit.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
+      - name: Record the verified distributed guest and client
+        id: fanout-ready
+        if: "!cancelled() && inputs.distributed && steps.uita.outcome == 'success'"
+        env:
+          SLOT: ${{ matrix.slot }}
+        run: |
+          host_hash=$(hostname | sha256sum | cut -d ' ' -f 1)
+          source_hash=$(sha256sum fixtures/x86sim-uikit/Main.m | cut -d ' ' -f 1)
+          jq -n --argjson slot "$SLOT" --arg host "$host_hash" --arg source "$source_hash" \
+            --arg observed "$(date -u +%FT%TZ)" \
+            '{slot: $slot, host_hash: $host, source_hash: $source, guest_ready_at: $observed,
+              authenticated_client: true}' > "$RUNNER_TEMP/fanout-ready.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: fanout-upload
+        if: "!cancelled() && steps.fanout-ready.outcome == 'success'"
+        with:
+          name: x86sim-fanout-ready-${{ matrix.slot }}
+          path: ${{ runner.temp }}/fanout-ready.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify both hosted runners reached guest readiness and run a local interaction
+        if: "!cancelled() && steps.fanout-upload.outcome == 'success'"
+        timeout-minutes: 12
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/qualification/x86sim-distributed.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify two simultaneous iOS devices and isolated native UI state
         if: "!cancelled() && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network) && steps.uikit.outcome == 'success'"
         env:
@@ -432,7 +469,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: x86sim-runtime-observations
+          name: ${{ inputs.distributed && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
           path: ${{ runner.temp }}/runtime-evidence
           if-no-files-found: error
           retention-days: 14

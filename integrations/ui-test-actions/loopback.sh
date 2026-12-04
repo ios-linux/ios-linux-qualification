@@ -17,6 +17,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
+if [[ -n "${DEVELOPER_DIR:-}" ]]; then
+  export UI_TEST_IOS_SIMULATOR_APP="$DEVELOPER_DIR/Applications/Simulator.app"
+  test -d "$UI_TEST_IOS_SIMULATOR_APP"
+  git -C "$tool" apply "$PWD/integrations/ui-test-actions/macos-simulator-path.patch"
+fi
+
 axe_file=AXe-macOS-v2.1.1-universal.tar.gz
 axe_url="https://github.com/cameroncooke/AXe/releases/download/v2.1.1/$axe_file"
 axe_sha=8788838b1b32059d143cf06541b72fcaead85c16274457cdbff086510a5b17fa

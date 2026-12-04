@@ -1,0 +1,16 @@
+diff --git a/mobile.py b/mobile.py
+--- a/mobile.py
++++ b/mobile.py
+@@ -3,4 +3,5 @@
+ import json
++import os
+ from shlex import quote
+ import subprocess
+ from uuid import UUID
+@@ -75,4 +76,5 @@
+ def open_simulator(device):
+     udid = selected_simulator(device)
+-    simulator_startup_output("open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", udid)
++    simulator = os.environ.get("UI_TEST_IOS_SIMULATOR_APP", "Simulator")
++    simulator_startup_output("open", "-a", simulator, "--args", "-CurrentDeviceUDID", udid)
+     return udid
