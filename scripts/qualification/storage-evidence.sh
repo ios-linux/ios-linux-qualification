@@ -26,7 +26,16 @@ for phase in first second; do
     "${terminate[@]}"
   fi
   printf 'storage_launch_phase=%s\n' "$phase"
-  SIMCTL_CHILD_QUALIFICATION_STORAGE_PHASE="$phase" "${launch[@]}"
+  launch_status=0
+  SIMCTL_CHILD_QUALIFICATION_STORAGE_PHASE="$phase" "${launch[@]}" || launch_status=$?
+  if (( launch_status != 0 )); then
+    if [[ "$backend" == x86sim ]]; then
+      timeout 15 x86sim --phone "$device" app-state "$bundle" > "$evidence/storage-launch-state.txt" 2>&1 || true
+      timeout 15 x86sim --phone "$device" logs "$bundle" > "$evidence/storage-launch-app.log" 2>&1 || true
+    fi
+    "${screenshot[@]}" "$evidence/storage-launch-failure.png" || true
+    exit "$launch_status"
+  fi
   for ((attempt = 0; attempt < 80; attempt++)); do
     if [[ -s "$marker" ]] && jq -e --arg phase "$phase" '.phase == $phase' "$marker" >/dev/null; then
       break

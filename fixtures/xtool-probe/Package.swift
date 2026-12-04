@@ -9,8 +9,14 @@ let useStorageFixture = ProcessInfo.processInfo.environment["QUALIFICATION_STORA
 let useFrameworkFixture = ProcessInfo.processInfo.environment["QUALIFICATION_FRAMEWORKS_SOURCE"] == "true"
 let swiftSettings: [SwiftSetting] = (useStorageFixture ? [.define("QUALIFICATION_STORAGE")] : [])
     + (useFrameworkFixture ? [.define("QUALIFICATION_FRAMEWORKS")] : [])
-let linkerSettings: [LinkerSetting] = (useStorageFixture ? [.linkedLibrary("sqlite3"), .linkedFramework("Security")] : [])
+var linkerSettings: [LinkerSetting] = (useStorageFixture ? [.linkedLibrary("sqlite3"), .linkedFramework("Security")] : [])
     + (useFrameworkFixture ? [.linkedFramework("AVFoundation"), .linkedFramework("WebKit")] : [])
+if let section = ProcessInfo.processInfo.environment["QUALIFICATION_KEYCHAIN_SECTION_PATH"] {
+    linkerSettings.append(.unsafeFlags([
+        "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__entitlements",
+        "-Xlinker", section,
+    ]))
+}
 
 let package = Package(
     name: "QualificationProbe",

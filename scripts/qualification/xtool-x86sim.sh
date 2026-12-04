@@ -12,15 +12,21 @@ if [[ "${UI_SECURE_FIELD:-false}" == true || "${QUALIFICATION_MIXED_SOURCE:-fals
   export X86SIM_APP_AOT=0
 fi
 if [[ "${QUALIFICATION_KEYCHAIN_ENTITLEMENTS:-false}" == true ]]; then
-  printf '\nentitlementsPath: KeychainSimulator.entitlements\n' >> fixtures/xtool-probe/xtool.yml
   export SIMCTL_CHILD_QUALIFICATION_KEYCHAIN_GROUP="$bundle"
+  if [[ "${QUALIFICATION_KEYCHAIN_SECTION:-false}" == true ]]; then
+    export QUALIFICATION_KEYCHAIN_SECTION_PATH="$entitlements"
+  else
+    printf '\nentitlementsPath: KeychainSimulator.entitlements\n' >> fixtures/xtool-probe/xtool.yml
+  fi
 fi
 TOOL=xtool bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 | tee "$evidence/xtool-build.log"
 cp "$RUNNER_TEMP/build-products.txt" "$evidence/xtool-macho.txt"
 if [[ "${QUALIFICATION_STORAGE_SOURCE:-false}" == true ]]; then
   llvm-objdump-18 --macho --private-headers "$app/QualificationProbe" > "$evidence/storage-load-commands.txt"
   if [[ "${QUALIFICATION_KEYCHAIN_ENTITLEMENTS:-false}" == true ]]; then
-    python3 scripts/qualification/check-storage-entitlements.py "$app/QualificationProbe" "$entitlements" |
+    mode=signature
+    [[ "${QUALIFICATION_KEYCHAIN_SECTION:-false}" != true ]] || mode=section
+    python3 scripts/qualification/check-storage-entitlements.py "$app/QualificationProbe" "$entitlements" "$mode" |
       tee "$evidence/storage-signing-entitlements.json"
   fi
 fi

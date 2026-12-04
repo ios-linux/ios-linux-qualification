@@ -1234,6 +1234,28 @@
       "repository_evidence": "evidence/results/macos-ios-27-2-webkit-pasteboard-audio.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47319586957/artifacts/15833805404"],
       "scope": "The matched Apple simulator passed the three native framework assertions. The Ubuntu run is separate."
+    },
+    {
+      "name": "compose-ios-27-2-resource-reference-and-ubuntu-fetch-reset",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318027416",
+      "requirements": ["CMP-008", "CMP-010"],
+      "qualification": "partial",
+      "verified_requirements": ["CMP-010"],
+      "repository_evidence": "evidence/results/compose-ios-27-2-resource-reference-and-ubuntu-fetch-reset.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318027416/artifacts/15833126651",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47318027416/artifacts/15830738803"
+      ],
+      "scope": "The macOS fixture confirmed bundled bytes, string, image colors and the original font. Ubuntu stopped at a connection reset during the Apple runtime download."
+    },
+    {
+      "name": "ubuntu-ios-27-2-xtool-keychain-signature-launch-error",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47317658004",
+      "requirements": ["FWK-006"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-xtool-keychain-signature-launch-error.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47317658004/artifacts/15832217708"],
+      "scope": "The correct XML entitlement group was present in the xtool signature and app install succeeded. The x86Sim launch stopped before a Keychain query could execute."
     }
   ]
 }

@@ -60,7 +60,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction, resource, or keyboard checks
         type: choice
-        options: ['false', 'true', interaction, resources, keyboard]
+        options: ['false', 'true', interaction, resources, resources-ubuntu, keyboard]
         default: 'false'
       compose_fixture_run:
         description: Reuse the synthetic fixture artifact from a prior job in this repository
@@ -82,7 +82,7 @@ on:
       xtool_app:
         description: Run xtool with the SwiftUI, mixed-source, storage, entitlement, or iOS framework fixture
         type: choice
-        options: ['false', 'true', mixed, storage, storage-entitled, frameworks]
+        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, frameworks]
         default: 'false'
       xcross_app:
         description: Build the xcross iPhone app for x86Sim conversion (true) or build the direct simulator app (simulator)
@@ -168,6 +168,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.swiftpm_tests != 'false') && 75 || 60 }}
     env:
+      COMPOSE_RESOURCE_TEST: ${{ startsWith(inputs.compose_app_jit, 'resources') }}
       X86SIM_RELEASE: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog' && 'v0.11.0' || 'v0.10.2' }}
       FRESH_DISTRIBUTED: ${{ inputs.distributed == '3-fresh' }}
       WARM_DISTRIBUTED: ${{ inputs.distributed == '3-ready' }}
@@ -316,9 +317,7 @@ jobs:
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup sdk --xip "$archive"
       - name: Fetch and unpack the iOS 27.2 runtime
         shell: bash
-        run: |
-          evidence="$RUNNER_TEMP/runtime-evidence"
-          /usr/bin/time -p x86sim runtime fetch 24B8117 2>&1 | tee "$evidence/runtime-fetch.txt"
+        run: bash scripts/qualification/x86sim-fetch-runtime.sh "$RUNNER_TEMP/runtime-evidence"
       - name: Select Linux Swift and LLVM for the combined xcross workflow
         if: inputs.xcross_app != 'false'
         shell: bash
@@ -351,9 +350,8 @@ jobs:
           TOOL: xcross
           XCROSS_TARGET: ${{ inputs.xcross_app == 'simulator' && 'simulator' || 'iphone' }}
           XCROSS_PRODUCT: app
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || inputs.compose_app_jit == 'resources' || inputs.compose_app_jit == 'keyboard' }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || startsWith(inputs.compose_app_jit, 'resources') || inputs.compose_app_jit == 'keyboard' }}
           XCROSS_SIMULATOR_LINKER_SIGNING: ${{ inputs.xcross_app == 'simulator' && '1' || '0' }}
-          COMPOSE_RESOURCE_TEST: ${{ inputs.compose_app_jit == 'resources' }}
         run: |
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
@@ -552,9 +550,8 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
-          COMPOSE_RESOURCE_TEST: ${{ inputs.compose_app_jit == 'resources' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.compose_app_jit == 'keyboard' }}
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || inputs.compose_app_jit == 'resources' || inputs.compose_app_jit == 'keyboard' }}
+          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || inputs.xcross_app == 'simulator' || startsWith(inputs.compose_app_jit, 'resources') || inputs.compose_app_jit == 'keyboard' }}
           XCROSS_OUTPUT: ${{ inputs.xcross_app == 'simulator' && 'xcross-ios-simulator' || 'xcross-ios' }}
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
@@ -640,7 +637,8 @@ jobs:
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           QUALIFICATION_STORAGE_SOURCE: ${{ startsWith(inputs.xtool_app, 'storage') }}
-          QUALIFICATION_KEYCHAIN_ENTITLEMENTS: ${{ inputs.xtool_app == 'storage-entitled' }}
+          QUALIFICATION_KEYCHAIN_ENTITLEMENTS: ${{ startsWith(inputs.xtool_app, 'storage-entitled') }}
+          QUALIFICATION_KEYCHAIN_SECTION: ${{ inputs.xtool_app == 'storage-entitled-section' }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}
         run: bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify the seeded secure field through the patched native client
