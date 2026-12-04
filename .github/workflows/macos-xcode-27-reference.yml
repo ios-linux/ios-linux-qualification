@@ -38,11 +38,15 @@ on:
         description: Build and run the original Swift, Objective-C and C++ fixture
         type: boolean
         default: false
+      share_extension:
+        description: Build and install the original two-target app with a Share extension
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   reference:
-    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks && !inputs.network && !inputs.mixed && !inputs.assets) || inputs.warm_restart || inputs.ui_latency || inputs.assets"
+    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks && !inputs.network && !inputs.mixed && !inputs.assets && !inputs.share_extension) || inputs.warm_restart || inputs.ui_latency || inputs.assets"
     runs-on: xcode-27
     timeout-minutes: ${{ (inputs.warm_restart || inputs.ui_latency) && 30 || 18 }}
     steps:
@@ -130,4 +134,22 @@ jobs:
         with:
           name: ${{ inputs.mixed && 'macos-xcode-27-mixed-source-observations' || inputs.network && 'macos-xcode-27-network-observations' || inputs.frameworks && 'macos-xcode-27-framework-observations' || 'macos-xcode-27-storage-observations' }}
           path: ${{ runner.temp }}/reference-evidence
+          if-no-files-found: error
+  share-extension:
+    if: inputs.share_extension
+    runs-on: xcode-27
+    timeout-minutes: 18
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Build and install the Share extension fixture
+        run: bash scripts/qualification/macos-share-extension.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-share-extension-evidence
+          path: ${{ runner.temp }}/share-extension-evidence
           if-no-files-found: error

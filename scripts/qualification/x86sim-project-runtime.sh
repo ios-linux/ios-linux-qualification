@@ -14,6 +14,19 @@ sim=(x86sim --phone "$device")
     bash scripts/qualification/https-evidence.sh x86sim "$device" "$bundle" "$evidence"
     exit 0
   fi
+  if [[ "${XCODE_SHARE_EXTENSION:-false}" == true ]]; then
+    trap 'timeout 15 "${sim[@]}" snapshot --json > "$evidence/share-final-tree.json" || true
+          timeout 15 "${sim[@]}" screenshot "$evidence/share-final.png" || true' EXIT
+    installed=$("${sim[@]}" get_app_container "$bundle" app)
+    bash scripts/qualification/check-share-extension-package.sh "$installed" "$evidence/installed"
+    timeout 45 "${sim[@]}" launch --oslog "$bundle" | tee "$evidence/share-host-launch.txt"
+    "${sim[@]}" wait-for 'Share fixture ready' --timeout 75 | tee "$evidence/share-host-ready.txt"
+    "${sim[@]}" tap 'button:Share synthetic sample'
+    "${sim[@]}" wait-for 'Qualification Share' --timeout 45 | tee "$evidence/share-entry.txt"
+    "${sim[@]}" tap 'Qualification Share'
+    "${sim[@]}" wait-for 'Extension received synthetic text' --timeout 60 | tee "$evidence/share-extension-result.txt"
+    exit 0
+  fi
   launch_env=(--env "QUALIFICATION_NONCE=$nonce")
   if [[ "${XCODE_ASSET_CATALOG:-false}" == true ]]; then
     launch_env+=(--env QUALIFICATION_ASSET_CATALOG=1)

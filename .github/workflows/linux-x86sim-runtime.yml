@@ -73,7 +73,7 @@ on:
       swiftpm_tests:
         description: Run SwiftPM tests (true), runner failure cases, or build and run an Xcode container
         type: choice
-        options: ['false', 'true', failure-modes, guarded-selection, xcode-project, xcode-workspace, xcode-assets, xcode-network]
+        options: ['false', 'true', failure-modes, guarded-selection, xcode-project, xcode-workspace, xcode-assets, xcode-network, xcode-extension]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -290,9 +290,10 @@ jobs:
         if: startsWith(inputs.swiftpm_tests, 'xcode-') && steps.swiftpm-toolchain.outcome == 'success'
         id: x86sim-project-build
         env:
-          XCODE_FIXTURE: ${{ inputs.swiftpm_tests == 'xcode-workspace' && 'swiftui-workspace' || 'swiftui' }}
+          XCODE_FIXTURE: ${{ inputs.swiftpm_tests == 'xcode-extension' && 'share-extension' || inputs.swiftpm_tests == 'xcode-workspace' && 'swiftui-workspace' || 'swiftui' }}
           XCODE_ASSET_CATALOG: ${{ inputs.swiftpm_tests == 'xcode-assets' }}
           XCODE_NETWORK: ${{ inputs.swiftpm_tests == 'xcode-network' }}
+          XCODE_SHARE_EXTENSION: ${{ inputs.swiftpm_tests == 'xcode-extension' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence/x86sim-project"
           fixture="$PWD/fixtures/$XCODE_FIXTURE"
@@ -301,6 +302,9 @@ jobs:
             bash scripts/qualification/prepare-xcode-network-project.sh "$fixture" "$evidence"
           fi
           bash scripts/qualification/x86sim-project-build.sh "$evidence" "$fixture"
+          if [[ "$XCODE_SHARE_EXTENSION" == true ]]; then
+            bash scripts/qualification/check-share-extension-package.sh "$(<"$evidence/app-path.txt")" "$evidence"
+          fi
           if [[ "$XCODE_ASSET_CATALOG" == true ]]; then
             tool="$HOME/.config/swiftpm/swift-sdks/darwin.artifactbundle/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/bin/actool"
             test -x "$tool"
@@ -505,6 +509,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           XCODE_ASSET_CATALOG: ${{ inputs.swiftpm_tests == 'xcode-assets' }}
           XCODE_NETWORK: ${{ inputs.swiftpm_tests == 'xcode-network' }}
+          XCODE_SHARE_EXTENSION: ${{ inputs.swiftpm_tests == 'xcode-extension' }}
         run: bash scripts/qualification/x86sim-project-runtime.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/x86sim-project"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || (inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard'))) && steps.sim.outcome == 'success'))"
