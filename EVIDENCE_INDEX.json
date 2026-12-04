@@ -887,6 +887,14 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/macos-ios-compose-semantics-test.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47296011266/artifacts/15822322179"]
+    },
+    {
+      "name": "ubuntu-two-ios-guests-loopback-tcp",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295464997",
+      "requirements": ["P2P-001", "P2P-002", "MULTI-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-two-guest-loopback-tcp.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295464997/artifacts/15822719752"]
     }
   ]
 }

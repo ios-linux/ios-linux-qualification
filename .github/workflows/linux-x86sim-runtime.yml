@@ -40,9 +40,10 @@ on:
         type: boolean
         default: false
       peer_network:
-        description: Exchange and verify data over two direct TCP connections between guests
-        type: boolean
-        default: false
+        description: Verify direct TCP (true) or Bonjour discovery (bonjour) between guests
+        type: choice
+        options: ['false', 'true', bonjour]
+        default: 'false'
       peer_staged_boot:
         description: Cold boot the peer without the primary guest, then restart the primary
         type: boolean
@@ -367,7 +368,8 @@ jobs:
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          PEER_NETWORK: ${{ inputs.peer_network }}
+          PEER_NETWORK: ${{ inputs.peer_network == 'true' }}
+          PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
@@ -425,12 +427,13 @@ jobs:
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
       - name: Verify two simultaneous iOS devices and isolated native UI state
-        if: "!cancelled() && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network) && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
           PARALLEL_UI: ${{ inputs.parallel_ui }}
-          PEER_NETWORK: ${{ inputs.peer_network }}
+          PEER_NETWORK: ${{ inputs.peer_network == 'true' }}
+          PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           PEER_STAGED_BOOT: ${{ inputs.peer_staged_boot }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"

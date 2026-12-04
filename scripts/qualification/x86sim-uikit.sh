@@ -26,6 +26,10 @@ fi
     compile_flags+=(-DQUALIFICATION_PEER_NETWORK=1)
     sources+=(fixtures/x86sim-uikit/PeerNetwork.m)
   fi
+  if [[ "${PEER_BONJOUR:-false}" == true ]]; then
+    compile_flags+=(-DQUALIFICATION_PEER_BONJOUR=1)
+    sources+=(fixtures/x86sim-uikit/PeerDiscovery.m)
+  fi
   if [[ "${UI_TEST_VERIFY_GESTURES:-false}" == true ]]; then
     compile_flags+=(-DQUALIFICATION_UI_GESTURES=1)
   fi

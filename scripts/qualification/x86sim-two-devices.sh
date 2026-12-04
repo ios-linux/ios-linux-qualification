@@ -46,7 +46,7 @@ esac
   # The previous four-CPU host reported load 9.8 against its default 8.0 threshold.
   printf 'second_boot_X86SIM_MAX_LOAD=4x\n'
   X86SIM_MAX_LOAD=4x /usr/bin/time -p x86sim start "$peer" --wait 120
-  if [[ "${PEER_NETWORK:-false}" == true ]]; then
+  if [[ "${PEER_NETWORK:-false}" == true || "${PEER_BONJOUR:-false}" == true ]]; then
     mkdir -p "$probe"
     FRAME_OBSERVE_SECONDS=600 bash scripts/qualification/x86sim-frame-ring.sh "$peer" "$probe" \
       > "$probe/observer.log" 2>&1 &
@@ -72,9 +72,13 @@ esac
   fi
   x86sim device list
   x86sim limits --json > "$evidence/two-device-limits.json"
-  if [[ "${PEER_NETWORK:-false}" == true ]]; then
+  if [[ "${PEER_NETWORK:-false}" == true || "${PEER_BONJOUR:-false}" == true ]]; then
     /usr/bin/time -p env X86SIM_APP_AOT=0 x86sim --phone "$peer" install "$app"
-    bash scripts/qualification/x86sim-peer-network.sh "$primary" "$peer" "$evidence" "$bundle"
+    if [[ "${PEER_BONJOUR:-false}" == true ]]; then
+      bash scripts/qualification/x86sim-peer-bonjour.sh "$primary" "$peer" "$evidence" "$bundle"
+    else
+      bash scripts/qualification/x86sim-peer-network.sh "$primary" "$peer" "$evidence" "$bundle"
+    fi
     if [[ "${PARALLEL_UI:-false}" != true ]]; then
       exit 0
     fi

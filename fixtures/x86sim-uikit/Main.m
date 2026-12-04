@@ -4,6 +4,9 @@
 #if QUALIFICATION_PEER_NETWORK
 void qualificationStartPeerNetwork(NSString *documents);
 #endif
+#if QUALIFICATION_PEER_BONJOUR
+void qualificationStartPeerDiscovery(NSString *documents);
+#endif
 
 #if __has_include(<UIKit/UIKit.h>)
 #import <UIKit/UIKit.h>
@@ -125,6 +128,9 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
         atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 #if QUALIFICATION_PEER_NETWORK
     qualificationStartPeerNetwork(documents);
+#endif
+#if QUALIFICATION_PEER_BONJOUR
+    qualificationStartPeerDiscovery(documents);
 #endif
 }
 
