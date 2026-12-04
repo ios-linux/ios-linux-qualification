@@ -13,3 +13,11 @@ Use the qualification workflow on `ubuntu-24.04` with the authorized signed comp
 ## Reproduce the default Xcode build engine failure
 
 With the privately staged Xcode 27.2 SDK and x86Sim v0.10.2, dispatch `linux-hosted-xcode-sdk.yml` with `tool=x86sim-dev` and `x86sim_project=workspace`. The default `x86sim dev build fixtures/swiftui-workspace` fails at `CreateBuildOperation` with internal exit 65 before compiling. Set `XCODEBUILD_ENGINE=xcbuild` on the same command to link an arm64 iOS Simulator executable. The same workspace and scheme also link using native Xcode 27.2 on macOS ARM64. The logs identify the failing build phase. The diagnostic is still missing the internal Swift Build error that caused it. [Ubuntu logs and binary metadata](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47300893997/artifacts/15824877384) · [macOS reference](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47300893997/artifacts/15824239101)
+
+## Diagnose a zero-test XCTest invocation
+
+Dispatch `linux-x86sim-runtime.yml` with `swiftpm_tests=failure-modes` and the simulator and SDK handoff. x86Sim v0.10.2 reports `no test matched` for the nonexistent XCTest selector and returns exit 0. Its JSON reports success with zero cases. Require the expected test cases or a nonempty count in CI. The same trial reported exit 1 and separate JUnit messages for a real crash and a test that exceeded its 60-second allowance. [Failure-mode evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301257962/artifacts/15827470443)
+
+## Test the direct xcross simulator framework path
+
+The pinned xcross simulator target requests its signing provider before checking whether it will assemble an app. The downstream patch postpones that call until the app-signing step. It uses the existing provider for app packaging. Dispatch `linux-hosted-xcode-sdk.yml` with `tool=xcross` and `xcross_product=simulator-framework-source` using the private SDK handoff. The Ubuntu runner builds the patched source and attempts to link the original Compose framework as arm64 iOS Simulator. [Patch](../../integrations/xcross/defer-simulator-signing.patch) · [Framework trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47309674351)

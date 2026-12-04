@@ -35,4 +35,8 @@ Dispatch `linux-hosted-xcode-sdk.yml` with `tool=xtool-arm64` and the private SD
 
 For coordinated UI workloads, set `distributed=true` for two runners or `distributed=3` for three, with one guest per runner and `boot_experiment=no-watchdog`. The artifact barrier verifies distinct run-scoped runner hashes and identical fixture source hashes before authenticated interactions start. Each runner downloads the private input in its setup step. [Verified two-runner trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47299179311)
 
+Use `distributed=3-fresh` to synchronize after installing the original fixture on each guest. The authenticated client sends the first launch after the barrier and verifies a native counter change. This mode measures coordination and the first interaction. The `distributed=3` mode adds an app restart before the authenticated interaction.
+
+Use `xtool_app=storage` with the private simulator and SDK handoff to run the original Swift storage fixture on x86Sim. Set `storage=true` on `macos-xcode-27-reference.yml` to run the same Swift source on macOS ARM64. Both publish per-launch observations and checked outcomes for persistence and hashing.
+
 For two-guest networking, use the private simulator handoff and set `peer_staged_boot=true`. Use `peer_network=true` for checked request and reply frames on a supplied TCP endpoint. Use `peer_network=bonjour` to test publication and lookup by service name from both guests. [Direct TCP run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295464997/artifacts/15822719752)

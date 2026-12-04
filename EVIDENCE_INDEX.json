@@ -1064,6 +1064,37 @@
       "repository_evidence": "evidence/results/x86sim-swiftpm-crash-timeout-and-empty-filter.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47301257962/artifacts/15827470443"],
       "scope": "XCTest crash and timeout each exited 1 and had distinct JUnit diagnostics. An empty filter emitted a diagnostic and exited 0."
+    },
+    {
+      "name": "macos-ios-27-2-compose-interaction-semantics",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306673054",
+      "requirements": ["TST-014", "TST-015", "CMP-007"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-compose-interaction-semantics.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47306673054/artifacts/15827431678"],
+      "scope": "The macOS reference passed the extended Compose semantics tests. Ubuntu execution of the same test binary is a separate run."
+    },
+    {
+      "name": "three-ubuntu-guests-application-restart-diagnostics",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47305268185",
+      "requirements": ["MULTI-006", "UIA-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-three-distributed-guests-lifecycle-retry.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47305268185/artifacts/15828460971",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47305268185/artifacts/15827866923",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47305268185/artifacts/15826399328"
+      ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-verified-hardware-text-and-return-focus-denial",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47307476268",
+      "requirements": ["UIA-011", "UIA-012"],
+      "qualification": "partial",
+      "verified_requirements": ["UIA-012"],
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-hardware-text-partial.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47307476268/artifacts/15827063223"],
+      "scope": "The authenticated hardware action inserted the synthetic text. The Return action was denied because the guard did not see the field as focused."
     }
   ]
 }
