@@ -2088,6 +2088,31 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347504679/artifacts/15847958485",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347504679/artifacts/15847918679"
       ]
+    },
+    {
+      "name": "stable-upstream-packages-arm64",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347666667",
+      "requirements": [
+        "SEC-004"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/stable-upstream-packages-arm64.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347666667/artifacts/15847759264",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347666667/artifacts/15847783893"
+      ]
+    },
+    {
+      "name": "stable-xcross-x64-structured-attestation",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347915336",
+      "requirements": [
+        "SEC-003"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/stable-upstream-packages-x64.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347915336/artifacts/15847844312"
+      ]
     }
   ]
 }

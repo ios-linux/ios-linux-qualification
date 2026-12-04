@@ -51,5 +51,17 @@
       "listed_entries": 11,
       "github_build_attestation": "Verification step exited successfully with pinned tag, source and signer workflow"
     }
-  ]
+  ],
+  "xcross_structured_verification": {
+    "run": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347915336",
+    "artifact": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47347915336/artifacts/15847844312",
+    "statement_type": "https://in-toto.io/Statement/v1",
+    "predicate_type": "https://slsa.dev/provenance/v1",
+    "subject": {
+      "name": "xcross-linux-x64.tar.gz",
+      "digest": {
+        "sha256": "3bf9d63bc050f74fecd81554a7600321ae016892118bf4b723dd795b66fba6b7"
+      }
+    }
+  }
 }
