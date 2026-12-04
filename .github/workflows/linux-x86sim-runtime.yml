@@ -694,6 +694,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           COMPOSE_REQUIRE_STARTUP_MARKER: 'true'
           COMPOSE_APP_JIT: 'true'
+          INSTALLED_MACHO_FILE: x86sim-installed-macho.txt
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence/x86sim-kmp"
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$evidence/runtime" "$(<"$evidence/app-path.txt")"

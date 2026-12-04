@@ -40,12 +40,19 @@ verify_frame() {
 check_interaction() {
   local label=$1
   local stage=$2
-  timeout 50 x86sim --phone "$device" wait-for "$label" --timeout 40
-  timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/compose-$stage.json"
-  jq -e --arg bundle "$bundle" --arg label "$label" '
-    .front[0] == $bundle and any(.elements[]; .app == $bundle and .label == $label
-      and (.ocr | not) and (.offscreen | not) and (.covered | not))
-  ' "$evidence/compose-$stage.json" >/dev/null
+  local wait_seconds=${3:-40}
+  timeout "$((wait_seconds + 10))" x86sim --phone "$device" wait-for "$label" --timeout "$wait_seconds"
+  for attempt in 1 2 3; do
+    if timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/compose-$stage.json" &&
+        jq -e --arg bundle "$bundle" --arg label "$label" '
+          .front[0] == $bundle and any(.elements[]; .app == $bundle and .label == $label
+            and (.ocr | not) and (.offscreen | not) and (.covered | not))
+        ' "$evidence/compose-$stage.json" >/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
 }
 
 {
@@ -85,7 +92,7 @@ check_interaction() {
   if [[ "$inspect_installed_app" == true ]]; then
     installed=$(x86sim --phone "$device" get_app_container "$bundle" app)
     llvm-readobj-18 --macho-version-min "$installed/$executable" |
-      tee "$evidence/xcross-installed-macho.txt"
+      tee "$evidence/${INSTALLED_MACHO_FILE:-xcross-installed-macho.txt}"
   fi
   /usr/bin/time -p x86sim --phone "$device" launch --oslog "$bundle"
   x86sim --phone "$device" app-state "$bundle" | tee "$evidence/compose-launch-state.txt"
@@ -183,9 +190,8 @@ check_interaction() {
     exit 0
   fi
 
-  /usr/bin/time -p timeout 110 x86sim --phone "$device" wait-for 'Compose reference 42' --timeout 90
+  time -p check_interaction 'Compose reference 42' before 90
   /usr/bin/time -p timeout 40 x86sim --phone "$device" tap 'Compose reference 42'
-  timeout 45 x86sim --phone "$device" wait-for 'Compose reference 43' --timeout 30
-  timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/compose-after.json"
+  check_interaction 'Compose reference 43' after 30
   verify_frame after
 } 2>&1 | tee "$evidence/compose-linux.log"

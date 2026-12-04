@@ -2761,6 +2761,19 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47364248114/artifacts/15858598273"
       ]
+    },
+    {
+      "name": "macos-original-kotlin-static-framework-producer",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47370698697",
+      "requirements": [
+        "KMP-013"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-original-kotlin-static-framework-producer.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47370698697/artifacts/15858762916",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47370698697/artifacts/15859411134"
+      ]
     }
   ]
 }
