@@ -50,7 +50,11 @@ for device in "${peers[@]}"; do
   bash scripts/qualification/x86sim-software-compositing.sh "$device" "$evidence/$device-graphics.json"
   record_resources "$device-admission"
   df -Pk /mnt | awk 'NR == 2 {exit !($4 >= 18 * 1024 * 1024)}'
-  x86sim limits check "$device" --json > "$evidence/$device-admission.json"
+  admission=0
+  x86sim limits check "$device" --json > "$evidence/$device-admission.json" || admission=$?
+  if (( admission != 0 && admission != 3 )); then
+    exit "$admission"
+  fi
   {
     date -u +%FT%T.%NZ
     /usr/bin/time -p timeout 220 x86sim start "$device" --wait 120
@@ -84,6 +88,19 @@ for device in "${devices[@]}"; do
   printf '%s' "$container" | sha256sum | cut -d ' ' -f 1 >> "$evidence/data-container-paths.sha256"
 done
 test "$(sort -u "$evidence/data-container-paths.sha256" | wc -l)" -eq 3
+timeout 30 x86sim --phone "$primary" tap 'button:Increment'
+for device in "${devices[@]}"; do
+  expected=0
+  [[ "$device" != "$primary" ]] || expected=1
+  timeout 30 x86sim --phone "$device" wait-for "Qualification count: $expected" --timeout 25
+  timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/$device-isolated-tree.json"
+  jq -e --arg bundle "$bundle" --arg label "Qualification count: $expected" '
+    any(.elements[]; .app == $bundle and .label == $label
+      and (.ocr | not) and (.offscreen | not) and (.covered | not))
+  ' "$evidence/$device-isolated-tree.json" > /dev/null
+done
+timeout 60 x86sim --phone "$primary" launch --terminate-running-process "$bundle"
+timeout 70 x86sim --phone "$primary" wait-for 'Qualification count: 0' --timeout 60
 
 release=$(( $(date +%s) + 100 ))
 sessions=()

@@ -2736,6 +2736,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47365212473/artifacts/15858867085"
       ]
+    },
+    {
+      "name": "x86sim-three-colocated-third-boot-load-admission",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47367787772",
+      "requirements": [
+        "MULTI-014"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-three-colocated-third-boot-load-admission.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47367787772/artifacts/15857304629"
+      ]
     }
   ]
 }
