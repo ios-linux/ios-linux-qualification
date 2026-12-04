@@ -231,11 +231,25 @@
       "requirements": [
         "XSM-003"
       ],
-      "qualification": "pending"
+      "qualification": "failed",
+      "failure_class": "upstream-appimage-dispatch",
+      "repository_evidence": "evidence/results/x86sim-ios-27-2-runtime-preparation.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47256176025/artifacts/15804326227"
+      ]
     },
     {
       "name": "x86sim-ios-runtime-and-uikit",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47256895538",
+      "requirements": [
+        "XSM-003"
+      ],
+      "qualification": "cancelled",
+      "failure_class": "superseded-by-dispatch-fix"
+    },
+    {
+      "name": "x86sim-runtime-corrected-aot-dispatch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47257106601",
       "requirements": [
         "XSM-003"
       ],
