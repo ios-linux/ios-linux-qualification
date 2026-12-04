@@ -27,6 +27,10 @@ class X86Sim:
         self.app_ids = frozenset(item.strip() for item in app_ids.split(",") if item.strip())
         if not all(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", app) for app in self.app_ids):
             raise ValueError("UI_TEST_APP_IDS must contain valid iOS bundle identifiers.")
+        text_mode = os.environ.get("UI_TEST_IOS_X86SIM_TEXT_MODE", "hardware")
+        if text_mode not in ("hardware", "software"):
+            raise ValueError("UI_TEST_IOS_X86SIM_TEXT_MODE must be hardware or software.")
+        self.text_command = "type" if text_mode == "software" else "text"
         secure_ids = os.environ.get("UI_TEST_IOS_SECURE_FIELD_IDS", "")
         self.secure_field_ids = frozenset(item.strip() for item in secure_ids.split(",") if item.strip())
         self.viewport = None
@@ -179,7 +183,7 @@ class X86Sim:
                     or not re.fullmatch(r"[ -~]{1,256}", entry) or entry.startswith("-")):
                 raise CommandError("invalid_arguments", "This x86Sim route supports appending non-sensitive printable text.")
             self._focused_plain_text()
-            self._run("text", entry)
+            self._run(self.text_command, entry)
             return {"ok": True}
         if command == "keyboard.press":
             if params["keys"] not in (["return"], ["enter"]):
