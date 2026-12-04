@@ -1,0 +1,7 @@
+# ui-test-actions integration
+
+The public tool's pinned source is `bdb80c8cb288f839b4ca06f45271f320b7fff1f4`. The iOS session path selects the platform's simulator and an AXe-backed mobile driver. Its local transport binds to loopback. The client uses a job-scoped token while the server holds the token digest. [Session implementation](https://github.com/ui-test-actions/ui-test-actions/blob/bdb80c8cb288f839b4ca06f45271f320b7fff1f4/session.py) · [Transport implementation](https://github.com/ui-test-actions/ui-test-actions/blob/bdb80c8cb288f839b4ca06f45271f320b7fff1f4/transports.py)
+
+The reference workflow uses an original SwiftUI fixture, a checksum-pinned AXe v2.1.1 asset, and the pinned Python client. Its acceptance checks cover unauthorized request rejection, device-reported driver, semantic label discovery, one control interaction, resulting state and screenshot capture. The workflow publishes compact assertions and screenshots. Session credentials, connection files and raw UI trees stay inside the job.
+
+A Linux integration must supply the same observable contract before comparison, including native tree roles and actions, secure-field handling, screenshots, and stateful operations. x86Sim has a candidate native accessibility command, but the runtime input gate prevents live backend qualification here. [x86Sim command source](https://github.com/x86sim/x86sim/blob/e34c5084cc80b30a096ff6eee49d753b0868eb34/tools/launcher/core/src/bin/x86sim.rs)

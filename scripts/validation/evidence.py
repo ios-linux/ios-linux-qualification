@@ -1,0 +1,52 @@
+"""Validate tracker and evidence cross-references."""
+
+import csv
+import json
+from pathlib import Path
+import re
+
+
+def require(test, message):
+    if not test:
+        raise SystemExit(message)
+
+
+with Path("REQUIREMENTS_TRACEABILITY.csv").open(newline="") as source:
+    rows = list(csv.DictReader(source))
+by_id = {row["id"]: row for row in rows}
+require(bool(rows) and len(by_id) == len(rows), "Missing or duplicate requirement identifiers")
+
+run_prefix = "https://github.com/ios-linux/ios-linux-qualification/actions/runs/"
+issue_prefix = "https://github.com/ios-linux/ios-linux-qualification/issues/"
+index = json.loads(Path("EVIDENCE_INDEX.json").read_text())
+require(index["schema"] == 1, "Unexpected evidence index schema")
+by_run = {item["url"]: item for item in index["runs"]}
+require(len(by_run) == len(index["runs"]), "Duplicate evidence index runs")
+
+for entry in index["runs"]:
+    url = entry["url"]
+    require(re.fullmatch(re.escape(run_prefix) + r"\d+", url), f"Invalid run URL: {url}")
+    for item in entry["requirements"]:
+        require(item in by_id, f"Untracked requirement {item} in {url}")
+    if entry["qualification"] == "verified":
+        output = Path(entry["repository_evidence"])
+        require(output.is_relative_to("evidence") and output.is_file(), f"Missing durable evidence {output}")
+        for artifact in entry["artifacts"]:
+            require(artifact.startswith(url + "/artifacts/"), f"Artifact does not belong to {url}")
+
+for row in rows:
+    item = row["id"]
+    require(re.fullmatch(r"[A-Z]+-\d{3}", item), f"Invalid requirement identifier {item}")
+    require(row["issue"].startswith(issue_prefix), f"Missing repository issue for {item}")
+    require(bool(row["acceptance"]), f"Missing acceptance criteria for {item}")
+    for dependency in filter(None, (part.strip() for part in row["dependencies"].split(";"))):
+        require(dependency in by_id and dependency != item, f"Invalid dependency {dependency} for {item}")
+    if row["qualification"] == "blocked":
+        require(bool(row["blocker"]), f"Missing blocker for {item}")
+    if row["qualification"] == "verified":
+        run = by_run.get(row["actions_run"])
+        require(run is not None and item in run["requirements"], f"Unindexed qualification for {item}")
+        require(run["qualification"] == "verified", f"Run has not verified {item}")
+        require(run["repository_evidence"] == row["evidence"], f"Evidence mismatch for {item}")
+
+print(f"Validated {len(rows)} tracked requirements and {len(by_run)} run references")

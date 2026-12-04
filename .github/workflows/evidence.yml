@@ -1,0 +1,23 @@
+name: Evidence validation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/evidence.yml
+      - scripts/validation/evidence.py
+      - REQUIREMENTS_TRACEABILITY.csv
+      - EVIDENCE_INDEX.json
+      - evidence/results/**
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - run: python3 scripts/validation/evidence.py
