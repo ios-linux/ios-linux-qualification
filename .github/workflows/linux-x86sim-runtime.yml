@@ -42,9 +42,9 @@ on:
         type: boolean
         default: false
       peer_network:
-        description: Verify TCP, restart recovery, Bonjour, Multipeer Connectivity or an Android emulator peer
+        description: Verify TCP, restart recovery, Bonjour, Multipeer, Android or guest-to-guest overlay routing
         type: choice
-        options: ['false', 'true', reconnect, bonjour, multipeer, android]
+        options: ['false', 'true', reconnect, bonjour, multipeer, android, overlay]
         default: 'false'
       peer_staged_boot:
         description: Cold boot the peer without the primary guest, then restart the primary
@@ -231,7 +231,7 @@ jobs:
       contents: read
       actions: read
       packages: read
-    name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold') && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
+    name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold' || inputs.peer_network == 'overlay') && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.swiftpm_tests != 'false') && 75 || 60 }}
     env:
@@ -240,11 +240,13 @@ jobs:
       FRESH_DISTRIBUTED: ${{ inputs.distributed == '3-fresh' }}
       WARM_DISTRIBUTED: ${{ inputs.distributed == '3-ready' || endsWith(inputs.distributed, '-recover') }}
       FANOUT_FIXTURE_STATE: ${{ inputs.distributed == '3-fresh' && 'installed' || (inputs.distributed == '3-ready' || endsWith(inputs.distributed, '-recover')) && 'native-ready' || 'interacted' }}
+      WIREGUARD_ROLE: ${{ inputs.peer_network == 'overlay' && matrix.slot == 2 && 'peer' || 'host' }}
     strategy:
       fail-fast: false
       matrix:
         slot: >-
           ${{ fromJSON(
+            inputs.peer_network == 'overlay' && '[1,2]' ||
             startsWith(inputs.distributed, '12-') && '[1,2,3,4,5,6,7,8,9,10,11,12]' ||
             inputs.distributed == '8-recover' && '[1,2,3,4,5,6,7,8]' ||
             inputs.distributed == '6-recover' && '[1,2,3,4,5,6]' ||
@@ -692,7 +694,7 @@ jobs:
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' || inputs.peer_network == 'android' }}
+          PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' || inputs.peer_network == 'android' || inputs.peer_network == 'overlay' }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
           PEER_MULTIPEER: ${{ inputs.peer_network == 'multipeer' }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
@@ -758,7 +760,7 @@ jobs:
           bash scripts/qualification/x86sim-distributed.sh "$RUNNER_TEMP/runtime-evidence" "$FANOUT_SIZE" "$FANOUT_FIXTURE_STATE"
       - name: Exercise the patched ui-test-actions session against the real guest
         id: uita
-        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != 'background' && inputs.ui_latency != 'private-remote' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
+        if: "!cancelled() && !inputs.clone_erase_only && inputs.peer_network != 'multipeer' && inputs.peer_network != 'android' && inputs.peer_network != 'overlay' && inputs.ui_latency != 'location' && inputs.ui_latency != 'notifications' && inputs.ui_latency != 'biometric' && inputs.ui_latency != 'background' && inputs.ui_latency != 'private-remote' && !endsWith(inputs.ui_latency, '-colocated') && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
@@ -783,7 +785,7 @@ jobs:
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
       - name: Verify two simultaneous iOS devices and isolated native UI state
-        if: "!cancelled() && inputs.peer_network != 'android' && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
+        if: "!cancelled() && inputs.peer_network != 'android' && inputs.peer_network != 'overlay' && (inputs.two_devices || inputs.parallel_ui || inputs.peer_network != 'false') && steps.uikit.outcome == 'success'"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
@@ -1014,39 +1016,57 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
         run: bash scripts/qualification/x86sim-lifecycle.sh clone "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
-      - name: Prepare the isolated WireGuard link for the x86Sim origin
-        if: inputs.ui_latency == 'private-remote' && steps.uikit.outcome == 'success'
+      - name: Prepare the isolated WireGuard link for x86Sim
+        if: (inputs.ui_latency == 'private-remote' || inputs.peer_network == 'overlay') && steps.uikit.outcome == 'success'
         run: |
           sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends wireguard-tools
           python3 -m venv "$RUNNER_TEMP/private-relay-venv"
           export PATH="$RUNNER_TEMP/private-relay-venv/bin:$PATH"
           python3 -m pip --disable-pip-version-check install websockets==15.0.1
           cd .deps/ui-test-actions
-          bash verification/transports/cross-host.sh identity host
+          bash verification/transports/cross-host.sh identity "$WIREGUARD_ROLE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: inputs.ui_latency == 'private-remote' && steps.uikit.outcome == 'success'
+        if: (inputs.ui_latency == 'private-remote' || inputs.peer_network == 'overlay') && steps.uikit.outcome == 'success'
         with:
-          name: wg-identity-host-${{ github.run_attempt }}
+          name: wg-identity-${{ env.WIREGUARD_ROLE }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/transport-proof/identity/
           retention-days: 1
       - name: Start the pinned private tunnel carrier
         id: remote-carrier
-        if: inputs.ui_latency == 'private-remote' && steps.uikit.outcome == 'success'
+        if: (inputs.ui_latency == 'private-remote' || inputs.peer_network == 'overlay') && steps.uikit.outcome == 'success'
+        timeout-minutes: 17
         env:
           GH_TOKEN: ${{ github.token }}
+          WAIT_FOR_OVERLAY_PEER: ${{ inputs.peer_network == 'overlay' }}
         run: |
           export PATH="$RUNNER_TEMP/private-relay-venv/bin:$PATH"
+          if [[ "$WAIT_FOR_OVERLAY_PEER" == true ]]; then
+            prerequisite="wg-identity-peer-$GITHUB_RUN_ATTEMPT"
+            expected=public-key
+            if [[ "$WIREGUARD_ROLE" == peer ]]; then
+              prerequisite="wg-relay-$GITHUB_RUN_ATTEMPT"
+              expected=origin
+            fi
+            observation="$RUNNER_TEMP/overlay-ready"
+            for ((attempt=0; attempt<72; attempt++)); do
+              if gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$prerequisite" -D "$observation" 2>/dev/null; then
+                break
+              fi
+              sleep 10
+            done
+            test -s "$observation/$expected"
+          fi
           cd .deps/ui-test-actions
-          bash verification/transports/cross-host.sh link host
+          bash verification/transports/cross-host.sh link "$WIREGUARD_ROLE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: steps.remote-carrier.outcome == 'success'
+        if: steps.remote-carrier.outcome == 'success' && env.WIREGUARD_ROLE == 'host'
         with:
           name: wg-relay-${{ github.run_attempt }}
           path: ${{ runner.temp }}/transport-proof/relay/origin
           retention-days: 1
       - name: Start the patched iOS session on private HTTPS
         id: private-origin
-        if: steps.remote-carrier.outcome == 'success'
+        if: steps.remote-carrier.outcome == 'success' && inputs.ui_latency == 'private-remote'
         env:
           PRIVATE_SESSION_TOKEN_DIGEST: ${{ steps.remote-carrier.outputs.digest }}
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -1062,12 +1082,35 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash integrations/ui-test-actions/private-x86sim-session.sh finish
+      - name: Bind the original iOS TCP listener only on the private interface
+        id: overlay-listener
+        if: steps.remote-carrier.outcome == 'success' && inputs.peer_network == 'overlay' && matrix.slot == 1
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: bash scripts/qualification/x86sim-overlay-peers.sh advertise "$DEVICE" 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.overlay-listener.outcome == 'success'
+        with:
+          name: x86sim-overlay-listener-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/runtime-evidence/overlay/ready.json
+          retention-days: 1
+      - name: Verify four app-to-app TCP exchanges across two hosted runners
+        if: steps.remote-carrier.outcome == 'success' && inputs.peer_network == 'overlay'
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEVICE: ${{ steps.sim.outputs.device }}
+          SLOT: ${{ matrix.slot }}
+        run: |
+          mode=join
+          [[ "$SLOT" == 2 ]] || mode=assert-host
+          bash scripts/qualification/x86sim-overlay-peers.sh "$mode" "$DEVICE" "$SLOT"
       - name: Shut down the private origin and host overlay
-        if: always() && inputs.ui_latency == 'private-remote'
+        if: always() && (inputs.ui_latency == 'private-remote' || inputs.peer_network == 'overlay')
         run: |
           bash integrations/ui-test-actions/private-x86sim-session.sh cleanup
           cd .deps/ui-test-actions
-          bash verification/transports/cross-host.sh cleanup host
+          bash verification/transports/cross-host.sh cleanup "$WIREGUARD_ROLE"
       - name: Collect runtime diagnostics and capacity after the attempt
         if: always()
         shell: bash
@@ -1108,7 +1151,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold') && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
+          name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold' || inputs.peer_network == 'overlay') && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
           path: ${{ runner.temp }}/runtime-evidence
           if-no-files-found: error
           retention-days: 14

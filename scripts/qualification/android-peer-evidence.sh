@@ -34,6 +34,14 @@ cleanup() {
     kvm_lease=true
   fi
   "$sdk/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$image" 'build-tools;35.0.0' 'platforms;android-35'
+  sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends libpulse0
+  qemu="$sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+  dpkg-query -W libpulse0
+  LD_LIBRARY_PATH="$sdk/emulator/lib64:$sdk/emulator/lib64/qt/lib" ldd "$qemu" | tee "$evidence/android-emulator-libraries.txt"
+  if grep -F 'not found' "$evidence/android-emulator-libraries.txt"; then
+    echo 'The emulator has unresolved shared libraries.' >&2
+    exit 1
+  fi
   "$sdk/emulator/emulator" -accel-check
   "$sdk/emulator/emulator" -version
   grep -E '^(Pkg.Revision|AndroidVersion.ApiLevel|SystemImage.Abi)=' \

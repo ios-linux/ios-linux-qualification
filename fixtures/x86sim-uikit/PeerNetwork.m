@@ -75,7 +75,8 @@ static NSString *exchange(int fd, NSString *token, NSUInteger round, BOOL host) 
     return nil;
 }
 
-static NSString *hostSession(int listener, struct sockaddr_in address, NSString *directory, NSString *token, NSUInteger rounds) {
+static NSString *hostSession(int listener, struct sockaddr_in address, NSString *directory, NSString *token,
+                             NSUInteger rounds, int acceptTimeout) {
     socklen_t length = sizeof(address);
     if (bind(listener, (struct sockaddr *)&address, length) != 0
         || listen(listener, 2) != 0
@@ -85,7 +86,7 @@ static NSString *hostSession(int listener, struct sockaddr_in address, NSString 
     writeMarker(directory, @"peer-ready.txt", [NSString stringWithFormat:@"%u\n", ntohs(address.sin_port)]);
     for (NSUInteger round = 1; round <= rounds; round++) {
         struct pollfd state = { .fd = listener, .events = POLLIN };
-        int ready = poll(&state, 1, 90000);
+        int ready = poll(&state, 1, acceptTimeout);
         if (ready == 0) {
             return [NSString stringWithFormat:@"accept timed out on round %lu", (unsigned long)round];
         }
@@ -133,6 +134,7 @@ void qualificationStartPeerNetwork(NSString *directory) {
     }
     NSString *token = environment[@"QUALIFICATION_PEER_TOKEN"];
     BOOL host = [role isEqualToString:@"host"];
+    BOOL privateOverlay = [environment[@"QUALIFICATION_PEER_PRIVATE_OVERLAY"] isEqualToString:@"1"];
     NSInteger port = environment[@"QUALIFICATION_PEER_PORT"].integerValue;
     NSInteger firstRound = environment[@"QUALIFICATION_PEER_FIRST_ROUND"]
         ? environment[@"QUALIFICATION_PEER_FIRST_ROUND"].integerValue : 1;
@@ -147,6 +149,9 @@ void qualificationStartPeerNetwork(NSString *directory) {
                 .sin_port = htons((uint16_t)port),
                 .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
             };
+            if (privateOverlay) {
+                inet_pton(AF_INET, "10.204.0.1", &address.sin_addr);
+            }
             BOOL validJoin = [role isEqualToString:@"join"] && port >= 1 && port <= UINT16_MAX;
             BOOL validRounds = firstRound >= 1 && firstRound <= 16 && rounds >= 1 && rounds <= 16
                 && firstRound + rounds <= 17 && (!host || firstRound == 1);
@@ -157,7 +162,8 @@ void qualificationStartPeerNetwork(NSString *directory) {
                 if (listener < 0) {
                     error = socketError(@"socket");
                 } else {
-                    error = hostSession(listener, address, directory, token, (NSUInteger)rounds);
+                    error = hostSession(listener, address, directory, token, (NSUInteger)rounds,
+                                        privateOverlay ? 180000 : 90000);
                     close(listener);
                 }
             } else {
