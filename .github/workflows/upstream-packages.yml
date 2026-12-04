@@ -1,6 +1,12 @@
 name: Upstream package integrity
 on:
   workflow_dispatch:
+    inputs:
+      architecture:
+        description: Linux host architecture
+        type: choice
+        options: [x64, arm64]
+        default: x64
 
 defaults:
   run:
@@ -15,8 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [xtool, x86Sim, xcross]
-    runs-on: ubuntu-24.04
+        tool: ${{ fromJSON(inputs.architecture == 'arm64' && '["xtool","xcross"]' || '["xtool","x86Sim","xcross"]') }}
+    runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 12
     env:
       TOOL: ${{ matrix.tool }}
@@ -32,15 +38,21 @@ jobs:
         run: |
           mkdir -p "$WORK" "$EVIDENCE"
           row=$(awk -F '\t' -v tool="$TOOL" '$1 == tool { print }' manifests/upstreams.tsv)
-          IFS=$'\t' read -r name repo research release release_commit filename digest <<< "$row"
+          IFS=$'\t' read -r name repo research release release_commit filename digest arm_asset arm_digest <<< "$row"
+          if [[ "$RUNNER_ARCH" == ARM64 ]]; then
+            filename=$arm_asset
+            digest=$arm_digest
+          fi
+          test -n "$filename"
+          test -n "$digest"
           test "$name" = "$TOOL"
           asset="$WORK/$filename"
           url="https://github.com/$repo/releases/download/$release/$filename"
           {
             printf 'tool=%s\nsource_commit=%s\nrelease=%s\nrelease_commit=%s\nasset=%s\nsha256=%s\n' \
               "$name" "$research" "$release" "$release_commit" "$url" "$digest"
-            printf 'commit=%s\nrun=%s\nattempt=%s\nimage=%s\n' \
-              "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${ImageVersion:-unknown}"
+            printf 'commit=%s\nrun=%s\nattempt=%s\nimage=%s\narchitecture=%s\n' \
+              "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${ImageVersion:-unknown}" "$RUNNER_ARCH"
           } | tee "$EVIDENCE/provenance.txt"
           /usr/bin/time -v curl --fail --show-error --silent --location --retry 2 --max-time 180 \
             --output "$asset" "$url" 2> "$EVIDENCE/download.log"
