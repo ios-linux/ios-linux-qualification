@@ -2,10 +2,10 @@
 #import <dispatch/dispatch.h>
 #import <unistd.h>
 
-#if __has_include(<MultipeerConnectivity/MultipeerConnectivity.h>)
+#ifndef QUALIFICATION_RUNTIME_SDK
 #import <MultipeerConnectivity/MultipeerConnectivity.h>
 #else
-// The runtime-derived simulator SDK has link stubs and omits these public headers.
+// The runtime-derived SDK allows linking but lacks the complete umbrella-header dependency chain.
 typedef NS_ENUM(NSInteger, MCSessionState) { MCSessionStateNotConnected, MCSessionStateConnecting, MCSessionStateConnected };
 typedef NS_ENUM(NSInteger, MCEncryptionPreference) { MCEncryptionOptional, MCEncryptionRequired, MCEncryptionNone };
 typedef NS_ENUM(NSInteger, MCSessionSendDataMode) { MCSessionSendDataReliable, MCSessionSendDataUnreliable };

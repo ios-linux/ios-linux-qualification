@@ -3247,6 +3247,26 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47388980755/artifacts/15872683780"
       ]
+    },
+    {
+      "name": "x86sim-four-colocated-native-interaction",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390747396",
+      "requirements": ["MULTI-018"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-four-colocated-native-interaction.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390747396/artifacts/15874205255"
+      ]
+    },
+    {
+      "name": "x86sim-multipeer-umbrella-header-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47394786302",
+      "requirements": ["P2P-006"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-multipeer-umbrella-header-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47394786302/artifacts/15873801328"
+      ]
     }
   ]
 }
