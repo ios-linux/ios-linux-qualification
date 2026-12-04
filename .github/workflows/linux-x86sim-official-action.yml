@@ -1,6 +1,11 @@
 name: Official x86Sim Action with a native iOS fixture
 on:
   workflow_dispatch:
+    inputs:
+      system_darling:
+        description: Install the pinned Darling in its documented system mode and require the composite itself to finish
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,6 +58,8 @@ jobs:
       - name: Verify the release and prepare its Apple simulator components
         id: prepare
         timeout-minutes: 10
+        env:
+          USE_SYSTEM_DARLING: ${{ inputs.system_darling }}
         run: |
           evidence="$RUNNER_TEMP/official-action-evidence"
           mkdir -p "$evidence"
@@ -76,6 +83,24 @@ jobs:
           export X86SIM_CI_DIR="$RUNNER_TEMP/x86sim-component-extraction"
           trap 'rm -rf "$RUNNER_TEMP/simulator-input" "$X86SIM_CI_DIR"' EXIT
           env -u GITHUB_PATH bash .deps/x86sim/ci/x86sim-ci.sh install "$RUNNER_TEMP/$asset"
+          if [[ "$USE_SYSTEM_DARLING" == true ]]; then
+            payload="$X86SIM_CI_DIR/appimage/usr/share/x86sim"
+            darling_id=$(<"$payload/DARLING_ID")
+            [[ "$darling_id" =~ ^[0-9a-f]+$ ]]
+            helper="$RUNNER_TEMP/x86sim-system-install-helper.sh"
+            install -m 755 "$payload/install-helper.sh" "$helper"
+            sudo -n sh "$helper" install "$payload/darling" "$darling_id" |
+              tee "$evidence/darling-system-install.txt"
+            binary=/opt/x86sim/darling/bin/darling
+            stat -Lc '%u %a %n' "$binary" | tee "$evidence/darling-system-binary.txt"
+            [[ "$(stat -Lc '%u %a' "$binary")" == '0 4755' ]]
+            "$binary" </dev/null >/dev/null 2> "$evidence/darling-usage.txt" || true
+            grep -F 'remove-workdir' "$evidence/darling-usage.txt"
+            export X86SIM_DARLING_MODE=system
+            printf 'X86SIM_DARLING_MODE=system\n' >> "$GITHUB_ENV"
+            "$X86SIM_CI_DIR/appimage/AppRun" version > "$evidence/darling-mode.txt"
+            grep -F 'system mode' "$evidence/darling-mode.txt"
+          fi
           /usr/bin/time -p "$X86SIM_CI_DIR/bin/x86sim" ctl xip applesim \
             "$RUNNER_TEMP/simulator-input/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM" \
             2>&1 | tee "$evidence/component-extraction.txt"
@@ -101,6 +126,8 @@ jobs:
         uses: ./.deps/x86sim
         env:
           A64_BOOTWATCH: '0'
+          X86SIM_MAX_LOAD: ${{ inputs.system_darling && '6x' || '2x' }}
+          X86SIM_TOTAL_MEM_MAX: ${{ inputs.system_darling && '13G' || '' }}
         with:
           version: ${{ steps.prepare.outputs.appimage }}
           runtime: '24B8117'
@@ -111,7 +138,7 @@ jobs:
           data-dir: /mnt/x86sim
       - name: Resume official pool boot after checking or preparing the saved base
         id: resume-pool
-        if: steps.sim.outcome == 'failure'
+        if: steps.sim.outcome == 'failure' && !inputs.system_darling
         timeout-minutes: 27
         env:
           A64_BOOTWATCH: '0'
@@ -210,3 +237,10 @@ jobs:
       - name: Restore the runner user namespace setting
         if: always() && env.QUALIFICATION_USERNS_ORIGINAL == '1'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: Uninstall the qualification runner's system Darling
+        if: always() && inputs.system_darling
+        run: |
+          helper="$RUNNER_TEMP/x86sim-system-install-helper.sh"
+          if [[ -f "$helper" ]]; then
+            sudo -n sh "$helper" uninstall
+          fi

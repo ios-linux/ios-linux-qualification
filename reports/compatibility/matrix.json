@@ -1163,6 +1163,24 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414454919"
       ]
+    },
+    {
+      "configuration": "Standard Ubuntu x86-64 and pinned official x86Sim pool",
+      "capability": "Boot from the composite saved base and verify the original native UIKit interaction",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 and the pinned composite Action",
+      "runtime": "iOS 27.2 (24B8117) on iPhone 17 Pro",
+      "dependencies": "Private Apple simulator support, direct Apple runtime download and standard hosted Ubuntu",
+      "modifications": "Disable launcher watchdog, set AOT scope all and recover using the pinned pool command after load settles",
+      "limitations": "The composite itself exits 3 at the Darling overlay cleanup. The verifier reports the recovered pipeline separately.",
+      "performance": "Base reached Home in 282.3 s; cloned member reached Home in 128.5 s; native tap command 1.32 s",
+      "reliability": "One successful recovered hosted run with actual earlier cold-boot failures",
+      "security": "Private signed inputs were deleted after receipt; upload contains only scoped observations",
+      "recommendation": "Scoped pool feasibility with recovery",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47426191877"
+      ]
     }
   ]
 }

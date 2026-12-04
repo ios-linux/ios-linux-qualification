@@ -3891,6 +3891,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47427136289/artifacts/15892541051"
       ]
+    },
+    {
+      "name": "x86sim-official-action-pool-native-recovery",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47426191877",
+      "requirements": [
+        "SIM-006"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-official-action-pool-native-recovery.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47426191877/artifacts/15893135783"
+      ]
     }
   ]
 }
