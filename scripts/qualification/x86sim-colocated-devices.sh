@@ -66,8 +66,20 @@ boot_device() {
   } 2>&1 | tee "$log"
 }
 
+original_guest_scope() {
+  local pid device_path group unit
+  pid=$(sed -nE 's/^booting \(pid ([1-9][0-9]*)\)$/\1/p' "$evidence/../boot.txt")
+  [[ "$pid" =~ ^[1-9][0-9]*$ && -O "/proc/$pid" ]] || return 1
+  device_path=$(x86sim device path "$primary")
+  grep -zFxq "A64_DEVICE=$device_path" "/proc/$pid/environ" || return 1
+  unit="x86sim-$pid.scope"
+  group=$(systemctl --user show "$unit" --property ControlGroup --value)
+  [[ "$group" == */x86sim.slice/"$unit" ]] || return 1
+  printf '%s\n' "$unit"
+}
+
 save_preinstalled_device() {
-  local output status device_path deadline=$((SECONDS + 45))
+  local scope=$1 output status device_path group deadline=$((SECONDS + 45))
   while true; do
     if output=$(/usr/bin/time -p timeout 180 x86sim saved save "$primary" "$base" 2>&1); then
       printf '%s\n' "$output"
@@ -79,7 +91,13 @@ save_preinstalled_device() {
     case "$output" in
       *"$primary is running: stop it first"*)
         if (( SECONDS >= deadline )); then
-          return "$status"
+          [[ -n "$scope" ]] || return "$status"
+          group=$(systemctl --user show "$scope" --property ControlGroup --value)
+          [[ "$group" == */x86sim.slice/"$scope" ]] || return "$status"
+          printf 'stopping_original_guest_scope=%s timestamp=%s\n' "$scope" "$(date -u +%FT%TZ)"
+          timeout 60 systemctl --user stop "$scope" || return "$status"
+          /usr/bin/time -p timeout 180 x86sim saved save "$primary" "$base"
+          return
         fi
         printf 'waiting_for_guest_launchd_to_exit=%s\n' "$(date -u +%FT%TZ)"
         sleep 5
@@ -107,8 +125,10 @@ if [[ "$preinstalled" == true ]]; then
     container=$(timeout 30 x86sim --phone "$primary" get_app_container "$bundle" data)
     test -d "$container"
     test ! -e "$container/Documents/qualification-state.txt"
+    scope=$(original_guest_scope || true)
+    printf 'verified_original_guest_scope=%s\n' "${scope:-unavailable}"
     timeout 120 x86sim stop "$primary"
-    save_preinstalled_device
+    save_preinstalled_device "$scope"
     x86sim saved list --json | jq -e --arg base "$base" \
       'any(.saved[]; .id == $base and .home_reached == true)'
   } 2>&1 | tee "$evidence/saved-template.log"
