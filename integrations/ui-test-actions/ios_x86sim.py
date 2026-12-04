@@ -227,7 +227,8 @@ class X86Sim:
             entry = params["text"]
             if (params.get("_sensitive") or params.get("replace") or params.get("verify_text")
                     or params.get("method", "auto") == "clipboard"
-                    or not re.fullmatch(r"[ -~]{1,256}", entry) or entry.startswith("-")):
+                    or not 1 <= len(entry) <= 256 or not entry.isprintable() or entry.startswith("-")
+                    or (not self.target_text and not entry.isascii())):
                 raise CommandError("invalid_arguments", "This x86Sim route supports appending non-sensitive printable text.")
             field = self._focused_plain_text()
             if self.target_text:

@@ -39,23 +39,24 @@ def wait_for_label(ui, expected):
 
 
 def exercise_compose_keyboard(ui):
+    sample = "Café Ω 中文" if os.environ.get("UI_TEST_KEYBOARD_UNICODE") == "true" else "Synthetic sample"
     wait_for_label(ui, "Compose keyboard probe")
     try:
         ui.click(selector={"label": "Compose input"}, settle="off")
         focused = ui.action("tree.snapshot", {"scope": "active"})["result"]
         (evidence / "keyboard-focus-tree.json").write_text(json.dumps(focused, indent=2) + "\n")
         (evidence / "keyboard-focus.png").write_bytes(ui.screenshot())
-        ui.action("text.insert", {"text": "Synthetic sample", "method": "native", "settle": "off"}, timeout=45)
-        wait_for_label(ui, "Typed: Synthetic sample")
+        ui.action("text.insert", {"text": sample, "method": "native", "settle": "off"}, timeout=45)
+        wait_for_label(ui, f"Typed: {sample}")
         ui.click(selector={"label": "Compose input"}, settle="off")
         ui.action("keyboard.press", {"keys": ["return"], "settle": "off"})
-        wait_for_label(ui, "Submitted: Synthetic sample")
+        wait_for_label(ui, f"Submitted: {sample}")
     finally:
         (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
     (evidence / "keyboard-results.json").write_text(json.dumps({
         "driver": "ios_axe",
-        "typed": "Typed: Synthetic sample",
-        "submitted": "Submitted: Synthetic sample",
+        "typed": f"Typed: {sample}",
+        "submitted": f"Submitted: {sample}",
     }, indent=2) + "\n")
 
 

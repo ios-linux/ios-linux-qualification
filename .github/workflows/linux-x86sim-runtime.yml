@@ -32,9 +32,9 @@ on:
         type: boolean
         default: false
       ui_latency:
-        description: Measure UI latency or verify gestures, drag, multitouch, keyboard, recording, or idle stability
+        description: Measure UI latency or verify native gestures, text, recording, idle stability, or session control
         type: choice
-        options: ['false', 'true', 4-cold, gestures, drag, multitouch, keyboard, recording, soak]
+        options: ['false', 'true', 4-cold, gestures, drag, multitouch, keyboard, recording, soak, session-control]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -60,7 +60,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction, resource, or keyboard checks
         type: choice
-        options: ['false', 'true', interaction, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted]
+        options: ['false', 'true', interaction, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode]
         default: 'false'
       compose_fixture_run:
         description: Reuse the synthetic fixture artifact from a prior job in this repository
@@ -537,6 +537,7 @@ jobs:
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
           UI_TEST_VERIFY_RECORDING: ${{ inputs.ui_latency == 'recording' }}
           UI_TEST_VERIFY_SOAK: ${{ inputs.ui_latency == 'soak' }}
+          UI_TEST_VERIFY_SESSION_CONTROL: ${{ inputs.ui_latency == 'session-control' }}
           UI_TEST_VERIFY_GESTURES: ${{ inputs.ui_latency == 'gestures' }}
           UI_TEST_VERIFY_DRAG: ${{ inputs.ui_latency == 'drag' }}
           UI_TEST_VERIFY_MULTITOUCH: ${{ inputs.ui_latency == 'multitouch' }}
@@ -592,7 +593,8 @@ jobs:
         timeout-minutes: 8
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          UI_TEST_IOS_X86SIM_TEXT_MODE: ${{ inputs.compose_app_jit == 'keyboard-targeted' && 'software-targeted' || inputs.compose_app_jit == 'keyboard-software' && 'software' || 'hardware' }}
+          UI_TEST_IOS_X86SIM_TEXT_MODE: ${{ (inputs.compose_app_jit == 'keyboard-targeted' || inputs.compose_app_jit == 'keyboard-unicode') && 'software-targeted' || inputs.compose_app_jit == 'keyboard-software' && 'software' || 'hardware' }}
+          UI_TEST_KEYBOARD_UNICODE: ${{ inputs.compose_app_jit == 'keyboard-unicode' }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence/xcross-keyboard" "$(command -v x86sim)" compose-keyboard

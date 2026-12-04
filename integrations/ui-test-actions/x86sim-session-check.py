@@ -119,7 +119,8 @@ def focus_keyboard_field(ui, bundle, evidence_file):
 
 
 def exercise_keyboard(ui, bundle):
-    entry = {"text": "Synthetic sample", "method": "native", "settle": "off"}
+    sample = "Café Ω 中文" if os.environ.get("UI_TEST_KEYBOARD_UNICODE") == "true" else "Synthetic sample"
+    entry = {"text": sample, "method": "native", "settle": "off"}
     try:
         ui.action("text.insert", entry)
     except ClientError as error:
@@ -128,13 +129,13 @@ def exercise_keyboard(ui, bundle):
         raise AssertionError("The x86Sim driver accepted text without text-field focus")
     focus_keyboard_field(ui, bundle, evidence / "keyboard-focus.json")
     checked_action(ui, "text.insert", entry, 40, evidence / "keyboard-error.json")
-    typed = wait_for_fixture_node(ui, bundle, "keyboard-status", "Typed: Synthetic sample")
+    typed = wait_for_fixture_node(ui, bundle, "keyboard-status", f"Typed: {sample}")
     (evidence / "keyboard-typed.json").write_text(json.dumps({"label": typed["label"]}) + "\n")
     (evidence / "keyboard-typed.png").write_bytes(ui.screenshot())
     focus_keyboard_field(ui, bundle, evidence / "keyboard-refocus.json")
     checked_action(ui, "keyboard.press", {"keys": ["return"], "settle": "off"},
                    40, evidence / "keyboard-error.json")
-    submitted = wait_for_fixture_node(ui, bundle, "keyboard-status", "Submitted: Synthetic sample")
+    submitted = wait_for_fixture_node(ui, bundle, "keyboard-status", f"Submitted: {sample}")
     (evidence / "keyboard-results.json").write_text(json.dumps({
         "typed": typed["label"], "return_pressed": submitted["label"], "no_focus_rejected": True,
     }, indent=2) + "\n")
@@ -216,6 +217,19 @@ def verify_idle_state(ui, bundle):
     (evidence / "uita-ios-idle-final.png").write_bytes(ui.screenshot())
 
 
+def verify_takeover_pause(ui):
+    hold = ui.action("takeover.start", {"reason": "Synthetic operator pause", "ttl_ms": 60000})["result"]
+    try:
+        try:
+            ui.click(selector={"label": "Increment"}, settle="off")
+        except ClientError as error:
+            assert error.status == 423 and error.code == "human_takeover_active"
+        else:
+            raise AssertionError("A native mutation ran while takeover was active")
+        wait_for_count(ui, 0)
+    finally:
+        ui.action("takeover.release", {"hold_id": hold["hold_id"]})
+
 
 with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     device = ui.device_info()["result"]
@@ -253,11 +267,29 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         checked_action(ui, "app.launch", app, 40, diagnostics)
     before = wait_for_count(ui, 0)
     record = os.environ.get("UI_TEST_VERIFY_RECORDING") == "true"
+    verify_session_control = os.environ.get("UI_TEST_VERIFY_SESSION_CONTROL") == "true"
     if record:
         recording_bounds, before_png = start_recording(ui, app["id"])
+    if verify_session_control:
+        verify_takeover_pause(ui)
+        before = wait_for_count(ui, 0)
     interaction_started = datetime.now(timezone.utc)
     start = time.monotonic()
-    ui.click(selector={"label": "Increment"}, settle="off")
+    if verify_session_control:
+        feedback = ui.action("element.click", {
+            "selector": {"label": "Increment"},
+            "settle": "normal", "settle_timeout_ms": 15000,
+            "return_diff": True, "return_snapshot": "full",
+        })["result"]
+        (evidence / "session-control-results.json").write_text(json.dumps({
+            "mutation_during_takeover": 423, "native_count_during_takeover": 0,
+            "post_release_action": feedback,
+        }, indent=2) + "\n")
+        assert feedback["settle"]["settled"] is True and feedback["diff"]["mode"] == "diff"
+        assert label_present(feedback["snapshot"], "Qualification count: 1")
+        assert "Qualification count: 1" in json.dumps(feedback["diff"])
+    else:
+        ui.click(selector={"label": "Increment"}, settle="off")
     after = wait_for_count(ui, 1)
     transition_seconds = round(time.monotonic() - start, 3)
     observations = None
