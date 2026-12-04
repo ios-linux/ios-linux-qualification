@@ -124,6 +124,10 @@ check_interaction() {
     if [[ "${COMPOSE_OBJC_INTEROP:-false}" == true ]]; then
       [[ "${objc_result:-}" == 46 ]]
     fi
+    if [[ "${COMPOSE_XXHASH_INTEROP:-false}" == true ]]; then
+      cp "$data_root/Documents/qualification-xxhash.txt" "$evidence/compose-xxhash.txt"
+      diff -u <(printf '%s\n' ef46db3751d8e999 44bc2cf5ad770999) "$evidence/compose-xxhash.txt"
+    fi
   fi
 
   if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then

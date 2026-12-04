@@ -39,13 +39,14 @@ cleanup() {
 trap cleanup EXIT
 printf '\n%s\n' "${overrides[@]}" >> "$konan_properties"
 properties=$(IFS=';'; printf '%s' "${overrides[*]}")
+library_directory="$(dirname "$output")"
+compiler_options=(-compiler-option "-I$native")
 case "$language" in
   c)
     definition="$native/qualification.def"
     sha256sum "$native/qualification.h" "$definition"
     ;;
   objc)
-    library_directory="$(dirname "$output")"
     object="$library_directory/QualificationArithmetic.o"
     archive="$library_directory/libQualificationArithmetic.a"
     definition="$library_directory/qualification-objc.def"
@@ -60,14 +61,41 @@ case "$language" in
     sha256sum "$native/QualificationArithmetic.h" "$native/QualificationArithmetic.m" \
       "$definition" "$archive"
     ;;
+  xxhash)
+    version=e626a72bc2321cd320e953a0ccf1584cad60f363
+    upstream="$library_directory/xxhash"
+    mkdir -p "$upstream"
+    printf 'xxhash_commit=%s\n' "$version"
+    for source in xxhash.c xxhash.h; do
+      curl --fail --silent --show-error --retry 2 --max-time 60 --proto '=https' \
+        "https://raw.githubusercontent.com/Cyan4973/xxHash/$version/$source" -o "$upstream/$source"
+    done
+    [[ "$(git hash-object "$upstream/xxhash.c")" == e60cc37f13c27ff0668ec2535937df3f4c097ec2 ]]
+    [[ "$(git hash-object "$upstream/xxhash.h")" == 78fc2e8dbf6db809650fbb59762c5566a71677ca ]]
+    object="$library_directory/xxhash.o"
+    archive="$library_directory/libQualificationXxhash.a"
+    definition="$library_directory/qualification-xxhash.def"
+    clang --version
+    /usr/bin/time -p timeout 90 clang -target arm64-apple-ios18.0-simulator -isysroot "$sdk" \
+      -O2 -c "$upstream/xxhash.c" -o "$object"
+    llvm-readobj-18 --file-headers --macho-version-min "$object"
+    llvm-nm-18 "$object" | grep -E ' [Tt] _XXH64$'
+    llvm-ar-18 rcs "$archive" "$object"
+    cp "$native/qualification-xxhash.def" "$definition"
+    printf 'libraryPaths = %s\n' "$library_directory" >> "$definition"
+    sha256sum "$upstream/xxhash.c" "$upstream/xxhash.h" "$definition" "$archive"
+    compiler_options+=(-compiler-option "-I$upstream")
+    ;;
   *) exit 2 ;;
 esac
 /usr/bin/time -v timeout 150 "$konan/bin/cinterop" -target ios_simulator_arm64 \
   -Xoverride-konan-properties "$properties" -def "$definition" \
-  -compiler-option "-I$native" -o "$output"
+  "${compiler_options[@]}" -o "$output"
 test -s "$output.klib"
 sha256sum "$output.klib"
 unzip -p "$output.klib" default/manifest
 if [[ "$language" == objc ]]; then
   unzip -Z -1 "$output.klib" | grep -F '/libQualificationArithmetic.a'
+elif [[ "$language" == xxhash ]]; then
+  unzip -Z -1 "$output.klib" | grep -F '/libQualificationXxhash.a'
 fi

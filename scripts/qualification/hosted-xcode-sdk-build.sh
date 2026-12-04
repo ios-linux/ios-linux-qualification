@@ -91,12 +91,16 @@ case "$TOOL" in
       export ORG_GRADLE_PROJECT_qualificationCInteropSourceSet=iosSimulatorArm64Main
       if [[ "$language" == objc ]]; then
         export ORG_GRADLE_PROJECT_qualificationObjcInterop=true
+      elif [[ "$language" == xxhash ]]; then
+        export ORG_GRADLE_PROJECT_qualificationThirdPartyInterop=true
       fi
     fi
     if [[ "$XCROSS_PRODUCT" == app ]]; then
       if [[ "${XCROSS_LOCAL_SIMULATOR_CINTEROP:-false}" == true ]]; then
         if [[ "$language" == objc ]]; then
           export QUALIFICATION_OBJC_INTEROP_RUNTIME=1
+        elif [[ "$language" == xxhash ]]; then
+          export QUALIFICATION_XXHASH_RUNTIME=1
         else
           export QUALIFICATION_CINTEROP_RUNTIME=1
         fi

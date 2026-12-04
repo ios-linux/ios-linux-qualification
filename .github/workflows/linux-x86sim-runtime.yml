@@ -87,7 +87,7 @@ on:
       xcross_app:
         description: Build the xcross iPhone or direct simulator app, with optional local C interop
         type: choice
-        options: ['false', 'true', simulator, simulator-cinterop, simulator-objcinterop]
+        options: ['false', 'true', simulator, simulator-cinterop, simulator-objcinterop, simulator-xxhash-interop]
         default: 'false'
       xcross_swift_host:
         description: Use xcross's SwiftUI host discovery for the original Kotlin and Compose fixture
@@ -369,7 +369,7 @@ jobs:
           XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
           XCROSS_SIMULATOR_LINKER_SIGNING: ${{ startsWith(inputs.xcross_app, 'simulator') && '1' || '0' }}
           XCROSS_LOCAL_SIMULATOR_CINTEROP: ${{ endsWith(inputs.xcross_app, 'interop') }}
-          XCROSS_LOCAL_SIMULATOR_INTEROP_LANGUAGE: ${{ inputs.xcross_app == 'simulator-objcinterop' && 'objc' || 'c' }}
+          XCROSS_LOCAL_SIMULATOR_INTEROP_LANGUAGE: ${{ inputs.xcross_app == 'simulator-xxhash-interop' && 'xxhash' || inputs.xcross_app == 'simulator-objcinterop' && 'objc' || 'c' }}
         run: |
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
@@ -595,6 +595,7 @@ jobs:
           XCROSS_OUTPUT: ${{ startsWith(inputs.xcross_app, 'simulator') && 'xcross-ios-simulator' || 'xcross-ios' }}
           COMPOSE_CINTEROP: ${{ inputs.xcross_app == 'simulator-cinterop' }}
           COMPOSE_OBJC_INTEROP: ${{ inputs.xcross_app == 'simulator-objcinterop' }}
+          COMPOSE_XXHASH_INTEROP: ${{ inputs.xcross_app == 'simulator-xxhash-interop' }}
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/$XCROSS_OUTPUT/ComposeQualification.app"

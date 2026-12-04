@@ -21,6 +21,11 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
                 let interopMarker = documents.appendingPathComponent("qualification-objcinterop.txt")
                 try "\(advanced)\n".write(to: interopMarker, atomically: true, encoding: .utf8)
                 #endif
+                #if QUALIFICATION_XXHASH_RUNTIME
+                let hashes = ["", "abc"].map { QualificationThirdPartyInteropKt.qualificationXxh64(sample: $0) }
+                let interopMarker = documents.appendingPathComponent("qualification-xxhash.txt")
+                try (hashes.joined(separator: "\n") + "\n").write(to: interopMarker, atomically: true, encoding: .utf8)
+                #endif
                 try "compose-effect-executed\n".write(to: marker, atomically: true, encoding: .utf8)
             } catch {
                 print("Unable to write Compose qualification marker: \(error)")

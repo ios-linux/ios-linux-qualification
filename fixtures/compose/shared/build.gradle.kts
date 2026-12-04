@@ -8,6 +8,7 @@ val qualificationCInterop = providers.gradleProperty("qualificationCInterop").or
 val qualificationCInteropKlib = providers.gradleProperty("qualificationCInteropKlib").orNull
 val qualificationCInteropSourceSet = providers.gradleProperty("qualificationCInteropSourceSet").orElse("iosArm64Main")
 val qualificationObjcInterop = providers.gradleProperty("qualificationObjcInterop").orNull == "true"
+val qualificationThirdPartyInterop = providers.gradleProperty("qualificationThirdPartyInterop").orNull == "true"
 val qualificationComposeUiTest = providers.gradleProperty("qualificationComposeUiTest").orNull == "true"
 val qualificationResources = providers.gradleProperty("qualificationResources").orNull == "true"
 
@@ -58,7 +59,11 @@ kotlin {
         }
         if (qualificationCInteropKlib != null) {
             getByName(qualificationCInteropSourceSet.get()).apply {
-                val interopSources = if (qualificationObjcInterop) "qualificationObjcInterop" else "qualificationInterop"
+                val interopSources = when {
+                    qualificationObjcInterop -> "qualificationObjcInterop"
+                    qualificationThirdPartyInterop -> "qualificationThirdPartyInterop"
+                    else -> "qualificationInterop"
+                }
                 kotlin.srcDir("src/$interopSources/kotlin")
                 dependencies { implementation(files(qualificationCInteropKlib)) }
             }
