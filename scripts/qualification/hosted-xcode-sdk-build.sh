@@ -35,7 +35,13 @@ case "$TOOL" in
     /usr/bin/time -v timeout 180 "$xcross" sdk install "$app"
     cd fixtures/compose
     /usr/bin/time -v timeout 480 "$xcross" compose setup --verbose
-    /usr/bin/time -v timeout 1200 "$xcross" compose build --framework --target-platform "$XCROSS_TARGET" --verbose
+    if [[ "$XCROSS_PRODUCT" == app ]]; then
+      test "$XCROSS_TARGET" = iphone
+      product_args=(--app-name ComposeQualification --bundle-id org.ioslinuxqualification.compose)
+    else
+      product_args=(--framework)
+    fi
+    /usr/bin/time -v timeout 1200 "$xcross" compose build "${product_args[@]}"       --target-platform "$XCROSS_TARGET" --verbose
     ;;
 esac
 if [[ "$TOOL" == xtool ]]; then
@@ -43,6 +49,22 @@ if [[ "$TOOL" == xtool ]]; then
   test -s "$product"
   file "$product"
   llvm-readobj-18 --file-headers --macho-version-min "$product" |
+    tee "$RUNNER_TEMP/build-products.txt"
+elif [[ "$XCROSS_PRODUCT" == app ]]; then
+  product=$(find build -type d -name 'ComposeQualification.app' -print -quit)
+  test -n "$product"
+  executable=$(python3 - "$product/Info.plist" <<'PYTHON'
+import plistlib
+import sys
+with open(sys.argv[1], "rb") as stream:
+    info = plistlib.load(stream)
+assert info["CFBundleIdentifier"] == "org.ioslinuxqualification.compose", info
+print(info["CFBundleExecutable"])
+PYTHON
+  )
+  test -s "$product/$executable"
+  file "$product/$executable"
+  llvm-readobj-18 --file-headers --macho-version-min "$product/$executable" |
     tee "$RUNNER_TEMP/build-products.txt"
 else
   framework=$(find . -type f -path '*/ComposeProbe.framework/ComposeProbe' -print -quit)

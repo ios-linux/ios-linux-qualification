@@ -10,3 +10,6 @@ fun makeReferenceController(onComposed: () -> Unit): UIViewController = ComposeU
     ProbeContent()
     LaunchedEffect(Unit) { onComposed() }
 }
+
+// Entry for xcross's generated UIKit host. The macOS reference supplies its own callback.
+fun MainViewController(): UIViewController = makeReferenceController {}

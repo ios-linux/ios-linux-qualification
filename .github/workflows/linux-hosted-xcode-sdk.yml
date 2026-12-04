@@ -12,6 +12,11 @@ on:
         type: choice
         default: simulator
         options: [simulator, iphone]
+      xcross_product:
+        description: Produce the framework or assemble an iPhone app from the same source
+        type: choice
+        default: framework
+        options: [framework, app]
 permissions:
   contents: read
 jobs:
@@ -26,6 +31,7 @@ jobs:
     env:
       TOOL: ${{ matrix.tool }}
       XCROSS_TARGET: ${{ inputs.xcross_target }}
+      XCROSS_PRODUCT: ${{ inputs.xcross_product }}
     steps:
       - name: Fetch and verify the short-lived SDK handoff
         shell: bash
