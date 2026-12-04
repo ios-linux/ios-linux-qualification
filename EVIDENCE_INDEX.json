@@ -3624,6 +3624,18 @@
       ]
     },
     {
+      "name": "macos-27-2-static-compose-native-pipeline",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47419090254",
+      "requirements": [
+        "PERF-018"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-27-2-static-compose-native-pipeline.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47419090254/artifacts/15888461174"
+      ]
+    },
+    {
       "name": "ios-27-2-native-uikit-accessibility-comparison",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47421053137",
       "requirements": [
