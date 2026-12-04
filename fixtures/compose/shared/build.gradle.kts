@@ -4,6 +4,8 @@ plugins {
     id("org.jetbrains.compose") version "1.9.3"
 }
 
+val qualificationCInterop = providers.gradleProperty("qualificationCInterop").orNull == "true"
+
 kotlin {
     jvm("desktop")
     iosArm64()
@@ -14,6 +16,13 @@ kotlin {
             baseName = "ComposeProbe"
             isStatic = true
         }
+        if (qualificationCInterop) {
+            compilations.getByName("main").cinterops.create("qualificationNative") {
+                val headers = project.file("src/nativeInterop/cinterop")
+                definitionFile.set(headers.resolve("qualification.def"))
+                compilerOpts("-I${headers.absolutePath}")
+            }
+        }
     }
 
     sourceSets {
@@ -23,6 +32,10 @@ kotlin {
             implementation(compose.ui)
         }
         getByName("desktopMain").dependencies { implementation(compose.desktop.currentOs) }
+        if (qualificationCInterop) {
+            getByName("iosArm64Main").kotlin.srcDir("src/qualificationInterop/kotlin")
+            getByName("iosSimulatorArm64Main").kotlin.srcDir("src/qualificationInterop/kotlin")
+        }
     }
 }
 

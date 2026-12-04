@@ -34,6 +34,10 @@ case "$TOOL" in
     "$xcross" --version
     /usr/bin/time -v timeout 180 "$xcross" sdk install "$app"
     cd fixtures/compose
+    if [[ "${XCROSS_CINTEROP:-false}" == true ]]; then
+      test "$XCROSS_PRODUCT" = framework
+      export ORG_GRADLE_PROJECT_qualificationCInterop=true
+    fi
     /usr/bin/time -v timeout 480 "$xcross" compose setup --verbose
     if [[ "$XCROSS_PRODUCT" == app ]]; then
       test "$XCROSS_TARGET" = iphone
@@ -41,7 +45,8 @@ case "$TOOL" in
     else
       product_args=(--framework)
     fi
-    /usr/bin/time -v timeout 1200 "$xcross" compose build "${product_args[@]}"       --target-platform "$XCROSS_TARGET" --verbose
+    /usr/bin/time -v timeout 1200 "$xcross" compose build "${product_args[@]}" \
+      --target-platform "$XCROSS_TARGET" --verbose
     ;;
 esac
 if [[ "$TOOL" == xtool ]]; then
@@ -73,6 +78,13 @@ else
   llvm-readobj-18 --file-headers --macho-version-min "$framework" |
     tee "$RUNNER_TEMP/build-products.txt" >/dev/null
   awk '/Platform:/ && !seen[$0]++' "$RUNNER_TEMP/build-products.txt"
+  if [[ "${XCROSS_CINTEROP:-false}" == true ]]; then
+    header="$(dirname "$framework")/Headers/ComposeProbe.h"
+    grep -F qualificationCSeed "$header"
+    interop=$(find shared/build -name '*qualificationNative*.klib' -print -quit)
+    test -n "$interop"
+    file "$interop"
+  fi
 fi
 platform='iossimulator|7'
 if [[ "$TOOL" == xcross && "$XCROSS_TARGET" == iphone ]]; then

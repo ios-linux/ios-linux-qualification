@@ -17,6 +17,10 @@ on:
         type: choice
         default: framework
         options: [framework, app]
+      xcross_cinterop:
+        description: Build the original Compose framework with a local C header and exported Kotlin call
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -32,6 +36,7 @@ jobs:
       TOOL: ${{ matrix.tool }}
       XCROSS_TARGET: ${{ inputs.xcross_target }}
       XCROSS_PRODUCT: ${{ inputs.xcross_product }}
+      XCROSS_CINTEROP: ${{ inputs.xcross_cinterop }}
     steps:
       - name: Fetch and verify the short-lived SDK handoff
         shell: bash
