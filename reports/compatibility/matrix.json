@@ -730,6 +730,24 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357382475"
       ]
+    },
+    {
+      "configuration": "Standard Ubuntu with integrated x86Sim Kotlin and Compose build",
+      "capability": "Compile the original Kotlin and Swift source, install the linked simulator app and verify Compose interaction",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0, Kotlin/Native 2.2.21, Compose 1.9.3 and bundled xtool",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private hosted macOS staging of Xcode 27.2 SDK and simulator components. Published Kotlin and GNU/Linux compiler dependencies.",
+      "modifications": "Pin JetBrains LLVM and libffi digests. Disable the startup watchdog and app AOT update for this trial.",
+      "limitations": "Scoped original Compose counter fixture. Broader visuals and release build use separate evidence.",
+      "performance": "Development build 382.90 s, install 35.79 s, launch command 11.36 s",
+      "reliability": "Both color frames and native counter change verified after initial frame retries.",
+      "security": "Original synthetic fixture. Public evidence preserves logs, metadata and screenshots.",
+      "recommendation": "Evaluate the integrated path for matching simulator applications",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47364248114"
+      ]
     }
   ]
 }

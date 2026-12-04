@@ -2748,6 +2748,19 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47367787772/artifacts/15857304629"
       ]
+    },
+    {
+      "name": "x86sim-development-kotlin-compose-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47364248114",
+      "requirements": [
+        "KMP-011",
+        "KMP-012"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-development-kotlin-compose-runtime.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47364248114/artifacts/15858598273"
+      ]
     }
   ]
 }

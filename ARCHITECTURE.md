@@ -9,3 +9,5 @@ Each workflow runs on a clean GitHub-hosted runner. Repository fixtures and diag
 - **Private paths** require separate approval and infrastructure before they can use production code, signing credentials or devices. The public repository can record sanitized results.
 
 Target triples and SDK platforms are explicit. The comparison boundary includes dependency acquisition, compilation, packaging, execution and verification.
+
+The Kotlin workflow distinguishes an original-source Ubuntu build with xcross, an original-source Ubuntu build with x86Sim's development tooling, a hosted macOS-built application tested in x86Sim, and a hosted macOS-built framework linked by Swift on Ubuntu. The evidence records compilation hosts and the Apple input handoffs for each configuration. [Kotlin and Compose results](reports/research/kotlin-compose.md)
