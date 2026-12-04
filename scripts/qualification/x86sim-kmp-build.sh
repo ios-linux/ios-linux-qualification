@@ -100,9 +100,10 @@ executable=$(python3 -c 'import plistlib,sys; print(plistlib.load(open(sys.argv[
   "$app/Info.plist")
 test -s "$app/$executable"
 binaries=("$app/$executable")
-if [[ -z "$producer_run" ]]; then
+if [[ -z "$producer_run" ]] || grep -Fxq framework_linkage=dynamic "$evidence/framework-producer.txt"; then
   binaries+=("$app/Frameworks/ComposeProbe.framework/ComposeProbe")
-else
+fi
+if [[ -n "$producer_run" ]]; then
   test ! -d "$fixture/shared"
 fi
 for binary in "${binaries[@]}"; do

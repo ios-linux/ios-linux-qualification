@@ -30,6 +30,10 @@ on:
         description: Export the original Kotlin simulator framework for the Ubuntu Swift link trial
         type: boolean
         default: false
+      dynamic_framework:
+        description: With framework_only, export the original simulator framework as a dylib
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -86,6 +90,7 @@ jobs:
         if: inputs.framework_only
         env:
           DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          ORG_GRADLE_PROJECT_qualificationDynamicFramework: ${{ inputs.dynamic_framework }}
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
           REFERENCE_FRAMEWORK_EXPORT_DIR="$RUNNER_TEMP/compose-framework" bash scripts/qualification/macos-compose.sh

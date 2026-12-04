@@ -154,6 +154,15 @@ if [[ -n "${REFERENCE_FRAMEWORK_EXPORT_DIR:-}" ]]; then
   product="$tool_dir/ComposeProbe.xcframework"
   mkdir -p "$export_dir"
   [[ "$(xcrun lipo -archs "$framework/ComposeProbe")" == arm64 ]]
+  linkage=static
+  if [[ "${ORG_GRADLE_PROJECT_qualificationDynamicFramework:-false}" == true ]]; then
+    linkage=dynamic
+    xcrun vtool -show-build "$framework/ComposeProbe" | tee "$evidence/framework-build-version.txt"
+    grep -Eq 'platform[[:space:]]+IOSSIMULATOR' "$evidence/framework-build-version.txt"
+    xcrun otool -D "$framework/ComposeProbe" | tee "$evidence/framework-install-name.txt"
+    grep -Fx '@rpath/ComposeProbe.framework/ComposeProbe' "$evidence/framework-install-name.txt"
+    xcrun otool -L "$framework/ComposeProbe" > "$evidence/framework-linked-libraries.txt"
+  fi
   xcrun xcodebuild -create-xcframework -framework "$framework" -output "$product"
   variant="$product/ios-arm64-simulator/ComposeProbe.framework"
   # Archive only the generated Kotlin binary, header and module metadata.
@@ -166,6 +175,7 @@ if [[ -n "${REFERENCE_FRAMEWORK_EXPORT_DIR:-}" ]]; then
   install -m 644 "$variant/Modules/module.modulemap" "$clean_framework/Modules/"
   /usr/bin/time -lp tar -czf "$export_dir/ComposeProbe.tar.gz" -C "$tool_dir/export" ComposeProbe.xcframework
   cp "$evidence/toolchain.txt" "$export_dir/framework-producer.txt"
+  printf 'framework_linkage=%s\n' "$linkage" >> "$export_dir/framework-producer.txt"
   (
     cd "$export_dir"
     shasum -a 256 ComposeProbe.tar.gz framework-producer.txt > framework.sha256
