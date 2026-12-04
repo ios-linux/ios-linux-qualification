@@ -1746,6 +1746,30 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47335107383/artifacts/15839894909"
       ]
+    },
+    {
+      "name": "macos-ios-27-2-actool-and-runtime-color",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47332096985",
+      "requirements": [
+        "SDK-005"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-color-catalog-compile-and-launch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47332096985/artifacts/15840185565"
+      ]
+    },
+    {
+      "name": "x86sim-ubuntu-actool-and-foreground-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47332163561",
+      "requirements": [
+        "SDK-006"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ios-27-2-color-catalog-compile-and-launch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47332163561/artifacts/15841833904"
+      ]
     }
   ]
 }
