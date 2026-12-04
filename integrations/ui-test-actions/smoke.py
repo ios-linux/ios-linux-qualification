@@ -1,13 +1,10 @@
 """Check native iOS observations and interaction through the ui-test-actions client."""
 
-import csv
-from io import StringIO
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -17,6 +14,7 @@ from agent import ClientError
 from ui_sdk import LiveUI
 
 from observation_benchmark import benchmark_loaded_label, benchmark_observations, benchmark_taps, label_present
+from share_sheet_ocr import read_share_sheet_text
 
 control, evidence = map(Path, sys.argv[1:])
 connection = control / "connection.json"
@@ -96,36 +94,6 @@ def exercise_compose_keyboard(ui):
     }, indent=2) + "\n")
 
 
-def read_share_sheet_text(screenshot):
-    from PIL import Image
-
-    with Image.open(screenshot) as frame, TemporaryDirectory(prefix="share-ocr-") as work:
-        enlarged = frame.resize((frame.width * 3, frame.height * 3), Image.Resampling.LANCZOS)
-        source = Path(work) / "enlarged.png"
-        enlarged.save(source)
-        width, height = enlarged.size
-        tsv = subprocess.check_output(
-            ["tesseract", str(source), "stdout", "-l", "eng", "--psm", "11", "tsv"],
-            text=True, timeout=20,
-        )
-    lines = {}
-    for word in csv.DictReader(StringIO(tsv), delimiter="\t"):
-        if word["level"] == "5" and word["text"].strip():
-            key = tuple(word[field] for field in ("page_num", "block_num", "par_num", "line_num"))
-            lines.setdefault(key, []).append(word)
-    labels = []
-    for words in lines.values():
-        left = min(int(word["left"]) for word in words)
-        right = max(int(word["left"]) + int(word["width"]) for word in words)
-        top = min(int(word["top"]) for word in words)
-        bottom = max(int(word["top"]) + int(word["height"]) for word in words)
-        labels.append({
-            "text": " ".join(word["text"].strip() for word in words),
-            "x": (left + right) / (2 * width), "y": (top + bottom) / (2 * height),
-        })
-    return labels
-
-
 def exercise_share_extension(ui):
     wait_for_label(ui, "Share fixture ready")
 
@@ -135,7 +103,7 @@ def exercise_share_extension(ui):
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             screenshot.write_bytes(ui.screenshot())
-            labels = read_share_sheet_text(screenshot)
+            labels = read_share_sheet_text(screenshot, scale=3)
             ocr.write_text(json.dumps(labels, indent=2) + "\n")
             matches = [item for item in labels if item["text"] == label]
             anchored = anchor is None or any(item["text"] == anchor for item in labels)

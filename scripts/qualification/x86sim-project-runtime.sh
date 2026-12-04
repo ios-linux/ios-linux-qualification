@@ -56,7 +56,7 @@ sim=(x86sim --phone "$device")
     timeout 45 "${sim[@]}" launch --oslog "$bundle" | tee "$evidence/share-host-launch.txt"
     "${sim[@]}" wait-for 'Share fixture ready' --timeout 75 | tee "$evidence/share-host-ready.txt"
     "${sim[@]}" tap 'button:Share synthetic sample'
-    python3 scripts/qualification/x86sim-share-sheet.py "$device" "$evidence"
+    PYTHONPATH="$PWD/integrations/ui-test-actions" python3 scripts/qualification/x86sim-share-sheet.py "$device" "$evidence"
     exit 0
   fi
   launch_env=(--env "QUALIFICATION_NONCE=$nonce")

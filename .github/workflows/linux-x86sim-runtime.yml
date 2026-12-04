@@ -412,8 +412,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
           vulkaninfo --summary 2>&1 | tee "$RUNNER_TEMP/runtime-evidence/vulkan.txt"
-      - name: Install the Interface Builder screenshot reader
-        if: inputs.swiftpm_tests == 'xcode-interface-builder'
+      - name: Install the resource fixture screenshot reader
+        if: inputs.swiftpm_tests == 'xcode-interface-builder' || startsWith(inputs.swiftpm_tests, 'xcode-extension')
         run: |
           if ! command -v tesseract >/dev/null; then
             sudo apt-get update -qq
