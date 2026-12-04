@@ -1,0 +1,45 @@
+name: Ubuntu xtool and xcross Apple SDK builds
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [xtool, xcross]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TOOL: ${{ matrix.tool }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Fetch the authorized archive onto the ephemeral runner
+        env:
+          XCODE_XIP_URL: ${{ secrets.XCODE_XIP_URL }}
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/apple-build-evidence"
+          mkdir -p "$evidence"
+          if [[ -z "$XCODE_XIP_URL" ]]; then
+            echo 'XCODE_XIP_URL is missing' | tee "$evidence/input.txt"
+            exit 1
+          fi
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/qualification
+          df -h /mnt | tee "$evidence/capacity.txt"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 2 --max-time 900 --output /mnt/qualification/Xcode.xip --url "$XCODE_XIP_URL"
+          sha256sum /mnt/qualification/Xcode.xip | tee "$evidence/archive-sha256.txt"
+      - name: Run the documented build pipeline
+        shell: bash
+        run: bash scripts/qualification/linux-apple-sdk-build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: apple-build-evidence-${{ matrix.tool }}
+          path: ${{ runner.temp }}/apple-build-evidence
+          if-no-files-found: error
+          retention-days: 14
