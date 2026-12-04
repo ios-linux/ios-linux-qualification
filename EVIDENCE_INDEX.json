@@ -1698,6 +1698,30 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47335904257/artifacts/15841414202"
       ]
+    },
+    {
+      "name": "macos-ios-27-2-native-mixed-source-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47336273427",
+      "requirements": [
+        "SDK-003"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-27-2-mixed-swift-objc-cpp.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47336273427/artifacts/15842247816"
+      ]
+    },
+    {
+      "name": "x86sim-0-11-0-junit-executed-case-guard",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47332604061",
+      "requirements": [
+        "TST-014"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-0-11-0-guarded-xctest-selection.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47332604061/artifacts/15839939508"
+      ]
     }
   ]
 }
