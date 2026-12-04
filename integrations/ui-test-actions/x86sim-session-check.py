@@ -204,10 +204,14 @@ def verify_idle_state(ui, bundle):
                                          evidence / "uita-idle-diagnostics.json")["result"]
             observed = any(node["owner_app"] == bundle and node["label"] == "Qualification count: 1"
                            and node["visible"] for node in observation["nodes"])
+            stages = observation["performance"]
             samples.write(json.dumps({
                 "scheduled_seconds": scheduled,
                 "elapsed_seconds": round(time.monotonic() - started, 3),
                 "observation_seconds": round(time.monotonic() - observation_started, 3),
+                "backend_total_ms": stages.get("total_ms"),
+                "cli_and_parse_ms": stages.get("x86sim_cli_and_parse_ms"),
+                "x86sim_reported_ms": stages.get("x86sim_reported_ms"),
                 "native_count_1_visible": observed,
             }) + "\n")
             samples.flush()

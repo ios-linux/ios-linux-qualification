@@ -1722,6 +1722,30 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47332604061/artifacts/15839939508"
       ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-double-tap-and-pinch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47335550717",
+      "requirements": [
+        "UIA-015"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-native-double-tap-pinch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47335550717/artifacts/15841729086"
+      ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-idle-guest-sigkill",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47335107383",
+      "requirements": [
+        "REL-005"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-idle-guest-sigkill.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47335107383/artifacts/15839894909"
+      ]
     }
   ]
 }
