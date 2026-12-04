@@ -117,12 +117,16 @@
       ]
     },
     {
-      "name": "macos-compose-heap-retry",
+      "name": "macos-compose-link-and-launch",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243558742",
       "requirements": [
-        "CMP-003"
+        "CMP-004"
       ],
-      "qualification": "pending"
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-compose-link-and-launch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47243558742/artifacts/15793771245"
+      ]
     },
     {
       "name": "ui-test-actions-evidence-retry",
@@ -141,6 +145,18 @@
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47244024087",
       "requirements": [
         "MULTI-002"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-two-devices.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47244024087/artifacts/15792407650"
+      ]
+    },
+    {
+      "name": "macos-compose-frame",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47245796239",
+      "requirements": [
+        "CMP-003"
       ],
       "qualification": "pending"
     }
