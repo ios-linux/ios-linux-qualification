@@ -7,6 +7,7 @@
   "running_devices": ["qualification", "qualification-peer"],
   "peer_load_admission_override": "4x",
   "startup_watchdog": "disabled",
+  "primary_wait_home_seconds": 340.31,
   "peer_wait_home_seconds": 468.64,
   "peer_app_install_seconds": 77.23,
   "primary_tap_seconds": 1.16,
