@@ -149,3 +149,15 @@ One standard Ubuntu job sampled available host memory and filesystem capacity be
 | --- | ---: | ---: | ---: |
 | Extract the signed simulator package | 2.667 s | 4 | 39.0 MiB |
 | Fetch and unpack the iOS 27.2 runtime | 244.573 s | 245 | 34.72 GiB |
+
+## Hosted native UIKit pipeline
+
+Five successful jobs per host verified 15 fresh authenticated observations, the same original counter transition and a screenshot on iOS 27.2. The recorded windows include dependency setup, platform-specific build and boot, native checks, and evidence publication. The encrypted Ubuntu component package was prepared before dispatch. Two further macOS jobs failed before measuring app behavior and are excluded from the successful-job medians. [Hosted analysis and underlying job records](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47395258045/artifacts/15873740126)
+
+| Successful jobs | Ubuntu x86-64 and x86Sim | macOS ARM64 and AXe |
+| --- | ---: | ---: |
+| Median run creation to job completion | 811 s | 388 s |
+| Median reported job occupancy | 807 s | 385 s |
+| Median run creation to reported job start | 3 s | 4 s |
+
+The median Ubuntu run window was 2.09 times the macOS window for this workload. The raw record preserves each ordered job step, including repeated checkout entries, and both failed macOS setup jobs. [Chart](native-uikit-pipeline.html) · [Job and step data](../../evidence/results/ios-27-2-native-uikit-pipeline.json)

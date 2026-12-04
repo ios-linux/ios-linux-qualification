@@ -3227,6 +3227,16 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15872122634",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471/artifacts/15871962455"
       ]
+    },
+    {
+      "name": "matched-hosted-native-uikit-pipeline",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47395258045",
+      "requirements": ["PERF-001", "PERF-016", "COST-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-native-uikit-pipeline.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47395258045/artifacts/15873740126"
+      ]
     }
   ]
 }
