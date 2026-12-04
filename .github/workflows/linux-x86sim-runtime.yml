@@ -24,9 +24,17 @@ jobs:
             free -m
             lscpu
           } | tee "$evidence/runner.txt"
+      - name: Check out the published action without its release archive symlinks
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: x86sim/x86sim
+          ref: 253294d6ad1b5229e86a62ac814f9c9d5d3422de
+          path: .deps/x86sim
+          sparse-checkout: ci
+          persist-credentials: false
       - name: Prepare and boot one iPhone
         id: sim
-        uses: x86sim/x86sim@253294d6ad1b5229e86a62ac814f9c9d5d3422de
+        uses: ./.deps/x86sim
         with:
           devices: '1'
           model: iPhone 17 Pro
@@ -44,9 +52,9 @@ jobs:
           x86sim device list | tee "$evidence/devices.txt"
           x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
           /usr/bin/time -p x86sim --phone "$DEVICE" launch com.apple.Preferences 2>&1 | tee "$evidence/settings-launch.txt"
-          x86sim --phone "$DEVICE" wait app com.apple.Preferences 2>&1 | tee "$evidence/settings-ready.txt"
+          x86sim --phone "$DEVICE" wait app 120 2>&1 | tee "$evidence/settings-ready.txt"
           x86sim --phone "$DEVICE" screenshot "$evidence/settings.png"
-          x86sim --phone "$DEVICE" ax snapshot | tee "$evidence/settings-accessibility.txt"
+          x86sim --phone "$DEVICE" snapshot --json | tee "$evidence/settings-accessibility.txt"
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Collect capacity after the attempt
         if: always()
@@ -62,4 +70,4 @@ jobs:
           retention-days: 14
       - name: Shut down test devices
         if: always()
-        uses: x86sim/x86sim/ci/cleanup@253294d6ad1b5229e86a62ac814f9c9d5d3422de
+        uses: ./.deps/x86sim/ci/cleanup
