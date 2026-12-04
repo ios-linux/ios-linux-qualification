@@ -3,6 +3,9 @@ import CryptoKit
 import Foundation
 import Security
 import SQLite3
+#if QUALIFICATION_CORE_DATA
+import CoreData
+#endif
 
 @MainActor
 enum StorageQualification {
@@ -39,6 +42,15 @@ enum StorageQualification {
         }
         summary["sqlite"] = sqliteCounts(at: documents.appendingPathComponent("qualification.sqlite"))
         summary["keychain"] = keychainStatuses(insert: phase == "first")
+        #if QUALIFICATION_CORE_DATA
+        summary["process_id"] = ProcessInfo.processInfo.processIdentifier
+        do {
+            summary["core_data"] = try coreDataRoundTrip(at: documents.appendingPathComponent("qualification-core-data.sqlite"))
+        } catch {
+            let diagnostic = error as NSError
+            summary["core_data"] = ["domain": diagnostic.domain, "code": diagnostic.code]
+        }
+        #endif
         let output = try JSONSerialization.data(withJSONObject: summary, options: [.prettyPrinted, .sortedKeys])
         try output.write(to: documents.appendingPathComponent("qualification-storage.json"), options: .atomic)
     }
@@ -64,6 +76,42 @@ enum StorageQualification {
         defer { sqlite3_finalize(result) }
         return sqlite3_step(result) == SQLITE_ROW ? sqlite3_column_int(result, 0) : -1
     }
+
+    #if QUALIFICATION_CORE_DATA
+    private static func coreDataRoundTrip(at store: URL) throws -> [String: [String]] {
+        let ordinal = NSAttributeDescription()
+        ordinal.name = "ordinal"
+        ordinal.attributeType = .integer64AttributeType
+
+        let payload = NSAttributeDescription()
+        payload.name = "payload"
+        payload.attributeType = .stringAttributeType
+
+        let entity = NSEntityDescription()
+        entity.name = "LaunchSample"
+        entity.managedObjectClassName = NSStringFromClass(NSManagedObject.self)
+        entity.properties = [ordinal, payload]
+
+        let model = NSManagedObjectModel()
+        model.entities = [entity]
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+        try coordinator.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: store)
+        let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+
+        let request = NSFetchRequest<NSManagedObject>(entityName: "LaunchSample")
+        request.sortDescriptors = [NSSortDescriptor(key: "ordinal", ascending: true)]
+        let before = try context.fetch(request).compactMap { $0.value(forKey: "payload") as? String }
+
+        let record = NSManagedObject(entity: entity, insertInto: context)
+        record.setValue(before.count + 1, forKey: "ordinal")
+        record.setValue("launch-\(before.count + 1)", forKey: "payload")
+        try context.save()
+        context.reset()
+        let after = try context.fetch(request).compactMap { $0.value(forKey: "payload") as? String }
+        return ["before": before, "after": after]
+    }
+    #endif
 
     private static func keychainStatuses(insert: Bool) -> [String: Any] {
         var identity: [String: Any] = [

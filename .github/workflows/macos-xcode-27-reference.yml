@@ -18,6 +18,10 @@ on:
         description: Embed the simulator fixture's explicit Keychain access group
         type: boolean
         default: false
+      storage_core_data:
+        description: Verify Core Data values persist across two app processes
+        type: boolean
+        default: false
       frameworks:
         description: Run the WebKit, pasteboard, and playback fixture
         type: boolean
@@ -26,7 +30,7 @@ permissions:
   contents: read
 jobs:
   reference:
-    if: "(!inputs.storage && !inputs.frameworks) || inputs.warm_restart || inputs.ui_latency"
+    if: "(!inputs.storage && !inputs.storage_core_data && !inputs.frameworks) || inputs.warm_restart || inputs.ui_latency"
     runs-on: xcode-27
     timeout-minutes: ${{ (inputs.warm_restart || inputs.ui_latency) && 30 || 18 }}
     steps:
@@ -62,13 +66,14 @@ jobs:
           path: ${{ runner.temp }}/reference-evidence
           if-no-files-found: warn
   storage:
-    if: inputs.storage || inputs.frameworks
+    if: inputs.storage || inputs.storage_core_data || inputs.frameworks
     runs-on: xcode-27
     timeout-minutes: 18
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       REFERENCE_SWIFT_SOURCE: fixtures/xtool-probe/Sources/QualificationProbe/QualificationApp.swift
-      REFERENCE_SWIFT_STORAGE: ${{ inputs.storage && !inputs.frameworks }}
+      REFERENCE_SWIFT_STORAGE: ${{ (inputs.storage || inputs.storage_core_data) && !inputs.frameworks }}
+      QUALIFICATION_CORE_DATA_SOURCE: ${{ inputs.storage_core_data && !inputs.frameworks }}
       REFERENCE_KEYCHAIN_ENTITLEMENTS: ${{ inputs.storage && !inputs.frameworks && inputs.storage_entitled && 'fixtures/xtool-probe/KeychainSimulator.entitlements' || '' }}
       REFERENCE_SYSTEM_FRAMEWORKS: ${{ inputs.frameworks }}
       REFERENCE_BUNDLE_ID: org.ioslinuxqualification.xtool

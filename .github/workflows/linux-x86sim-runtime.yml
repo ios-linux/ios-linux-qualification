@@ -82,7 +82,7 @@ on:
       xtool_app:
         description: Run xtool with the SwiftUI, mixed-source, storage, entitlement, or iOS framework fixture
         type: choice
-        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, frameworks]
+        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks]
         default: 'false'
       xcross_app:
         description: Build the xcross iPhone or direct simulator app, with optional local C interop
@@ -651,6 +651,7 @@ jobs:
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           QUALIFICATION_STORAGE_SOURCE: ${{ startsWith(inputs.xtool_app, 'storage') }}
+          QUALIFICATION_CORE_DATA_SOURCE: ${{ inputs.xtool_app == 'storage-core-data' }}
           QUALIFICATION_KEYCHAIN_ENTITLEMENTS: ${{ startsWith(inputs.xtool_app, 'storage-entitled') }}
           QUALIFICATION_KEYCHAIN_SECTION: ${{ inputs.xtool_app == 'storage-entitled-section' }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ inputs.xtool_app == 'frameworks' }}

@@ -55,6 +55,9 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
       swift_args+=(-D QUALIFICATION_STORAGE "$(dirname "$source_file")/StorageQualification.swift"
                    -framework Security -lsqlite3)
+      if [[ "${QUALIFICATION_CORE_DATA_SOURCE:-false}" == true ]]; then
+        swift_args+=(-D QUALIFICATION_CORE_DATA -framework CoreData)
+      fi
       if [[ -n "${REFERENCE_KEYCHAIN_ENTITLEMENTS:-}" ]]; then
         swift_args+=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements
                      -Xlinker "$REFERENCE_KEYCHAIN_ENTITLEMENTS")

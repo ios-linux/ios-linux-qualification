@@ -46,7 +46,8 @@ for phase in first second; do
   "${screenshot[@]}" "$evidence/storage-$phase.png" || true
 done
 
-jq -s '
+core_data=${QUALIFICATION_CORE_DATA_SOURCE:-false}
+jq -s --argjson core_data "$core_data" '
   .[0] as $first | .[1] as $second |
   {
     file_persistence: ($first.file_before_matches == false and $second.file_before_matches == true
@@ -59,9 +60,15 @@ jq -s '
       $second.keychain.read_before == 0 and $second.keychain.matched_before == true and
       all(.[]; .keychain.read_after == 0 and .keychain.matched_after == true)),
     cryptokit_sha256: all(.[]; .sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-  }
+  } + (if $core_data then {
+    core_data_persistence: ($first.process_id > 0 and $second.process_id > 0 and $first.process_id != $second.process_id and
+      [$first.core_data.before, $first.core_data.after, $second.core_data.before, $second.core_data.after] ==
+      [[], ["launch-1"], ["launch-1"], ["launch-1", "launch-2"]])
+  } else {} end)
 ' "$evidence/storage-first.json" "$evidence/storage-second.json" | tee "$evidence/storage-verification.json"
-jq -e 'all(.[]; . == true)' "$evidence/storage-verification.json" >/dev/null
+jq -e --argjson core_data "$core_data" '
+  if $core_data then del(.keychain_persistence) else . end | all(.[]; . == true)
+' "$evidence/storage-verification.json" >/dev/null
 if [[ -n "${SIMCTL_CHILD_QUALIFICATION_KEYCHAIN_GROUP:-}" ]]; then
   jq -es --arg group "$SIMCTL_CHILD_QUALIFICATION_KEYCHAIN_GROUP" \
     'all(.[]; .keychain.access_group == $group)' \

@@ -6,10 +6,13 @@ let useNativeSources = ProcessInfo.processInfo.environment["QUALIFICATION_MIXED_
 let appDependencies: [Target.Dependency] = useNativeSources ? ["QualificationNative"] : []
 let nativeTargets: [Target] = useNativeSources ? [.target(name: "QualificationNative")] : []
 let useStorageFixture = ProcessInfo.processInfo.environment["QUALIFICATION_STORAGE_SOURCE"] == "true"
+let useCoreData = ProcessInfo.processInfo.environment["QUALIFICATION_CORE_DATA_SOURCE"] == "true"
 let useFrameworkFixture = ProcessInfo.processInfo.environment["QUALIFICATION_FRAMEWORKS_SOURCE"] == "true"
 let swiftSettings: [SwiftSetting] = (useStorageFixture ? [.define("QUALIFICATION_STORAGE")] : [])
+    + (useCoreData ? [.define("QUALIFICATION_CORE_DATA")] : [])
     + (useFrameworkFixture ? [.define("QUALIFICATION_FRAMEWORKS")] : [])
 var linkerSettings: [LinkerSetting] = (useStorageFixture ? [.linkedLibrary("sqlite3"), .linkedFramework("Security")] : [])
+    + (useCoreData ? [.linkedFramework("CoreData")] : [])
     + (useFrameworkFixture ? [.linkedFramework("AVFoundation"), .linkedFramework("WebKit")] : [])
 if let section = ProcessInfo.processInfo.environment["QUALIFICATION_KEYCHAIN_SECTION_PATH"] {
     linkerSettings.append(.unsafeFlags([
