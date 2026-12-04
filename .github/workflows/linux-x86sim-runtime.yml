@@ -1,6 +1,15 @@
 name: x86Sim iOS runtime on standard Ubuntu
 on:
   workflow_dispatch:
+    inputs:
+      component_package:
+        description: Import the signed package through a short-lived private handoff
+        type: boolean
+        default: false
+      pretranslate:
+        description: Prepare an AOT image before the device boots
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -9,8 +18,23 @@ concurrency:
 jobs:
   runtime:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
+      - name: Fetch and verify the signed component package handoff
+        if: inputs.component_package && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          PACKAGE_HANDOFF_URL: ${{ secrets.XCODE_SIMULATOR_HANDOFF_URL }}
+        run: |
+          : "${PACKAGE_HANDOFF_URL:?No short-lived component handoff configured}"
+          umask 077
+          mkdir -p "$RUNNER_TEMP/simulator-input"
+          cd "$RUNNER_TEMP/simulator-input"
+          trap 'rm -f artifact.zip' EXIT
+          curl --silent --show-error --fail --proto '=https' --max-time 120 \
+            --output artifact.zip --url "$PACKAGE_HANDOFF_URL"
+          unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
+          sha256sum --check package.sha256
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
@@ -45,14 +69,24 @@ jobs:
             echo "X86SIM_DATA=/mnt/x86sim/data"
             echo "X86SIM_CACHE=/mnt/x86sim/cache"
             echo "X86SIM_CI_DIR=$RUNNER_TEMP/x86sim-ci"
+            echo "X86SIM_APPLESIM=/mnt/x86sim/data/applesim"
           } >> "$GITHUB_ENV"
       - name: Install stable x86Sim using upstream CI setup
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: .deps/x86sim/ci/x86sim-ci.sh install v0.10.2
+      - name: Extract the signed package with x86Sim
+        if: inputs.component_package
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/simulator-input"
+          trap 'rm -rf "$RUNNER_TEMP/simulator-input"' EXIT
+          /usr/bin/time -p env SHELL=/bin/bash "$X86SIM_CI_DIR/appimage/AppRun" shell -c \
+            'exec "$X86SIM_APP/tools/launcher/target/release/x86sim-ctl" xip applesim "$1" --out "$X86SIM_APPLESIM"' \
+            x86sim-package "$PWD/XcodeSystemResources.pkg" 2>&1 | tee "$RUNNER_TEMP/runtime-evidence/package-extraction.txt"
       - name: Supply Xcode simulator components when the archive is available
-        if: github.ref == 'refs/heads/main'
+        if: '!inputs.component_package && github.ref == ''refs/heads/main'''
         shell: bash
         env:
           XCODE_XIP_URL: ${{ secrets.XCODE_XIP_URL }}
@@ -72,9 +106,11 @@ jobs:
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           /usr/bin/time -p x86sim runtime fetch 24B8117 2>&1 | tee "$evidence/runtime-fetch.txt"
-      - name: Attempt documented device creation and direct JIT boot
+      - name: Attempt documented device creation and boot
         id: sim
         shell: bash
+        env:
+          PRETRANSLATE: ${{ inputs.pretranslate }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           restrict=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
@@ -85,11 +121,15 @@ jobs:
           "$X86SIM_CI_DIR/appimage/AppRun" aot setup check > "$evidence/setup-check.txt" 2>&1 || true
           cat "$evidence/setup-check.txt"
           export X86SIM_NO_AUTO_AOT=1
+          if [[ "$PRETRANSLATE" == true ]]; then
+            /usr/bin/time -p timeout 1800 "$X86SIM_CI_DIR/appimage/AppRun" aot update \
+              2>&1 | tee "$evidence/pretranslate.txt"
+          fi
           device=qualification
           /usr/bin/time -p x86sim device create --model 'iPhone 17 Pro' "$device" 2>&1 | tee "$evidence/create.txt"
           x86sim fidelity "$device" fast
           /usr/bin/time -p timeout 300 x86sim start "$device" --wait 120 2>&1 | tee "$evidence/boot.txt"
-          /usr/bin/time -p timeout 300 x86sim --phone "$device" wait home 240 2>&1 | tee "$evidence/home.txt"
+          /usr/bin/time -p timeout 620 x86sim --phone "$device" wait home 600 2>&1 | tee "$evidence/home.txt"
           echo "device=$device" >> "$GITHUB_OUTPUT"
       - name: Verify the booted device and observe a native app
         shell: bash
@@ -107,16 +147,26 @@ jobs:
           x86sim --phone "$DEVICE" snapshot --json | tee "$evidence/settings-accessibility.txt"
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
-        if: steps.sim.outcome == 'success'
+        if: "!cancelled() && steps.sim.outcome == 'success'"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
-      - name: Collect capacity after the attempt
+      - name: Collect runtime diagnostics and capacity after the attempt
         if: always()
         shell: bash
         run: |
-          { date -u; df -h / /mnt; free -m; } > "$RUNNER_TEMP/runtime-evidence/finish.txt"
+          evidence="$RUNNER_TEMP/runtime-evidence"
+          mkdir -p "$evidence"
+          { date -u; df -h / /mnt; free -m; } > "$evidence/finish.txt"
+          rm -rf "$RUNNER_TEMP/simulator-input"
+          if command -v x86sim >/dev/null && x86sim device path qualification >/dev/null 2>&1; then
+            timeout 15 x86sim --phone qualification logs > "$evidence/device-log-index.txt" 2>&1 || true
+            for label in launchd SpringBoard backboardd; do
+              timeout 15 x86sim --phone qualification logs "$label" > "$evidence/$label.txt" 2>&1 || true
+            done
+            timeout 15 x86sim --phone qualification ps --json > "$evidence/processes.json" 2>&1 || true
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
