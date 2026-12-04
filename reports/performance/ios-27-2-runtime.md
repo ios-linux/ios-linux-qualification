@@ -59,3 +59,7 @@ Both authenticated sessions started concurrently after the peer's staged cold bo
 ## Bounded cold pretranslation
 
 On one standard Ubuntu runner with x86Sim v0.10.2 and the watchdog disabled, image preparation took 101.69 seconds and Home wait took 492.48 seconds. The resulting 1,744 MB image contained 158 chunks. The combined preparation and Home wait took 594.17 seconds. The native counter changed from 0 to 1. The median of 15 fresh native observations was 848.2 ms. Tap through observed state change took 6.712 seconds and screenshot capture took 973.7 ms. Earlier cold no-pretranslation runs took 210.19, 226.22 and 418.41 seconds to reach Home. The boot record does not establish whether the guest consumed the generated image. [Bounded trial and timing logs](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47320057449/artifacts/15837310280)
+
+## Snapshot request stages
+
+The first instrumented v0.11.0 Ubuntu run passed 15 fresh native observations in a median of 63.1 ms, with a 125.0 ms maximum. The median API-to-backend difference was 1.51 ms. The median difference between the backend timer and the CLI-plus-parse timer was 0.05 ms. x86Sim itself reported a median of 28 ms. This sample did not reproduce the multi-second observations from the earlier five-runner set. [Per-request data](../../evidence/results/x86sim-0-11-0-native-snapshot-timing-stages.json) · [Run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47333732884/artifacts/15840444811)

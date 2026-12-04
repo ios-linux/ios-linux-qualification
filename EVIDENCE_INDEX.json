@@ -1635,6 +1635,30 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47330675226/artifacts/15840671573",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47330675226/artifacts/15840282896"
       ]
+    },
+    {
+      "name": "x86sim-0-11-0-native-snapshot-stage-timing",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47333732884",
+      "requirements": [
+        "PERF-006"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-0-11-0-native-snapshot-timing-stages.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47333732884/artifacts/15840444811"
+      ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-idle-hold-lease-expiry",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47331757522",
+      "requirements": [
+        "REL-004"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-idle-hold-lease-expiry.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47331757522/artifacts/15840763155"
+      ]
     }
   ]
 }
