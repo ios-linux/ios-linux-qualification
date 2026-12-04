@@ -253,6 +253,28 @@
       "requirements": [
         "XSM-003"
       ],
+      "qualification": "failed",
+      "failure_class": "empty-aot-input-and-missing-xcode-components",
+      "repository_evidence": "evidence/results/x86sim-runtime-aot-retry.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47257106601/artifacts/15805097033",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47257106601/artifacts/15805776858"
+      ]
+    },
+    {
+      "name": "x86sim-runtime-direct-boot",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47257953864",
+      "requirements": [
+        "XSM-003"
+      ],
+      "qualification": "pending"
+    },
+    {
+      "name": "macos-xcode-27-matched",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47257680175",
+      "requirements": [
+        "SIM-003"
+      ],
       "qualification": "pending"
     }
   ]
