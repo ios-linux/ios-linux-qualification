@@ -46,6 +46,10 @@ on:
         description: Verify a Swift call through the original Kotlin and C interop binding in the hybrid app
         type: boolean
         default: false
+      compose_app_jit:
+        description: Skip the Compose app installation AOT-cache update and capture launch diagnostics
+        type: boolean
+        default: false
       compose_fixture_run:
         description: Reuse the synthetic fixture artifact from a prior job in this repository
         type: string
@@ -79,7 +83,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.peer_network }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}
   cancel-in-progress: false
 jobs:
   compose-fixture:
@@ -373,12 +377,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMPOSE_FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
           COMPOSE_CINTEROP: ${{ inputs.compose_cinterop }}
+          COMPOSE_APP_JIT: ${{ inputs.compose_app_jit }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Install the xcross iPhone app through x86Sim conversion and verify Compose interaction
         if: "!cancelled() && steps.xcross-build.outcome == 'success' && steps.sim.outcome == 'success'"
         timeout-minutes: 12
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
+          COMPOSE_APP_JIT: ${{ inputs.compose_app_jit }}
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/xcross-ios/ComposeQualification.app"

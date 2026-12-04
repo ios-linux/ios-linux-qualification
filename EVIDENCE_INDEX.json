@@ -653,6 +653,23 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/x86sim-xcode-project-xcbuild.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47281417392/artifacts/15816911192"]
+    },
+    {
+      "name": "xtool-ubuntu-build-and-native-swiftui-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47281418208",
+      "requirements": ["XTL-002", "XTL-005"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xtool-ubuntu-swiftui-runtime.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47281418208/artifacts/15817571223"],
+      "scope": "xtool's independent build and SwiftUI interaction passed. xcross conversion and process launch succeeded but Compose rendering failed in a separate workflow step."
+    },
+    {
+      "name": "hybrid-compose-cinterop-process-terminated",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47282569056",
+      "requirements": ["KMP-003", "CMP-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-hybrid-compose-cinterop-exit.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47282569056/artifacts/15816898424"]
     }
   ]
 }

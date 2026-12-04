@@ -49,27 +49,43 @@ verify_frame() {
   python3 -m venv "$work/.venv"
   "$work/.venv/bin/python" -m pip --disable-pip-version-check install Pillow==12.1.1
 
+  if [[ "${COMPOSE_APP_JIT:-false}" == true ]]; then
+    printf 'compose_install_aot_update=disabled\n'
+    export X86SIM_APP_AOT=0
+  fi
   /usr/bin/time -p x86sim --phone "$device" install "$app"
   if [[ "$expect_marker" == false ]]; then
     installed=$(x86sim --phone "$device" get_app_container "$bundle" app)
     llvm-readobj-18 --macho-version-min "$installed/$executable" |
       tee "$evidence/xcross-installed-macho.txt"
   fi
-  /usr/bin/time -p x86sim --phone "$device" launch "$bundle"
-  x86sim --phone "$device" app-state "$bundle"
+  /usr/bin/time -p x86sim --phone "$device" launch --oslog "$bundle"
+  x86sim --phone "$device" app-state "$bundle" | tee "$evidence/compose-launch-state.txt"
   render_status=0
   verify_frame before || render_status=$?
   timeout 20 x86sim --phone "$device" snapshot --json > "$evidence/compose-before.json" || true
   timeout 15 x86sim --phone "$device" logs "$bundle" > "$evidence/compose-app.log" 2>&1 || true
+  timeout 15 x86sim --phone "$device" app-state "$bundle" > "$evidence/compose-final-state.txt" 2>&1 || true
+  data_root=''
+  if [[ "$expect_marker" == true ]]; then
+    data_root=$(timeout 15 x86sim --phone "$device" get_app_container "$bundle" data) || true
+  fi
+  if [[ "${COMPOSE_CINTEROP:-false}" == true && -n "$data_root" && -s "$data_root/Documents/qualification-cinterop.txt" ]]; then
+    interop_result=$(<"$data_root/Documents/qualification-cinterop.txt")
+    printf 'swift_to_kotlin_to_c_result=%s\n' "$interop_result" | tee "$evidence/compose-cinterop.txt"
+  fi
+  if ((render_status != 0)); then
+    timeout 55 x86sim --phone "$device" launch --terminate-running-process --oslog --console \
+      "$bundle" > "$evidence/compose-relaunch-console.log" 2>&1 || true
+    timeout 15 x86sim --phone "$device" app-state "$bundle" > "$evidence/compose-relaunch-state.txt" 2>&1 || true
+  fi
   [[ "$render_status" == 0 ]]
   if [[ "$expect_marker" == true ]]; then
-    data_root=$(x86sim --phone "$device" get_app_container "$bundle" data)
+    test -n "$data_root"
     grep -Fx compose-effect-executed "$data_root/Documents/qualification.txt" |
       tee "$evidence/compose-startup-marker.txt"
     if [[ "${COMPOSE_CINTEROP:-false}" == true ]]; then
-      interop_result=$(cat "$data_root/Documents/qualification-cinterop.txt")
-      printf 'swift_to_kotlin_to_c_result=%s\n' "$interop_result" | tee "$evidence/compose-cinterop.txt"
-      [[ "$interop_result" == 42 ]]
+      [[ "${interop_result:-}" == 42 ]]
     fi
   fi
 
