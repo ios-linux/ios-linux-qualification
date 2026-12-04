@@ -177,17 +177,17 @@
     "runner": "GitHub-hosted standard macOS ARM64 xcode-27",
     "release": "Xcode 27.2 and CoreSimulator",
     "summary": {
-      "successful_sessions": 4,
-      "sample_count": 60,
+      "successful_sessions": 5,
+      "sample_count": 75,
       "per_session_median_range_ms": [
         64.1,
         98.9
       ],
-      "observation_p50_ms": 90.0,
+      "observation_p50_ms": 88.3,
       "observation_nearest_rank_p95_ms": 175.5,
-      "median_action_to_visible_state_seconds": 0.8185,
-      "median_screenshot_request_seconds": 1.2623,
-      "median_boot_wait_seconds": 140.5
+      "median_action_to_visible_state_seconds": 0.811,
+      "median_screenshot_request_seconds": 1.234,
+      "median_boot_wait_seconds": 113.0
     },
     "sessions": [
       {
@@ -321,6 +321,40 @@
         "median_forced_observation_seconds": 0.0964,
         "slowest_forced_observation_seconds": 0.1755,
         "verified_observations_per_second": 9.048
+      },
+      {
+        "run": "47329116610",
+        "slot": null,
+        "artifact": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47329116610/artifacts/15839192086",
+        "home_or_bootstatus_wait_seconds": 107.0,
+        "python": "3.13.17",
+        "transport": "local",
+        "unauthenticated_status": 401,
+        "native_ax_backend": "ios_axe",
+        "before": "Qualification count: 0",
+        "after": "Qualification count: 1",
+        "action_to_observation_seconds": 0.7,
+        "screenshot_seconds": 1.0844,
+        "forced_observation_seconds": [
+          0.0734,
+          0.0873,
+          0.0998,
+          0.0825,
+          0.0701,
+          0.0752,
+          0.077,
+          0.1124,
+          0.096,
+          0.1219,
+          0.0865,
+          0.0712,
+          0.0606,
+          0.0826,
+          0.072
+        ],
+        "median_forced_observation_seconds": 0.0825,
+        "slowest_forced_observation_seconds": 0.1219,
+        "verified_observations_per_second": 11.82
       }
     ],
     "failed_attempts": [
@@ -339,7 +373,7 @@
     ],
     "repeat": {
       "run": "47329116610",
-      "completed": false,
+      "completed": true,
       "python": "3.13.17",
       "dependency": "Published Pillow 12.2.0 ARM64 wheel required"
     }

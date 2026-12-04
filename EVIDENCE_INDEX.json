@@ -1474,6 +1474,73 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47328432130/artifacts/15839495742"
       ],
       "scope": "The programmatic Core Data SQLite store re-opened in a different process and returned the exact two persisted values."
+    },
+    {
+      "name": "x86sim-ubuntu-workspace-native-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47326308482",
+      "qualification": "verified",
+      "requirements": [
+        "XSM-010"
+      ],
+      "repository_evidence": "evidence/results/x86sim-ubuntu-workspace-native-runtime.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47326308482/artifacts/15838567294"
+      ],
+      "scope": "The default engine failed at CreateBuildOperation. xcbuild linked the workspace's arm64 simulator app in 54.96 seconds. The guest verified the launch nonce and the native tap from 0 to 1."
+    },
+    {
+      "name": "x86sim-0-11-0-two-guest-tcp-client-restart",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47326874816",
+      "qualification": "verified",
+      "requirements": [
+        "P2P-005"
+      ],
+      "repository_evidence": "evidence/results/x86sim-0-11-0-two-guest-tcp-client-restart.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47326874816/artifacts/15838182854"
+      ],
+      "scope": "The first and restarted client processes each passed eight distinct checked exchanges with the same guest listener. The fixture recorded per-connection timing and verified sequence 1 through 16."
+    },
+    {
+      "name": "x86sim-0-11-0-three-runners-recovery-and-snapshot-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327350380",
+      "qualification": "partial",
+      "requirements": [
+        "MULTI-006"
+      ],
+      "repository_evidence": "evidence/results/x86sim-0-11-0-three-runners-recovery-and-snapshot-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327350380/artifacts/15839287363",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327350380/artifacts/15838517510",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327350380/artifacts/15837903173"
+      ],
+      "scope": "One recovered app and one uninterrupted app passed with overlapping action windows. The remaining client stopped when its snapshot returned HTTP 503 after the fixture exited via SIGKILL."
+    },
+    {
+      "name": "x86sim-0-11-0-default-watchdog-dark-frame",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47328222461",
+      "qualification": "failed",
+      "requirements": [
+        "XSM-011"
+      ],
+      "repository_evidence": "evidence/results/x86sim-0-11-0-default-watchdog-dark-frame.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47328222461/artifacts/15838213195"
+      ],
+      "scope": "The default watchdog triggered at 184 seconds while the ring had dark frames. The ring disappeared after restart, and the Home wait timed out."
+    },
+    {
+      "name": "ubuntu-ios-27-2-xtool-core-data-relaunch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47328474136",
+      "qualification": "verified",
+      "requirements": [
+        "FWK-011"
+      ],
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-xtool-core-data-relaunch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47328474136/artifacts/15838168578"
+      ],
+      "scope": "The xtool app reopened the same Core Data SQLite store in a separate x86Sim app process and returned the exact first and second persisted values."
     }
   ]
 }
