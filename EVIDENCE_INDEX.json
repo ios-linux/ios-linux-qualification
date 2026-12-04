@@ -2288,6 +2288,91 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47351921818/artifacts/15849219090"
       ]
+    },
+    {
+      "name": "xcross-ubuntu-xxhash-interop-aligned-target",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47345767248",
+      "requirements": [
+        "KMP-010"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-ubuntu-xxhash-interop-aligned-target.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47345767248/artifacts/15849827732"
+      ]
+    },
+    {
+      "name": "macos-ios-27-2-compose-appearance",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47350471964",
+      "requirements": [
+        "CMP-018"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-27-2-compose-appearance.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47350471964/artifacts/15850557842"
+      ]
+    },
+    {
+      "name": "xcross-ubuntu-compose-appearance-ios15-availability",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47350628446",
+      "requirements": [
+        "CMP-019"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/xcross-ubuntu-compose-appearance-ios15-availability.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47350628446/artifacts/15851266209"
+      ]
+    },
+    {
+      "name": "macos-share-extension-opened-payload-mismatch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47351597063",
+      "requirements": [
+        "SDK-013"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-share-extension-opened-payload-mismatch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47351597063/artifacts/15848809819"
+      ]
+    },
+    {
+      "name": "x86sim-xctest-explicit-selection-serial",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47346744258",
+      "requirements": [
+        "TST-017"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-xctest-explicit-selection-serial.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47346744258/artifacts/15850737865"
+      ]
+    },
+    {
+      "name": "x86sim-xcode-incremental-benchmark-cli-version",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47349815892",
+      "requirements": [
+        "PERF-010"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-xcode-incremental-benchmark-cli-version.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47349815892/artifacts/15848584414"
+      ]
+    },
+    {
+      "name": "ios-27-2-matched-loaded-tree-and-tap-response",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352493268",
+      "requirements": [
+        "PERF-009"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-matched-loaded-tree-and-tap-response.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352493268/artifacts/15852415842",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352467132/artifacts/15852736095"
+      ]
     }
   ]
 }

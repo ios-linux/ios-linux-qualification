@@ -15,7 +15,7 @@ from urllib.request import urlopen
 from agent import ClientError
 from ui_sdk import LiveUI
 
-from observation_benchmark import benchmark_loaded_label, benchmark_observations, label_present
+from observation_benchmark import benchmark_loaded_label, benchmark_observations, benchmark_taps, label_present
 
 control, evidence = map(Path, sys.argv[1:3])
 mode = sys.argv[3]
@@ -447,6 +447,8 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         (evidence / "multitouch-final.png").write_bytes(ui.screenshot())
     if os.environ.get("UI_TEST_VERIFY_SOAK") == "true":
         verify_idle_state(ui, app["id"])
+    if mode == "real-ios-guest" and os.environ.get("UI_TEST_MEASURE_TAPS") == "true":
+        benchmark_taps(ui, before, wait_for_count, evidence / "ui-test-actions-repeated-taps.json")
     if verify_lifecycle:
         verify_timeout_and_cancellation(ui)
     else:

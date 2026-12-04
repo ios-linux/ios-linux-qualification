@@ -16,7 +16,7 @@ from urllib.request import urlopen
 from agent import ClientError
 from ui_sdk import LiveUI
 
-from observation_benchmark import benchmark_loaded_label, benchmark_observations, label_present
+from observation_benchmark import benchmark_loaded_label, benchmark_observations, benchmark_taps, label_present
 
 control, evidence = map(Path, sys.argv[1:])
 connection = control / "connection.json"
@@ -211,6 +211,9 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     screenshot = ui.screenshot()
     screenshot_seconds = round(time.monotonic() - start, 4)
     (evidence / "ui-test-actions.png").write_bytes(screenshot)
+    if uikit and os.environ.get("UI_TEST_MEASURE_TAPS") == "true":
+        benchmark_taps(ui, before, lambda client, count: wait_for_label(client, f"Qualification count: {count}"),
+                       evidence / "ui-test-actions-repeated-taps.json")
 
 report = {
     "transport": "local",

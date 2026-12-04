@@ -34,7 +34,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, recording, idle stability, or session control
         type: choice
-        options: ['false', 'true', 4-cold, gestures, drag, multitouch, keyboard, recording, soak, soak-30m, session-control, lifecycle-api]
+        options: ['false', 'true', 4-cold, repeated-taps, gestures, drag, multitouch, keyboard, recording, soak, soak-30m, session-control, lifecycle-api]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -618,7 +618,8 @@ jobs:
         if: "!cancelled() && !inputs.clone_erase_only && steps.uikit.outcome == 'success' && (inputs.distributed == 'false' || steps.fanout-barrier.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' }}
+          UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == 'repeated-taps' }}
+          UI_TEST_MEASURE_TAPS: ${{ inputs.ui_latency == 'repeated-taps' }}
           UI_TEST_VERIFY_RECORDING: ${{ inputs.ui_latency == 'recording' }}
           UI_TEST_VERIFY_SOAK: ${{ inputs.ui_latency == 'soak' || inputs.ui_latency == 'soak-30m' }}
           UI_TEST_SOAK_SECONDS: ${{ inputs.ui_latency == 'soak-30m' && '1800' || '360' }}

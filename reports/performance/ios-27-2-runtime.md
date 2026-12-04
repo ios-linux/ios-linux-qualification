@@ -68,14 +68,18 @@ The one-thread Mesa idle trial captured an 8.119-second native observation. The 
 
 The AppImage's bundled Mesa 26.2.5 CPU driver, with one llvmpipe thread, retained native counter state in all 12 observations through 360 seconds. The median was 47.5 ms and the maximum was 286 ms, including at most 46 ms reported inside x86Sim. This was one successful run. [Bundled driver, timestamps, and final screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47341538823/artifacts/15845792561)
 
+## Loaded tree lookup and tap response
+
+One matched authenticated UIKit session per host verified the native counter and completed the same 15 forced observations. Looking up the Increment label in each already loaded native tree had a median of 0.562 microseconds across 100 scans on Ubuntu and 1.042 microseconds on macOS. The trees contained six and eight nodes respectively. The single settled-disabled tap returned after 615.7 ms on Ubuntu and 5,771.9 ms on macOS. The native counter was subsequently verified at 1.103 and 6.001 seconds respectively. [Ubuntu timings and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352493268/artifacts/15852415842) · [Apple timings and screenshot](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47352467132/artifacts/15852736095)
+
 ## Original performance targets
 
 | Target | Ubuntu evidence | Outcome |
 | --- | --- | --- |
 | Warm native snapshot p50 under 100 ms | 238.2 ms across 75 forced observations in five completed v0.11.0 sessions. A separate six-minute single-guest workload had a 47.5 ms median. | Missed in the repeated dataset. |
 | Warm native snapshot p95 under 250 ms | 4,865.2 ms with nearest-rank p95 across the same 75 observations. | Missed. |
-| Lookup in a loaded native tree p50 under 20 ms | The instrumented trial times a client-side exact label lookup after tree receipt. | Pending. |
-| Tap command dispatch p50 under 100 ms | The existing 2.203 s median measures the full tap-to-state transition. The new trial adds command response time with automatic settle disabled. | Pending for the requested boundary. |
+| Lookup in a loaded native tree p50 under 20 ms | The observed p50 was 0.562 microseconds for 100 scans of the fixture's six-node tree. | Met for this loaded tree. |
+| Tap command dispatch p50 under 100 ms | One client response took 615.7 ms with automatic settle disabled. | Repeated isolated dispatch measurements pending. |
 | Warm screenshot capture p50 under 300 ms | The median full screenshot request, including receipt by the client, was 269.9 ms across five sessions. | Full request met the timing budget. Capture-only distribution remains unmeasured. |
 | Warm application launch p50 under 3 s | One previous launch command took 0.72 s and its startup marker appeared after 4 s. | Pending for repeated warm launches. |
 | Cold simulator ready p50 under 60 s | Median Home wait was 228.23 s across five standard Ubuntu sessions, before the workload assertions. | Missed even at the earlier Home endpoint. |

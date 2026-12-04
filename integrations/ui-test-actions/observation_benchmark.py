@@ -1,5 +1,6 @@
 """Measure fresh native observations through the same authenticated API."""
 
+import json
 from statistics import median
 from time import monotonic, perf_counter_ns
 
@@ -57,3 +58,30 @@ def benchmark_observations(ui, expected_label):
     if x86sim_stages:
         result["x86sim_snapshot_stage_ms"] = x86sim_stages
     return result
+
+
+def benchmark_taps(ui, observation, wait_for_count, output):
+    nodes = observation["result"]["nodes"]
+    button, = [node for node in nodes if node.get("label") == "Increment" and node.get("visible")]
+    bounds = button["bounds"]
+    point = {"x": round(bounds["x"] + bounds["width"] / 2),
+             "y": round(bounds["y"] + bounds["height"] / 2)}
+    samples = []
+    count = 1
+    for _ in range(5):
+        for method in ("selector", "coordinates"):
+            started = monotonic()
+            if method == "selector":
+                ui.click(selector={"label": "Increment"}, settle="off")
+            else:
+                ui.action("pointer.click", {**point, "settle": "off"})
+            responded = monotonic()
+            count += 1
+            wait_for_count(ui, count)
+            samples.append({
+                "method": method,
+                "observed_count": count,
+                "response_seconds": round(responded - started, 6),
+                "observed_state_seconds": round(monotonic() - started, 6),
+            })
+            output.write_text(json.dumps(samples, indent=2) + "\n")
