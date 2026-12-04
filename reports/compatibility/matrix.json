@@ -1091,23 +1091,25 @@
     {
       "configuration": "Official x86Sim composite action on standard Ubuntu",
       "capability": "Prepare a saved base and native UIKit pool member through the official action",
-      "qualification": "partial",
+      "qualification": "verified",
       "toolchain": "Pinned x86Sim v0.11.0 action, checked out sparsely",
       "runtime": "iOS 27.2 build 24B8117",
       "dependencies": "Digest-pinned AppImage, Apple catalogue and private signed support",
-      "modifications": "Sparse checkout avoids the missing launcher symlink in GitHub job setup",
-      "limitations": "Cold hot-AOT default found no chunks. Configured preparation saved the base before a Darling cleanup error.",
-      "performance": "Official pool member cloned in 3.9 s on one run. Native pool app timing remains open.",
-      "reliability": "Original pool admission hit host load. The next readiness attempt hit a workflow awk error.",
+      "modifications": "Sparse pinned action checkout, system Darling and documented same-runner CLI preparation",
+      "limitations": "The tested one-guest workflow uses a local saved base. Cold composite and installed-link trials failed separately.",
+      "performance": "The local preparation took 538.69 s. The composite took 213 s and pool boot-to-Home took 116.53 s.",
+      "reliability": "The official output selected a ready ci-1. Install, launch and native tap passed. Earlier cold runs hit AOT, overlay cleanup and host admission limits.",
       "security": "Workflow runtime cache stays disabled",
-      "recommendation": "Retest the recovered pool workflow",
+      "recommendation": "Use the documented prepared configuration for one native UIKit guest",
       "licensing": "Formal production assessment deferred",
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47408878888",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47409293488",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47410879112",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47412875019",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47415664695"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47415664695",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47436402420",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47436402420/artifacts/15897170064"
       ]
     },
     {

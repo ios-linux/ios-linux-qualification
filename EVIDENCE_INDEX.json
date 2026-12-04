@@ -4049,6 +4049,42 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47435081203/artifacts/15893758958"
       ]
+    },
+    {
+      "name": "x86sim-official-action-prepared-native-pool-pass",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47436402420",
+      "requirements": [
+        "SIM-008"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-official-action-prepared-native-pool-pass.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47436402420/artifacts/15897170064"
+      ]
+    },
+    {
+      "name": "ubuntu-x86sim-source-xcuitest-swbuild-driver-exit",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47436186394",
+      "requirements": [
+        "TST-019"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-source-xcuitest-swbuild-driver-exit.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47436186394/artifacts/15896682510"
+      ]
+    },
+    {
+      "name": "ubuntu-x86sim-five-guest-preinstalled-save-guard",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47436179501",
+      "requirements": [
+        "MULTI-021"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-five-guest-preinstalled-save-guard.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47436179501/artifacts/15895314331"
+      ]
     }
   ]
 }
