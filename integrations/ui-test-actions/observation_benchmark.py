@@ -94,8 +94,9 @@ def benchmark_screenshots(ui, evidence):
     (evidence / "ui-test-actions-screenshot-timing.png").write_bytes(png)
 
 
-def benchmark_idle_state(ui, bundle, duration, evidence, observe):
+def benchmark_idle_state(ui, bundle, duration, evidence, observe, *, complete_series=False):
     started = monotonic()
+    failed = 0
     meminfo = Path("/proc/meminfo")
     with (evidence / "uita-ios-idle-samples.jsonl").open("w") as samples:
         for scheduled in range(30, duration + 1, 30):
@@ -110,9 +111,13 @@ def benchmark_idle_state(ui, bundle, duration, evidence, observe):
                     "observation_seconds": round(monotonic() - observation_started, 3),
                     "error_status": error.status,
                     "error_code": error.code,
+                    "host_load_1m": os.getloadavg()[0],
                 }) + "\n")
                 samples.flush()
-                raise
+                if not complete_series:
+                    raise
+                failed += 1
+                continue
             observed = any(node.get("owner_app") == bundle and node.get("label") == "Qualification count: 1"
                            and node.get("visible") for node in observation["nodes"])
             stages = observation.get("performance", {})
@@ -137,7 +142,11 @@ def benchmark_idle_state(ui, bundle, duration, evidence, observe):
             samples.flush()
             if not observed:
                 (evidence / "uita-ios-idle-failure-tree.json").write_text(json.dumps(observation, indent=2) + "\n")
-                raise AssertionError("The original native count did not persist during idle sampling")
+                if not complete_series:
+                    raise AssertionError("The original native count did not persist during idle sampling")
+                failed += 1
+    if failed:
+        raise AssertionError(f"{failed} scheduled native observations failed during idle sampling")
     (evidence / "uita-ios-idle-final.png").write_bytes(ui.screenshot())
 
 

@@ -2916,6 +2916,139 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/x86sim-eight-runner-component-transfer-503.json",
       "artifacts": []
+    },
+    {
+      "name": "ubuntu-precompiled-static-kotlin-duplicate-symbols",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47378514112",
+      "requirements": [
+        "KMP-014"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-precompiled-static-kotlin-duplicate-symbols.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47378514112/artifacts/15864745255"
+      ]
+    },
+    {
+      "name": "macos-notification-initial-settings-90s-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47378209873",
+      "requirements": [
+        "FWK-022"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-notification-initial-settings-90s-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47378209873/artifacts/15862858633"
+      ]
+    },
+    {
+      "name": "x86sim-sampled-simulator-setup-resources",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379336746",
+      "requirements": [
+        "ENV-006",
+        "FWK-023"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-sampled-simulator-setup-resources.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379336746/artifacts/15865200428"
+      ],
+      "verified_requirements": [
+        "ENV-006"
+      ]
+    },
+    {
+      "name": "xcross-compose-appearance-default-mesa",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47377760209",
+      "requirements": [
+        "CMP-019"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xcross-compose-appearance-default-mesa.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47377760209/artifacts/15862599097"
+      ]
+    },
+    {
+      "name": "ubuntu-simulated-face-id-native-match",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379981786",
+      "requirements": [
+        "FWK-024"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-simulated-face-id-native-match.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379981786/artifacts/15863942811"
+      ]
+    },
+    {
+      "name": "macos-original-kotlin-dynamic-framework-producer",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47381791898",
+      "requirements": [
+        "KMP-015"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-original-kotlin-dynamic-framework-producer.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47381791898/artifacts/15864851393",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47381791898/artifacts/15864596756"
+      ]
+    },
+    {
+      "name": "synthetic-private-container-registry-transfer",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47382802244",
+      "requirements": [
+        "ENV-007"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/synthetic-private-container-registry-transfer.json",
+      "artifacts": []
+    },
+    {
+      "name": "macos-compose-oneshot-axe-paste-menu",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379317443",
+      "requirements": [
+        "CMP-025"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-compose-oneshot-axe-paste-menu.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379317443/artifacts/15866815036"
+      ]
+    },
+    {
+      "name": "encrypted-private-xcode-registry-transfer",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47383468366",
+      "requirements": [
+        "ENV-008"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/encrypted-private-xcode-registry-transfer.json",
+      "artifacts": []
+    },
+    {
+      "name": "macos-oneshot-axe-soak-third-observation-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379717296",
+      "requirements": [
+        "REL-012"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-oneshot-axe-soak-third-observation-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379717296/artifacts/15863998902"
+      ]
+    },
+    {
+      "name": "x86sim-three-colocated-native-interaction",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379798478",
+      "requirements": [
+        "MULTI-014"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-three-colocated-native-interaction.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379798478/artifacts/15865308751"
+      ]
     }
   ]
 }

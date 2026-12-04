@@ -140,3 +140,12 @@ The original UIKit counter workload ran once per host with 15 warm captures in e
 | PNG retrieval round trip | 0.498 ms | 0.705 ms | 1.601 ms | 9.570 ms |
 
 p95 uses nearest rank and equals the maximum with 15 observations. Times are warm operations after setup and native UI readiness. [Ubuntu samples](../../evidence/results/ubuntu-native-screenshot-capture-and-transfer.json) · [Apple samples](../../evidence/results/macos-native-screenshot-capture-and-transfer.json)
+
+## Simulator input preparation
+
+One standard Ubuntu job sampled available host memory and filesystem capacity before, during and after successful x86Sim preparation. Filesystem use rose by up to 34.72 GiB during runtime fetch and unpack, leaving 49.67 GiB free at the lowest sample. Available memory stayed above 12.64 GiB. The measurements describe the runner and include its background services. The app's later Swift compile failure is tracked separately. [Run artifact](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379336746/artifacts/15865200428) · [Samples and summary](../../evidence/results/x86sim-sampled-simulator-setup-resources.json)
+
+| Preparation stage | Wall time | Samples | Maximum sampled filesystem increase |
+| --- | ---: | ---: | ---: |
+| Extract the signed simulator package | 2.667 s | 4 | 39.0 MiB |
+| Fetch and unpack the iOS 27.2 runtime | 244.573 s | 245 | 34.72 GiB |
