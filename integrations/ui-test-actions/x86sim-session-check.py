@@ -33,6 +33,7 @@ except HTTPError as error:
 
 def wait_for_count(ui, count):
     deadline = time.monotonic() + 35
+    observation = None
     while time.monotonic() < deadline:
         observation = ui.inspect(force_refresh=True)
         text = json.dumps(observation)
@@ -40,9 +41,8 @@ def wait_for_count(ui, count):
             assert "fixture-secret-value" not in text
             return observation
         time.sleep(0.25)
-    if os.environ.get("UI_TEST_FOREGROUND_READY") == "true":
-        (evidence / f"uita-fanout-missing-count-{count}.json").write_text(
-            json.dumps(observation, indent=2) + "\n")
+    prefix = "uita-fanout" if os.environ.get("UI_TEST_FOREGROUND_READY") == "true" else "uita"
+    (evidence / f"{prefix}-missing-count-{count}.json").write_text(json.dumps(observation, indent=2) + "\n")
     raise AssertionError(f"The native tree never reported count {count}")
 
 def wait_for_fixture_node(ui, bundle, identifier, label=None, *, focused=False):
@@ -345,6 +345,7 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     if verify_session_control:
         verify_takeover_pause(ui)
         before = wait_for_count(ui, 0)
+    (evidence / "uita-ios-before.json").write_text(json.dumps(before, indent=2) + "\n")
     interaction_started = datetime.now(timezone.utc)
     start = time.monotonic()
     if verify_session_control:
@@ -376,7 +377,6 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         observations.update(benchmark_loaded_label(before, "Increment"))
         observations["tap_response_seconds"] = tap_response_seconds
         observations["tap_settle_disabled"] = not verify_session_control
-    (evidence / "uita-ios-before.json").write_text(json.dumps(before, indent=2) + "\n")
     (evidence / "uita-ios-after.json").write_text(json.dumps(after, indent=2) + "\n")
     start = time.monotonic()
     screenshot = ui.screenshot()

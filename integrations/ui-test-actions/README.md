@@ -9,7 +9,7 @@ bash integrations/ui-test-actions/x86sim-session.sh qualification \
   "$RUNNER_TEMP/runtime-evidence" "$(command -v x86sim)" real-ios-guest
 ```
 
-The harness applies the patch, copies the driver into the ephemeral checkout, creates a Python virtual environment, and starts an authenticated loopback session. The upstream session installs its pinned Pillow dependency. The driver uses x86Sim for screenshots, native accessibility snapshots, taps, launch and termination. It validates snapshot schema and screenshot geometry, projects UIKit points to display pixels for touch, and redacts secure fields before HTTP responses. The session takes a preselected device name and a comma-separated bundle allowlist. Existing sandbox and device ownership are managed by the calling workflow.
+The harness applies the patch, copies the driver into the ephemeral checkout, creates a Python virtual environment, and starts an authenticated loopback session. The upstream session installs its pinned Pillow dependency. The driver uses x86Sim for screenshots, native accessibility snapshots, taps, launch and termination. It validates snapshot schema and screenshot geometry, uses the CLI's logical point route for taps, and redacts secure fields before HTTP responses. The session takes a preselected device name and a comma-separated bundle allowlist. Existing sandbox and device ownership are managed by the calling workflow.
 
 | Scope | Verification |
 | --- | --- |

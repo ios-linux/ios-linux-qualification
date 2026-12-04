@@ -54,10 +54,10 @@ elif command == "app-state":
 elif command == "screenshot":
     Image.new("RGB", (800, 1600), (255, 20 + count, 0)).save(args[0])
 elif command == "tap":
-    if args == ["290", "744"]:
+    if args == ["145 372", "--after", "none"]:
         keyboard_focus.touch()
     else:
-        assert args == ["160", "160"], args
+        assert args == ["80 80", "--after", "none"], args
         state.write_text(str(count + 1))
 elif command == "swipe":
     assert args == ["180", "600", "380", "600", "350"], args

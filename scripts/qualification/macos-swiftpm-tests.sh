@@ -22,12 +22,30 @@ printf 'runtime=%s\ndevice_type=iPhone 17 Pro\n' "$runtime" > "$evidence/runtime
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
 
+if [[ "${QUALIFICATION_XCTEST_CANCELLATION:-false}" == true ]]; then
+  export QUALIFICATION_SWIFTPM_FAULTS=true
+fi
 cd fixtures/swift-logic-tests
 shasum -a 256 Package.swift Sources/QualificationLogic/*.swift Tests/QualificationLogicTests/*.swift \
   > "$evidence/source.txt"
 xcodebuild -list -json > "$evidence/schemes.json"
 args=(-scheme QualificationLogic -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath "$work/derived" -parallel-testing-enabled NO)
+if [[ "${QUALIFICATION_XCTEST_CANCELLATION:-false}" == true ]]; then
+  python3 "$GITHUB_WORKSPACE/scripts/qualification/interrupt-running-xctest.py" "$evidence" \
+    xcodebuild "${args[@]}" -only-testing:QualificationLogicTests/RunnerFailureTests/testFixtureExceedsAllowance \
+    -resultBundlePath "$work/interrupted.xcresult" test
+  /usr/bin/time -p xcodebuild "${args[@]}" \
+    -only-testing:QualificationLogicTests/XCTestCounter/testCounterAdvancesWithXCTest \
+    -resultBundlePath "$work/recovery.xcresult" test 2>&1 | tee "$evidence/recovery.log"
+  xcrun xcresulttool get test-results tests --path "$work/recovery.xcresult" > "$evidence/recovery.json"
+  jq -e '[.. | objects | select(.nodeType == "Test Case")] |
+    length == 1 and (.[0] | (.name | contains("testCounterAdvancesWithXCTest")) and .result == "Passed")' \
+    "$evidence/recovery.json"
+  jq '. + {recovered_with_one_passing_case_on_same_guest:true}' "$evidence/interruption.json" \
+    > "$evidence/cancellation-verification.json"
+  exit 0
+fi
 selector='QualificationLogicTests/SwiftTestingCounter/injectedFailure()'
 positive=0
 negative=0

@@ -198,11 +198,13 @@ class X86Sim:
             if params.get("button", "left") != "left" or count not in (1, 2) or params.get("hold_ms", 0):
                 raise CommandError("invalid_arguments", "x86Sim supports one or two taps without custom holds.")
             x, y = params["x"], params["y"]
-            point = self._pixels(x, y)
-            self._run("tap", *point)
+            self._validate_point(x, y)
+            # One argument selects the CLI's AX point route and uses the active app's window geometry.
+            point = f"{x} {y}"
+            self._run("tap", point, "--after", "none")
             if count == 2:
                 sleep(params.get("interval_ms", 60) / 1000)
-                self._run("tap", *point)
+                self._run("tap", point, "--after", "none")
             return {"ok": True, "x": x, "y": y}
         if command == "pointer.swipe":
             if "steps" in params:

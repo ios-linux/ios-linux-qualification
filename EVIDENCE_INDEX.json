@@ -3450,6 +3450,22 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406371300/artifacts/15880406858"
       ]
+    },
+    {
+      "name": "x86sim-ipad-mini-a17-pro-native-runtime",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406990792",
+      "requirements": [
+        "SIM-005",
+        "UIA-022"
+      ],
+      "qualification": "partial",
+      "verified_requirements": [
+        "SIM-005"
+      ],
+      "repository_evidence": "evidence/results/x86sim-ipad-mini-a17-pro-native-runtime.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47406990792/artifacts/15881061271"
+      ]
     }
   ]
 }
