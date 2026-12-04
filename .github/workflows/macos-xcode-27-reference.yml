@@ -1,12 +1,17 @@
 name: macOS Xcode 27.2 and iOS 27.2 matched reference
 on:
   workflow_dispatch:
+    inputs:
+      warm_restart:
+        description: Time three warm restarts and verify app-container persistence
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   reference:
     runs-on: xcode-27
-    timeout-minutes: 18
+    timeout-minutes: ${{ inputs.warm_restart && 28 || 18 }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -20,6 +25,7 @@ jobs:
           REFERENCE_MARKER: uikit-app-started
           REFERENCE_RUNTIME_BUILD: 24B8117
           REFERENCE_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
+          REFERENCE_WARM_RESTART: ${{ inputs.warm_restart }}
         run: |
           xcodebuild -version | grep -Fx 'Build version 27B52'
           bash scripts/qualification/macos-reference.sh

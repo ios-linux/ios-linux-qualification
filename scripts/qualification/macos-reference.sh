@@ -147,6 +147,36 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   [[ "$marker" == "$expected_marker" ]]
   printf 'marker=%s\nlaunch_to_marker_wall_seconds=%s\n' "$marker" "$((SECONDS - start))"
 } | tee "$evidence/execution.txt"
+
+if [[ "${REFERENCE_WARM_RESTART:-false}" == true ]]; then
+  {
+    data_root=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
+    marker_path="$data_root/Documents/qualification.txt"
+    state=$(stat -f '%i:%z:%m' "$marker_path")
+    for sample in 1 2 3; do
+      printf 'sample=%s started_at=%s\n' "$sample" "$(date -u +%FT%TZ)"
+      start=$SECONDS
+      xcrun simctl shutdown "$device"
+      printf 'stop_seconds=%s\n' "$((SECONDS - start))"
+      start=$SECONDS
+      xcrun simctl boot "$device"
+      xcrun simctl bootstatus "$device" -b
+      printf 'bootstatus_seconds=%s\n' "$((SECONDS - start))"
+      [[ "$(xcrun simctl get_app_container "$device" "$bundle_id" data)" == "$data_root" ]]
+      [[ "$(stat -f '%i:%z:%m' "$marker_path")" == "$state" ]]
+      [[ "$(cat "$marker_path")" == "$expected_marker" ]]
+      printf 'container_marker=persisted\n'
+    done
+    xcrun simctl launch "$device" "$bundle_id"
+    for ((attempt = 0; attempt < 30; attempt++)); do
+      [[ "$(stat -f '%i:%z:%m' "$marker_path")" == "$state" ]] || break
+      sleep 1
+    done
+    [[ "$(stat -f '%i:%z:%m' "$marker_path")" != "$state" ]]
+    [[ "$(cat "$marker_path")" == "$expected_marker" ]]
+  } | tee "$evidence/warm-restart.log"
+fi
+
 if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
   frame_check="${REFERENCE_FRAME_CHECK:?Compose frame checker is required}"
   matched=0
