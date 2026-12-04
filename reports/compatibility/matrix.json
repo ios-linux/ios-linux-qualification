@@ -59,21 +59,22 @@
     },
     {
       "configuration": "Ubuntu x86-64 x86Sim development tools",
-      "capability": "Build the synthetic SwiftPM verifier and Xcode-project app",
+      "capability": "Build the synthetic SwiftPM verifier and execute the Xcode-project app",
       "qualification": "verified",
       "toolchain": "x86Sim v0.10.2; Xcode 27.2 SDK",
-      "runtime": "No runtime for these build checks",
+      "runtime": "iOS 27.2 (24B8117) for the Xcode-project app",
       "dependencies": "Private SDK handoff and pinned Swift toolchain",
       "modifications": "Use xcbuild and include the project Frameworks phase",
       "limitations": "Default Swift Build fails at CreateBuildOperation; unchanged workspaces remain open",
-      "performance": "xcbuild output verified in 84.16 s",
-      "reliability": "Separate failed and passing build runs preserved",
+      "performance": "xcbuild 60.95 s; guest install 38.60 s; launch 11.55 s",
+      "reliability": "Default engine failed again and xcbuild produced an app that responded to native input",
       "security": "Synthetic projects; private SDK material",
       "recommendation": "Scoped build proof of concept",
       "licensing": "Formal production assessment deferred",
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47262028697",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47281417392"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47281417392",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47296734438"
       ]
     },
     {
@@ -86,13 +87,14 @@
       "modifications": "420-second watchdog threshold or watchdog-disabled diagnostic variant",
       "limitations": "Stock watchdog failed in a documented trial; cold boot and foreground flakiness remain",
       "performance": "194.17 s to home with the extended watchdog in one run",
-      "reliability": "Three warm restarts and state persistence verified separately",
+      "reliability": "Three warm restarts and state persistence verified separately. Clone isolation and erase passed after clearing the fixture device's orphaned sleep process.",
       "security": "Guest runtime on ephemeral hosted VM; publish only logs and synthetic evidence",
       "recommendation": "Technical proof of concept",
       "licensing": "Formal production assessment deferred",
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47273026017",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47274104136"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47274104136",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47297729261"
       ]
     },
     {
@@ -276,7 +278,7 @@
     },
     {
       "configuration": "Ubuntu x86-64 ui-test-actions",
-      "capability": "Verify authenticated UIKit observation, tap and screenshot",
+      "capability": "Verify authenticated UIKit observation, tap, swipe, long press and screenshot",
       "qualification": "verified",
       "toolchain": "Pinned ui-test-actions bdb80c8 with downstream x86Sim patch; x86Sim v0.10.2",
       "runtime": "iOS 27.2 (24B8117)",
@@ -291,18 +293,19 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286227923",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277861605",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47294952563"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47294952563",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47298569570"
       ]
     },
     {
       "configuration": "Ubuntu standard multi-device",
-      "capability": "Run meaningful concurrent work at two, six and twelve devices",
+      "capability": "Run coordinated authenticated UIKit workloads in simultaneous guests",
       "qualification": "partial",
       "toolchain": "x86Sim v0.10.2; downstream ui-test-actions patch",
       "runtime": "iOS 27.2 (24B8117)",
       "dependencies": "Standard four-CPU runners; private boot components",
       "modifications": "Peer admission override needed on a single runner",
-      "limitations": "Two same-host sessions passed; distributed follow-up still under test; six and twelve remain open",
+      "limitations": "Two guests passed on a single runner and on separate runners. Higher counts remain open.",
       "performance": "Observed one-minute load 17.93 while both same-host guests ran",
       "reliability": "Peer boot failures and distributed barrier failures preserved",
       "security": "Independent device leases and synthetic state",
@@ -310,7 +313,8 @@
       "licensing": "Formal production assessment deferred",
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277861605",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286456267"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286456267",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47299179311"
       ]
     },
     {
@@ -329,6 +333,24 @@
       "licensing": "Formal production assessment deferred",
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47295464997"
+      ]
+    },
+    {
+      "configuration": "Two Ubuntu iOS guests with Bonjour",
+      "capability": "Advertise and discover the same service in two iOS guests",
+      "qualification": "partial",
+      "toolchain": "x86Sim v0.10.2; Foundation NSNetService",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Two guests on one standard Ubuntu runner",
+      "modifications": "Cold boot the peer with the primary stopped, then restart the primary",
+      "limitations": "Local publication and resolution passed. Peer browse timed out and the pinned responder lacks LAN multicast.",
+      "performance": "25 s peer discovery timeout",
+      "reliability": "One checked local resolution and one peer timeout",
+      "security": "Synthetic ephemeral service with a random run identifier",
+      "recommendation": "Use explicit endpoints for the verified same-runner exchange",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47299108927"
       ]
     },
     {

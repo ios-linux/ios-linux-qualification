@@ -935,6 +935,40 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47299179311/artifacts/15824590984",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47299179311/artifacts/15823984421"
       ]
+    },
+    {
+      "name": "ubuntu-x86sim-clone-and-erase-retains-original-state",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47297729261",
+      "requirements": ["SIM-002", "SIM-004"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-clone-and-erase.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47297729261/artifacts/15824426440"]
+    },
+    {
+      "name": "ubuntu-x86sim-authenticated-real-swipe-and-long-press",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47298569570",
+      "requirements": ["UIA-001", "UIA-010"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-real-gestures.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47298569570/artifacts/15824104759"]
+    },
+    {
+      "name": "ubuntu-ios-27-2-bonjour-local-and-peer-scope",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47299108927",
+      "requirements": ["P2P-001", "P2P-003", "P2P-004"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-bonjour-local-and-peer.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47299108927/artifacts/15825111310"],
+      "scope": "Local publication and lookup matched the registered port. The cross-guest browser timed out, and the workflow recorded failure for that check."
+    },
+    {
+      "name": "ubuntu-x86sim-xcode-project-built-and-executed",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47296734438",
+      "requirements": ["XSM-005", "XSM-006", "SDK-002"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-xcode-project-ubuntu-runtime.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47296734438/artifacts/15824292214"],
+      "scope": "The original SwiftUI project was compiled and executed on the same Ubuntu runner using xcbuild. The default Swift Build failed before compilation."
     }
   ]
 }
