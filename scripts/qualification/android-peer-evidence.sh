@@ -17,8 +17,12 @@ export ANDROID_USER_HOME="$work/android"
 export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 emulator=''
+reverse_port=''
 kvm_lease=false
 cleanup() {
+  if [[ -n "$reverse_port" ]]; then
+    timeout 10 "${adb[@]}" reverse --remove "tcp:$reverse_port" >/dev/null 2>&1 || true
+  fi
   if [[ -n "$emulator" ]]; then
     timeout 10 "${adb[@]}" emu kill >/dev/null 2>&1 || kill "$emulator" 2>/dev/null || true
     wait "$emulator" 2>/dev/null || true
@@ -99,6 +103,12 @@ cleanup() {
   printf 'android_boot_seconds=%s\n' "$((SECONDS - boot_start))"
   timeout 60 "${adb[@]}" install -t "$work/peer.apk"
   "${adb[@]}" shell getprop ro.build.version.sdk
+  timeout 10 "${adb[@]}" shell ip -4 route get 10.0.2.2 > "$evidence/android-emulator-host-route.txt" 2>&1 || true
+  timeout 15 "${adb[@]}" reverse --no-rebind "tcp:$port" "tcp:$port"
+  reverse_port=$port
+  timeout 10 "${adb[@]}" reverse --list | tee "$evidence/android-adb-reverse.txt" |
+    awk -v endpoint="tcp:$port" '$2 == endpoint && $3 == endpoint { found = 1 } END { exit !found }'
+  printf 'android_transport=adb-reverse-tcp\n'
 
   timeout 30 "${adb[@]}" shell am start -W -n "$package/.PeerActivity" --es room "$token" --ei port "$port"
   for (( attempt = 0; attempt < 45; attempt++ )); do

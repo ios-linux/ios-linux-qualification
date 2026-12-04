@@ -43,7 +43,7 @@ public final class PeerActivity extends Activity {
                 byte[] expected = frame("ACK", token, round);
                 byte[] reply = new byte[expected.length];
                 try (Socket connection = new Socket()) {
-                    connection.connect(new InetSocketAddress("10.0.2.2", port), 8000);
+                    connection.connect(new InetSocketAddress("127.0.0.1", port), 8000);
                     connection.setSoTimeout(8000);
                     connection.getOutputStream().write(request);
                     new DataInputStream(connection.getInputStream()).readFully(reply);

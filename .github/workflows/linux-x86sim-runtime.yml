@@ -718,6 +718,7 @@ jobs:
           COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.xcross_app != 'false' && inputs.compose_app_jit == 'benchmark' }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
+          QUALIFICATION_PEER_WORKLOAD: ${{ inputs.peer_network == 'android' || startsWith(inputs.peer_network, 'overlay') }}
           UI_PERFORMANCE_ONLY: ${{ inputs.ui_latency == 'repeated-taps' || inputs.ui_latency == 'repeated-launches' || inputs.ui_latency == 'screenshots' || endsWith(inputs.ui_latency, '-colocated') }}
           QUALIFICATION_LOCATION: ${{ inputs.ui_latency == 'location' }}
           QUALIFICATION_NOTIFICATIONS: ${{ inputs.ui_latency == 'notifications' }}
@@ -745,7 +746,7 @@ jobs:
           if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true ||
                 "$QUALIFICATION_MIXED_SOURCE" == true || "$FRESH_DISTRIBUTED" == true || "$WARM_DISTRIBUTED" == true ||
                 "$COMPOSE_KEYBOARD_TEST" == true || "$QUALIFICATION_FRAMEWORKS_SOURCE" == true ||
-                "$QUALIFICATION_NETWORK_SOURCE" == true || "$UI_PERFORMANCE_ONLY" == true ||
+                "$QUALIFICATION_NETWORK_SOURCE" == true || "$QUALIFICATION_PEER_WORKLOAD" == true || "$UI_PERFORMANCE_ONLY" == true ||
                 "$QUALIFICATION_LOCATION" == true || "$QUALIFICATION_NOTIFICATIONS" == true ||
                 "$QUALIFICATION_BIOMETRIC" == true || "$QUALIFICATION_BACKGROUND" == true ||
                 "$COMPOSE_PIPELINE_BENCHMARK" == true ]]; then

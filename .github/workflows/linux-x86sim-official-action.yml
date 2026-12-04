@@ -120,7 +120,8 @@ jobs:
           while read -r load _ < /proc/loadavg; do
             printf '%s load_1m=%s cpus=%s\n' "$(date -u +%FT%TZ)" "$load" "$cpus" |
               tee -a "$evidence/pool-admission-wait.txt"
-            if awk -v load="$load" -v cpus="$cpus" 'BEGIN {exit !(load <= 1.75 * cpus)}'; then
+            can_start=$(awk -v sample="$load" -v cpus="$cpus" 'BEGIN {print (sample <= 1.75 * cpus ? "yes" : "no")}')
+            if [[ "$can_start" == yes ]]; then
               break
             fi
             if (( SECONDS >= deadline )); then
