@@ -1859,6 +1859,40 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47337863829/artifacts/15844307890"
       ]
+    },
+    {
+      "name": "qualification-traceability-validation",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47342003365",
+      "requirements": [
+        "DOC-002"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/qualification-traceability-validation.json",
+      "artifacts": []
+    },
+    {
+      "name": "xtool-ubuntu-https-build-isolated",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47342066746",
+      "requirements": [
+        "XTL-008"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/xtool-ubuntu-https-build-isolated.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47342066746/artifacts/15846695841"
+      ]
+    },
+    {
+      "name": "macos-ios-27-2-share-extension-packaging",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47341145395",
+      "requirements": [
+        "SDK-007"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-27-2-share-extension-packaging.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47341145395/artifacts/15845276528"
+      ]
     }
   ]
 }
