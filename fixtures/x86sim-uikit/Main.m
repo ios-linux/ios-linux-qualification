@@ -137,6 +137,7 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     UIButton *increment = [UIButton buttonWithType:1]; // UIButtonTypeSystem
     [increment setFrame:CGRectMake(24, 200, 190, 60)];
     [increment setTitle:@"Increment" forState:0];
+    [increment setAccessibilityIdentifier:@"qualification-increment"];
     [increment addTarget:self action:@selector(increment:) forControlEvents:1U << 6];
     [content addSubview:increment];
 #if QUALIFICATION_UI_KEYBOARD

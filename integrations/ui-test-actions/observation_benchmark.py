@@ -62,10 +62,14 @@ def benchmark_observations(ui, expected_label):
 
 def benchmark_taps(ui, observation, wait_for_count, output):
     nodes = observation["result"]["nodes"]
-    button, = [node for node in nodes if node.get("label") == "Increment" and node.get("visible")]
-    bounds = button["bounds"]
-    point = {"x": round(bounds["x"] + bounds["width"] / 2),
-             "y": round(bounds["y"] + bounds["height"] / 2)}
+    centers = set()
+    for node in nodes:
+        if node.get("accessibility_id") == "qualification-increment" and node.get("visible"):
+            bounds = node["bounds"]
+            centers.add((round(bounds["x"] + bounds["width"] / 2),
+                         round(bounds["y"] + bounds["height"] / 2)))
+    (x, y), = centers
+    point = {"x": x, "y": y}
     samples = []
     count = 1
     for _ in range(5):

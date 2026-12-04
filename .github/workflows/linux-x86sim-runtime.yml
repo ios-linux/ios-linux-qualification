@@ -612,7 +612,7 @@ jobs:
       - name: Synchronize hosted runners before authenticated interactions
         id: fanout-barrier
         if: "!cancelled() && steps.fanout-upload.outcome == 'success'"
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           GH_TOKEN: ${{ github.token }}
           FANOUT_SIZE: ${{ strategy.job-total }}

@@ -12,7 +12,8 @@ work=$(mktemp -d "$RUNNER_TEMP/x86sim-distributed.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 {
-  deadline=$((SECONDS + 540))
+  # Allow for different cold-start times and Actions artifact publication delays.
+  deadline=$((SECONDS + 840))
   ready_files=()
   for ((slot = 1; slot <= count; slot++)); do
     mkdir "$work/$slot"

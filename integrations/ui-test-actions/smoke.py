@@ -199,6 +199,7 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     screenshot_seconds = round(time.monotonic() - start, 4)
     (evidence / "ui-test-actions.png").write_bytes(screenshot)
     if uikit and os.environ.get("UI_TEST_MEASURE_TAPS") == "true":
+        (evidence / "ui-test-actions-tap-targets.json").write_text(json.dumps(before, indent=2) + "\n")
         benchmark_taps(ui, before, lambda client, count: wait_for_label(client, f"Qualification count: {count}"),
                        evidence / "ui-test-actions-repeated-taps.json")
 
