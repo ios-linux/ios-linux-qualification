@@ -108,7 +108,7 @@ on:
       boot_experiment:
         description: Compare pinned x86Sim releases and startup watchdog settings
         type: choice
-        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-no-watchdog]
+        options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog]
         default: stock
 permissions:
   contents: read
@@ -400,7 +400,7 @@ jobs:
           export X86SIM_NO_AUTO_AOT=1
           case "$BOOT_EXPERIMENT" in
             no-watchdog|v0.11.0-no-watchdog) export A64_BOOTWATCH=0 ;;
-            extended-watchdog) export A64_STALL_NOFRAME=420 ;;
+            extended-watchdog|v0.11.0-extended-watchdog) export A64_STALL_NOFRAME=420 ;;
             signal-bootstrap) export A64_BOOTSTRAP_DONE=1 ;;
           esac
           printf '%s\n' "$BOOT_EXPERIMENT" > "$evidence/boot-experiment.txt"
