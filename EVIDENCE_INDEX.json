@@ -1547,6 +1547,7 @@
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47327927682",
       "qualification": "verified",
       "requirements": [
+        "KMP-003",
         "KMP-007"
       ],
       "repository_evidence": "evidence/results/xcross-ubuntu-local-cinterop-direct-app-runtime.json",
@@ -2753,6 +2754,7 @@
       "name": "x86sim-development-kotlin-compose-runtime",
       "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47364248114",
       "requirements": [
+        "KMP-002",
         "KMP-011",
         "KMP-012"
       ],
@@ -4022,6 +4024,18 @@
       "repository_evidence": "evidence/results/ubuntu-x86sim-source-xcuitest-build-log-omits-phase.json",
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47432676184/artifacts/15895593227"
+      ]
+    },
+    {
+      "name": "x86sim-official-action-prepared-installed-symlink",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47433928548",
+      "requirements": [
+        "SIM-008"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-official-action-prepared-installed-symlink.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47433928548/artifacts/15894092060"
       ]
     }
   ]
