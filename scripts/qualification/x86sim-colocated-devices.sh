@@ -65,6 +65,23 @@ boot_device() {
   } 2>&1 | tee "$log"
 }
 
+save_preinstalled_device() {
+  local output status device_path
+  if output=$(/usr/bin/time -p timeout 180 x86sim saved save "$primary" "$base" 2>&1); then
+    printf '%s\n' "$output"
+    return 0
+  else
+    status=$?
+  fi
+  printf '%s\n' "$output"
+  if [[ "$output" != *"stop the device first: it is running, starting or stopping"* ]]; then
+    return "$status"
+  fi
+  device_path=$(x86sim device path "$primary")
+  python3 scripts/qualification/release-x86sim-orphan-sleeper.py "$device_path" || true
+  /usr/bin/time -p timeout 180 x86sim saved save "$primary" "$base"
+}
+
 test -s "$app/Qualification"
 record_resources one-device
 awk '/^MemoryMax=/{if ($0 == "MemoryMax=13958643712") ok=1} END{exit !ok}' \
@@ -78,18 +95,20 @@ if [[ "$preinstalled" == true ]]; then
     test -d "$container"
     test ! -e "$container/Documents/qualification-state.txt"
     timeout 120 x86sim stop "$primary"
-    /usr/bin/time -p timeout 180 x86sim saved save "$primary" "$base"
+    save_preinstalled_device
     x86sim saved list --json | jq -e --arg base "$base" \
       'any(.saved[]; .id == $base and .home_reached == true)'
   } 2>&1 | tee "$evidence/saved-template.log"
+  for device in "${peers[@]}"; do
+    df -Pk /mnt | awk 'NR == 2 {exit !($4 >= 18 * 1024 * 1024)}'
+    /usr/bin/time -p timeout 180 x86sim saved restore "$base" "$device" \
+      > "$evidence/$device-restore.log" 2>&1
+  done
   boot_device "$primary" "$evidence/$primary-restart.log"
 fi
 for device in "${peers[@]}"; do
-  df -Pk /mnt | awk 'NR == 2 {exit !($4 >= 18 * 1024 * 1024)}'
-  if [[ "$preinstalled" == true ]]; then
-    /usr/bin/time -p timeout 180 x86sim saved restore "$base" "$device" \
-      > "$evidence/$device-restore.log" 2>&1
-  else
+  if [[ "$preinstalled" != true ]]; then
+    df -Pk /mnt | awk 'NR == 2 {exit !($4 >= 18 * 1024 * 1024)}'
     x86sim device create --model 'iPhone 17 Pro' "$device"
   fi
   x86sim fidelity "$device" fast
