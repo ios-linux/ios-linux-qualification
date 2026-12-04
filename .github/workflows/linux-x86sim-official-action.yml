@@ -1,0 +1,141 @@
+name: Official x86Sim Action with a native iOS fixture
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: x86sim-official-action
+  cancel-in-progress: false
+
+jobs:
+  runtime:
+    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 56
+    env:
+      X86SIM_DATA: /mnt/x86sim/data
+      X86SIM_CACHE: /mnt/x86sim/cache
+      X86SIM_APPLESIM: /mnt/x86sim/data/applesim
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+      - name: Fetch and verify the signed component package handoff
+        env:
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          input="$RUNNER_TEMP/simulator-input"
+          trap 'rm -f "$input/artifact.zip"' EXIT
+          bash scripts/setup/receive-xcode-registry.sh "$input"
+          unset PACKAGE_AGE_IDENTITY GH_TOKEN
+          cd "$input"
+          unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
+          sha256sum --check package.sha256
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: x86sim/x86sim
+          ref: fad3d771930c05f526d7c92d43740f1eb3d3cb24
+          path: .deps/x86sim
+          sparse-checkout: |
+            ci
+            build/sdk
+          persist-credentials: false
+      - name: Verify the release and prepare its Apple simulator components
+        id: prepare
+        timeout-minutes: 10
+        run: |
+          evidence="$RUNNER_TEMP/official-action-evidence"
+          mkdir -p "$evidence"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/x86sim
+          {
+            date -u
+            uname -sm
+            df -h /mnt
+            free -m
+            printf 'runner_image=%s\n' "${ImageVersion:-unknown}"
+          } > "$evidence/runner.txt"
+          restrict=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [[ -r "$restrict" ]]; then
+            printf 'QUALIFICATION_USERNS_ORIGINAL=%s\n' "$(cat "$restrict")" >> "$GITHUB_ENV"
+          fi
+          asset=x86sim-0.11.0-x86_64.AppImage
+          curl -fsSL --retry 3 --max-time 300 \
+            "https://github.com/x86sim/x86sim/releases/download/v0.11.0/$asset" -o "$RUNNER_TEMP/$asset"
+          (cd "$RUNNER_TEMP" && sha256sum -c "$GITHUB_WORKSPACE/manifests/x86sim-0.11.0.sha256") |
+            tee "$evidence/release-checksum.txt"
+          export X86SIM_CI_DIR="$RUNNER_TEMP/x86sim-component-extraction"
+          trap 'rm -rf "$RUNNER_TEMP/simulator-input" "$X86SIM_CI_DIR"' EXIT
+          env -u GITHUB_PATH bash .deps/x86sim/ci/x86sim-ci.sh install "$RUNNER_TEMP/$asset"
+          /usr/bin/time -p "$X86SIM_CI_DIR/bin/x86sim" ctl xip applesim \
+            "$RUNNER_TEMP/simulator-input/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM" \
+            2>&1 | tee "$evidence/component-extraction.txt"
+          printf 'appimage=%s\n' "$RUNNER_TEMP/$asset" >> "$GITHUB_OUTPUT"
+      - name: Prepare a saved state and boot a device with the official action
+        id: sim
+        uses: x86sim/x86sim@fad3d771930c05f526d7c92d43740f1eb3d3cb24
+        env:
+          A64_STALL_NOFRAME: '420'
+        with:
+          version: ${{ steps.prepare.outputs.appimage }}
+          runtime: '24B8117'
+          model: iPhone 17 Pro
+          devices: '1'
+          fidelity: fast
+          cache: 'false'
+          data-dir: /mnt/x86sim
+      - name: Verify the saved base, ready pool member and native app
+        timeout-minutes: 10
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+          POOL: ${{ steps.sim.outputs.pool }}
+        run: |
+          evidence="$RUNNER_TEMP/official-action-evidence"
+          [[ "$DEVICE" == ci-1 && "$POOL" == ci ]]
+          printf 'device=%s\npool=%s\n' "$DEVICE" "$POOL" | tee "$evidence/action-outputs.txt"
+          x86sim saved list --json | tee "$evidence/saved-states.json" |
+            jq -e 'any(.saved[]; .id == "ci-base")'
+          x86sim pool status --pool "$POOL" --json | tee "$evidence/pool.json" |
+            jq -e --arg phone "$DEVICE" 'any(.members[]; .phone == $phone and .ready == true)'
+          x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
+          bash scripts/qualification/x86sim-uikit.sh "$DEVICE" "$evidence"
+          for state in before after; do
+            label='Qualification count: 0'
+            [[ "$state" != after ]] || label='Qualification count: 1'
+            jq -e --arg app org.ioslinuxqualification.reference --arg label "$label" '
+              .front[0] == $app and any(.elements[]; .app == $app and .label == $label
+                and (.ocr | not) and (.offscreen | not) and (.covered | not))
+            ' "$evidence/fixture-$state.json"
+          done
+      - name: Capture diagnostics and remove private inputs
+        if: always()
+        run: |
+          evidence="$RUNNER_TEMP/official-action-evidence"
+          mkdir -p "$evidence"
+          rm -rf "$RUNNER_TEMP/simulator-input"
+          { date -u; df -h /mnt; free -m; } > "$evidence/finish.txt"
+          if command -v x86sim >/dev/null; then
+            timeout 15 x86sim device list > "$evidence/devices.txt" 2>&1 || true
+            timeout 15 x86sim aot sim status --json > "$evidence/guest-status.json" 2>&1 || true
+          fi
+          for log in "$X86SIM_CACHE"/launcher-boot-device-a64-ci*.log; do
+            [[ ! -f "$log" ]] || tail -n 150 "$log" > "$evidence/$(basename "$log")"
+          done
+      - name: Stop the official action pool and upload scoped evidence
+        if: always() && steps.prepare.outcome == 'success'
+        uses: x86sim/x86sim/ci/cleanup@fad3d771930c05f526d7c92d43740f1eb3d3cb24
+        with:
+          collect: 'false'
+          dir: ${{ runner.temp }}/official-action-evidence
+          name: official-x86sim-action-observations
+      - name: Restore the runner user namespace setting
+        if: always() && env.QUALIFICATION_USERNS_ORIGINAL == '1'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
