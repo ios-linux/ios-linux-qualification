@@ -540,6 +540,22 @@
       "qualification": "failed",
       "repository_evidence": "evidence/results/xcross-x86sim-combined-sdk-directory.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47275963268/artifacts/15813372260"]
+    },
+    {
+      "name": "x86sim-ubuntu-xcuitest-negative-control",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47274707157",
+      "requirements": ["TST-002", "TST-004"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-xcuitest-negative-control.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47274707157/artifacts/15813791488"]
+    },
+    {
+      "name": "macos-ios-27-2-warm-restart-and-persistence",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47275414751",
+      "requirements": ["PERF-001", "REL-001"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-27-2-warm-restart.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47275414751/artifacts/15813508741"]
     }
   ]
 }

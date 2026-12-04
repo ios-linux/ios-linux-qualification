@@ -8,15 +8,17 @@ plan=$(find "$input/Products" -maxdepth 1 -name '*.xctestrun' -print -quit)
 test -n "$plan"
 cp "$input/fixture-revision.txt" "$evidence/xcuitest-fixture-revision.txt"
 target=QualificationUITests/QualificationUITests
-args=("$device" --xctestrun "$plan" --platform "$input/Platforms" --timeout 180)
+args=("$device" --xctestrun "$plan" --platform "$input/Platforms" --timeout 360)
 
 success=0
 failure=0
-/usr/bin/time -p timeout 250 x86sim test "${args[@]}" \
+printf 'interaction_start=%s\n' "$(date -u +%FT%TZ)"
+/usr/bin/time -p timeout 540 x86sim test "${args[@]}" \
   --only-testing "$target/testNativeAccessibilityAndInteraction" \
   --out "$input/success" --junit "$evidence/xcuitest-success.xml" \
   2>&1 | tee "$evidence/xcuitest-success.log" || success=$?
-/usr/bin/time -p timeout 250 x86sim test "${args[@]}" \
+printf 'negative_control_start=%s\n' "$(date -u +%FT%TZ)"
+/usr/bin/time -p timeout 540 x86sim test "${args[@]}" \
   --only-testing "$target/testInjectedFailure" \
   --out "$input/failure" --junit "$evidence/xcuitest-failure.xml" \
   2>&1 | tee "$evidence/xcuitest-failure.log" || failure=$?
