@@ -1013,6 +1013,38 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47399157912",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47390738471"
       ]
+    },
+    {
+      "configuration": "Two standard Ubuntu x86-64 runners over private WireGuard",
+      "capability": "Verify original native iOS app TCP on both hosted runners",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private Xcode components and pinned encrypted test carrier",
+      "modifications": "Bind only to the WireGuard interface and verify distinct runners and matching source hash",
+      "limitations": "Explicit application endpoint",
+      "performance": "181.879 ms median client connect plus checked exchange",
+      "reliability": "One successful cross-runner attempt verified four rounds on both apps",
+      "security": "Private address and encrypted carrier",
+      "recommendation": "Scoped technical pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47404094190"
+    },
+    {
+      "configuration": "Two iOS guests on one standard Ubuntu x86-64 runner",
+      "capability": "Discover a native Multipeer participant and exchange the original application frames",
+      "qualification": "failed",
+      "toolchain": "x86Sim v0.11.0",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Native MultipeerConnectivity framework and runtime SDK",
+      "modifications": "Use typed declarations when the runtime header overlay omits the Apple Events headers",
+      "limitations": "No cross-guest discovery callback or session",
+      "performance": "Both guest discovery timers reached 90 seconds",
+      "reliability": "One fully executed discovery attempt failed",
+      "security": "Isolated synthetic peer identities and payloads",
+      "recommendation": "Use separate evidence for explicit TCP workloads",
+      "licensing": "Formal production assessment deferred",
+      "evidence": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47401225123"
     }
   ]
 }
