@@ -146,8 +146,13 @@ PYTHON
   llvm-readobj-18 --file-headers --macho-version-min "$product/$executable" |
     tee "$RUNNER_TEMP/build-products.txt"
   if [[ "$XCROSS_TARGET" == simulator ]]; then
-    llvm-objdump-18 --macho --private-headers "$product/$executable" > "$RUNNER_TEMP/xcross-simulator-load-commands.txt"
-    grep -F LC_CODE_SIGNATURE "$RUNNER_TEMP/xcross-simulator-load-commands.txt"
+    load_commands="$RUNNER_TEMP/xcross-simulator-load-commands.txt"
+    llvm-objdump-18 --macho --private-headers "$product/$executable" > "$load_commands"
+    grep -F LC_CODE_SIGNATURE "$load_commands"
+    if grep -Fq '@rpath/ComposeProbe.framework/ComposeProbe' "$load_commands"; then
+      echo 'The original Compose fixture must link ComposeProbe statically.' >&2
+      exit 1
+    fi
   fi
 else
   framework=$(find . -type f -path '*/ComposeProbe.framework/ComposeProbe' -print -quit)

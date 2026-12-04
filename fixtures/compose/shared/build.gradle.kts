@@ -11,7 +11,6 @@ val qualificationObjcInterop = providers.gradleProperty("qualificationObjcIntero
 val qualificationThirdPartyInterop = providers.gradleProperty("qualificationThirdPartyInterop").orNull == "true"
 val qualificationComposeUiTest = providers.gradleProperty("qualificationComposeUiTest").orNull == "true"
 val qualificationResources = providers.gradleProperty("qualificationResources").orNull == "true"
-val qualificationDynamicFramework = providers.gradleProperty("qualificationDynamicFramework").orNull == "true"
 
 kotlin {
     jvm("desktop")
@@ -21,7 +20,7 @@ kotlin {
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
         this.binaries.framework {
             baseName = "ComposeProbe"
-            isStatic = !qualificationDynamicFramework
+            isStatic = true
         }
         if (qualificationCInterop) {
             compilations.getByName("main").cinterops.create("qualificationNative") {

@@ -38,6 +38,20 @@ digest=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531
 if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true ]]; then
   git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$evidence/compose-pipeline-source.sha256"
 fi
+if [[ -n "${REFERENCE_FRAMEWORK_EXPORT_DIR:-}" && "${ORG_GRADLE_PROJECT_qualificationDynamicFramework:-false}" == true ]]; then
+  # xcross reads a literal in the tracked Gradle file. Only this Mac producer changes it.
+  python3 - <<'PYTHON'
+from pathlib import Path
+
+build = Path("fixtures/compose/shared/build.gradle.kts")
+source = build.read_text()
+static = "            isStatic = true\n"
+if source.count(static) != 1:
+    raise SystemExit("Expected one literal static framework setting in the fixture")
+build.write_text(source.replace(static, "            isStatic = false\n"))
+PYTHON
+  shasum -a 256 fixtures/compose/shared/build.gradle.kts > "$evidence/dynamic-framework-build-input.sha256"
+fi
 curl --fail --silent --show-error --location --retry 2 --max-time 180 --output "$archive" "$url"
 printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
 unzip -q "$archive" -d "$tool_dir"

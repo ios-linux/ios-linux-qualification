@@ -66,6 +66,9 @@ install_for_benchmark() {
       timeout 10 x86sim --phone "$device" logs "$label" 2>&1 | tail -n 120 \
         > "$evidence/compose-install-$attempt-$label.log" || true
     done
+    timeout 18 x86sim --phone "$device" spawn --timeout 15 log show --last 4m --style compact \
+      --predicate 'eventMessage CONTAINS[c] "org.ioslinuxqualification.compose" OR eventMessage CONTAINS[c] "ComposeQualification"' \
+      2>&1 | tail -n 150 > "$evidence/compose-install-$attempt-unified.log" || true
     if [[ "$attempt" == 1 ]] && apps=$(timeout 20 x86sim --phone "$device" listapps --json); then
       if jq -e --arg bundle "$bundle" '
         (.apps // .) | type == "object" and length > 0 and (has($bundle) | not)
