@@ -28,26 +28,55 @@ except HTTPError as error:
     if unauthenticated_status not in (401, 403):
         raise
 
+def wait_for_label(ui, expected):
+    deadline = time.monotonic() + 35
+    while time.monotonic() < deadline:
+        observation = ui.inspect(force_refresh=True)
+        if label_present(observation, expected):
+            return observation
+        time.sleep(0.25)
+    raise RuntimeError(f"The expected native label {expected!r} was absent")
+
+
+def exercise_compose_keyboard(ui):
+    wait_for_label(ui, "Compose keyboard probe")
+    try:
+        ui.click(selector={"label": "Compose input"}, settle="off")
+        focused = ui.action("tree.snapshot", {"scope": "active"})["result"]
+        (evidence / "keyboard-focus-tree.json").write_text(json.dumps(focused, indent=2) + "\n")
+        (evidence / "keyboard-focus.png").write_bytes(ui.screenshot())
+        ui.action("text.insert", {"text": "Synthetic sample", "method": "native", "settle": "off"}, timeout=45)
+        wait_for_label(ui, "Typed: Synthetic sample")
+        ui.click(selector={"label": "Compose input"}, settle="off")
+        ui.action("keyboard.press", {"keys": ["return"], "settle": "off"})
+        wait_for_label(ui, "Submitted: Synthetic sample")
+    finally:
+        (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
+    (evidence / "keyboard-results.json").write_text(json.dumps({
+        "driver": "ios_axe",
+        "typed": "Typed: Synthetic sample",
+        "submitted": "Submitted: Synthetic sample",
+    }, indent=2) + "\n")
+
+
 with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
+    driver = ui.device_info()["result"]["driver"]["name"]
+    if driver != "ios_axe":
+        raise RuntimeError("The device did not report the configured native AXe backend")
+    if os.environ.get("UI_TEST_FIXTURE") == "compose-keyboard":
+        exercise_compose_keyboard(ui)
+        ui.close_session()
+        sys.exit(0)
     uikit = os.environ.get("UI_TEST_FIXTURE") == "uikit"
     initial, changed = ("Qualification count: 0", "Qualification count: 1") if uikit else ("Count: 0", "Count: 1")
     reference = "Increment" if uikit else "SwiftUI reference"
-    driver = ui.device_info()["result"]["driver"]["name"]
     before = ui.inspect(force_refresh=True)
     if not label_present(before, reference) or not label_present(before, initial):
         raise RuntimeError("The expected native labels were absent before interaction")
-    if driver != "ios_axe":
-        raise RuntimeError("The device did not report the configured native AXe backend")
     start = time.monotonic()
     click_options = {"settle": "off"} if uikit else {}
     ui.click(selector={"label": "Increment"}, **click_options)
-    deadline = time.monotonic() + 35
-    while time.monotonic() < deadline:
-        if label_present(ui.inspect(force_refresh=True), changed):
-            break
-        time.sleep(0.25)
-    else:
-        raise RuntimeError("The expected count was absent after interaction")
+    wait_for_label(ui, changed)
     transition_seconds = round(time.monotonic() - start, 3)
     observations = benchmark_observations(ui, changed)
     start = time.monotonic()

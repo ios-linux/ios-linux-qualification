@@ -1,20 +1,49 @@
 name: macOS Kotlin and Compose reference
 on:
   workflow_dispatch:
+    inputs:
+      keyboard:
+        description: Verify native text entry and Return in the original Compose field on iOS 27.2
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   compose:
-    runs-on: macos-26
+    runs-on: ${{ inputs.keyboard && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1f1b8685f8e4a348a
+        if: inputs.keyboard
+        with:
+          repository: ui-test-actions/ui-test-actions
+          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          path: .deps/ui-test-actions
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: inputs.keyboard
+        with:
+          python-version: '3.13.17'
+          architecture: arm64
       - name: Build source into an iOS framework and link the Swift host
-        run: bash scripts/qualification/macos-compose.sh
+        env:
+          COMPOSE_KEYBOARD_TEST: ${{ inputs.keyboard }}
+        run: |
+          if [[ "$COMPOSE_KEYBOARD_TEST" == true ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+            export REFERENCE_RUNTIME_BUILD=24B8117
+            export REFERENCE_DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
+            export REFERENCE_BUNDLE_ID=org.ioslinuxqualification.compose
+            export REFERENCE_RUN_UI_TEST_ACTIONS=1 UI_TEST_FIXTURE=compose-keyboard
+            export PIP_ONLY_BINARY=Pillow
+            xcodebuild -version | grep -Fx 'Build version 27B52'
+          fi
+          bash scripts/qualification/macos-compose.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

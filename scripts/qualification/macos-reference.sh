@@ -168,7 +168,9 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
     exit 0
   fi
   start=$SECONDS
-  if [[ -n "${REFERENCE_NONCE:-}" ]]; then
+  if [[ "${COMPOSE_KEYBOARD_TEST:-false}" == true ]]; then
+    SIMCTL_CHILD_QUALIFICATION_COMPOSE_KEYBOARD=1 xcrun simctl launch "$device" "$bundle_id"
+  elif [[ -n "${REFERENCE_NONCE:-}" ]]; then
     SIMCTL_CHILD_QUALIFICATION_NONCE="$REFERENCE_NONCE" xcrun simctl launch "$device" "$bundle_id"
   else
     xcrun simctl launch "$device" "$bundle_id"
@@ -223,7 +225,7 @@ if [[ "${REFERENCE_WARM_RESTART:-false}" == true ]]; then
   } | tee "$evidence/warm-restart.log"
 fi
 
-if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
+if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" && "${COMPOSE_KEYBOARD_TEST:-false}" != true ]]; then
   frame_check=("${REFERENCE_FRAME_CHECK:?Compose frame checker is required}")
   frame_args=()
   if [[ -n "${REFERENCE_RESOURCE_DIR:-}" ]]; then
