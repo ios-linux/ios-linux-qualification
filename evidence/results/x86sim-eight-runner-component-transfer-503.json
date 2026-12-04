@@ -11,5 +11,15 @@
   "single_job_rerun_http_status": 403,
   "single_job_rerun_message": "The workflow run containing this job is already running",
   "failure_class": "transient-component-handoff-error",
-  "scope": "Signed handoff stage only. The other seven runtime jobs were active when this record was written."
+  "scope": "The eight-device barrier failed. The seven receiving jobs did publish native-ready artifacts.",
+  "native_ready_slots": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "native_readiness_spread_seconds": 670
 }

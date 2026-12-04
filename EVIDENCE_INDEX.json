@@ -3049,6 +3049,19 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47379798478/artifacts/15865308751"
       ]
+    },
+    {
+      "name": "x86sim-eight-runner-verified-handoffs",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584",
+      "requirements": [
+        "MULTI-015"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/x86sim-eight-runner-verified-handoffs.json",
+      "artifacts": [],
+      "verified_requirements": [
+        "MULTI-015"
+      ]
     }
   ]
 }

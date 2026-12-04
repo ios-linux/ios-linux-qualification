@@ -1,0 +1,80 @@
+{
+  "run": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47385941584",
+  "qualification": "verified",
+  "scope": "Component handoff only",
+  "successful_receipts": [
+    {
+      "id": 145226178633,
+      "name": "runtime (runner 1)",
+      "receipt": {
+        "completed_at": "2026-12-04T17:20:59Z",
+        "conclusion": "success",
+        "started_at": "2026-12-04T17:20:40Z"
+      }
+    },
+    {
+      "id": 145226179191,
+      "name": "runtime (runner 2)",
+      "receipt": {
+        "completed_at": "2026-12-04T17:20:48Z",
+        "conclusion": "success",
+        "started_at": "2026-12-04T17:20:38Z"
+      }
+    },
+    {
+      "id": 145226179088,
+      "name": "runtime (runner 3)",
+      "receipt": {
+        "completed_at": "2026-12-04T17:20:56Z",
+        "conclusion": "success",
+        "started_at": "2026-12-04T17:20:36Z"
+      }
+    },
+    {
+      "id": 145226179085,
+      "name": "runtime (runner 4)",
+      "receipt": {
+        "completed_at": "2026-12-04T17:20:52Z",
+        "conclusion": "success",
+        "started_at": "2026-12-04T17:20:39Z"
+      }
+    },
+    {
+      "id": 145226178952,
+      "name": "runtime (runner 5)",
+      "receipt": {
+        "completed_at": "2026-12-04T17:20:39Z",
+        "conclusion": "success",
+        "started_at": "2026-12-04T17:20:36Z"
+      }
+    },
+    {
+      "id": 145226179010,
+      "name": "runtime (runner 6)",
+      "receipt": {
+        "completed_at": "2026-12-04T17:20:48Z",
+        "conclusion": "success",
+        "started_at": "2026-12-04T17:20:38Z"
+      }
+    },
+    {
+      "id": 145226179151,
+      "name": "runtime (runner 7)",
+      "receipt": {
+        "completed_at": "2026-12-04T17:21:08Z",
+        "conclusion": "success",
+        "started_at": "2026-12-04T17:20:37Z"
+      }
+    },
+    {
+      "id": 145226179037,
+      "name": "runtime (runner 8)",
+      "receipt": {
+        "completed_at": "2026-12-04T17:20:41Z",
+        "conclusion": "success",
+        "started_at": "2026-12-04T17:20:36Z"
+      }
+    }
+  ],
+  "synchronized_native_execution": "running"
+}
