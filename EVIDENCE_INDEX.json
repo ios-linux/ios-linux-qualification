@@ -803,6 +803,22 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290979366/artifacts/15820932011",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47290979366/artifacts/15820577360"
       ]
+    },
+    {
+      "name": "ubuntu-clone-rejected-after-reported-shutdown",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47292533473",
+      "requirements": ["SIM-002", "MULTI-001"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-device-clone-shutdown-guard.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47292533473/artifacts/15820862860"]
+    },
+    {
+      "name": "ubuntu-secure-only-sdk-not-extracted",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47293014333",
+      "requirements": ["UIA-002"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/x86sim-secure-field-sdk-not-extracted.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47293014333/artifacts/15821256745"]
     }
   ]
 }

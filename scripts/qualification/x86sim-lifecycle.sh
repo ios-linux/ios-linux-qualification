@@ -11,7 +11,7 @@ state_file=Documents/qualification-state.txt
 work=$(mktemp -d "$RUNNER_TEMP/x86sim-lifecycle.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 unset SIMFB_RING SIMFB_RING_LINUX
-export X86SIM_NO_AUTO_AOT=1
+export X86SIM_NO_AUTO_AOT=1 X86SIM_APP_AOT=0
 case "$BOOT_EXPERIMENT" in
   no-watchdog) export A64_BOOTWATCH=0 ;;
   extended-watchdog) export A64_STALL_NOFRAME=420 ;;
@@ -51,6 +51,30 @@ after_shutdown() {
   done
   x86sim device list
   x86sim limits --json
+  local source_device_path
+  source_device_path=$(x86sim device path "$2")
+  python3 - "$source_device_path" <<'PY'
+import os
+from pathlib import Path
+import sys
+
+device = Path(sys.argv[1]).resolve()
+for process in Path("/proc").iterdir():
+    if not process.name.isdecimal():
+        continue
+    try:
+        environment = (process / "environ").read_bytes().split(b"\0")
+        name = next(value.removeprefix(b"A64_DEVICE=") for value in environment if value.startswith(b"A64_DEVICE="))
+        path = Path(os.fsdecode(name))
+        if not path.is_absolute():
+            path = (process / "cwd").resolve(strict=True) / path
+        if path.resolve() == device:
+            status = (process / "status").read_text().splitlines()
+            summary = ", ".join(row for row in status if row.startswith(("Name:", "State:", "PPid:")))
+            print(f"remaining_device_process pid={process.name}, {summary}")
+    except (OSError, StopIteration):
+        continue
+PY
   return "$status"
 }
 

@@ -10,7 +10,7 @@ runtime="$X86SIM_DATA/runtimes/ios-27.2-24B8117-arm64"
 sdk="$work/iPhoneSimulator.sdk"
 test -d "$runtime"
 if [[ "${CLONE_ERASE_ONLY:-false}" == true ]]; then
-  export X86SIM_NO_AUTO_AOT=1
+  export X86SIM_APP_AOT=0
 fi
 {
   /usr/bin/time -v python3 "$source/macos-sdk.py" --out "$work/MacOSX.sdk"
