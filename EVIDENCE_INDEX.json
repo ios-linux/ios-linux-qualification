@@ -4590,6 +4590,16 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462675733/artifacts/15910536535"
       ]
+    },
+    {
+      "name": "macos-notification-direct-authorization-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47467936312",
+      "requirements": ["FWK-033"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-notification-direct-authorization-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47467936312/artifacts/15910292938"
+      ]
     }
   ]
 }
