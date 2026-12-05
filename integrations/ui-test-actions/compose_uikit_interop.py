@@ -55,13 +55,26 @@ def verify_uikit_interop(ui, evidence, *, touch_command):
     for event, phase in enumerate(("off", "on", "off")):
         stage = f"{event}-{phase}"
         started = monotonic()
-        if previous_control is not None and touch_command == "element.click":
+        action_source = None
+        if previous_control is not None and touch_command in ("element.click", "element.toggle"):
             arguments = {"selector": {"accessibility_id": switch_id, "role": "switch", "owner_app": bundle},
                          "settle": "off"}
+            if touch_command == "element.toggle":
+                arguments["target_state"] = phase == "on"
             result = ui.action(touch_command, arguments)["result"]
             (evidence / f"interop-{stage}-action.json").write_text(
                 json.dumps({"command": touch_command, "arguments": arguments, "result": result}, indent=2) + "\n")
-            if not result.get("ok") or result.get("source") != "x86sim-native-element":
+            action_source = result.get("source")
+            if touch_command == "element.toggle":
+                if (action_source != "x86sim-switch-drag" or result.get("changed") is not True
+                        or result.get("before") is not (phase == "off") or result.get("after") is not (phase == "on")):
+                    raise RuntimeError(f"The authenticated toggle did not verify the native state change: {result}")
+                if event == 1:
+                    repeated = ui.action(touch_command, arguments)["result"]
+                    (evidence / "interop-1-on-idempotent.json").write_text(json.dumps(repeated, indent=2) + "\n")
+                    if repeated.get("toggled") is not False or repeated.get("after") is not True:
+                        raise RuntimeError(f"Setting the existing switch state was not a no-op: {repeated}")
+            elif not result.get("ok") or action_source != "x86sim-native-element":
                 raise RuntimeError(f"The switch action missed the native element route: {result}")
         elif previous_control is not None:
             bounds = previous_control["bounds"]
@@ -91,5 +104,5 @@ def verify_uikit_interop(ui, evidence, *, touch_command):
                         "action_to_native_state_ms": observation_ms, "screenshot": screenshot,
                         "pointer_action": touch_command if event and touch_command.startswith("pointer.") else None,
                         "pointer_hold_ms": hold_ms if event and touch_command.startswith("pointer.") else None,
-                        "action_source": "x86sim-native-element" if event and touch_command == "element.click" else None})
+                        "action_source": action_source})
         (evidence / "interop-results.json").write_text(json.dumps(samples, indent=2) + "\n")

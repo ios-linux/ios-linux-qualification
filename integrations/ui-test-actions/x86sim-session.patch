@@ -93,6 +93,24 @@ diff --git a/automation.py b/automation.py
 +            snapshot["foreground_app"] = data["foreground_app"]
          if "focused_element_id" in data:
              snapshot["focused_element_id"] = data["focused_element_id"]
+@@ -1540,6 +1542,10 @@
+         x, y, _ = self._clipped_center(node)
+         self.check_live()
+-        try_semantic_fn = getattr(self.driver, "try_semantic_click", None)
+-        sem = try_semantic_fn(node, current) if callable(try_semantic_fn) else None
++        try_toggle_fn = getattr(self.driver, "try_semantic_toggle", None)
++        sem = try_toggle_fn(node, current) if callable(try_toggle_fn) else None
++        native_source = sem.get("source") if isinstance(sem, dict) and sem.get("ok") else None
++        if not native_source:
++            try_semantic_fn = getattr(self.driver, "try_semantic_click", None)
++            sem = try_semantic_fn(node, current) if callable(try_semantic_fn) else None
+         if isinstance(sem, dict) and sem.get("ok"):
+             self.snapshot = None
+@@ -1569,3 +1575,4 @@
+             "node": after_node,
+             "snapshot_id": after_tree["snapshot_id"],
++            **({"source": native_source} if native_source else {}),
+         }
 diff --git a/snapshot_engine.py b/snapshot_engine.py
 --- a/snapshot_engine.py
 +++ b/snapshot_engine.py

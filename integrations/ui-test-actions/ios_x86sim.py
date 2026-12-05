@@ -67,6 +67,7 @@ class X86Sim:
         self.secure_field_ids = frozenset(item.strip() for item in secure_ids.split(",") if item.strip())
         self.native_secure_focus = os.environ.get("UI_TEST_IOS_X86SIM_SECURE_FOCUS") == "1"
         self.native_details = os.environ.get("UI_TEST_IOS_X86SIM_NATIVE_DETAILS") == "1"
+        self.switch_drag = os.environ.get("UI_TEST_IOS_X86SIM_SWITCH_DRAG") == "1"
         self.viewport = None
         self.capture_size = None
 
@@ -216,6 +217,8 @@ class X86Sim:
                 "owner_app": application,
                 "accessibility_id": "" if secure else element.get("id", ""),
             }
+            if not secure and role == "switch" and node["value"] in ("0", "1"):
+                node["properties"] = {"checked": node["value"] == "1"}
             if self.native_details and application in self.app_ids and not secure:
                 metadata = _native_metadata(element)
                 if metadata:
@@ -275,6 +278,42 @@ class X86Sim:
                         and element.get("id") not in self.secure_field_ids):
                     return element
         raise CommandError("element_not_actionable", "Focus a visible non-secure field in an allowed app.", 422)
+
+    def try_semantic_toggle(self, node, snapshot):
+        application = node.get("owner_app")
+        identifier = node.get("accessibility_id")
+        value = node.get("value")
+        if (not self.switch_drag or node.get("role") != "switch" or not identifier or value not in ("0", "1")
+                or application not in self.app_ids or snapshot.get("foreground_app") != application
+                or not node.get("visible") or not node.get("enabled") or snapshot.get("truncated")):
+            return None
+        matches = [item["id"] for item in snapshot["nodes"] if item.get("owner_app") == application
+                   and item.get("accessibility_id") == identifier and item.get("visible")]
+        if matches != [node["id"]]:
+            return None
+        bounds = node["bounds"]
+        width = bounds["width"]
+        if width < 20 or bounds["height"] < 12:
+            return None
+        left = bounds["x"] + width // 5
+        right = bounds["x"] + 4 * width // 5
+        y = bounds["y"] + bounds["height"] // 2
+        start_x, end_x = (left, right) if value == "0" else (right, left)
+        self.execute("pointer.drag", {"x": start_x, "y": y, "end_x": end_x, "end_y": y,
+                                      "hold_ms": 110, "duration_ms": 450})
+        expected = "1" if value == "0" else "0"
+        deadline = monotonic() + 12
+        while monotonic() < deadline:
+            current = self._snapshot()
+            if current.get("phone") != self.device or current.get("front", [])[:1] != [application]:
+                raise CommandError("element_not_actionable", "The original switch app left the foreground.", 422)
+            switches = [item for item in current["elements"] if item.get("app") == application
+                        and item.get("id") == identifier and item.get("role") == "switch"
+                        and not any(item.get(flag) for flag in ("ocr", "covered", "offscreen"))]
+            if len(switches) == 1 and switches[0].get("value") == expected:
+                return {"ok": True, "source": "x86sim-switch-drag"}
+            sleep(0.15)
+        raise CommandError("element_not_actionable", "The native switch did not reach the requested state.", 422)
 
     def try_semantic_click(self, node, snapshot, *, force=False):
         application = node.get("owner_app")

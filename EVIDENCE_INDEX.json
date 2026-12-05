@@ -4736,6 +4736,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473520794/artifacts/15913016905"
       ]
+    },
+    {
+      "name": "ubuntu-27-2-compose-uikit-switch-native-click",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018",
+      "requirements": [
+        "CMP-039"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-27-2-compose-uikit-switch-native-click.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018/artifacts/15912479495"
+      ]
     }
   ]
 }
