@@ -5,6 +5,9 @@ on:
       QUALIFICATION_COMPONENT_AGE_IDENTITY:
         required: true
     inputs:
+      uita_candidate_sha:
+        type: string
+        default: ''
       lease_contract:
         type: boolean
         required: true
@@ -40,6 +43,10 @@ on:
         default: 'v0.11.0-no-watchdog'
   workflow_dispatch:
     inputs:
+      uita_candidate_sha:
+        description: Reviewed upstream UITA commit matching QUALIFICATION_UITA_CANDIDATE_SHA
+        type: string
+        default: ''
       component_package:
         description: Auto uses the encrypted registry on main; true uses a short-lived handoff; false selects the archive path
         type: choice
@@ -388,6 +395,24 @@ jobs:
             inputs.distributed == 'true' && '[1,2]' ||
             '[1]') }}
     steps:
+      - name: Require the reviewed UITA candidate commit on main
+        if: inputs.uita_candidate_sha != ''
+        shell: bash
+        env:
+          UITA_CANDIDATE_SHA: ${{ inputs.uita_candidate_sha }}
+          REVIEWED_SHA: ${{ vars.QUALIFICATION_UITA_CANDIDATE_SHA }}
+          PEER_NETWORK: ${{ inputs.peer_network }}
+          UI_LATENCY: ${{ inputs.ui_latency }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || ! "$UITA_CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ||
+                "$UITA_CANDIDATE_SHA" != "$REVIEWED_SHA" ]]; then
+            echo '::error::Use main and the exact reviewed UITA commit in QUALIFICATION_UITA_CANDIDATE_SHA.'
+            exit 2
+          fi
+          if [[ "$PEER_NETWORK" != false || "$UI_LATENCY" == private-remote ]]; then
+            echo '::error::The UITA candidate is supported on the Linux runtime and paired-lease paths.'
+            exit 2
+          fi
       - name: Require the pinned runtime and registry for the iOS-only candidate
         if: inputs.swiftpm_tests == 'ios-only-xctest'
         env:
@@ -1036,7 +1061,7 @@ jobs:
         if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.compose_app_jit == 'hybrid-two-runners') && steps.sim.outcome == 'success'))"
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          ref: ${{ inputs.uita_candidate_sha || 'bdb80c8cb288f839b4ca06f45271f320b7fff1f4' }}
           path: .deps/ui-test-actions
           persist-credentials: false
       - name: Record the fixture state on the distributed guest

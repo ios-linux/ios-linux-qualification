@@ -3,6 +3,10 @@ name: Production app acceptance with UI Test Actions
 on:
   workflow_dispatch:
     inputs:
+      uita_candidate_sha:
+        description: Reviewed upstream UITA commit matching QUALIFICATION_UITA_CANDIDATE_SHA
+        type: string
+        default: ''
       app:
         description: Production app to qualify
         type: choice
@@ -205,10 +209,22 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Require the reviewed UITA candidate commit on main
+        if: inputs.uita_candidate_sha != ''
+        shell: bash
+        env:
+          UITA_CANDIDATE_SHA: ${{ inputs.uita_candidate_sha }}
+          REVIEWED_SHA: ${{ vars.QUALIFICATION_UITA_CANDIDATE_SHA }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || ! "$UITA_CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ||
+                "$UITA_CANDIDATE_SHA" != "$REVIEWED_SHA" ]]; then
+            echo '::error::Use main and the exact reviewed UITA commit in QUALIFICATION_UITA_CANDIDATE_SHA.'
+            exit 2
+          fi
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          ref: ${{ inputs.uita_candidate_sha || 'bdb80c8cb288f839b4ca06f45271f320b7fff1f4' }}
           path: .deps/ui-test-actions
           persist-credentials: false
 
@@ -355,12 +371,13 @@ jobs:
             --arg workflow "$PRODUCER_WORKFLOW" --arg producer_sha "$PRODUCER_SHA" \
             --arg run_id "$PRODUCER_RUN_ID" --arg artifact "$ARTIFACT_NAME" \
             --arg runtime "$QUALIFICATION_IOS_BUILD" \
+            --arg uita_sha "$(git -C "$GITHUB_WORKSPACE/.deps/ui-test-actions" rev-parse HEAD)" \
             --arg artifact_id "$ARTIFACT_ID" --arg artifact_digest "$ARTIFACT_DIGEST" \
             '{app:$app,build_source:$source,build_host:$build_host,source_commit:$commit,
               simulator_app_sha256:$sha256,producer_workflow:$workflow,producer_workflow_sha:$producer_sha,
               producer_run_id:$run_id,artifact_name:$artifact,artifact_id:$artifact_id,
               producer_run:$run_id,runtime:$runtime,artifact_digest:$artifact_digest,
-              consumer_runner:"ubuntu-24.04"}' \
+              consumer_runner:"ubuntu-24.04",uita_sha:$uita_sha}' \
             > "$RUNNER_TEMP/uita-reports/provenance.json"
 
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128

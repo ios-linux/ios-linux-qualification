@@ -2,6 +2,10 @@ name: ui-test-actions iOS entry point on Ubuntu
 on:
   workflow_dispatch:
     inputs:
+      uita_candidate_sha:
+        description: Reviewed upstream UITA commit matching QUALIFICATION_UITA_CANDIDATE_SHA
+        type: string
+        default: ''
       real_guests:
         description: Verify two licensed iOS guests on the same Ubuntu runner (main branch)
         type: boolean
@@ -13,10 +17,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Require the reviewed UITA candidate commit on main
+        if: inputs.uita_candidate_sha != ''
+        shell: bash
+        env:
+          UITA_CANDIDATE_SHA: ${{ inputs.uita_candidate_sha }}
+          REVIEWED_SHA: ${{ vars.QUALIFICATION_UITA_CANDIDATE_SHA }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || ! "$UITA_CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ||
+                "$UITA_CANDIDATE_SHA" != "$REVIEWED_SHA" ]]; then
+            echo '::error::Use main and the exact reviewed UITA commit in QUALIFICATION_UITA_CANDIDATE_SHA.'
+            exit 2
+          fi
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          ref: ${{ inputs.uita_candidate_sha || 'bdb80c8cb288f839b4ca06f45271f320b7fff1f4' }}
           path: .deps/ui-test-actions
           persist-credentials: false
       - name: Start the pinned iOS session on standard Ubuntu
@@ -48,12 +64,29 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
+      - name: Require the reviewed UITA candidate commit on main
+        if: inputs.uita_candidate_sha != ''
+        shell: bash
+        env:
+          UITA_CANDIDATE_SHA: ${{ inputs.uita_candidate_sha }}
+          REVIEWED_SHA: ${{ vars.QUALIFICATION_UITA_CANDIDATE_SHA }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || ! "$UITA_CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ||
+                "$UITA_CANDIDATE_SHA" != "$REVIEWED_SHA" ]]; then
+            echo '::error::Use main and the exact reviewed UITA commit in QUALIFICATION_UITA_CANDIDATE_SHA.'
+            exit 2
+          fi
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          ref: ${{ inputs.uita_candidate_sha || 'bdb80c8cb288f839b4ca06f45271f320b7fff1f4' }}
           path: .deps/ui-test-actions
           persist-credentials: false
+      - name: Check the candidate patch against its exact upstream source
+        if: inputs.uita_candidate_sha != ''
+        env:
+          UITA_CANDIDATE_SHA: ${{ inputs.uita_candidate_sha }}
+        run: scripts/maintenance/check-uita-pin-refresh.sh "$UITA_CANDIDATE_SHA"
       - name: Test a patched authenticated session with a synthetic CLI boundary
         env:
           UI_TEST_IOS_SECURE_FIELD_IDS: reference-password
@@ -117,5 +150,6 @@ jobs:
     uses: ./.github/workflows/linux-x86sim-runtime.yml
     with:
       lease_contract: true
+      uita_candidate_sha: ${{ inputs.uita_candidate_sha }}
     secrets:
       QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
