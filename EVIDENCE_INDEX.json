@@ -4390,6 +4390,20 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47456578384/artifacts/15906466009"
       ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-six-device-overlay-room",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47455132333",
+      "requirements": [
+        "MULTI-027"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-six-device-overlay-room.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47455132333/artifacts/15905162238",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47455132333/artifacts/15905159851",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47455132333/artifacts/15905062382"
+      ]
     }
   ]
 }

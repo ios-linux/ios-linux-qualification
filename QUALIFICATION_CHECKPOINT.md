@@ -375,14 +375,15 @@ Each number matches a section of the original brief. A checkbox marks closure of
 294. The [Ubuntu workspace retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47453081565/artifacts/15905535839) passed. After the Bubblewrap namespace check, the default Swift Build engine returned 0 after 54.00 seconds and emitted the arm64 Simulator app with SDK 27.2. The original app verified its launch marker and native 0 → 1 tap in the guest. [Durable evidence and screenshot](evidence/results/x86sim-ubuntu-workspace-swift-build-native.json)
 295. The [hosted x86Sim stdio MCP workload](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47456578384/artifacts/15906466009) passed. It rejected a missing native element without changing the screen revision, tapped the original UIKit control from count 0 to 1 and decoded the returned 804 × 1748 PNG. The tap call took 231.51 ms in this single hosted sample. [Results and screenshot](evidence/results/ubuntu-ios-27-2-x86sim-mcp-native.json)
 296. [Publisher 47458139885](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47458139885) prepares the inputs for the interrupted Apple runtime download trial. Dispatch with `ui_latency=runtime-download-recovery` and the existing signed registry and software-compositing setup after publication. Check the measured partial file and exact offset before counting the resumed fetch, then verify the app check on the recovered guest.
+297. The [two-runner, six-device TCP room](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47455132333/artifacts/15905162238) passed. Five original clients verified fifteen exact replies over the private overlay, with 2004.97 ms of shared activity and five interleavings between host and peer runner slots. The hosted verifier checked six distinct app containers and six PNGs. The 13 GiB slices peaked at 96.2% and 97.8% before the room. [Durable verdict, timings and screenshot](evidence/results/ubuntu-ios-27-2-six-device-overlay-room.json)
+298. The [interrupted download trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47458370374) verified receipt from publisher `47458139885`. The temporary registry reference and age identity were removed after receipt. [Package cleanup](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47458533623)
 
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
 | [Ubuntu XCTest plan replay](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47457364809) | Match the SwiftUI fixture hash against the passing Apple run. Require a Stable pass and a Retry failure followed by a pass with the retained runner marker and distinct native PIDs. Distinguish the native outcome from a later harness check. |
-| [Two-runner six-device TCP room](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47455132333) | Require both runners and the aggregate verification, fifteen exact replies, overlapping client windows, six isolated containers and six screenshots. Record any capacity or private carrier failure in its stage. |
-| Ubuntu interrupted runtime fetch | Verify the bounded interrupted transfer, resumed byte offset, extracted runtime and end-to-end native tap. |
+| [Ubuntu interrupted runtime fetch](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47458370374) | Verify the bounded interrupted transfer, resumed byte offset, extracted runtime and end-to-end native tap. |
 
 ## Scheduled continuation
 
