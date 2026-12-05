@@ -132,12 +132,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cinterop-evidence"
           bash scripts/setup/x86sim-userns.sh
           printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'oras logout ghcr.io || true' EXIT
           digest=$(oras resolve "$CI_IMAGE")
-          oras logout ghcr.io || true
           pkg="${CI_IMAGE%%[:@]*}@$digest"
           python3 scripts/qualification/run-capabilities-qualify.py install \
             --out "$RUNNER_TEMP/cinterop-evidence" --image "$pkg" \
             --installer "$PWD/.deps/x86sim/ci/x86sim-ci.sh"
+          oras logout ghcr.io || true
+          trap - EXIT
           rm -f "$X86SIM_CI_DIR/x86sim.AppImage"
 
       - name: Stage persistent encrypted SDK, build Linux Apple toolchain view, and run cinterop + Gradle + runtime controls

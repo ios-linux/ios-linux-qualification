@@ -12,7 +12,6 @@ mkdir -p "$sources"
 raw="https://raw.githubusercontent.com/JetBrains/kotlin/$commit/native/utils/src/org/jetbrains/kotlin/konan/target"
 curl -fsSL --retry 3 "$raw/Apple.kt" -o "$sources/Apple.kt"
 curl -fsSL --retry 3 "$raw/HostManager.kt" -o "$sources/HostManager.kt"
-printf '%s  %s\n%s  %s\n' \
 cat <<EOF | sha256sum --check -
 79c1fd6f37c9b83cb9dd643a1a30d262532cfebfd143e474f9d47cd62797ed62  $sources/Apple.kt
 acc6c767c189f8989ccf24d5623239e051bc670d01772a048958a42fd96192f2  $sources/HostManager.kt
