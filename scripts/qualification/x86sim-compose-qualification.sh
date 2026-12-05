@@ -38,7 +38,7 @@ if [[ "$mode" == install ]]; then
       [[ ${#images[@]} == 1 && -s "${images[0]}" ]]
       appimage=${images[0]}
       if [[ -f "$work/SHA256SUMS" ]]; then
-        (cd "$work" && grep -F "${appimage##*/}" SHA256SUMS | sha256sum -c -)
+        (cd "$work" && awk -v file="${appimage##*/}" '$2 == file {print; c++} END {if (c != 1) exit 1}' SHA256SUMS | sha256sum -c -)
       fi
       sha=$ref
       ;;
@@ -52,7 +52,7 @@ if [[ "$mode" == install ]]; then
       [[ ${#images[@]} == 1 && -s "${images[0]}" ]]
       appimage=${images[0]}
       if [[ -f "$work/SHA256SUMS" ]]; then
-        (cd "$work" && sha256sum -c SHA256SUMS)
+        (cd "$work" && awk -v file="${appimage##*/}" '$2 == file {print; c++} END {if (c != 1) exit 1}' SHA256SUMS | sha256sum -c -)
       fi
       ;;
     *) echo "Unsupported x86sim_source: $X86SIM_SOURCE" >&2; exit 2 ;;
