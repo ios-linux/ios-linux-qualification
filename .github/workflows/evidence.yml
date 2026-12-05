@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
-      - name: Check standard hosted runners and retired xcross lanes
+      - name: Check standard hosted runners and legacy toolchain policy
         run: |
           if ! /usr/bin/python3 -c 'import yaml'; then
             sudo apt-get -o Acquire::Retries=3 update
