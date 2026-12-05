@@ -483,11 +483,12 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 382. The [secure-to-plain fixture-control run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354) verified its private package from publisher `47475176116`. The age identity and package reference were removed. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475357696) passed and the package endpoint returned HTTP 404.
 
+383. The [UIKit app crash recovery run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474310150/artifacts/15914295680) observed a fresh native SIGABRT from guest PID 4504. The committed state and original container remained. Guest PID 4695 relaunched the same app and passed the native tap from zero to one in 5.909 seconds from the relaunch request. [Scoped result and frame](evidence/results/ubuntu-27-2-uikit-app-crash-recovery.json)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
-| [Intentional UIKit app crash](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474310150) | Verify a fresh SIGABRT, preserved data and native input after relaunch with a distinct guest PID. |
 | [xtool beta Metal guest run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463) | Verify the exact stable source, SDK 27.2 Mach-O metadata, and completed native Metal readback. |
 | [SwiftUI secure-to-plain fixture-control trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354) | Verify the authenticated secure denial, native plain focus and exact synthetic insertion. |
 | [Authenticated Compose switch toggle](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349) | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |

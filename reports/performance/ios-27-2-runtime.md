@@ -20,6 +20,10 @@ Each host completed three restarts on one standard runner and preserved the unch
 
 On standard Ubuntu, the patched ui-test-actions server recovered the same original UIKit process and its native counter in 1.477 seconds, measured from dispatching SIGKILL to verifying the preserved native state in the replacement session. This includes polling for session readiness, proving stale-token rejection and checking the guest and app identity. The whole hosted step took 14 seconds and the job occupied 851 seconds. One interruption was measured. [Run evidence](../../evidence/results/ubuntu-27-2-ui-test-actions-process-recovery.json)
 
+## Recovery after a native UIKit app crash
+
+On standard Ubuntu, a native tap triggered the original synthetic app's intentional SIGABRT. The launcher reported it after 18.439 seconds from the request. The existing app container and committed data survived, and a fresh guest process verified native input 5.909 seconds after the relaunch request. The single hosted step took 25 seconds. [Measured crash and recovery](../../evidence/results/ubuntu-27-2-uikit-app-crash-recovery.json)
+
 ## Authenticated UIKit interaction
 
 Four independent sessions used iPhone 17 Pro, iOS 27.2 build `24B8117`, the same UIKit workload and the pinned `ui-test-actions` client. Each verified a native counter change from 0 to 1, then made 15 successive requests for fresh native observations and timed one screenshot. Driver internals differ between x86Sim and AXe. The table reports individual sessions. [First Ubuntu](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47286227923/artifacts/15817229794) · [Second Ubuntu](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303430524/artifacts/15825223951) · [First macOS](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47284962267/artifacts/15817262205) · [Second macOS](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47303233023/artifacts/15825746709)

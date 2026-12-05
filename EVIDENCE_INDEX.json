@@ -4776,6 +4776,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040/artifacts/15913059831"
       ]
+    },
+    {
+      "name": "ubuntu-27-2-uikit-app-crash-recovery",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474310150",
+      "requirements": [
+        "REL-021"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-27-2-uikit-app-crash-recovery.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474310150/artifacts/15914295680"
+      ]
     }
   ]
 }
