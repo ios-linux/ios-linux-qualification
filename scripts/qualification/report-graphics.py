@@ -1,0 +1,107 @@
+"""Summarize completed hosted graphics artifacts without pooling frame sources."""
+
+import csv
+from html import escape
+import json
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import sys
+
+
+def gh(*args):
+    return subprocess.check_output(["gh", *args], text=True, timeout=420)
+
+
+def retrieve(run, artifact, work):
+    names = json.loads(gh("api", f"repos/{REPOSITORY}/actions/runs/{run}/artifacts"))
+    found = [item["id"] for item in names["artifacts"] if item["name"] == artifact and not item["expired"]]
+    if not found:
+        return None, None
+    path = work / f"{run}-{artifact}"
+    gh("run", "download", run, "--name", artifact, "--dir", str(path))
+    return path, found[0]
+
+
+def read_artifacts(records, work, out):
+    all_trials = []
+    manifest = None
+    for record in records:
+        config, run, artifact = record.split(":")
+        if (not re.fullmatch(r"[a-z0-9-]+", config) or not re.fullmatch(r"[0-9]+", run)
+                or artifact not in ("macos-graphics-observations", "ubuntu-graphics-observations")):
+            raise ValueError(f"Unexpected public observation specification: {record}")
+        path, artifact_id = retrieve(run, artifact, work)
+        if path is None:
+            all_trials.append({"configuration": config, "run": run, "status": "artifact absent"})
+            continue
+        identity = path / "app.sha256"
+        if identity.is_file():
+            digest = identity.read_text().split()[0]
+            if manifest is not None and manifest != digest:
+                raise ValueError("The runner artifacts reference different app archive digests")
+            manifest = digest
+        url = f"https://github.com/{REPOSITORY}/actions/runs/{run}/artifacts/{artifact_id}"
+        errors_file = path / "errors.json"
+        errors = json.loads(errors_file.read_text()) if errors_file.exists() else []
+        if errors:
+            all_trials.append({"configuration": config, "run": run, "artifact": url, "status": "trial errors", "errors": errors})
+        for item in sorted(path.glob("*/summary.json")):
+            trial = json.loads(item.read_text())
+            trial.update(configuration=config, run=run, artifact=url, status="summary available")
+            animations = item.parent / "graphics-compose-animations.csv"
+            if animations.is_file():
+                with animations.open() as f:
+                    rows = list(csv.DictReader(f))
+                for requested in sorted({int(r["requested_ms"]) for r in rows}):
+                    values = [int(r["elapsed_ms"]) for r in rows if int(r["requested_ms"]) == requested]
+                    trial.setdefault("canvas_animation_durations_ms", {})[str(requested)] = {
+                        "median": statistics.median(values), "min": min(values), "max": max(values), "n": len(values)}
+            video = item.parent / "usage.mp4"
+            if trial.get("recorded") and video.is_file():
+                # Decode the actual hosted movie at scheduled visual review points.
+                still = out / f"{config}-{trial['mode']}-contact.png"
+                subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
+                                "-vf", "fps=1/15,scale=200:-2,tile=5x2", "-frames:v", "1", str(still)],
+                               check=True, timeout=150)
+            all_trials.append(trial)
+    return manifest, all_trials
+
+
+def write_chart(trials, output):
+    complete = [r for r in trials if "display_link_callback_cadence" in r]
+    with output.open("w") as f:
+        f.write("""<!doctype html><html lang="en"><meta charset="utf-8"><title>Hosted iOS frame cadence</title>
+<style>body{font:16px system-ui;color:#172a39;max-width:1040px;margin:32px auto;padding:0 16px}
+.bar{height:12px;border-radius:3px;background:#18747c}.unrecorded{background:#82715c}
+.row{display:grid;grid-template-columns:245px 1fr 85px;gap:12px;align-items:center;margin:12px 0}</style>
+<h1>Hosted iOS frame cadence</h1><p>Bars are app display-link callbacks per second, not video FPS or compositor frames.</p>""")
+        for row in complete:
+            info = row["display_link_callback_cadence"]
+            rate = info["average_events_per_second"]
+            label = escape(f"{row['configuration']} · {row['mode']} · {'video' if row['recorded'] else 'control'}")
+            cls = "bar" if row["recorded"] else "bar unrecorded"
+            f.write(f'<div class="row"><span>{label}</span><div class="{cls}" style="width:{min(rate/60*100,100):.1f}%"></div><span>{rate:.1f} Hz</span></div>')
+        f.write("<h2>Frame-time distributions</h2><p>Each endpoint is reported independently. Linux video cadence can include repeated frames.</p>")
+        f.write("<table><thead><tr><th>Trial</th><th>Channel</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th></tr></thead><tbody>")
+        for row in complete:
+            channels = {k: row[k] for k in ("display_link_callback_cadence", "compose_frame_clock", "compositor_ring_publications") if k in row}
+            if "video" in row:
+                channels["encoded PTS"] = row["video"]["video_pts"]
+            for name, info in channels.items():
+                label = escape(f"{row['configuration']} · {row['mode']} · {'video' if row['recorded'] else 'control'}")
+                f.write(f"<tr><td>{label}</td><td>{escape(name)}</td><td>{info['p50_ms']:.2f}</td><td>{info['p95_ms']:.2f}</td><td>{info['p99_ms']:.2f}</td></tr>")
+        f.write("</tbody></table></html>\n")
+
+
+if __name__ == "__main__":
+    import os
+    REPOSITORY = os.environ["GITHUB_REPOSITORY"]
+    output = Path(sys.argv[1])
+    output.mkdir(parents=True)
+    work = Path(os.environ["RUNNER_TEMP"]) / "input-graphics-artifacts"
+    work.mkdir(exist_ok=True)
+    manifest, trials = read_artifacts(sys.argv[2:], work, output)
+    (output / "graphics-comparison.json").write_text(json.dumps({"app_archive_sha256": manifest, "trials": trials}, indent=2) + "\n")
+    write_chart(trials, output / "graphics-cadence.html")

@@ -537,6 +537,8 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 409. The [Ubuntu localization retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47484209936) verified the signed receipt from publisher `47484048354`. The temporary identity and reference were removed. The [cleanup](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47484281371) passed and the package endpoint returned HTTP 404. The Ubuntu Release-symbol follow-up now selects Swift Build with the namespace check and captures the linker debug map before its standalone fallback. Dispatch that follow-up separately with `swiftpm_tests=xcode-release-symbols`.
 
+410. The matched graphics cohort uses one original app archive across [Apple and Ubuntu runner Mesa](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486072408), [runner Mesa one thread](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486092085), [bundled lavapipe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486095754), and [Metal disabled](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486099172). All four Ubuntu jobs verified receipt from publisher `47485904275`; the temporary reference and identity were removed and [cleanup passed](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486179788). The package endpoint returned HTTP 404. Collect the video and no-video observations, retain exact encoder and guest errors, and match the app archive checksum. [Workload and measurement definitions](reports/performance/continuous-graphics.md)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
