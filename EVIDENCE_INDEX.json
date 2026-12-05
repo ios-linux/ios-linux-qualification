@@ -4318,6 +4318,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47449369166/artifacts/15902976894"
       ]
+    },
+    {
+      "name": "macos-27-2-xcuitest-plan-retry-runner-check",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47451704946",
+      "requirements": [
+        "TST-023"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-27-2-xcuitest-plan-retry-runner-check.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47451704946/artifacts/15903206605"
+      ]
     }
   ]
 }

@@ -10,6 +10,6 @@ The public workflows build synthetic iOS code on Ubuntu and run the macOS ARM64 
 
 Start with [Reproducibility](REPRODUCIBILITY.md). See the [architecture and upstream paths](ARCHITECTURE.md), [benchmark methodology](BENCHMARK_METHODOLOGY.md), and [wave plan](ROADMAP.md).
 
-[Workflow comparison](reports/compatibility/workflow-configurations.md) · [Technical acceptance criteria](reports/compatibility/decision-gates.md) · [Security findings](reports/security/initial.md) · [Runner capacity](reports/cost/initial.md) · [Engineering self-review](reports/engineering-review/initial.md)
+[Workflow comparison](reports/compatibility/workflow-configurations.md) · [Technical acceptance criteria](reports/compatibility/decision-gates.md) · [Security findings](reports/security/initial.md) · [Runner capacity](reports/cost/initial.md) · [Engineering self-review](reports/engineering-review/initial.md) · [Upstream maintenance](reports/research/maintainability.md)
 
 The active scope is technical feasibility on standard GitHub-hosted runners. Formal production-readiness and licensing assessment is deferred.
