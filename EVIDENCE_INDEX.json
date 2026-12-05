@@ -4464,6 +4464,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47461211489/artifacts/15907149875"
       ]
+    },
+    {
+      "name": "macos-27-2-compose-material-sheet",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462234637",
+      "requirements": [
+        "CMP-030"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-27-2-compose-material-sheet.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462234637/artifacts/15908517873"
+      ]
     }
   ]
 }
