@@ -14,6 +14,8 @@ The original Metal compute app returned the same four exact words on iOS 27.2 on
 
 The original Core Graphics and Core Text fixture matched both sampled colors, the five Helvetica glyphs and 447 ink pixels on Ubuntu and macOS ARM64. In-app drawing took 35.319 ms and 87.751 ms respectively in the first pair. [Ubuntu frame and measurements](evidence/results/ubuntu-ios-27-2-core-graphics-text.json) · [Apple frame and measurements](evidence/results/macos-arm64-ios-27-2-core-graphics-text.json)
 
+On macOS ARM64, Xcode 27.2 built the original SwiftUI Release fixture in 36.36 seconds and emitted a dSYM with the executable's arm64 UUID. Apple's `atos` resolved the selected address to the original Swift function and line. The Ubuntu comparison is running. [Apple Release symbols evidence](evidence/results/macos-xcode-27-2-release-dsym.json) · [Ubuntu run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477314136)
+
 The xtool 2.0.0-beta.2 runtime replay emitted the corrected SDK 27.2 Mach-O field and ran the exact stable Swift Metal fixture in x86Sim. It verified all four shader readback words. [Beta binary checks and screenshot](evidence/results/ubuntu-ios-27-2-xtool-beta-metal-compute.json)
 
 Three guests on one standard four-vCPU Ubuntu runner completed a 30-minute soak after independent authenticated UIKit taps. All 180 native observations and three final screenshots passed. The device slice peaked at 12.64 GiB under a 13 GiB cap with zero OOM kills. [Three-guest soak results and final screenshot](evidence/results/ubuntu-27-2-three-guest-native-soak.json)

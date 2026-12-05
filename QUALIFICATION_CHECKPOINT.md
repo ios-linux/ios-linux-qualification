@@ -503,14 +503,22 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 392. The prior [macOS Release build](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357973034/artifacts/15853199572) emitted matching executable and dSYM UUIDs. Its [Ubuntu counterpart](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357973034/artifacts/15854611160) recorded the executable alone. The new matched Release probe verifies both UUIDs and maps the original no-inline increment function’s address to its Swift source line. The Ubuntu branch records native build-system dSYM generation or the explicit LLVM fallback and verifies the same executable on the guest. OS crash-report capture and symbolication remain separate from this address lookup. [Apple symbols guide](https://developer.apple.com/documentation/xcode/building-your-app-to-include-debugging-information) · [LLVM debug inspection](https://llvm.org/docs/CommandGuide/llvm-dwarfdump.html)
 
+393. The [macOS Release symbols reference](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477133268/artifacts/15915015030) passed in 36.36 seconds. Xcode generated matching arm64 UUIDs, and `atos` resolved `0x100001ed8` to the original `qualificationIncrement(_:)` at line 62. Address zero stayed unresolved. [Durable observations](evidence/results/macos-xcode-27-2-release-dsym.json)
+
+394. The [first fixture-control focus test](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354/artifacts/15913704663) verified redaction and the expected secure insertion denial. The authenticated click on the SwiftUI button returned HTTP 422 before plain insertion. The retry moves the button and plain field above the secure control, inspects the button's native bounds and state, and sends a point tap within those bounds. The authenticated plain insertion still requires a native plain-text responder. [Durable observations](evidence/results/ubuntu-swiftui-secure-focus-button-not-actionable.json)
+
+395. The [Ubuntu Release symbols run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477314136) uses the signed SDK input from publisher `47477143100`. Remove the temporary identity, reference and package after the signed receipt.
+
+396. The [macOS string catalog reference](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476526234/artifacts/15914540765) passed. Xcode compiled the original catalog in a 30.62-second build. Both built and installed table hashes matched. The running iOS 27.2 app resolved the exact English and French strings and displayed both on the 1206 × 2622 native frame. [Durable result and screenshot](evidence/results/macos-ios-27-2-xcode-string-catalog.json)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
-| [SwiftUI secure-to-plain fixture-control trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354) | Verify the authenticated secure denial, native plain focus and exact synthetic insertion. |
 | [Authenticated Compose switch toggle with transitive dependency mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639) | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
 | [Hosted guest process recovery](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476349600) | Collect the host PID exit and restart observations, app state hash, recovered native tree and screenshot. |
-| [Ubuntu string catalog](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476757151) and [macOS string catalog](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476526234) | Compare string catalog source, build, installed resources and native rendering. |
+| [Ubuntu string catalog](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476757151) | Compare string catalog source, build, installed resources and native rendering with the verified Apple reference. |
+| [Ubuntu Release debug symbols](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477314136) | Compare original Swift hashes, collect the dSYM generation path, and verify UUIDs, Linux source lookup and the release executable's native tap. |
 
 ## Scheduled continuation
 

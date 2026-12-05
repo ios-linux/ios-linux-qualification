@@ -125,14 +125,30 @@ def verify_authenticated_classification(ui, active, pid):
     classification.write_text(json.dumps(result, indent=2) + "\n")
     started = monotonic()
     target = "reference-focus-plain" if focus_control else plain_id
-    action = ui.action("element.click", {
-        "selector": {"accessibility_id": target, "owner_app": app["id"]}, "settle": "off",
-    })["result"]
     result["plain_focus_used_fixture_control"] = focus_control
-    result["plain_action_used_native_element"] = action.get("source") == "x86sim-native-element"
+    if focus_control:
+        controls = [node for node in nodes if node.get("accessibility_id") == target]
+        result["fixture_control_observations"] = [
+            {key: node.get(key) for key in ("role", "visible", "enabled", "bounds")} for node in controls
+        ]
+        classification.write_text(json.dumps(result, indent=2) + "\n")
+        (evidence / "secure-before-plain-focus.png").write_bytes(ui.screenshot())
+        if (len(controls) != 1 or controls[0].get("role") != "button"
+                or controls[0].get("label") != "Focus plain field" or not controls[0].get("visible")
+                or not controls[0].get("enabled") or active.get("foreground_app") != app["id"]):
+            raise RuntimeError("The original focus button was not an enabled, visible native control")
+        # Use the authenticated point route on the verified fixture button. The test still
+        # requires native plain focus before the driver can insert any text.
+        tap_field(ui, controls[0])
+        result["plain_focus_action"] = "native-fixture-button-center"
+    else:
+        action = ui.action("element.click", {
+            "selector": {"accessibility_id": target, "owner_app": app["id"]}, "settle": "off",
+        })["result"]
+        result["plain_action_used_native_element"] = action.get("source") == "x86sim-native-element"
+        if not result["plain_action_used_native_element"]:
+            raise RuntimeError("The plain-text sibling did not use the native element route")
     classification.write_text(json.dumps(result, indent=2) + "\n")
-    if not result["plain_action_used_native_element"]:
-        raise RuntimeError("The plain-text sibling did not use the native element route")
     while monotonic() - started < 40:
         try:
             snapshot = ui.action("tree.snapshot", {"scope": "active"})["result"]

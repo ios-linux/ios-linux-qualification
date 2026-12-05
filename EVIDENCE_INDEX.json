@@ -4812,6 +4812,31 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349/artifacts/15913627048"
       ]
+    },
+    {
+      "name": "macos-xcode-27-2-release-dsym",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477133268",
+      "requirements": ["SDK-019"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-xcode-27-2-release-dsym.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477133268/artifacts/15915015030"]
+    },
+    {
+      "name": "ubuntu-swiftui-secure-focus-button-not-actionable",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354",
+      "requirements": ["UIA-030", "UIA-032"],
+      "qualification": "partial",
+      "verified_requirements": ["UIA-030"],
+      "repository_evidence": "evidence/results/ubuntu-swiftui-secure-focus-button-not-actionable.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354/artifacts/15913704663"]
+    },
+    {
+      "name": "macos-ios-27-2-xcode-string-catalog",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476526234",
+      "requirements": ["SDK-017"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-ios-27-2-xcode-string-catalog.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476526234/artifacts/15914540765"]
     }
   ]
 }

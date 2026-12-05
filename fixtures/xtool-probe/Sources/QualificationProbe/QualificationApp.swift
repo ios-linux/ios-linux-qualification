@@ -7,6 +7,8 @@ import QualificationNative
 struct QualificationApp: App {
     @State private var count = 0
     @State private var samplePassword = ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_SAMPLE"] ?? ""
+    @FocusState private var plainHasFocus: Bool
+    @State private var plainInput = "fixture-visible-text"
 
     var body: some Scene {
         WindowGroup {
@@ -28,13 +30,17 @@ struct QualificationApp: App {
                     .accessibilityIdentifier("reference-count")
                 Button("Increment") { count += 1 }
                     .accessibilityIdentifier("reference-increment")
+                if ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_FOCUS_COMPARISON"] == "1" {
+                    if ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_PLAIN_CONTROL"] == "1" {
+                        Button("Focus plain field") { plainHasFocus = true }
+                            .accessibilityIdentifier("reference-focus-plain")
+                    }
+                    TextField("Synthetic plain text", text: $plainInput)
+                        .focused($plainHasFocus)
+                        .accessibilityIdentifier("reference-plain")
+                }
                 SecureField("Synthetic password", text: $samplePassword)
                     .accessibilityIdentifier("reference-password")
-                if ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_FOCUS_COMPARISON"] == "1" {
-                    SecureComparisonFields(
-                        focusControl: ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_PLAIN_CONTROL"] == "1"
-                    )
-                }
             }
             .padding()
             .task {
@@ -67,25 +73,6 @@ struct QualificationApp: App {
                 }
             }
             #endif
-        }
-    }
-}
-
-private struct SecureComparisonFields: View {
-    let focusControl: Bool
-
-    @State private var plainInput = "fixture-visible-text"
-    @FocusState private var plainHasFocus: Bool
-
-    var body: some View {
-        Group {
-            TextField("Synthetic plain text", text: $plainInput)
-                .focused($plainHasFocus)
-                .accessibilityIdentifier("reference-plain")
-            if focusControl {
-                Button("Focus plain field") { plainHasFocus = true }
-                    .accessibilityIdentifier("reference-focus-plain")
-            }
         }
     }
 }
