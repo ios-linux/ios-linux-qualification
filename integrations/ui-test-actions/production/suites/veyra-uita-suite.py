@@ -276,8 +276,14 @@ class Journey:
     def media_config(self, key):
         if not self.ready:
             raise Blocked("Install/launch did not pass")
-        if not self.args.native_state or key not in self.recipe:
-            raise Blocked(f"{key} requires a real fixture route and native probe; see qualification report")
+        if key not in self.recipe:
+            raise Blocked(f"{key} requires a recorded UITA route for the pinned app and synthetic fixture")
+        if not self.args.native_state:
+            raise Blocked(f"{key} requires an app-scoped native playback probe")
+        state = until(lambda: read_json(self.args.native_state) if self.args.native_state.is_file() else None,
+                      seconds=25, description="native collector's initial sample")
+        if state.get("playback_telemetry", {}).get("status") == "unavailable":
+            raise Blocked("Pinned x86Sim diagnostics lack app-scoped player, decoder and Now Playing telemetry")
         return self.recipe[key]
 
     def native(self, label, *, after=-1, accept=lambda sample: True, seconds=35):

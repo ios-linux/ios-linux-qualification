@@ -226,6 +226,7 @@ jobs:
             echo '::error::Encrypted component receipt or SHA-256 verification failed.'
             exit 1
           fi
+          unset PACKAGE_AGE_IDENTITY GH_TOKEN
           printf 'store_receive_and_verify_seconds=%d\n' "$((SECONDS - start))" > "$EVIDENCE/component-timing.txt"
           start=$SECONDS
           if ! x86sim ctl xip applesim "$stage/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM" \

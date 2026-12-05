@@ -1,0 +1,19 @@
+{
+  "_template": {
+    "active": false,
+    "reason": "Record the pinned app's real UITA route and attach an app-scoped native playback probe before adding active top-level cases.",
+    "fixtures": {
+      "tone.mp3": {"url": "{fixture_origin}/media/tone.mp3", "duration_ms": 120000, "frequency_hz": 440},
+      "tone.m4a": {"url": "{fixture_origin}/media/tone.m4a", "duration_ms": 120000, "frequency_hz": 440},
+      "motion.mp4": {"url": "{fixture_origin}/media/motion.mp4", "duration_ms": 120000, "frequency_hz": 440, "marker_cycle": "red for 2 s, blue for 2 s"}
+    },
+    "case_fields": {
+      "audio": ["title", "open", "visible", "pause", "seek", "seek_ms", "resume"],
+      "video": ["title", "open", "visible", "frame_region"],
+      "background": ["title", "open", "visible"],
+      "now_playing": ["title", "open", "visible", "open_os_surface", "os_title", "os_pause", "os_play", "close_os_surface"],
+      "interruption": ["title", "open", "visible", "begin_os_interruption", "end_os_interruption_resume", "end_os_interruption_hold"],
+      "network": ["title", "open", "visible", "fixture", "seek_unbuffered", "retry", "expected_resume_ms"]
+    }
+  }
+}

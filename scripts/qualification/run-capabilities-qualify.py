@@ -123,12 +123,16 @@ class Device:
             evidence=self.out / f"{self.counter:03d}-{label}" if evidence else None,
         )
 
-    def boot(self):
+    def boot(self, *, dedicated_renderer=False):
         self.run("device", "create", "--model", "iPhone 17 Pro", "--ios", BUILD, self.name,
                  phone=False, label="create")
         result = self.run("device", "path", self.name, phone=False, label="path")
         self.data = Path(result.stdout.decode().strip()) / "data"
         self.run("fidelity", self.name, "fast", phone=False)
+        if dedicated_renderer:
+            settings_path = self.data.parent / "launcher.json"
+            settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+            report(settings_path, settings | {"share_mtlvk": False})
         boot_env = {"X86SIM_MAX_LOAD": "4x"} if self.name == "dev-b" else None
         self.run("start", self.name, "--wait", "120", phone=False, timeout=300, env=boot_env)
         self.run("wait", "home", "600", timeout=630, label="home")
@@ -226,9 +230,12 @@ def secure(device):
     device.wait("secure-ready", lambda s: has_label(s, "entry-status", "ENTRY:0:0"))
     device.run("keyboard", "hardware", "connect", label="connect-hardware-keyboard")
     for identifier, value in FIELDS.items():
-        device.run("type", value, "--into", f"id:{identifier}", label=f"type-{identifier}")
         entered = "ENTRY:1:0" if identifier == "swiftui-secure" else "ENTRY:1:1"
         focus = "swiftui" if identifier == "swiftui-secure" else "uikit"
+        device.tap(identifier)
+        device.wait(f"before-type-{focus}", lambda s: is_front(s)
+                    and has_label(s, "focus-status", f"FOCUS:{focus}"))
+        device.run("type", value, label=f"type-{identifier}")
         device.wait(f"typed-{focus}", lambda s: has_label(s, "entry-status", entered)
                     and has_label(s, "focus-status", f"FOCUS:{focus}"))
 
@@ -379,7 +386,7 @@ def broker_auth(address, token, service, out):
     raise Failure("Authenticated client did not receive the qualified service")
 
 
-def network_device(name, address, advertise, token, args, stack, extra_env=None):
+def network_device(name, address, advertise, token, args, stack, extra_env=None, *, dedicated_renderer=False):
     settings = {
         "X86SIM_MDNS_BROKER": f"{address[0]}:{address[1]}",
         "X86SIM_MDNS_TOKEN": token, "X86SIM_MDNS_ADVERTISE_IP": advertise,
@@ -387,7 +394,7 @@ def network_device(name, address, advertise, token, args, stack, extra_env=None)
     } | (extra_env or {})
     device = Device(name, args.out, args.app, settings)
     stack.callback(device.stop)
-    device.boot()
+    device.boot(dedicated_renderer=dedicated_renderer)
     return device
 
 
@@ -431,7 +438,7 @@ def same_host(args):
             "X86SIM_MAX_LOAD": "4x",
         }
         a = network_device("dev-a", address, ip, token, args, stack, dual_env)
-        b = network_device("dev-b", address, ip, token, args, stack, dual_env)
+        b = network_device("dev-b", address, ip, token, args, stack, dual_env, dedicated_renderer=True)
         launch_network(a, b.name, run)
         launch_network(b, a.name, run)
         discovery(a, b.name, run, ip, "init")

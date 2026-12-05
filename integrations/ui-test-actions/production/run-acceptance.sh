@@ -165,6 +165,10 @@ wait_fixture() {
 
 single=(--connection "$work/qualification/connection.json" --token-file "$work/qualification/token")
 inputs="$handoff/fixtures"
+strict_gates=()
+if [[ "${STRICT_ALL_GATES:-false}" == true ]]; then
+  strict_gates+=(--strict-all-gates)
+fi
 status=0
 case "$app" in
   passvault)
@@ -185,6 +189,7 @@ case "$app" in
     python3 "$suites/passvault-uita-suite.py" "${single[@]}" \
       --output "$evidence/passvault.json" --base-app "$handoff/$product" --ocr "$(command -v tesseract)" \
       --log "$work/qualification/server.log" --log "$work/final-app.log" --logs-ready "$work/logs-ready" \
+      --build-receipt "$handoff/build-receipt.json" "${strict_gates[@]}" \
       "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
     ;;
   kirabot)
@@ -196,7 +201,8 @@ case "$app" in
     children+=("$!")
     wait_fixture "$origin" "${children[-1]}"
     python3 "$suites/kirabot-uita-suite.py" "${single[@]}" --output "$evidence/kirabot.json" \
-      --base-url "$origin/v1" --fixture-control "$origin" > "$work/suite.log" 2>&1 || status=$?
+      --base-url "$origin/v1" --fixture-control "$origin" "${strict_gates[@]}" \
+      > "$work/suite.log" 2>&1 || status=$?
     ;;
   veyra)
     bind=$(fixture_ip)
@@ -213,9 +219,8 @@ case "$app" in
       options+=(--media-recipe "$work/media-recipe.json")
     fi
     collector="$root/fixtures/veyra-native-state.sh"
-    if [[ -x "$collector" && -f "$work/media-recipe.json" ]]; then
-      # Diagnostic exception: the trusted repository collector observes native
-      # playback and writes current samples. All player input stays in the suite.
+    if [[ -x "$collector" ]]; then
+      # The collector writes sanitized, read-only diagnostics even without an active media recipe.
       "$collector" qualification "$bundle" "$work/native-state.json" > "$work/collector.log" 2>&1 &
       children+=("$!")
       options+=(--native-state "$work/native-state.json")
@@ -227,6 +232,11 @@ case "$app" in
     if [[ -s "$work/veyra/results.json" ]]; then
       jq 'map_values({status, type} | with_entries(select(.value != null)))' \
         "$work/veyra/results.json" > "$evidence/veyra.json"
+    fi
+    if [[ -s "$work/native-state.json" ]]; then
+      jq '{
+        schema, sample_seq, pid, lifecycle, room, audio, now_playing, playback_telemetry
+      } | with_entries(select(.value != null))' "$work/native-state.json" > "$evidence/veyra-native-state.json"
     fi
     ;;
   parlor)

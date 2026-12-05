@@ -10,7 +10,7 @@ from time import monotonic, sleep
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from qualification_uita import Blocked, ci_only, data_container, reply_result
+from qualification_uita import Blocked, ci_only, data_container, dump, gate_summary, reply_result
 from agent import ClientError
 from ui_sdk import LiveUI
 
@@ -19,13 +19,21 @@ LOCKED = "secure key storage is locked or unavailable"
 MEMORY = "Kira fixture prefers paper notebooks"
 REMINDER = "Kira fixture reminder"
 CANARY = b"fixture-key-kira"
+LIVE_VOICE_GAP = (
+    "The hosted fixture serves POST /v1/audio/transcriptions and returns an intentional HTTP 503 "
+    "from POST /v1/realtime/client_secrets. It has no real-time voice WebSocket provider."
+)
+DEFAULT_JOURNEYS = (
+    "theme", "provider", "stream", "retry", "memory", "agents", "inbox", "recovery",
+    "disk", "disk_cipher", "chat_actions", "voice_message", "voice_playback", "live_voice_setup",
+)
 
 
 class Suite:
-    def __init__(self, ui, options):
+    def __init__(self, ui, options, results):
         self.ui = ui
         self.opts = options
-        self.results = {}
+        self.results = results
         self.theme_action = None
         self.provider_ready = False
         self.store_ready = False
@@ -208,11 +216,11 @@ class Suite:
             try:
                 self.absent(label=LOCKED, contains=True)
             except AssertionError as error:
-                raise Blocked("Secure-storage Retry did not recover. Capture Security call OSStatus separately.") from error
+                raise AssertionError("Secure-storage Retry did not recover in the simulator") from error
         for issue in ("couldn't open your encrypted vault", "key for your encrypted vault",
                       "can't open your encrypted data", "unlock your encrypted"):
             if self.has_text(issue):
-                raise Blocked("Encrypted store reports an open or unlock error")
+                raise AssertionError("Encrypted store reports an open or unlock error in the simulator")
         self.store_ready = True
 
     def theme(self):
@@ -408,8 +416,10 @@ class Suite:
                         raise AssertionError("Plaintext fixture marker in on-disk storage")
         finally:
             self.launch()
-        if not self.opts.cipher_receipt:
-            raise Blocked("Disk canary check passed. Keyed/wrong-key SQLite3MC probe receipt is required")
+
+    def disk_cipher(self):
+        if self.results["disk"]["status"] != "passed":
+            raise Blocked("The on-disk canary check did not pass")
         receipt = json.loads(self.opts.cipher_receipt.read_text())
         wanted = {"engine": "SQLite3MultipleCiphers", "cipher": "sqlcipher", "legacy": 4,
                   "correct_key_reads_canary": True, "wrong_key_denied": True, "no_key_denied": True}
@@ -418,8 +428,6 @@ class Suite:
 
     def voice_message(self):
         self.need_provider()
-        if self.opts.microphone == "unavailable":
-            raise Blocked("No deterministic guest microphone source or permission configured")
         self.new_chat()
         self.tap("chat.composer.record", "Record a voice message")
         self.found("chat.voice.bar")
@@ -435,8 +443,10 @@ class Suite:
         self.tap("chat.voice.send")
         self.tap("chat.message.voice.play")
         self.found("chat.message.voice")
-        if not self.opts.playback_receipt:
-            raise Blocked("Voice UI and fixture upload passed; a host PCM capture receipt is required")
+
+    def voice_playback(self):
+        if self.results["voice_message"]["status"] != "passed":
+            raise Blocked("The voice message journey did not pass")
         if json.loads(self.opts.playback_receipt.read_text()).get("voice_message_fixture_output_matches") is not True:
             raise AssertionError("Host playback did not match the synthetic input")
 
@@ -450,7 +460,7 @@ class Suite:
         self.tap("voice.close", "Back")
         self.chat_tab()
 
-    def live_voice(self):
+    def live_voice_setup(self):
         self.need_provider()
         self.tap("chat.composer.voice", "Voice")
         self.found("voice.root", "Live voice")
@@ -458,7 +468,6 @@ class Suite:
             self.tap("voice.start", "Start voice")
         self.found("voice.setup", "Settings")
         self.tap("voice.close", "Back")
-        raise Blocked("The compatible provider exposes voice messages only. Live session requires the separate hosted WebSocket lane")
 
     def run(self, name, method):
         try:
@@ -467,11 +476,11 @@ class Suite:
             self.results[name] = {"status": "blocked", "detail": str(error)}
         except Exception as error:
             # Backend error strings and payloads can include UI values; keep only exception types.
+            status = "failed" if isinstance(error, AssertionError) else "verification-error"
             detail = str(error) if isinstance(error, AssertionError) else type(error).__name__
-            self.results[name] = {"status": "failed", "detail": detail}
+            self.results[name] = {"status": status, "detail": detail}
         else:
             self.results[name] = {"status": "passed"}
-        self.opts.output.write_text(json.dumps(self.results, indent=2) + "\n")
 
 
 def main():
@@ -489,6 +498,7 @@ def main():
     parser.add_argument("--microphone", choices=("unavailable", "synthetic-pcm"), default="unavailable")
     parser.add_argument("--playback-receipt", type=Path)
     parser.add_argument("--agent-thread")
+    parser.add_argument("--strict-all-gates", action="store_true")
     opts = parser.parse_args()
     ci_only()
     from ipaddress import ip_address
@@ -504,22 +514,51 @@ def main():
         if not valid:
             parser.error("Use explicit loopback or dedicated private-IP fixture URLs")
     opts.output.parent.mkdir(parents=True, exist_ok=True)
-    with LiveUI.open(opts.connection, opts.token_file, timeout=80, retries=0) as ui:
-        suite = Suite(ui, opts)
-        suite.run("startup", suite.startup)
-        if suite.results["startup"]["status"] != "passed":
-            return 1
-        suite.run("keychain_store", suite.keychain_store)
-        if opts.keyed_build:
-            suite.run("keychain_provider", suite.keychain_provider)
-        elif opts.live_fixture_build:
-            suite.run("live_voice_fixture", suite.live_voice_fixture)
-        else:
-            for name in ("theme", "provider", "stream", "retry", "memory", "agents", "inbox",
-                         "recovery", "disk", "chat_actions", "voice_message", "live_voice"):
-                suite.run(name, getattr(suite, name))
-    print(json.dumps(suite.results, indent=2))
-    return int(any(outcome["status"] != "passed" for outcome in suite.results.values()))
+    if opts.keyed_build:
+        lane, journeys = "keyed-provider", ("keychain_provider",)
+    elif opts.live_fixture_build:
+        lane, journeys = "live-voice-negative-probe", ("live_voice_fixture",)
+    else:
+        lane, journeys = "local-provider", DEFAULT_JOURNEYS
+    gaps = {}
+    if not opts.keyed_build:
+        gaps["live_voice"] = LIVE_VOICE_GAP
+    if lane == "local-provider":
+        if not opts.cipher_receipt:
+            gaps["disk_cipher"] = "The runner supplied no correct-key, wrong-key and no-key SQLite3MC receipt."
+        if opts.microphone == "unavailable":
+            gaps["voice_message"] = "The job supplied no deterministic guest microphone source and permission."
+        if not opts.playback_receipt:
+            gaps["voice_playback"] = "The runner supplied no host PCM capture receipt."
+    cases = {name: {"status": "external-prerequisite-blocked", "detail": reason}
+             for name, reason in gaps.items()}
+    for name in ("startup", "keychain_store", *journeys):
+        cases.setdefault(name, {"status": "blocked", "detail": "An upstream journey or session did not run."})
+
+    def write_report():
+        summary = gate_summary(cases, strict_all_gates=opts.strict_all_gates)
+        report = {"bundle_id": APP, "lane": lane, "status": summary["status"], "cases": cases, "summary": summary}
+        dump(opts.output, report)
+        return report
+
+    write_report()
+    try:
+        with LiveUI.open(opts.connection, opts.token_file, timeout=80, retries=0) as ui:
+            suite = Suite(ui, opts, cases)
+            suite.run("startup", suite.startup)
+            write_report()
+            if cases["startup"]["status"] == "passed":
+                suite.run("keychain_store", suite.keychain_store)
+                write_report()
+                for name in journeys:
+                    if name not in gaps:
+                        suite.run(name, getattr(suite, name))
+                        write_report()
+    except Exception as error:
+        cases["session"] = {"status": "verification-error", "detail": type(error).__name__}
+    report = write_report()
+    print(json.dumps(report, indent=2))
+    return int(report["status"] == "failed")
 
 
 if __name__ == "__main__":

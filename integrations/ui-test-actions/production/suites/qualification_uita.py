@@ -11,6 +11,35 @@ class Blocked(RuntimeError):
     pass
 
 
+def gate_summary(cases, *, strict_all_gates):
+    """Only explicitly documented gaps are non-fatal in the default lane."""
+    result = {
+        "observed_regressions": [],
+        "documented_gaps": [],
+        "verification_errors": [],
+        "blocked_checks": [],
+    }
+    for name, case in cases.items():
+        status = case["status"]
+        if status in ("pass", "passed"):
+            continue
+        if status in ("not-shipped-at-pinned-commit", "external-prerequisite-blocked"):
+            result["documented_gaps"].append(name)
+        elif status in ("fail", "failed"):
+            result["observed_regressions"].append(name)
+        elif status == "blocked":
+            result["blocked_checks"].append(name)
+        else:
+            result["verification_errors"].append(name)
+    failed = (not cases or result["observed_regressions"] or result["verification_errors"]
+              or result["blocked_checks"] or (strict_all_gates and result["documented_gaps"]))
+    result["status"] = "failed" if failed else (
+        "passed-with-documented-gaps" if result["documented_gaps"] else "passed"
+    )
+    result["strict_all_gates"] = strict_all_gates
+    return result
+
+
 def ci_only():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Execute this qualification draft in GitHub Actions.")

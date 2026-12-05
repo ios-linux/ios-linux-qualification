@@ -7,7 +7,7 @@ on:
         description: GHCR CI AppImage ref (e.g. ghcr.io/ios-linux/qualification-x86sim-ci:main)
         required: true
         type: string
-        default: ghcr.io/ios-linux/qualification-x86sim-ci:main
+        default: ghcr.io/ios-linux/qualification-x86sim-ci:sha-7f6430a26a6f
       build_platform:
         description: Fixture build platform (Ubuntu xtool primary; macOS optional reference)
         type: choice
@@ -29,7 +29,7 @@ env:
   FIXTURE_BUILDER: scripts/qualification/build-capabilities-fixture.sh
   QUAL_HARNESS: scripts/qualification/run-capabilities-qualify.py
   QUALIFICATION_IOS_BUILD: '24B8117'
-  X86SIM_SOURCE_REF: ed085f4bf07781b0d4c0d6e206703770bf591919
+  X86SIM_SOURCE_REF: 7f6430a26a6fe6a4b68159817554d8c0b96872cb
 
 jobs:
   resolve-image:
@@ -55,6 +55,8 @@ jobs:
           package="${IMAGE_REF%%[:@]*}"
           printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           digest=$(oras resolve "$IMAGE_REF")
+          oras manifest fetch "$package@$digest" | jq -e --arg revision "$X86SIM_SOURCE_REF" \
+            '.annotations["org.opencontainers.image.revision"] == $revision'
           oras logout ghcr.io || true
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           printf 'ref=%s@%s\n' "$package" "$digest" >> "$GITHUB_OUTPUT"
@@ -269,7 +271,23 @@ jobs:
         run: |
           export PATH="$RUNNER_TEMP/private-relay-venv/bin:$PATH"
           cd .deps/ui-test-actions
-          bash verification/transports/cross-host.sh link "$WIREGUARD_ROLE"
+          if bash verification/transports/cross-host.sh link "$WIREGUARD_ROLE"; then
+            exit 0
+          fi
+          work="$RUNNER_TEMP/transport-proof"
+          [[ "$WIREGUARD_ROLE" == host && ! -s "$work/relay/origin" ]]
+          grep -Fq 'tunnel.ConnectorUnavailable:' "$work/relay.log"
+          # Keep the configured WireGuard interface and its original public identity.
+          sleep 5
+          python verification/transports/wireguard-relay.py host "$work/relay" > "$work/relay.log" 2>&1 &
+          relay_pid=$!
+          echo "$relay_pid" > "$work/relay.pid"
+          for ((second=0; second<150; second++)); do
+            [[ -s "$work/relay/origin" ]] && exit 0
+            kill -0 "$relay_pid" || break
+            sleep 1
+          done
+          exit 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: steps.wireguard-link.outcome == 'success' && matrix.role == 'host'
         with:

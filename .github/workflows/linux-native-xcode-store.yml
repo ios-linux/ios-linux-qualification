@@ -117,4 +117,4 @@ jobs:
           XCODE_XIP_SHA256: ${{ vars.XCODE_27_2_27B52_XIP_SHA256 }}
           XCODE_SYSTEM_PKG_SIGNER_SHA256: ${{ vars.XCODE_27_2_27B52_SYSTEM_PKG_SIGNER_SHA256 }}
           AGE_RECIPIENT: ${{ vars.QUALIFICATION_COMPONENT_AGE_RECIPIENT }}
-        run: bash scripts/qualification/linux-native-xcode-ingest.sh
+        run: bash scripts/setup/linux-native-xcode-ingest.sh

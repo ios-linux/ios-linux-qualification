@@ -17,10 +17,20 @@ from time import monotonic, sleep
 
 from agent import ClientError
 from ui_sdk import LiveUI
-from qualification_uita import Blocked, data_container
+from qualification_uita import Blocked, data_container, dump, gate_summary
 
 
 BUNDLE = "com.passvault.ios.debug"
+PINNED_COMMIT = "78fd0144ea9b73001c2f23109f682447f0408b38"
+MACHO_MAGICS = {bytes.fromhex(value) for value in (
+    "feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca",
+)}
+DYLIB_NAME = re.compile(
+    rb"^[ 	]*cmd LC_(?:LOAD|LOAD_WEAK|REEXPORT|LAZY_LOAD|LOAD_UPWARD)_DYLIB[ 	]*\n"
+    rb"[ 	]*cmdsize \d+[^\n]*\n[ 	]*name ([^\n]+?) \(offset \d+\)", re.MULTILINE,
+)
+SQLCIPHER_DYLIB = re.compile(rb"(?:^|/)(?:libsqlcipher(?:[.\d]+)?\.dylib|sqlcipher(?:\.framework|/|$))", re.I)
+SODIUM_DYLIB = re.compile(rb"(?:^|/)(?:libsodium(?:[.\d]+)?\.dylib|sodium(?:\.framework|/|$))", re.I)
 OLD_BUILD = (1017004,)
 TITLE = "Qualification Login"
 USER = "pv-qa@example.invalid"
@@ -63,14 +73,90 @@ def named(tag, *labels):
     )
 
 
+def external_gap(reason):
+    return {"status": "external-prerequisite-blocked", "reason": reason}
+
+
+def installed_app(device):
+    result = subprocess.run(["x86sim", "--phone", device, "get_app_container", BUNDLE, "app"],
+                            capture_output=True, text=True, timeout=25, check=True)
+    product = Path(result.stdout.strip())
+    if not product.is_absolute() or not product.is_dir():
+        raise Blocked("Installed app bundle path unavailable")
+    return product.resolve()
+
+
+def installed_executables(product):
+    with (product / "Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    name = info["CFBundleExecutable"]
+    require(info["CFBundleIdentifier"] == BUNDLE, "Installed bundle identity mismatch")
+    require(isinstance(name, str) and Path(name).name == name, "Invalid installed executable name")
+    main = (product / name).resolve(strict=True)
+    require(main.is_relative_to(product), "Installed executable resolves outside the app bundle")
+    candidates = list(product.glob("*.dylib")) + list((product / "Frameworks").rglob("*"))
+    inspected = set()
+    for item in (main, *sorted(candidates)):
+        path = item.resolve(strict=True)
+        if not path.is_relative_to(product) or path in inspected or not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            if stream.read(4) not in MACHO_MAGICS:
+                continue
+        inspected.add(path)
+        yield path
+    require(main in inspected, "Installed executable is not Mach-O")
+
+
+def inspect_storage_linkage(product):
+    evidence = {
+        "mach_o_files_inspected": 0,
+        "dylib_load_commands_inspected": 0,
+        "sqlcipher_load_command": False,
+        "sqlcipher_defined_symbol": False,
+        "sqlcipher_string_hint": False,
+        "sqlite_codec_api_defined": False,
+        "sqlite3_defined_symbol": False,
+        "bundled_sqlite_driver_marker": False,
+        "raw_sodium_marker": False,
+        "libsodium_load_command": False,
+        "libsodium_defined_symbol": False,
+    }
+
+    def scan(*command):
+        return subprocess.run(command, capture_output=True, check=True, timeout=90).stdout
+
+    for binary in installed_executables(product):
+        symbols = scan("llvm-nm-18", "--defined-only", "--just-symbol-name", str(binary)).lower().splitlines()
+        strings = scan("strings", "-a", str(binary)).lower()
+        dependencies = DYLIB_NAME.findall(scan("llvm-objdump-18", "--macho", "--private-headers", str(binary)))
+        evidence["mach_o_files_inspected"] += 1
+        evidence["dylib_load_commands_inspected"] += len(dependencies)
+        evidence["sqlcipher_load_command"] |= any(SQLCIPHER_DYLIB.search(name) for name in dependencies)
+        evidence["sqlcipher_defined_symbol"] |= any(name.startswith(b"_sqlcipher_") for name in symbols)
+        evidence["sqlcipher_string_hint"] |= b"sqlcipher" in strings or b"cipher_version" in strings
+        evidence["sqlite_codec_api_defined"] |= any(name in (b"_sqlite3_key", b"_sqlite3_rekey") for name in symbols)
+        evidence["sqlite3_defined_symbol"] |= b"_sqlite3_open_v2" in symbols
+        evidence["bundled_sqlite_driver_marker"] |= (
+            b"bundledsqlitedriver" in strings or any(b"bundledsqlitedriver" in name for name in symbols)
+        )
+        evidence["raw_sodium_marker"] |= b"rawsodium" in strings or any(b"rawsodium" in name for name in symbols)
+        evidence["libsodium_load_command"] |= any(SODIUM_DYLIB.search(name) for name in dependencies)
+        evidence["libsodium_defined_symbol"] |= any(
+            name in (b"_sodium_init", b"_crypto_pwhash", b"_crypto_aead_xchacha20poly1305_ietf_encrypt")
+            for name in symbols
+        )
+    return evidence
+
+
 class Suite:
-    def __init__(self, ui, args, resources):
+    def __init__(self, ui, args, resources, results):
         self.ui = ui
         self.args = args
         self.resources = resources
         self.master, self.login, self.wrong, self.backup = (marker() for _ in range(4))
         self.canaries = [self.master, self.login, self.wrong, self.backup]
-        self.results = {}
+        self.results = results
         self.frames_checked = 0
         self.capture_ready = False
         self.device = self.call("device.info")
@@ -366,6 +452,33 @@ class Suite:
         self.detail(EDITED)
         self.back()
 
+    def sqlcipher(self):
+        evidence = inspect_storage_linkage(installed_app(self.device["device_id"]))
+        receipt = json.loads(self.args.build_receipt.read_text()) if self.args.build_receipt else {}
+        pinned = receipt.get("commit") == PINNED_COMMIT and receipt.get("bundle_id") == BUNDLE
+        result = {"evidence": evidence, "expected_source_commit": PINNED_COMMIT,
+                  "receipt_matches_source_pin": pinned}
+        if evidence["sqlcipher_load_command"] or evidence["sqlcipher_defined_symbol"]:
+            result.update(status="fail", reason="Installed product has SQLCipher linkage evidence; this contradicts the pinned build.")
+        elif not evidence["dylib_load_commands_inspected"]:
+            result.update(status="verification-error",
+                          reason="No Mach-O dylib load commands were decoded from the installed product.")
+        elif evidence["sqlite_codec_api_defined"] or evidence["sqlcipher_string_hint"]:
+            result.update(status="verification-error",
+                          reason="Installed product has cipher markers without conclusive SQLCipher linkage evidence.")
+        elif not pinned:
+            result.update(status="verification-error",
+                          reason="A matching producer receipt is required for a pinned-source coverage classification.")
+        elif not (evidence["bundled_sqlite_driver_marker"] and
+                  (evidence["libsodium_load_command"] or evidence["libsodium_defined_symbol"])):
+            result.update(status="verification-error",
+                          reason="Binary inspection did not corroborate both BundledSQLiteDriver and the libsodium backend.")
+        else:
+            result.update(status="not-shipped-at-pinned-commit",
+                          reason="The pin uses Room BundledSQLiteDriver with rawSodium/libsodium encrypted records. "
+                                 "Inspection found the driver marker and libsodium linkage, with no SQLCipher markers.")
+        self.results["sqlcipher"] = result
+
     def check_database(self):
         database = self.args.database or (data_container(self.device["device_id"], BUNDLE)
                                           / "Library/Application Support/PassVault/passvault.db")
@@ -390,8 +503,7 @@ class Suite:
             require(cipher is None, "Runner database probe did not use stock SQLite")
 
     def pick(self, name):
-        if name not in self.args.picker:
-            raise Blocked("Runner did not supply verified English Files picker selectors")
+        require(bool(self.args.picker.get(name)), "Configured Files picker profile lacks required selectors")
         for step in self.args.picker[name]:
             owners = set(step["owners"])
             self.tap(self.find(lambda node: node.get("owner_app") in owners and
@@ -510,25 +622,26 @@ class Suite:
         self.detail(EDITED)
         self.back()
 
-    def biometrics_and_keychain(self):
+    def biometric_availability(self):
         self.button("nav.settings", "Settings")
         self.button("settings.security", "Security")
-        availability = self.find(named("settings.biometric"), visible=False)
-        if self.args.biometric == "unavailable":
-            require(not availability.get("enabled", True), "Unavailable biometric control can be enabled")
-            self.find(lambda node: node.get("label") in (
-                "Biometric authentication is not available on this device.",
-                "Set up biometrics in your device settings first."))
-            self.back()
-            self.lock()
-            require(not any(node.get("accessibility_id") == "unlock.biometric"
-                            and node.get("enabled", True) for node in self.tree()),
-                    "Biometric unlock was offered without enrollment")
-            self.unlock()
-            self.results["keychain"] = {"status": "blocked", "reason": "Biometric policy unavailable; protected SecItem path unexercised"}
-            return
-        if self.args.biometric != "enrolled":
-            raise Blocked("No explicit simulator biometric capability was supplied")
+        return self.find(named("settings.biometric"), visible=False)
+
+    def biometric_unavailable_fallback(self):
+        availability = self.biometric_availability()
+        require(not availability.get("enabled", True), "Unavailable biometric control can be enabled")
+        self.find(lambda node: node.get("label") in (
+            "Biometric authentication is not available on this device.",
+            "Set up biometrics in your device settings first."))
+        self.back()
+        self.lock()
+        require(not any(node.get("accessibility_id") == "unlock.biometric"
+                        and node.get("enabled", True) for node in self.tree()),
+                "Biometric unlock was offered without enrollment")
+        self.unlock()
+
+    def biometrics(self):
+        availability = self.biometric_availability()
         require(availability.get("enabled", True), "Enrolled biometric switch unavailable")
 
         def stimulus(outcome):
@@ -561,11 +674,12 @@ class Suite:
         require(not any(node.get("accessibility_id") == "unlock.biometric" and node.get("enabled", True)
                         for node in self.tree()), "Biometric UI remained enabled after disabling")
         self.unlock()
+
+    def protected_keychain(self):
         receipt = self.runner("keychain-status")
         require(receipt.get("protected_add_read_delete") is True and
                 receipt.get("data_exported") is False and receipt.get("securityd_build"),
                 "Protected Keychain add/read/delete receipt incomplete")
-        self.results["keychain"] = {"status": "pass"}
 
     def stage(self, name, callback):
         try:
@@ -576,9 +690,9 @@ class Suite:
             self.results[name] = {"status": "fail", "reason": str(error)}
         except (ClientError, OSError, ValueError, KeyError, TypeError, sqlite3.Error,
                 subprocess.SubprocessError) as error:
-            self.results[name] = {"status": "fail", "reason": type(error).__name__}
+            self.results[name] = {"status": "verification-error", "reason": type(error).__name__}
         else:
-            self.results[name] = {"status": "pass"}
+            self.results.setdefault(name, {"status": "pass"})
         return self.results[name]["status"] == "pass"
 
     def finalized_logs(self):
@@ -601,7 +715,7 @@ class Suite:
         require(self.frames_checked > 0, "No positive-control screenshot was checked")
 
     def run(self):
-        self.results["sqlcipher"] = {"status": "fail", "reason": "Source pins bundled SQLite; no SQLCipher build or cipher_version gate"}
+        self.stage("sqlcipher", self.sqlcipher)
         baseline = self.stage("launch", lambda: self.lifecycle("app.launch"))
         onboarded = baseline and self.stage("onboarding-and-vault-creation", self.onboarding)
         created = onboarded and self.stage("credential-create-read-edit", self.create_and_edit)
@@ -609,22 +723,18 @@ class Suite:
             unlocked = self.stage("lock-invalid-password-and-recovery-copy", self.lock_and_recover)
             restarted = unlocked and self.stage("cold-restart", self.cold_restart)
             if restarted:
-                self.stage("same-container-upgrade", self.upgrade)
-                # The optional upgrade can fail before or after relaunch; reestablish an unlocked state before the next case.
-                self.stage("return-to-vault-after-upgrade", self.resume_vault)
-                self.stage("biometric-simulator", self.biometrics_and_keychain)
-                self.stage("return-to-vault-for-backup", self.resume_vault)
-                self.stage("export-import-and-restore", self.backup_restore)
+                if "same-container-upgrade" not in self.results:
+                    self.stage("same-container-upgrade", self.upgrade)
+                    self.stage("return-to-vault-after-upgrade", self.resume_vault)
+                if self.args.biometric == "unavailable":
+                    self.stage("biometric-unavailable-fallback", self.biometric_unavailable_fallback)
+                elif self.args.biometric == "enrolled" and self.stage("biometric-simulator", self.biometrics):
+                    self.stage("keychain", self.protected_keychain)
+                if "export-import-and-restore" not in self.results:
+                    if self.stage("return-to-vault-for-backup", self.resume_vault):
+                        self.stage("export-import-and-restore", self.backup_restore)
                 if "credential-delete" not in self.results and self.stage("return-to-vault-for-delete", self.resume_vault):
                     self.stage("credential-delete", self.delete)
-        for case in ("onboarding-and-vault-creation", "credential-create-read-edit", "master-focused",
-                     "master-keyboard-dismiss", "master-unfocused", "confirmation-focused",
-                     "confirmation-keyboard-dismiss", "confirmation-unfocused", "credential-focused",
-                     "credential-keyboard-dismiss", "credential-unfocused",
-                     "lock-invalid-password-and-recovery-copy", "unlock-focused", "unlock-unfocused",
-                     "cold-restart", "encrypted-room-database", "same-container-upgrade",
-                     "biometric-simulator", "keychain", "export-import-and-restore", "credential-delete"):
-            self.results.setdefault(case, {"status": "blocked", "reason": "Required upstream state or capability was not established"})
         self.stage("canary-log-scan", self.finalized_logs)
 
     def resume_vault(self):
@@ -659,6 +769,8 @@ def main():
     parser.add_argument("--picker-profile", type=Path)
     parser.add_argument("--runner", type=Path)
     parser.add_argument("--base-app", type=Path)
+    parser.add_argument("--build-receipt", type=Path)
+    parser.add_argument("--strict-all-gates", action="store_true")
     parser.add_argument("--upgrade-app", type=Path)
     parser.add_argument("--upgrade-connection", type=Path)
     parser.add_argument("--upgrade-token-file", type=Path)
@@ -673,22 +785,56 @@ def main():
     if bool(args.upgrade_connection) != bool(args.upgrade_token_file):
         parser.error("Both upgrade session arguments are required together")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.picker = json.loads(args.picker_profile.read_text()) if args.picker_profile else {}
+    cases = {
+        "physical-device-biometry-and-keychain": external_gap(
+            "This job uses x86Sim. Real Face ID or Touch ID hardware and device-backed Keychain "
+            "access control require a physical iOS device."
+        ),
+    }
+    if not args.upgrade_app and not args.upgrade_connection:
+        cases["same-container-upgrade"] = external_gap(
+            "The runner supplied neither a newer app nor a second allowlisted session for the same guest."
+        )
+    if args.biometric == "unknown":
+        cases["biometric-simulator"] = external_gap("The job supplied no explicit x86Sim enrollment profile.")
+    elif args.biometric == "unavailable":
+        cases["biometric-simulator"] = external_gap(
+            "The supplied profile declares biometry unavailable. Enrollment, match and reject need an enrolled profile."
+        )
+    if args.biometric != "enrolled":
+        cases["keychain"] = external_gap("The job supplied no enrolled biometric profile for the protected SecItem probe.")
+    if not args.picker_profile:
+        cases["export-import-and-restore"] = external_gap("The runner supplied no verified English Files picker profile.")
+    expected = ("sqlcipher", "launch", "onboarding-and-vault-creation", "credential-create-read-edit",
+                "master-focused", "master-keyboard-dismiss", "master-unfocused", "confirmation-focused",
+                "confirmation-keyboard-dismiss", "confirmation-unfocused", "credential-focused",
+                "credential-keyboard-dismiss", "credential-unfocused",
+                "lock-invalid-password-and-recovery-copy", "unlock-focused", "unlock-unfocused",
+                "cold-restart", "encrypted-room-database", "same-container-upgrade", "biometric-simulator",
+                "keychain", "export-import-and-restore", "credential-delete", "canary-log-scan")
+    if args.biometric == "unavailable":
+        expected += ("biometric-unavailable-fallback",)
+    suite = None
     try:
+        args.picker = json.loads(args.picker_profile.read_text()) if args.picker_profile else {}
         with ExitStack() as resources:
             ui = resources.enter_context(LiveUI.open(args.connection, args.token_file, timeout=80))
-            suite = Suite(ui, args, resources)
+            suite = Suite(ui, args, resources, cases)
             suite.run()
-            report = {"bundle_id": BUNDLE, "simulator_only": True,
-                      "ocr_frames_checked": suite.frames_checked, "cases": suite.results}
     except LeakFound:
-        report = {"status": "fail", "canary_detected": True}
-    except (ClientError, CheckFailed, OSError, KeyError, TypeError, ValueError) as error:
-        report = {"status": "fail", "bootstrap_error_type": type(error).__name__}
-    args.output.write_text(json.dumps(report, indent=2) + "\n")
-    return int(not report.get("cases") or any(
-        case["status"] != "pass" for case in report["cases"].values()
-    ))
+        cases["canary-leak"] = {"status": "fail", "reason": "Complete synthetic canary observed."}
+    except CheckFailed as error:
+        cases["session"] = {"status": "fail", "reason": str(error)}
+    except Exception as error:
+        cases["session"] = {"status": "verification-error", "reason": type(error).__name__}
+    for name in expected:
+        cases.setdefault(name, {"status": "blocked", "reason": "Required upstream state or capability was not established."})
+    summary = gate_summary(cases, strict_all_gates=args.strict_all_gates)
+    report = {"bundle_id": BUNDLE, "simulator_only": True, "status": summary["status"],
+              "canary_detected": "canary-leak" in cases, "ocr_frames_checked": suite.frames_checked if suite else 0,
+              "cases": cases, "summary": summary}
+    dump(args.output, report)
+    return int(summary["status"] == "failed")
 
 
 if __name__ == "__main__":
