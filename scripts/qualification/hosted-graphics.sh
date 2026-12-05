@@ -88,7 +88,7 @@ if [[ "$host" == ubuntu ]]; then
   export QUALIFICATION_RECORDER_PATH="$work/bin:$PATH"
   printf 'linux_recording_encoder=libx264 (standard CPU runner)\n' >> "$evidence/environment.txt"
   modes=(compose swiftui uikit)
-  if [[ -n "${COMPOSE_FIXTURE_RUN:-}" ]]; then
+  if [[ -n "${COMPOSE_FIXTURE_RUN:-}" && "${BOOT_EXPERIMENT:-}" != v0.11.0-no-watchdog ]]; then
     modes=(compose)
   fi
   python3 scripts/qualification/run-graphics-workload.py ubuntu "$device" "$evidence" --ring "$ring" --modes "${modes[@]}"

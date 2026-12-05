@@ -45,6 +45,11 @@ def read_artifacts(records, work, out):
         url = f"https://github.com/{REPOSITORY}/actions/runs/{run}/artifacts/{artifact_id}"
         errors_file = path / "errors.json"
         errors = json.loads(errors_file.read_text()) if errors_file.exists() else []
+        retries_file = path / "recording-retries.json"
+        if retries_file.exists():
+            retries = json.loads(retries_file.read_text())
+            if retries:
+                all_trials.append({"configuration": config, "run": run, "artifact": url, "status": "recording retries", "errors": retries})
         if errors:
             all_trials.append({"configuration": config, "run": run, "artifact": url, "status": "trial errors", "errors": errors})
         for item in sorted(path.glob("*/summary.json")):
@@ -103,5 +108,24 @@ if __name__ == "__main__":
     work = Path(os.environ["RUNNER_TEMP"]) / "input-graphics-artifacts"
     work.mkdir(exist_ok=True)
     manifest, trials = read_artifacts(sys.argv[2:], work, output)
-    (output / "graphics-comparison.json").write_text(json.dumps({"app_archive_sha256": manifest, "trials": trials}, indent=2) + "\n")
+    pairs = {}
+    for trial in trials:
+        if "display_link_callback_cadence" in trial:
+            key = (trial["configuration"], trial["mode"])
+            pairs.setdefault(key, {})[trial["recorded"]] = trial
+    overhead = []
+    for (config, mode), pair in sorted(pairs.items()):
+        if set(pair) != {False, True}:
+            continue
+        raw = pair[False]["display_link_callback_cadence"]
+        recorded = pair[True]["display_link_callback_cadence"]
+        overhead.append({
+            "configuration": config, "mode": mode, "pairs": 1,
+            "callback_rate_delta_events_s": recorded["average_events_per_second"] - raw["average_events_per_second"],
+            "callback_p95_delta_ms": recorded["p95_ms"] - raw["p95_ms"],
+            "recorded_run": pair[True]["run"], "unrecorded_run": pair[False]["run"],
+        })
+    (output / "graphics-comparison.json").write_text(json.dumps({
+        "app_archive_sha256": manifest, "trials": trials, "recording_condition_deltas": overhead
+    }, indent=2) + "\n")
     write_chart(trials, output / "graphics-cadence.html")
