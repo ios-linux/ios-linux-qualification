@@ -1,11 +1,21 @@
 name: Symbolicate an original iOS simulator crash on Ubuntu
 on:
   workflow_dispatch:
+    inputs:
+      build_platform:
+        description: Replay a retained capture on Ubuntu, or capture a fresh Apple reference and replay it
+        type: choice
+        default: ubuntu-replay
+        options: [ubuntu-replay, macos-reference]
+      replay_fixture:
+        description: 'Ubuntu replay fixture as run ID:manifest SHA-256 (defaults to QUALIFICATION_RELEASE_CRASH_REPLAY)'
+        type: string
 permissions:
   contents: read
   actions: read
 jobs:
   original-crash:
+    if: inputs.build_platform == 'macos-reference'
     runs-on: xcode-27
     timeout-minutes: 18
     env:
@@ -24,7 +34,12 @@ jobs:
             ${{ runner.temp }}/release-crash-fixture/fixture.ips
             ${{ runner.temp }}/release-crash-fixture/inputs.sha256
           if-no-files-found: error
-          retention-days: 2
+          retention-days: 14
+      - name: Record the fixture selector for future Ubuntu replay
+        shell: bash
+        run: |
+          digest=$(shasum -a 256 "$RUNNER_TEMP/release-crash-fixture/inputs.sha256" | cut -d ' ' -f1)
+          printf 'Replay fixture: `%s:%s`\n' "$GITHUB_RUN_ID" "$digest" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -33,6 +48,9 @@ jobs:
           if-no-files-found: warn
   ubuntu-symbolication:
     needs: original-crash
+    if: >-
+      !cancelled() && (inputs.build_platform == 'ubuntu-replay' ||
+      (inputs.build_platform == 'macos-reference' && needs.original-crash.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:
@@ -43,12 +61,35 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_PLATFORM: ${{ inputs.build_platform }}
+          REPLAY_FIXTURE: ${{ inputs.replay_fixture || vars.QUALIFICATION_RELEASE_CRASH_REPLAY }}
         run: |
+          capture_run="$GITHUB_RUN_ID"
+          expected_manifest=''
+          if [[ "$BUILD_PLATFORM" == ubuntu-replay ]]; then
+            if [[ ! "$REPLAY_FIXTURE" =~ ^([1-9][0-9]*):([0-9a-f]{64})$ ]]; then
+              echo '::error::Set replay_fixture or QUALIFICATION_RELEASE_CRASH_REPLAY to the retained reference run ID and manifest SHA-256.'
+              exit 2
+            fi
+            capture_run="${BASH_REMATCH[1]}"
+            expected_manifest="${BASH_REMATCH[2]}"
+          fi
+
           evidence="$RUNNER_TEMP/ubuntu-crash-symbolication"
-          mkdir -p "$evidence" "$RUNNER_TEMP/crash-input"
-          gh run download "$GITHUB_RUN_ID" --name original-release-crash-input --dir "$RUNNER_TEMP/crash-input"
-          cd "$RUNNER_TEMP/crash-input"
-          sha256sum --check inputs.sha256 | tee "$evidence/receipt.txt"
+          mkdir -p "$evidence"
+          input=$(mktemp -d "$RUNNER_TEMP/crash-input.XXXXXX")
+          trap 'rm -rf -- "$input"' EXIT
+          gh run download "$capture_run" --repo "$GITHUB_REPOSITORY" \
+            --name original-release-crash-input --dir "$input"
+          cd "$input"
+          manifest=$(sha256sum inputs.sha256 | cut -d ' ' -f1)
+          if [[ -n "$expected_manifest" && "$manifest" != "$expected_manifest" ]]; then
+            echo '::error::The retained fixture manifest does not match the selected reference.'
+            exit 1
+          fi
+          printf 'mode=%s\ncapture_run=%s\nmanifest_sha256=%s\n' "$BUILD_PLATFORM" "$capture_run" "$manifest" \
+            > "$evidence/fixture-source.txt"
+          sha256sum --check --strict inputs.sha256 | tee "$evidence/receipt.txt"
           asset=x86sim-0.11.0-x86_64.AppImage
           curl -fsSL --retry 3 --max-time 300 \
             "https://github.com/x86sim/x86sim/releases/download/v0.11.0/$asset" -o "$asset"
