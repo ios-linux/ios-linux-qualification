@@ -227,35 +227,6 @@ jobs:
             free -m
             nproc
           } > "$RUNNER_TEMP/capability-evidence/runner.txt"
-      - name: Pull, verify, and unpack the CI AppImage
-        timeout-minutes: 15
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          python3 "$QUAL_HARNESS" install --out "$RUNNER_TEMP/capability-evidence" \
-            --image "$CI_IMAGE" --installer "$PWD/.deps/x86sim/ci/x86sim-ci.sh"
-          oras logout ghcr.io || true
-          rm -f "$X86SIM_CI_DIR/x86sim.AppImage"
-      - name: Receive the signed Apple simulator input and fetch the iOS runtime
-        timeout-minutes: 35
-        env:
-          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
-          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          umask 077
-          stage=$(mktemp -d /mnt/x86sim/apple-input.XXXXXX)
-          trap 'rm -rf "$stage"' EXIT
-          (
-            cd "$stage"
-            bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
-            unset PACKAGE_AGE_IDENTITY GH_TOKEN
-            unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
-            sha256sum --check package.sha256
-            x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM"
-          ) > "$RUNNER_TEMP/capability-evidence/apple-input.log" 2>&1
-          bash scripts/qualification/x86sim-fetch-runtime.sh "$RUNNER_TEMP/capability-evidence" "$QUALIFICATION_IOS_BUILD"
       - name: Prepare the pinned WireGuard relay identity
         id: wireguard-identity
         if: matrix.wireguard
@@ -304,6 +275,35 @@ jobs:
           path: ${{ runner.temp }}/transport-proof/relay/origin
           if-no-files-found: error
           retention-days: 1
+      - name: Pull, verify, and unpack the CI AppImage
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 "$QUAL_HARNESS" install --out "$RUNNER_TEMP/capability-evidence" \
+            --image "$CI_IMAGE" --installer "$PWD/.deps/x86sim/ci/x86sim-ci.sh"
+          oras logout ghcr.io || true
+          rm -f "$X86SIM_CI_DIR/x86sim.AppImage"
+      - name: Receive the signed Apple simulator input and fetch the iOS runtime
+        timeout-minutes: 35
+        env:
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          stage=$(mktemp -d /mnt/x86sim/apple-input.XXXXXX)
+          trap 'rm -rf "$stage"' EXIT
+          (
+            cd "$stage"
+            bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
+            unset PACKAGE_AGE_IDENTITY GH_TOKEN
+            unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
+            sha256sum --check package.sha256
+            x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM"
+          ) > "$RUNNER_TEMP/capability-evidence/apple-input.log" 2>&1
+          bash scripts/qualification/x86sim-fetch-runtime.sh "$RUNNER_TEMP/capability-evidence" "$QUALIFICATION_IOS_BUILD"
       - name: Verify the merged capabilities
         timeout-minutes: 34
         env:

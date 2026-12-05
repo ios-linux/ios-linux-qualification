@@ -164,6 +164,7 @@ jobs:
             conn::surface::tests::lavapipe_publishes_initialized_direct_and_staged_planes
             conn::surface::tests::negotiated_compose_surfaces_are_direct
             conn::surface::multi_usage::lavapipe_storage_and_format_views_share_broker_pages
+            conn::tests::receive_reuse_preserves_buffer_write_boundaries
           )
           listed=$(cargo test --bin mtlvk -- --ignored --exact --list "${test_names[@]}")
           printf '%s\n' "$listed"
