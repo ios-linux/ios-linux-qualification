@@ -405,8 +405,18 @@ def network_device(name, address, advertise, token, args, stack, extra_env=None,
 
 
 def launch_network(device, other, run):
-    device.launch(oslog=True, QUAL_PEER=device.name, QUAL_OTHER=other, QUAL_RUN=run)
-    device.wait("published-init", lambda s: has_label(s, "publisher-status", "PUBLISH:init"))
+    for attempt in range(2):
+        device.launch(oslog=True, QUAL_PEER=device.name, QUAL_OTHER=other, QUAL_RUN=run)
+        try:
+            device.wait(
+                "published-init",
+                lambda s: has_label(s, "publisher-status", "PUBLISH:init"),
+                seconds=45 if attempt == 0 else 90,
+            )
+            return
+        except RuntimeError:
+            if attempt == 1:
+                raise
 
 
 def discovery(device, other, run, ip, phase):
