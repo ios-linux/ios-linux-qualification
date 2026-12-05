@@ -360,14 +360,14 @@ jobs:
             } | tee "$RUNNER_TEMP/trial-evidence/xcross-sdk-swift-stubs.txt"
             printf '%s\n' \
               '.section __DATA,__const' \
-              '.globl _swift_FORCE_LOAD_$_swiftCompatibility56' \
-              '.globl _swift_FORCE_LOAD_$_swiftCompatibilityConcurrency' \
-              '.globl _swift_FORCE_LOAD_$_swiftCompatibilityPacks' \
-              '_swift_FORCE_LOAD_$_swiftCompatibility56:' \
+              '.globl __swift_FORCE_LOAD_$_swiftCompatibility56' \
+              '.globl __swift_FORCE_LOAD_$_swiftCompatibilityConcurrency' \
+              '.globl __swift_FORCE_LOAD_$_swiftCompatibilityPacks' \
+              '__swift_FORCE_LOAD_$_swiftCompatibility56:' \
               '  .quad 0' \
-              '_swift_FORCE_LOAD_$_swiftCompatibilityConcurrency:' \
+              '__swift_FORCE_LOAD_$_swiftCompatibilityConcurrency:' \
               '  .quad 0' \
-              '_swift_FORCE_LOAD_$_swiftCompatibilityPacks:' \
+              '__swift_FORCE_LOAD_$_swiftCompatibilityPacks:' \
               '  .quad 0' \
               > /mnt/qualification/swift-compat-anchors.s
             clang_bin=$(command -v clang || command -v clang-18)
