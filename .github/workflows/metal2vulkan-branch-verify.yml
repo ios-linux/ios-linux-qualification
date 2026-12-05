@@ -101,6 +101,7 @@ jobs:
             tests::attachment_views::on_device::every_device_keeps_a_cubes_faces_and_its_layered_view
             tests::attachment_views::on_device::every_device_bounds_an_arrays_views_and_keeps_a_held_one_until_it_retires
             tests::retained_import::discard_load_skips_only_the_full_import
+            tests::retained_import::only_a_first_whole_blit_skips_the_import
           )
           extra_cargo_args=()
           if grep -q '^experimental-gpu-tests[[:space:]]*=' crates/metal2vulkan-runtime/Cargo.toml; then
