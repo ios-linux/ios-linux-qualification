@@ -44,9 +44,6 @@ else
   xcrun simctl boot "$device"
   python3 -c 'import subprocess, sys; subprocess.run(sys.argv[1:], timeout=360, check=True)' xcrun simctl bootstatus "$device" -b
   printf '%s Apple simulator bootstatus completed\n' "$(date -u +%FT%TZ)"
-  if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-    HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
-  fi
 fi
 
 (
@@ -59,7 +56,11 @@ test -s "$fixture/graphics-build-provenance.txt"
 cp "$fixture/graphics-build-provenance.txt" "$evidence/"
 printf 'host=%s\nrun=%s\nrenderer=%s\n' "$host" "$GITHUB_RUN_ID" "${BOOT_EXPERIMENT:-apple}" > "$evidence/environment.txt"
 uname -sm >> "$evidence/environment.txt"
-ffmpeg -version > "$evidence/ffmpeg-version.txt"
+if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
+  ffmpeg -version > "$evidence/ffmpeg-version.txt"
+else
+  printf 'Video verification requires the hosted Ubuntu analysis job.\n' > "$evidence/ffmpeg-version.txt"
+fi
 
 if [[ "$host" == ubuntu ]]; then
   X86SIM_APP_AOT=0 timeout 180 x86sim --phone "$device" install "$work/Qualification.app"
@@ -78,6 +79,8 @@ if [[ "${GRAPHICS_INPUT_TRIAL:-false}" == true ]]; then
     QUALIFICATION_AXE=$(find "$work" -type f -name axe -print -quit)
     export QUALIFICATION_AXE
     test -x "$QUALIFICATION_AXE"
+    export QUALIFICATION_GRAPHICS_WITNESS="$work/graphics-witness"
+    xcrun swiftc scripts/qualification/GraphicsWitness.swift -o "$QUALIFICATION_GRAPHICS_WITNESS"
   fi
   python3 scripts/qualification/graphics-input-latency.py "$host" "$device" "$evidence"
   exit

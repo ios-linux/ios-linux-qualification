@@ -193,8 +193,14 @@ def trial(args, mode, recorded, encode_rate=60):
                 key: int(ring[-1][key]) - int(ring[0][key]) for key in ("submits", "superseded", "watchdog_copies", "copied")}
     destination = folder / "summary.json"
     if recorded:
+        video = folder / "usage.mp4"
         try:
-            measurements["video"] = assess_video(folder / "usage.mp4", folder)
+            if linux or all(shutil.which(binary) for binary in ("ffmpeg", "ffprobe")):
+                measurements["video"] = assess_video(video, folder)
+            elif video.stat().st_size > 0:
+                measurements["video_assessment_pending"] = "Run the hosted Ubuntu video verifier."
+            else:
+                raise RuntimeError("Native recording produced an empty movie")
         except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
             measurements["video_error"] = str(error)
             destination.write_text(json.dumps(measurements, indent=2) + "\n")

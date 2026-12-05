@@ -35,6 +35,9 @@ def shot(path):
 
 
 def color(path):
+    if host == "macos":
+        red, green = call([os.environ["QUALIFICATION_GRAPHICS_WITNESS"], str(path)]).split()
+        return int(red), int(green)
     values = call(["ffmpeg", "-v", "error", "-i", str(path), "-vf", "scale=100:200",
                    "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"])
     red, green = 0, 0
