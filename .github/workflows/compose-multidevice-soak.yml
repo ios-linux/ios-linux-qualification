@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       device_counts:
-        description: JSON array of device counts (3 and/or 6)
+        description: JSON array of device counts (3 and 6, or 7 and 8 with feasibility enabled)
         type: string
         default: '[3, 6]'
+      allow_feasibility:
+        description: Allow trials above six devices on the standard runner
+        type: boolean
+        default: false
       duration_seconds:
         description: Active seconds per cell (30–1800)
         type: string
@@ -38,29 +42,29 @@ jobs:
       device_counts: ${{ steps.inputs.outputs.device_counts }}
       x86sim_ref: ${{ steps.image.outputs.ref }}
     steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Check endurance reporting math
+        run: /usr/bin/python3 -B scripts/qualification/test_endurance_metrics.py
       - name: Validate inputs
         id: inputs
         env:
           DEVICE_COUNTS: ${{ inputs.device_counts }}
+          ALLOW_FEASIBILITY: ${{ inputs.allow_feasibility }}
           DURATION_SECONDS: ${{ inputs.duration_seconds }}
           IMAGE: ${{ inputs.x86sim_image }}
           THREADS: ${{ inputs.lp_num_threads }}
         run: |
-          counts=$(jq -ces '
-            if length == 1 then .[0] else error("Use one JSON array.") end |
-            if type == "array" and length > 0 and length == (unique | length)
-               and all(.[]; . == 3 or . == 6)
-            then . else error("Use [3], [6], or [3,6].") end
-          ' <<< "$DEVICE_COUNTS")
+          flags=()
+          if [[ "$ALLOW_FEASIBILITY" == true ]]; then flags+=(--allow-feasibility); fi
+          counts=$(/usr/bin/python3 -B scripts/qualification/endurance_metrics.py --counts="$DEVICE_COUNTS" "${flags[@]}")
           [[ "$DURATION_SECONDS" =~ ^[1-9][0-9]{1,3}$ ]]
           (( DURATION_SECONDS >= 30 && DURATION_SECONDS <= 1800 ))
           [[ "$THREADS" == unset || "$THREADS" =~ ^[1-9][0-9]{0,8}$ ]]
           ref_pattern='^ghcr[.]io/ios-linux/qualification-x86sim-ci(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$'
           [[ "$IMAGE" =~ $ref_pattern ]]
           printf 'device_counts=%s\n' "$counts" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        with:
-          persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: temurin
@@ -68,7 +72,7 @@ jobs:
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
         with:
           version: 1.4.0
-      - name: Resolve one immutable x86Sim image for both cells
+      - name: Resolve one immutable x86Sim image for all cells
         id: image
         env:
           IMAGE: ${{ inputs.x86sim_image }}
@@ -146,6 +150,7 @@ jobs:
       X86SIM_APP_AOT: '0'
       A64_BOOTWATCH: '0'
       DEVICE_COUNT: ${{ matrix.devices }}
+      ALLOW_FEASIBILITY: ${{ inputs.allow_feasibility }}
       DURATION_SECONDS: ${{ inputs.duration_seconds }}
     steps:
       - name: Initialize evidence directory
@@ -226,8 +231,8 @@ jobs:
       - name: Fetch iOS 27.2 runtime
         timeout-minutes: 45
         run: bash scripts/qualification/x86sim-fetch-runtime.sh "$EVIDENCE" 24B8117
-      - name: Prepare bounded compressed swap for six devices
-        if: matrix.devices == 6
+      - name: Prepare bounded compressed swap for six or more devices
+        if: matrix.devices >= 6
         run: bash scripts/qualification/x86sim-runner-zram.sh prepare "$EVIDENCE"
       - name: Run the concurrent Compose benchmark
         env:
@@ -235,9 +240,11 @@ jobs:
         run: |
           if [[ "$LP_NUM_THREADS" == unset ]]; then unset LP_NUM_THREADS; fi
           unset SIMFB_RING SIMFB_RING_LINUX
-          /usr/bin/python3 scripts/qualification/run-compose-multidevice-soak.py \
+          flags=()
+          if [[ "$ALLOW_FEASIBILITY" == true ]]; then flags+=(--allow-feasibility); fi
+          /usr/bin/python3 -B scripts/qualification/run-compose-multidevice-soak.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
-            --devices "$DEVICE_COUNT" --seconds "$DURATION_SECONDS"
+            --devices "$DEVICE_COUNT" --seconds "$DURATION_SECONDS" "${flags[@]}"
       - name: Remove job-owned simulator components and temporary input
         if: always()
         run: |
@@ -247,7 +254,7 @@ jobs:
           fi
           rm -rf -- "$RUNNER_TEMP"/compose-multidevice-input.*
       - name: Release compressed swap
-        if: always() && matrix.devices == 6
+        if: always() && matrix.devices >= 6
         run: bash scripts/qualification/x86sim-runner-zram.sh cleanup "$EVIDENCE"
       - name: Restore runner user namespace setting
         if: always()
@@ -261,7 +268,8 @@ jobs:
           mkdir -p "$EVIDENCE"
           if [[ ! -s "$EVIDENCE/summary.json" ]]; then
             jq -n --argjson count "$DEVICE_COUNT" --argjson seconds "$DURATION_SECONDS" \
-              '{status:"failed",stage:"preparation",device_count:$count,duration_seconds:$seconds}' \
+              '{schema_version:3,status:"failed",stage:"preparation",device_count:$count,
+                duration_seconds:$seconds,admission:{status:"not_run",checks:[]}}' \
               > "$EVIDENCE/summary.json"
             touch "$EVIDENCE/samples.jsonl"
             printf '| Devices | Active target | Result |\n| ---: | ---: | --- |\n| %s | %ss | Preparation failed |\n' \

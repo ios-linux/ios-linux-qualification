@@ -17,7 +17,6 @@ APPLE = {"macos-15", "macos-26", "xcode-27"}
 # workflow triggers and inputs. See docs/MACOS_DEPENDENCY_INVENTORY.md for the
 # qualification lanes and docs/UPSTREAM_MAINTENANCE_AND_CI.md for the fork lanes.
 APPLE_SCHEDULING = {
-    ("qualification", "compose-soak-30m.yml"): "879dea81f2be729fd121e09273abb71b081f108d6ba3da43509921ddde708f42",
     ("qualification", "linux-hosted-xcode-sdk.yml"): "11bf26cebe0a494a90ae0e5afefd28da26a9f667ed56666f31224c3c609b0ea0",
     ("qualification", "linux-x86sim-runtime.yml"): "0c4ab53992956f747eee91ee30939d75244c43e65cc8962e2358d747bda567b3",
     ("qualification", "macos-compose.yml"): "a09cfe5e6749dacb83ee3383103510a0d0f901eb4796adc56431a8606ac55201",
@@ -175,8 +174,6 @@ def check_file(project, name, workflow, workflows):
                 if (project, target) in APPLE_SCHEDULING:
                     call_with = job.get("with") or {}
                     approved_calls = (
-                        (project, name, job_id, target, call_with.get("build_platform", "ubuntu"))
-                        == ("qualification", "compose-multi-device.yml", "concurrent", "compose-soak-30m.yml", "ubuntu"),
                         (project, name, job_id, target, bool(call_with.get("macos_reference", False)))
                         == ("qualification", "linux-ui-test-actions.yml", "real-guest-leases", "linux-x86sim-runtime.yml", False),
                     )

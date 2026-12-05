@@ -18,6 +18,8 @@ import subprocess
 import threading
 import time
 
+from endurance_metrics import admission_failures, device_counts, distribution, growth, measured
+
 
 BUNDLE = "org.ioslinuxqualification.compose"
 RUNTIME_BUILD = "24B8117"
@@ -32,9 +34,9 @@ KERNEL_FAULT = re.compile(
 )
 RENDERER_FAULT = re.compile(
     r"panicked at|VK_ERROR_DEVICE_LOST|DEVICE LOST|vulkan driver fault|mtlvk hang: .*?FAILED|"
-    r"mtlvk: no Vulkan device|segmentation fault|llvmpipe.{0,100}(?:fault|crash|hang)|"
-    r"out of memory|oom.kill", re.I,
+    r"mtlvk: no Vulkan device|segmentation fault|llvmpipe.{0,100}(?:fault|crash|hang)", re.I,
 )
+OOM_LOG = re.compile(r"out of memory|oom.kill|VK_ERROR_OUT_OF_(?:HOST|DEVICE)_MEMORY", re.I)
 FIXTURE_LABEL = re.compile(
     r"^(?:Compose · (?:Detail|Feed|Filter options|Notification)|Navigate \d|Article \d|"
     r"Topic \d|Apply filters$|Continue browsing articles$|Filters$|Dialog$)"
@@ -60,15 +62,6 @@ def read(path):
         return ""
 
 
-def distribution(values):
-    values = sorted(value for value in values if value is not None)
-    if not values:
-        return {"n": 0, "p50": None, "p95": None, "p99": None, "max": None}
-    return {"n": len(values), **{
-        f"p{p}": round(values[math.ceil(p * len(values) / 100) - 1], 3) for p in (50, 95, 99)
-    }, "max": round(values[-1], 3)}
-
-
 def proc_stat(pid):
     head, delimiter, tail = read(PROC / str(pid) / "stat").rpartition(")")
     fields = tail.split()
@@ -91,6 +84,7 @@ class Device:
         self.path = None
         self.container = None
         self.scope = ""
+        self.startup = {}
         self.ring = RUNTIME / f"x86sim-a64-{name}-simfb.ring"
 
     def phone(self, *argv, **kwargs):
@@ -101,19 +95,46 @@ class Device:
                 self.name, timeout=180, log=self.evidence / "create.log")
         self.path = Path(command("x86sim", "device", "path", self.name)).resolve(strict=True)
         command("x86sim", "fidelity", self.name, "fast", log=self.evidence / "fidelity.log")
-        boot = command("x86sim", "start", self.name, "--wait", "120", timeout=300,
-                       log=self.evidence / "boot.log")
-        self.phone("wait", "home", "600", timeout=620, log=self.evidence / "home.log")
-        match = re.search(r"^booting \(pid (\d+)\)$", boot, re.M)
-        if match:
-            group = read(PROC / match[1] / "cgroup").partition("0::")[2].strip()
-            if group.endswith(f"/x86sim.slice/x86sim-{match[1]}.scope"):
-                self.scope = group
+        self.boot("cold")
         self.phone("install", str(fixture), timeout=180, log=self.evidence / "install.log")
         container = Path(self.phone("get_app_container", BUNDLE, "data"))
         self.container = container.resolve(strict=True)
         if not container.is_absolute() or not self.container.is_dir() or not self.container.is_relative_to(self.path):
             raise ValueError(f"{self.name} app data container escaped its device")
+
+    def boot(self, mode):
+        self.scope = ""
+        started = time.monotonic()
+        record = self.startup[f"{mode}_boot"] = {"started_monotonic_s": started}
+        try:
+            boot = command("x86sim", "start", self.name, "--wait", "120", timeout=300,
+                           log=self.evidence / f"{mode}-boot.log")
+            match = re.search(r"^booting \(pid (\d+)\)$", boot, re.M)
+            if match:
+                group = read(PROC / match[1] / "cgroup").partition("0::")[2].strip()
+                if group.endswith(f"/x86sim.slice/x86sim-{match[1]}.scope"):
+                    self.scope = group
+            self.phone("wait", "home", "600", timeout=620, log=self.evidence / f"{mode}-home.log")
+            record["boot_to_home_ms"] = (time.monotonic() - started) * 1000
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            record["error"] = str(exc)
+            raise
+
+    def warm_restart(self):
+        stop = self.startup["warm_stop"] = {}
+        started = time.monotonic()
+        try:
+            command("x86sim", "stop", self.name, timeout=120, log=self.evidence / "warm-stop.log")
+            stop["elapsed_ms"] = (time.monotonic() - started) * 1000
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            stop["error"] = str(exc)
+            raise
+        self.boot("warm")
+        container = Path(self.phone("get_app_container", BUNDLE, "data")).resolve(strict=True)
+        same_container = container == self.container
+        self.startup["warm_boot"]["same_app_container"] = same_container
+        if not same_container:
+            raise ValueError(f"{self.name} app container changed after warm restart")
 
     def launch(self, seconds, label):
         self.phone("launch", "--terminate-running-process", "--env", "QUALIFICATION_GRAPHICS_MODE=compose",
@@ -134,12 +155,6 @@ class Device:
         start = time.monotonic()
         result = {"started_monotonic_s": start}
         try:
-            tree = json.loads(self.phone("snapshot", "--json", timeout=7))
-            visible = [e.get("label") or "" for e in tree["elements"]
-                       if e.get("app") == BUNDLE and not (e.get("offscreen") or e.get("covered") or e.get("ocr"))]
-            labels = sorted({label for label in visible if FIXTURE_LABEL.match(label)})
-            if not labels:
-                raise ValueError("No visible native AX label from the Compose graphics workload")
             app, = json.loads(self.phone("app-state", BUNDLE, "--json", timeout=6))["apps"]
             entries = app.get("processes", [])
             if not app["running"] or any(e.get("state") in ("suspended", "background") for e in entries):
@@ -148,24 +163,67 @@ class Device:
             process = proc_stat(pid)
             if process is None:
                 raise ValueError("Compose host process is missing")
-            result.update(labels=labels, app_identity=process_identity(process), clock=self.clock_tail())
+            result.update(app_identity=process_identity(process), app_ready_monotonic_s=time.monotonic())
+            tree = json.loads(self.phone("snapshot", "--json", timeout=7))
+            visible = [e.get("label") or "" for e in tree["elements"]
+                       if e.get("app") == BUNDLE and not (e.get("offscreen") or e.get("covered") or e.get("ocr"))]
+            labels = sorted({label for label in visible if FIXTURE_LABEL.match(label)})
+            if not labels:
+                raise ValueError("No visible native AX label from the Compose graphics workload")
+            result.update(labels=labels, ax_ready_monotonic_s=time.monotonic())
+            result["clock"] = self.clock_tail()
         except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as exc:
             result["error"] = str(exc)
         finish = time.monotonic()
         result.update(finished_monotonic_s=finish, latency_ms=(finish - start) * 1000)
         return result
 
-    def ready(self, stop, seconds, prior_clock=None):
-        deadline = time.monotonic() + seconds
-        last = {}
-        while not stop.is_set() and time.monotonic() < deadline:
-            last = self.probe()
-            if "error" not in last:
-                if prior_clock is None or last["clock"]["inode"] != prior_clock["inode"]:
-                    return last
-                last["error"] = "Previous app's Compose clock is still present"
-            stop.wait(.5)
-        raise TimeoutError(f"{self.name} never produced native AX and a Compose clock batch: {last.get('error')}")
+    def start_app(self, seconds, label, record):
+        record["started_monotonic_s"] = time.monotonic()
+        record["started_unix_ns"] = time.time_ns()
+        try:
+            self.launch(seconds, label)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            record["error"] = str(exc)
+            record["finished_unix_ns"] = time.time_ns()
+            record["finished_monotonic_s"] = time.monotonic()
+            raise
+
+    def await_app_ready(self, stop, record, prior=None):
+        started = record["started_monotonic_s"]
+        try:
+            deadline = time.monotonic() + (120 if prior else 180)
+            problem = "No probe completed"
+            while not stop.is_set() and time.monotonic() < deadline:
+                probe = self.probe()
+                identity = probe.get("app_identity")
+                if prior and identity == prior["app_identity"]:
+                    problem = "Previous app process is still present"
+                else:
+                    if identity is not None:
+                        # If the process changed during polling, only score the current launch.
+                        if record.get("app_identity") != identity:
+                            record.pop("app_ready_ms", None)
+                            record.pop("app_ax_ready_ms", None)
+                            record["app_identity"] = identity
+                        record.setdefault("app_ready_ms", (probe["app_ready_monotonic_s"] - started) * 1000)
+                        if "ax_ready_monotonic_s" in probe:
+                            record.setdefault("app_ax_ready_ms", (probe["ax_ready_monotonic_s"] - started) * 1000)
+                    problem = probe.get("error")
+                    if not problem:
+                        if not prior or probe["clock"]["inode"] != prior["clock"]["inode"]:
+                            record["workload_ready_ms"] = (probe["finished_monotonic_s"] - started) * 1000
+                            record["probe"] = probe
+                            return probe
+                        problem = "Previous app's Compose clock is still present"
+                stop.wait(.5)
+            raise TimeoutError(f"{self.name} never produced native AX and a Compose clock batch: {problem}")
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            record["error"] = str(exc)
+            raise
+        finally:
+            record["finished_unix_ns"] = time.time_ns()
+            record["finished_monotonic_s"] = time.monotonic()
 
 
 class RingObserver:
@@ -258,14 +316,17 @@ def capture_rings(rings, stop, failures):
         stop.wait(.005)
 
 
-def frame_metrics(rows, previous, start, end):
+def frame_metrics(rows, previous, previous_change_ns, start, end):
     series = ([previous] if previous else []) + rows
     pairs = list(zip(series, series[1:]))
     cadence = [(b[2] - a[2]) / 1e6 for a, b in pairs if b[1] == a[1] + 1 and b[2] > a[2]]
     age = [r[3] / 1000 for r in rows if not r[5] and r[3] > 0]
     fingerprints = {r[4] for r in rows if r[4]}
     # Observed screen-content transitions are a sampled lower bound.
-    changes = sum(bool(a[4] and b[4] and a[4] != b[4]) for a, b in pairs)
+    transitions = [b[2] for a, b in pairs if a[4] and b[4] and a[4] != b[4] and b[2] > a[2]]
+    transition_times = ([previous_change_ns] if previous_change_ns is not None else []) + transitions
+    visible_intervals = [(b - a) / 1e6 for a, b in zip(transition_times, transition_times[1:])]
+    changes = len(transitions)
     gaps = [b[0] - a[0] for a, b in pairs]
     gaps.extend([rows[0][0] - start, end - rows[-1][0]] if rows else [end - start])
     metrics = {
@@ -278,10 +339,11 @@ def frame_metrics(rows, previous, start, end):
         "sampled_pixel_changes_per_second": changes / (end - start),
         "frame_faults": dict(Counter(r[5] for r in rows if r[5])),
         "publication_interval_ms": distribution(cadence),
+        "visible_frame_interval_ms": distribution(visible_intervals),
         "renderer_frame_age_ms": distribution(age),
         "max_observed_publication_gap_s": max(gaps),
     }
-    return metrics, cadence, age
+    return metrics, cadence, age, visible_intervals, transition_times[-1] if transition_times else None
 
 
 def resources(devices, app_owners, previous):
@@ -289,7 +351,7 @@ def resources(devices, app_owners, previous):
     stats = [proc_stat(path.name) for path in PROC.iterdir() if path.name.isdecimal()]
     stats = {p["pid"]: p for p in stats if p is not None}
     owners = {}
-    paths = {str(d.path): d.name for d in devices}
+    paths = {str(d.path): d.name for d in devices if d.path is not None}
     scopes = {d.scope: d.name for d in devices if d.scope}
     renderer_clients = defaultdict(set)
     renderers = {}
@@ -345,24 +407,71 @@ def resources(devices, app_owners, previous):
             tracked.append(process)
     cpu = list(map(int, read(PROC / "stat").splitlines()[0].split()[1:9]))
     total, idle = sum(cpu), sum(cpu[3:5])
-    memory = dict(re.findall(r"^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+)", read(PROC / "meminfo"), re.M))
-    vmstat = dict(line.split() for line in read(PROC / "vmstat").splitlines())
-    host = {"sample_monotonic_s": now, "cpu_busy_pct": None,
-            "memory_used_kib": int(memory["MemTotal"]) - int(memory["MemAvailable"]),
-            "memory_available_kib": int(memory["MemAvailable"]),
-            "swap_used_kib": int(memory["SwapTotal"]) - int(memory["SwapFree"]),
+    host = {**host_capacity(), "sample_monotonic_s": now, "cpu_busy_pct": None,
             "tracked_process_rss_kib_sum": sum(p["rss_kib"] for p in tracked),
-            "oom_kill_count": int(vmstat["oom_kill"]), "load_average": os.getloadavg()}
-    state = (now, total, idle, {process_identity(p): p["cpu_ticks"] for p in tracked}, host["oom_kill_count"])
+            "oom_kill_count": host_oom_kills(), "load_average": os.getloadavg()}
+    identities = {process_identity(p): (p["device"], p["cpu_ticks"]) for p in tracked}
+    state = now, total, idle, identities, host["oom_kill_count"]
     if previous and total > previous[1]:
         host["cpu_busy_pct"] = 100 * (1 - (idle - previous[2]) / (total - previous[1]))
         host["oom_kills_since_previous_sample"] = host["oom_kill_count"] - previous[4]
     for process in tracked:
         identity = process_identity(process)
         before = previous[3].get(identity) if previous else None
-        process["cpu_pct_one_core"] = (100 * (process["cpu_ticks"] - before) / HZ / (now - previous[0])
-                                       if before is not None else None)
+        process["cpu_pct_one_core"] = (
+            100 * (process["cpu_ticks"] - before[1]) / HZ / (now - previous[0])
+            if before and process["device"] == before[0] and process["cpu_ticks"] >= before[1] else None
+        )
     return host, tracked, state
+
+
+def host_capacity():
+    memory = {key: int(value) for key, value in re.findall(
+        r"^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+)", read(PROC / "meminfo"), re.M
+    )}
+    disk = shutil.disk_usage(os.environ["X86SIM_DATA"])
+    return {"logical_cpus": len(os.sched_getaffinity(0)), "disk_free_kib": disk.free // 1024,
+            "memory_available_kib": memory["MemAvailable"], "memory_total_kib": memory["MemTotal"],
+            "memory_used_kib": memory["MemTotal"] - memory["MemAvailable"],
+            "swap_free_kib": memory["SwapFree"], "swap_used_kib": memory["SwapTotal"] - memory["SwapFree"]}
+
+
+def host_oom_kills():
+    vmstat = dict(line.split() for line in read(PROC / "vmstat").splitlines())
+    return int(vmstat["oom_kill"])
+
+
+def check_admission(args, report, expected, stage, *, initial=False):
+    admission = report["admission"]
+    attempt = {"stage": stage, "expected": list(expected), "passed": False}
+    admission["checks"].append(attempt)
+    try:
+        attempt["resources"] = host_capacity()
+        limits = json.loads(command("x86sim", "limits", "--json"))
+        running = attempt["running"] = limits["usage"]["running"]
+        attempt["errors"] = admission_failures(expected, running, attempt["resources"],
+                                               feasibility=args.devices > 6, initial=initial)
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        attempt["errors"] = [str(exc)]
+    attempt["passed"] = not attempt["errors"]
+    if not attempt["passed"]:
+        admission["status"] = "rejected"
+        raise ValueError(f"{stage} admission: {'; '.join(attempt['errors'])}")
+    return limits
+
+
+def guest_resources(devices, processes):
+    groups = defaultdict(list)
+    for process in processes:
+        groups[process["device"]].append(process)
+    results = {}
+    for device in devices:
+        group = groups[device.name]
+        cpu = [p["cpu_pct_one_core"] for p in group if p["cpu_pct_one_core"] is not None]
+        results[device.name] = {"rss_kib": sum(p["rss_kib"] for p in group) if group else None,
+                                "cpu_pct_one_core": sum(cpu) if cpu else None,
+                                "processes": len(group), "processes_with_cpu_delta": len(cpu)}
+    return results
 
 
 class Diagnostics:
@@ -370,30 +479,43 @@ class Diagnostics:
         self.kernel = Counter()
         self.log_offsets = {}
         self.crash_paths = set()
+        self.totals = Counter()
+        self.by_owner = defaultdict(Counter)
+        self.renderer_logs = {}
+        self.scope_oom = {}
+        self.oom_scopes = defaultdict(set)
 
     def sample(self, devices, processes):
         kernel = Counter(hashlib.sha256(line.encode()).digest() for line in command("sudo", "-n", "dmesg", timeout=5).splitlines()
                          if KERNEL_FAULT.search(line))
         faults = {"kernel": sum((kernel - self.kernel).values()), "renderer": 0,
-                  "oversized_renderer_lines": 0, "guest_crashes": 0}
+                  "oversized_renderer_lines": 0, "guest_crashes": 0, "oom_log_lines": 0}
         self.kernel = kernel
         cache = Path(os.environ["X86SIM_CACHE"])
-        logs = {cache / f"launcher-boot-device-a64-{d.name}.log" for d in devices}
+        logs = defaultdict(set)
+        for d in devices:
+            logs[cache / f"launcher-boot-device-a64-{d.name}.log"].add(d.name)
         for p in processes:
             if p["name"] != "mtlvk":
                 continue
             try:
                 log = (PROC / str(p["pid"]) / "fd/2").resolve(strict=True)
                 if log.is_file():
-                    logs.add(log)
+                    logs[log].add(p["device"])
             except OSError:
                 pass
-        for path in sorted(logs):
+        self.renderer_logs.update(logs)
+        seen_logs = set()
+        for path, owners in sorted(self.renderer_logs.items()):
             if not path.is_file():
                 continue
             with path.open("rb") as handle:
                 info = os.fstat(handle.fileno())
                 identity = info.st_dev, info.st_ino
+                if identity in seen_logs:
+                    continue
+                seen_logs.add(identity)
+                owner = next(iter(owners)) if len(owners) == 1 else "unattributed"
                 offset, partial, oversized = self.log_offsets.get(identity, (0, b"", False))
                 if offset > info.st_size:
                     offset, partial, oversized = 0, b"", False
@@ -411,11 +533,18 @@ class Diagnostics:
                         else:
                             partial += piece
                     if piece.endswith(b"\n"):
-                        if not oversized and RENDERER_FAULT.search(partial.decode(errors="replace")):
-                            faults["renderer"] += 1
+                        if not oversized:
+                            line = partial.decode(errors="replace")
+                            if RENDERER_FAULT.search(line):
+                                faults["renderer"] += 1
+                                self.by_owner[owner]["renderer_log_fault_lines"] += 1
+                            if OOM_LOG.search(line):
+                                faults["oom_log_lines"] += 1
+                                self.by_owner[owner]["oom_log_lines"] += 1
                         partial, oversized = b"", False
                 self.log_offsets[identity] = handle.tell(), partial, oversized
         for d in devices:
+            self.sample_scope_oom(d)
             if d.path is None:
                 continue
             for prefix in ("data/Library/Logs", "data/var/mobile/Library/Logs"):
@@ -425,7 +554,37 @@ class Diagnostics:
                             continue
                         self.crash_paths.add(path)
                         faults["guest_crashes"] += 1
+                        self.by_owner[d.name]["guest_crashes"] += 1
+        self.totals.update(faults)
         return faults
+
+    def sample_scope_oom(self, device):
+        if not device.scope:
+            return
+        scope = Path("/sys/fs/cgroup") / device.scope.lstrip("/") / "memory.events"
+        try:
+            identity = device.scope, scope.stat().st_ino
+            value = dict(line.split() for line in scope.read_text().splitlines()).get("oom_kill")
+        except OSError:
+            return
+        if value is not None:
+            kills = int(value)
+            self.by_owner[device.name]["cgroup_oom_kills"] += max(0, kills - self.scope_oom.get(identity, 0))
+            self.scope_oom[identity] = kills
+            self.oom_scopes[device.name].add(identity)
+
+    def sample_lifecycle(self, devices, probes):
+        owners = {probe["app_identity"]: name for name, probe in probes.items()}
+        _, processes, _ = resources(devices, owners, None)
+        return self.sample(devices, processes)
+
+    def guest_faults(self, name):
+        counts = self.by_owner[name]
+        return {"renderer_log_fault_lines": counts["renderer_log_fault_lines"],
+                "guest_crashes": counts["guest_crashes"],
+                "oom_log_lines": counts["oom_log_lines"],
+                "cgroup_oom_kills": counts["cgroup_oom_kills"] if self.oom_scopes[name] else None,
+                "cgroup_scopes_observed": len(self.oom_scopes[name])}
 
 
 def renderer_timings(processes, baselines):
@@ -497,19 +656,12 @@ def renderer_timings(processes, baselines):
 
 
 def restart_device(device, active_seconds, baseline, stop, record):
-    record["started_monotonic_s"] = time.monotonic()
-    record["started_unix_ns"] = time.time_ns()
     try:
-        device.launch(active_seconds, "restart")
-        probe = device.ready(stop, 120, prior_clock=baseline["clock"])
-        if probe["app_identity"] == baseline["app_identity"]:
-            raise ValueError("Restart did not replace the target app process")
-        record["probe"] = probe
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-        record["error"] = str(exc)
-    finally:
-        record["finished_unix_ns"] = time.time_ns()
-        record["finished_monotonic_s"] = time.monotonic()
+        device.start_app(active_seconds, "restart", record)
+        device.await_app_ready(stop, record, prior=baseline)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        # The attempt already records the failure. Keep observing the other guests.
+        return
 
 
 def clock_progressed(prior, new):
@@ -520,30 +672,38 @@ def clock_progressed(prior, new):
 def active_run(args, devices, report, diagnostics, output, stop):
     errors = report["errors"]
     target = devices[0]
-    restart = report["restart"] = {"device": target.name, "peer_overlap": []}
+    restart = report["restart"] = {"device": target.name, "peer_overlap": [], "status": "not_attempted"}
+    target.startup["app_relaunch"] = restart
     restart_at = max(INTERVAL, (args.seconds // 2 // INTERVAL) * INTERVAL)
     restart_job = None
     rings = {}
     thread = None
     failures = {}
     previous_frame = {}
-    previous_probe = {}
-    frame_intervals, frame_ages = defaultdict(list), defaultdict(list)
+    previous_change = {}
+    frame_intervals, frame_ages, visible_intervals = defaultdict(list), defaultdict(list), defaultdict(list)
     renderer_baselines = {}
     suspended_probes = 0
     recovery_pixels = False
     peer_restart_pixels = defaultdict(set)
     samples = []
+    ticks = list(range(INTERVAL, args.seconds, INTERVAL)) + [args.seconds]
+    if ticks[-1] - ticks[-2] < 12:
+        del ticks[-2]  # Merge the tail so it spans a full fixture flush.
+    report["checkpoints_expected"] = len(ticks)
     try:
         for d in devices:
             rings[d.name] = RingObserver(d)
         thread = threading.Thread(target=capture_rings, args=(rings, stop, failures))
         thread.start()
         with ThreadPoolExecutor(max_workers=len(devices) + 2) as pool:
-            boot_probes = {d.name: pool.submit(d.ready, stop, 180) for d in devices}
-            previous_probe = {name: job.result() for name, job in boot_probes.items()}
-            baseline_probes = previous_probe.copy()
+            boot_probes = {d.name: pool.submit(d.await_app_ready, stop, d.startup["initial_launch"]) for d in devices}
+            baseline_probes = {name: job.result() for name, job in boot_probes.items()}
             report["baseline_probes"] = baseline_probes
+            previous_probe = baseline_probes.copy()
+            limits = check_admission(args, report, previous_probe, "workload_ready")
+            (args.evidence / "limits-before.json").write_text(json.dumps(limits, indent=2) + "\n")
+            report["admission"]["status"] = "admitted"
             owners = {p["app_identity"]: name for name, p in baseline_probes.items()}
             host, procs, prior_resources = resources(devices, owners, None)
             baseline_renderers = {process_identity(p) for p in procs if p["name"] == "mtlvk"}
@@ -551,14 +711,9 @@ def active_run(args, devices, report, diagnostics, output, stop):
                 raise ValueError("No mtlvk process while the Compose graphics workloads are active")
             boot_faults = diagnostics.sample(devices, procs)
             report["pre_window_faults"] = boot_faults
-            if any(boot_faults.values()) or host["oom_kill_count"] != report["oom_kill_count_before_boot"]:
-                errors.append("Kernel, guest crash, renderer or OOM evidence during guest preparation")
             report["baseline_renderer_timings"] = renderer_timings(procs, renderer_baselines)
             zero = time.monotonic()
             report["active_started_unix_ns"] = time.time_ns()
-            ticks = list(range(INTERVAL, args.seconds, INTERVAL)) + [args.seconds]
-            if ticks[-1] - ticks[-2] < 12:
-                del ticks[-2]  # Merge the tail so it spans a full fixture flush.
             lo = zero
             wall_lo = report["active_started_unix_ns"]
             try:
@@ -571,6 +726,7 @@ def active_run(args, devices, report, diagnostics, output, stop):
                     if lag >= INTERVAL:
                         tick_errors.append(f"15-second collection started {lag:.1f}s late")
                     if tick == restart_at:
+                        restart["status"] = "failed"
                         restart_job = pool.submit(restart_device, target, args.seconds,
                                                   baseline_probes[target.name], stop, restart)
                     pending = restart_job is not None and not restart_job.done()
@@ -581,11 +737,14 @@ def active_run(args, devices, report, diagnostics, output, stop):
                     faults = diagnostics.sample(devices, procs)
                     if any(faults.values()) or host.get("oom_kills_since_previous_sample", 0):
                         tick_errors.append("Kernel, guest crash, renderer or OOM evidence")
+                    capacity_errors = admission_failures([], [], host, feasibility=args.devices > 6)
+                    tick_errors.extend(capacity_errors)
                     if {process_identity(p) for p in procs if p["name"] == "mtlvk"} != baseline_renderers:
                         tick_errors.append("Renderer PID/start-time set changed")
                     row = {"kind": "interval", "start_s": lo - zero, "end_s": tick, "schedule_lag_s": lag,
                            "host": host, "processes": procs, "faults": faults, "devices": {},
                            "errors": tick_errors}
+                    resource_rows = guest_resources(devices, procs)
                     for d in devices:
                         name = d.name
                         old = previous_probe[name]
@@ -609,8 +768,13 @@ def active_run(args, devices, report, diagnostics, output, stop):
                                 if not clock_progressed(old["clock"], probe["clock"]):
                                     issues.append("Compose clock reset after relaunch readiness")
                             previous_probe[name] = probe
+                        began = restart.get("started_unix_ns")
+                        ended = restart.get("finished_unix_ns", math.inf)
+                        planned_window = d == target and began is not None and began < wall_hi and ended > wall_lo
                         rows = rings[name].window(wall_lo, wall_hi)
-                        frames, cadence, ages = frame_metrics(rows, previous_frame.get(name), wall_lo / 1e9, wall_hi / 1e9)
+                        frames, cadence, ages, intervals, change = frame_metrics(
+                            rows, previous_frame.get(name), previous_change.get(name), wall_lo / 1e9, wall_hi / 1e9
+                        )
                         if rows:
                             previous_frame[name] = rows[-1]
                         failure = failures.get(name)
@@ -618,9 +782,6 @@ def active_run(args, devices, report, diagnostics, output, stop):
                             issues.append(f"SIMFB reader failed: {failure}")
                         if frames["frame_faults"].get("invalid_frame") or frames["nonmonotonic_publisher_timestamps"]:
                             issues.append("Invalid SIMFB metadata or publication timestamp")
-                        began = restart.get("started_unix_ns")
-                        ended = restart.get("finished_unix_ns", math.inf)
-                        planned_window = d == target and began is not None and began < wall_hi and ended > wall_lo
                         if d != target and began is not None:
                             peer_restart_pixels[name].update(
                                 frame[4] for frame in rows if began <= frame[2] <= ended and frame[4]
@@ -628,7 +789,15 @@ def active_run(args, devices, report, diagnostics, output, stop):
                         if d == target and ready and ended < wall_hi:
                             recovered = [frame for frame in rows if frame[2] > ended and frame[4]]
                             recovery_pixels |= len({frame[4] for frame in recovered}) >= 2
+                        visible_ok = (not failure and not frames["frame_faults"]
+                                      and not frames["nonmonotonic_publisher_timestamps"]
+                                      and bool(intervals) and frames["max_observed_publication_gap_s"] < INTERVAL)
+                        previous_change[name] = change if visible_ok and not planned_window else None
                         if not planned_window:
+                            if visible_ok:
+                                visible_intervals[name].extend(intervals)
+                            else:
+                                issues.append("Missing valid independently observed visible frame intervals")
                             frame_intervals[name].extend(cadence)
                             frame_ages[name].extend(ages)
                             if frames["frame_faults"].get("blank_or_uniform"):
@@ -643,7 +812,11 @@ def active_run(args, devices, report, diagnostics, output, stop):
                                 if not (began is not None and began <= frame[2] <= ended) and frame[5]:
                                     issues.append("Bad SIMFB content outside the deliberate restart")
                                     break
-                        row["devices"][name] = {"probe": probe, "frames": frames,
+                        resource = resource_rows[name]
+                        if resource["rss_kib"] is None or resource["cpu_pct_one_core"] is None:
+                            issues.append("Missing attributed guest CPU or RSS")
+                        row["devices"][name] = {"probe": probe, "frames": frames, "resources": resource,
+                                                "visible_frame_window_passed": visible_ok and not planned_window,
                                                 "planned_restart_window": planned_window, "errors": issues}
                         tick_errors.extend(f"{name}: {issue}" for issue in issues)
                     row["renderer_timings"] = timing.result()
@@ -655,10 +828,6 @@ def active_run(args, devices, report, diagnostics, output, stop):
                     wall_lo = wall_hi
                 if restart_job is None or not restart_job.done():
                     errors.append("Target app did not recover within the timed run")
-                last_faults = diagnostics.sample(devices, procs)
-                report["end_probe_faults"] = last_faults
-                if any(last_faults.values()):
-                    errors.append("Kernel, guest crash or renderer evidence during final probes")
             finally:
                 stop.set()
     finally:
@@ -678,15 +847,20 @@ def active_run(args, devices, report, diagnostics, output, stop):
                 overlaps = [s["end_s"] for s in samples if successful_overlap(s["devices"][d.name], restart)]
                 restart["peer_overlap"].append({"device": d.name, "checkpoint_seconds": overlaps,
                                                 "distinct_pixel_signatures": len(peer_restart_pixels[d.name])})
-            if not all(p["checkpoint_seconds"] and p["distinct_pixel_signatures"] >= 2
-                       for p in restart["peer_overlap"]):
+            peers_continued = all(p["checkpoint_seconds"] and p["distinct_pixel_signatures"] >= 2
+                                  for p in restart["peer_overlap"])
+            if not peers_continued:
                 errors.append("Peer AX/app/renderer continuity was not witnessed during the target restart")
+            if recovery_pixels and peers_continued:
+                restart["status"] = "passed"
         elif restart_job is not None:
             errors.append(restart.get("error", "Restart had no verified Compose recovery inside the active window"))
         if samples:
             if samples[-1]["devices"][target.name]["probe"].get("status") == "planned_restart":
                 errors.append("Final target AX/app probe was skipped during restart")
-            write_metrics(report, devices, samples, frame_intervals, frame_ages)
+        write_metrics(report, devices, samples, frame_intervals, frame_ages, visible_intervals)
+        if len(samples) != len(ticks):
+            errors.append("Active window did not collect every scheduled checkpoint")
 
 
 def successful_overlap(device_sample, restart):
@@ -696,17 +870,14 @@ def successful_overlap(device_sample, restart):
             and probe["finished_monotonic_s"] > restart["started_monotonic_s"])
 
 
-def write_metrics(report, devices, samples, frame_intervals, frame_ages):
+def write_metrics(report, devices, samples, frame_intervals, frame_ages, visible_intervals):
     host_fields = ("cpu_busy_pct", "memory_used_kib", "memory_available_kib", "swap_used_kib",
                    "tracked_process_rss_kib_sum")
     report["host_metrics"] = {key: distribution(s["host"][key] for s in samples) for key in host_fields}
     report["host_metrics"]["tracked_process_rss_kib_last_minus_first"] = (
         samples[-1]["host"]["tracked_process_rss_kib_sum"] - samples[0]["host"]["tracked_process_rss_kib_sum"]
+        if samples else None
     )
-    report["host_metrics"]["kernel_fault_lines"] = sum(s["faults"]["kernel"] for s in samples)
-    report["host_metrics"]["oom_kills"] = sum(s["host"].get("oom_kills_since_previous_sample", 0) for s in samples)
-    report["host_metrics"]["renderer_log_fault_lines"] = sum(s["faults"]["renderer"] for s in samples)
-    report["host_metrics"]["guest_crashes"] = sum(s["faults"]["guest_crashes"] for s in samples)
     report["host_metrics"]["mtlvk_mean_vk_submit_call_ms"] = distribution(
         r["mean_vk_submit_call_ms"] for s in samples for r in s["renderer_timings"]
     )
@@ -726,53 +897,101 @@ def write_metrics(report, devices, samples, frame_intervals, frame_ages):
         name = device.name
         all_windows = [s["devices"][name] for s in samples]
         probes = [w["probe"] for w in all_windows if w["probe"].get("status") != "planned_restart"]
-        windows = [w["frames"] for w in all_windows if not w["planned_restart_window"]]
+        active_windows = [w for w in all_windows if not w["planned_restart_window"]]
+        windows = [w["frames"] for w in active_windows]
         failed = sum("error" in p for p in probes)
+        visible_failures = sum(not w["visible_frame_window_passed"] for w in active_windows)
+        resource = {}
+        for key, unit in (("rss_kib", "rss_kib"), ("cpu_pct_one_core", "cpu_percentage_points")):
+            points = [(s["host"]["sample_monotonic_s"], s["devices"][name]["resources"][key])
+                      for s in samples]
+            resource[key] = measured(value for _, value in points)
+            resource[f"{unit}_growth_per_min"] = growth(points)
+            resource[f"{key}_growth_sample_count"] = resource[key]["n"]
         report["devices"][name].update(
             probe_attempts=len(probes), probe_failures=failed, probe_failure_rate=failed / len(probes) if probes else None,
             failed_checkpoints=sum(bool(w["errors"]) for w in all_windows),
             total_checkpoints=len(all_windows),
-            ax_app_probe_ms=distribution(p["latency_ms"] for p in probes if "error" not in p),
+            ax_app_probe_ms=measured(p["latency_ms"] if "error" not in p else None for p in probes),
+            resources=resource,
+            visible_frame_interval_ms={
+                **distribution(visible_intervals.get(name, [])), "window_attempts": len(active_windows),
+                "window_failures": visible_failures,
+                "window_failure_rate": visible_failures / len(active_windows) if active_windows else None,
+            },
             observed_publication_fps=distribution(w["observed_publication_fps"] for w in windows),
             sampled_pixel_changes_per_second=distribution(w["sampled_pixel_changes_per_second"] for w in windows),
             unobserved_sequences=sum(w["unobserved_sequences"] for w in windows),
-            publication_interval_ms=distribution(frame_intervals[name]),
-            renderer_frame_age_ms=distribution(frame_ages[name]),
+            publication_interval_ms=distribution(frame_intervals.get(name, [])),
+            renderer_frame_age_ms=distribution(frame_ages.get(name, [])),
             max_observed_publication_gap_s=max((w["max_observed_publication_gap_s"] for w in windows), default=None),
         )
 
 
+STARTUP_METRICS = {
+    "cold_boot": ("boot_to_home_ms",),
+    "warm_boot": ("boot_to_home_ms",),
+    "initial_launch": ("app_ready_ms", "app_ax_ready_ms", "workload_ready_ms"),
+    "app_relaunch": ("app_ready_ms", "app_ax_ready_ms", "workload_ready_ms"),
+}
+
+
+def startup_metrics(devices):
+    return {
+        phase: {
+            field: measured(d.startup[phase].get(field) for d in devices
+                            if "started_monotonic_s" in d.startup.get(phase, {}))
+            for field in fields
+        }
+        for phase, fields in STARTUP_METRICS.items()
+    }
+
+
 def render(report, evidence):
-    def metric(device, key, *stats):
-        entry = device.get(key, {})
+    def metric(entry, *stats):
         return " / ".join(f"{entry[s]:.2f}" if entry.get(s) is not None else "—" for s in stats)
 
     report["status"] = "failed" if report["errors"] else "passed"
     (evidence / "summary.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     lines = [
-        f"### Concurrent Compose soak · {report['device_count']} devices",
+        f"### Compose endurance · {report['device_count']} devices",
         "",
         f"**{report['status']}** · {report['duration_seconds']}s target · "
-        f"LP_NUM_THREADS={report['lp_num_threads'] or 'unset'}",
+        f"LP_NUM_THREADS={report['lp_num_threads'] or 'unset'} · "
+        f"{report['admission']['mode']} admission **{report['admission']['status']}**",
         "",
-        "| Device | SIMFB FPS p50 | Sampled pixel changes/s p50 | Frame interval ms p50 / p95 / p99 / max | "
-        "Frame age ms p95 | AX failures / attempts |",
-        "| --- | ---: | ---: | ---: | ---: | ---: |",
+        "| Startup phase | Successful / attempted | p50 / p95 / p99 / max (ms) |",
+        "| --- | ---: | ---: |",
     ]
+    for phase, fields in report["startup_metrics"].items():
+        for field, stats in fields.items():
+            lines.append(f"| {phase} · {field} | {stats['n']} / {stats['attempts']} | "
+                         f"{metric(stats, 'p50', 'p95', 'p99', 'max')} |")
+    lines.extend([
+        "",
+        "| Guest | Visible interval ms p50 / p95 / p99 / max | Failed visible windows | "
+        "CPU p95 (% of one core) | RSS p95 (KiB) | RSS growth (KiB/min) | Renderer fault lines | Scope OOM kills |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ])
     for name, d in report["devices"].items():
-        lines.append(f"| {name} | {metric(d, 'observed_publication_fps', 'p50')} | "
-                     f"{metric(d, 'sampled_pixel_changes_per_second', 'p50')} | "
-                     f"{metric(d, 'publication_interval_ms', 'p50', 'p95', 'p99', 'max')} | "
-                     f"{metric(d, 'renderer_frame_age_ms', 'p95')} | "
-                     f"{d.get('probe_failures', '—')} / {d.get('probe_attempts', '—')} |")
-    host = report.get("host_metrics", {})
-    lines.extend(["", f"Host CPU p95 **{metric(host, 'cpu_busy_pct', 'p95')}%**. "
-                  f"Tracked RSS sum peak **{metric(host, 'tracked_process_rss_kib_sum', 'max')} KiB**. "
-                  f"Observed kernel fault lines **{host.get('kernel_fault_lines', '—')}**. "
-                  f"OOM kills **{host.get('oom_kills', '—')}**.",
-                  "", "SIMFB FPS measures observed compositor publications. Sampled pixel changes count "
-                  "changes in the inspected viewport pixels. Frame age is the SIMFB publisher-reported age.",
-                  ""])
+        visible = d["visible_frame_interval_ms"]
+        resource = d["resources"]
+        faults = d["faults"]
+        lines.append(f"| {name} | {metric(visible, 'p50', 'p95', 'p99', 'max')} | "
+                     f"{visible['window_failures']} / {visible['window_attempts']} | "
+                     f"{metric(resource['cpu_pct_one_core'], 'p95')} | {metric(resource['rss_kib'], 'p95')} | "
+                     f"{metric(resource, 'rss_kib_growth_per_min')} | {faults['renderer_log_fault_lines']} | "
+                     f"{faults['cgroup_oom_kills'] if faults['cgroup_oom_kills'] is not None else '—'} |")
+    host = report["host_metrics"]
+
+    def fault(key):
+        return host[key] if host.get(key) is not None else "—"
+
+    lines.extend(["", f"App relaunch **{report.get('restart', {}).get('status', 'not_attempted')}**. "
+                  f"Host CPU p95 **{metric(host.get('cpu_busy_pct', {}), 'p95')}%**. "
+                  f"Renderer fault lines **{fault('renderer_log_fault_lines')}**. "
+                  f"Kernel fault lines **{fault('kernel_fault_lines')}**. OOM kills **{fault('oom_kills')}**.",
+                  "", "Visible frame intervals use changes in the sampled viewport pixels.", ""])
     lines.extend(f"- {error.replace(chr(10), ' ')}" for error in report["errors"][:30])
     if len(report["errors"]) > 30:
         lines.append(f"- {len(report['errors']) - 30} additional errors in summary.json.")
@@ -804,23 +1023,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence", required=True, type=Path)
     parser.add_argument("--fixture", required=True, type=Path)
-    parser.add_argument("--devices", required=True, choices=(3, 6), type=int)
+    parser.add_argument("--devices", required=True, type=int)
+    parser.add_argument("--allow-feasibility", action="store_true")
     parser.add_argument("--seconds", default=600, type=int)
     args = parser.parse_args()
+    try:
+        device_counts([args.devices], allow_feasibility=args.allow_feasibility, allow_single=True)
+    except ValueError as exc:
+        parser.error(str(exc))
     if not 30 <= args.seconds <= 1800:
         parser.error("--seconds must be between 30 and 1800")
     if (os.getenv("GITHUB_ACTIONS"), os.getenv("RUNNER_OS"), os.getenv("RUNNER_ARCH"),
             os.getenv("RUNNER_ENVIRONMENT")) != ("true", "Linux", "X64", "github-hosted"):
         parser.error("Use a standard GitHub-hosted Ubuntu Actions runner")
-    os.environ.update(X86SIM_MAX_DEVICES=str(args.devices), X86SIM_TOTAL_MEM_MAX="13G",
-                      X86SIM_MIN_FREE_MEM="5G", X86SIM_MAX_LOAD="4x")
+    os.environ["X86SIM_MAX_DEVICES"] = str(args.devices)
+    if args.devices > 1:
+        os.environ.update(X86SIM_TOTAL_MEM_MAX="13G", X86SIM_MIN_FREE_MEM="5G", X86SIM_MAX_LOAD="4x")
     args.evidence.mkdir(parents=True, exist_ok=True)
     devices = [Device(f"dev-{i}", args.evidence) for i in range(1, args.devices + 1)]
-    report = {"schema_version": 2, "device_count": args.devices, "duration_seconds": args.seconds,
+    report = {"schema_version": 3, "device_count": args.devices, "duration_seconds": args.seconds,
               "interval_seconds": INTERVAL, "runtime_build": RUNTIME_BUILD, "lp_num_threads": os.getenv("LP_NUM_THREADS"),
-              "devices": {d.name: {} for d in devices}, "errors": []}
+              "admission": {"mode": "feasibility" if args.devices > 6 else "qualification",
+                            "status": "not_run", "checks": []},
+              "devices": {d.name: {"startup": d.startup} for d in devices},
+              "samples_collected": 0, "errors": []}
     attempted = []
     stop = threading.Event()
+    diagnostics = Diagnostics()
     with (args.evidence / "samples.jsonl").open("w") as output:
         try:
             report["x86sim"] = json.loads((args.evidence / "x86sim-build.json").read_text())
@@ -832,30 +1061,73 @@ def main():
             fixture = args.fixture.resolve() / "Qualification.app"
             if not os.access(fixture / "Qualification", os.X_OK):
                 raise ValueError("Compose fixture executable is missing")
-            diagnostics = Diagnostics()
             # Keep startup diagnostics distinct from fault messages that predate the benchmark.
             report["kernel_faults_before_boot"] = diagnostics.sample([], [])["kernel"]
-            report["oom_kill_count_before_boot"] = int(dict(
-                line.split() for line in read(PROC / "vmstat").splitlines()
-            )["oom_kill"])
+            diagnostics.totals.clear()
+            report["oom_kill_count_before_boot"] = host_oom_kills()
+            report["admission"]["status"] = "incomplete"
+            check_admission(args, report, [], "preflight", initial=True)
+            running = []
             for d in devices:
                 if d.ring.exists():
                     raise ValueError(f"Unexpected pre-existing ring for {d.name}")
                 attempted.append(d)
                 d.prepare(fixture)
                 report["devices"][d.name]["container_path_sha256"] = hashlib.sha256(os.fsencode(d.container)).hexdigest()
+                running.append(d.name)
+                check_admission(args, report, running, f"{d.name}:cold")
+                diagnostics.sample_lifecycle(attempted, {})
             if len({d.container for d in devices}) != len(devices):
                 raise ValueError("App data containers are not distinct")
-            running = json.loads(command("x86sim", "limits", "--json", log=args.evidence / "limits-before.json"))
-            if sorted(running["usage"]["running"]) != sorted(d.name for d in devices):
-                raise ValueError("x86Sim admission did not leave the expected devices running")
+            for d in devices:
+                d.warm_restart()
+                check_admission(args, report, running, f"{d.name}:warm")
+                diagnostics.sample_lifecycle(attempted, {})
             with ThreadPoolExecutor(max_workers=len(devices)) as pool:
-                list(pool.map(lambda d: d.launch(args.seconds, "launch"), devices))
+                jobs = [pool.submit(d.start_app, args.seconds, "launch", d.startup.setdefault("initial_launch", {}))
+                        for d in devices]
+                for job in jobs:
+                    job.result()
             active_run(args, devices, report, diagnostics, output, stop)
+            check_admission(args, report, running, "active_end")
         except (Exception, KeyboardInterrupt) as exc:
             report["errors"].append(f"{type(exc).__name__}: {exc}")
         finally:
             stop.set()
+            if "host_metrics" not in report:
+                write_metrics(report, devices, [], {}, {}, {})
+            host = report["host_metrics"]
+            if "oom_kill_count_before_boot" in report:
+                try:
+                    # The last scan also covers failed preparations and faults after the last resource sample.
+                    report["end_probe_faults"] = diagnostics.sample_lifecycle(
+                        attempted, report.get("baseline_probes", {})
+                    )
+                except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+                    report["errors"].append(f"Final diagnostics failed: {exc}")
+                host.update(kernel_fault_lines=diagnostics.totals["kernel"],
+                            renderer_log_fault_lines=diagnostics.totals["renderer"],
+                            guest_crashes=diagnostics.totals["guest_crashes"],
+                            oom_log_lines=diagnostics.totals["oom_log_lines"],
+                            oversized_renderer_lines=diagnostics.totals["oversized_renderer_lines"])
+                try:
+                    host["oom_kills"] = host_oom_kills() - report["oom_kill_count_before_boot"]
+                except (OSError, KeyError, ValueError) as exc:
+                    report["errors"].append(f"Final host OOM count unavailable: {exc}")
+                if any(diagnostics.totals.values()) or host.get("oom_kills"):
+                    report["errors"].append("Kernel, renderer, guest crash or OOM evidence during the cell")
+            for d in devices:
+                faults = diagnostics.guest_faults(d.name)
+                report["devices"][d.name]["faults"] = faults
+                if faults["cgroup_oom_kills"]:
+                    report["errors"].append(f"{d.name}: cgroup recorded {faults['cgroup_oom_kills']} OOM kills")
+                report["devices"][d.name]["startup_metrics"] = startup_metrics([d])
+            guest_names = {d.name for d in devices}
+            for field in ("renderer_log_fault_lines", "oom_log_lines"):
+                report[f"host_shared_{field}"] = diagnostics.by_owner["host-shared"][field]
+                report[f"unattributed_{field}"] = sum(counts[field] for owner, counts in diagnostics.by_owner.items()
+                                                      if owner not in guest_names and owner != "host-shared")
+            report["startup_metrics"] = startup_metrics(devices)
             cleanup(attempted, report["errors"])
             render(report, args.evidence)
     return bool(report["errors"])
