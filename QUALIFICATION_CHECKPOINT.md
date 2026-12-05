@@ -457,6 +457,8 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 366. The [Ubuntu Metal run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707/artifacts/15912741766) passed with matching source SHA-256 and all four exact readback words. Its probe took 6.123 seconds on Mesa llvmpipe versus 1.968 seconds on macOS ARM64. Ubuntu built and linked with xtool. The simulator binary still declared SDK 17.0 in Mach-O metadata while using SDK 27.2 input. [Ubuntu result and screenshot](evidence/results/ubuntu-ios-27-2-metal-compute.json) · [Apple reference and screenshot](evidence/results/macos-arm64-ios-27-2-metal-compute.json)
 
+367. The secure native-sibling retry verified the signed package from publisher `47472909398`. The temporary identity and package reference were deleted. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473166596) passed and the package endpoint returned HTTP 404. The mirror-assisted physical drag build succeeded and has entered Ubuntu guest boot. The xcross native-element replay is still building.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
