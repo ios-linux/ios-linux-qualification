@@ -4600,6 +4600,16 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47467936312/artifacts/15910292938"
       ]
+    },
+    {
+      "name": "ubuntu-xcross-compose-uikit-switch-timed-touch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47466403220",
+      "requirements": ["CMP-036"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-xcross-compose-uikit-switch-timed-touch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47466403220/artifacts/15911361117"
+      ]
     }
   ]
 }
