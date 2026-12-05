@@ -4292,6 +4292,18 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47448114086/artifacts/15902424396",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447862892/artifacts/15901835906"
       ]
+    },
+    {
+      "name": "ui-test-actions-ubuntu-native-traits-and-ancestor-path",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47449364212",
+      "requirements": [
+        "UIA-027"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ui-test-actions-ubuntu-native-traits-and-ancestor-path.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47449364212/artifacts/15901813830"
+      ]
     }
   ]
 }
