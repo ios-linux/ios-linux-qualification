@@ -453,7 +453,7 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 364. The [focused secure-field retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470694947/artifacts/15912716335) classified and redacted the focused synthetic password without an identifier override. It rejected text insertion with HTTP 422, then timed out waiting for the plain sibling after a point click. The next version records the preserved plain value before changing focus, selects the sibling by native accessibility ID, and records native focus and a screenshot if the transition times out. [Partial result](evidence/results/ubuntu-swiftui-secure-focus-plain-sibling-timeout.json)
 
-365. A fresh signed simulator and SDK package for the secure sibling native-element retry is being prepared by [publisher 47472909398](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472909398). When the publisher succeeds, dispatch the current main with the same `ui_latency=secure-focus-classify`, `software_vulkan=true`, `early_frame_capture=true`, and `boot_experiment=v0.11.0-no-watchdog-software-compositing`. Remove the scoped package and credentials after the signed receipt.
+365. A fresh signed simulator and SDK package for the secure sibling native-element retry is being prepared by [publisher 47472909398](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472909398). The [hosted native-sibling replay](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040) dispatched with `ui_latency=secure-focus-classify`, `software_vulkan=true`, `early_frame_capture=true`, and `boot_experiment=v0.11.0-no-watchdog-software-compositing`. Remove the scoped package and credentials after the signed receipt.
 
 ### Pending hosted results
 
@@ -461,7 +461,7 @@ Each number matches a section of the original brief. A checkbox marks closure of
 | --- | --- |
 | [Ubuntu UIKit switch drag with Maven Central mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642) | Preserve the matched manifest, complete the build and verify whether dragging changes the native switch value, Compose event count and frame colors. |
 | [Ubuntu UIKit switch by native element](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018) | Require native routing, two Compose events and three frame states. |
-| Ubuntu focused secure-field classification with a native sibling action | Verify secure redaction and denied text entry, preserved visible plain sibling, then use its native element route and confirm plain focus. |
+| [Ubuntu focused secure-field classification with a native sibling action](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040) | Verify secure redaction and denied text entry, preserved visible plain sibling, then use its native element route and confirm plain focus. |
 | [Matched Metal compute](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847) | Compare the [Ubuntu result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707) to the Apple source manifest, four exact readback words, runtime timing and screenshots. |
 
 ## Scheduled continuation
