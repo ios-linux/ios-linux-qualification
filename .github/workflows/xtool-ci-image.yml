@@ -91,6 +91,9 @@ jobs:
           printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" > "$curl_home/.curlrc"
           chmod 600 "$curl_home/.curlrc"
           cd xtool-src
+          if [[ -d .build/linux/repositories && ! -L .build/linux/repositories ]]; then
+            sudo chown -hR 0:0 .build/linux/repositories
+          fi
           docker compose run \
             -v "$curl_home:/tmp/curl-auth:ro" \
             -e CURL_HOME=/tmp/curl-auth \
