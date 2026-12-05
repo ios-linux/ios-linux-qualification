@@ -13,6 +13,28 @@ export KOTLIN_LINUX_APPLE="$GITHUB_WORKSPACE/integrations/kotlin-linux-apple"
 test -f "$KOTLIN_LINUX_APPLE/patch-compiler/compile.py"
 test ! -e "$KOTLIN_LINUX_APPLE/patch-compiler/build.gradle"
 mkdir -p "$TMPDIR" "$root/handoff" "$root/Xcode.app" "$XDG_CONFIG_HOME"
+if [[ -n ${KONAN_HOST_INPUTS:-} ]]; then
+  mkdir -p "$KONAN_DATA_DIR/dependencies/cache"
+  cp -- "$KONAN_HOST_INPUTS/"*.tar.gz "$KONAN_DATA_DIR/dependencies/cache/"
+fi
+if [[ -n ${GRADLE_INPUTS:-} ]]; then
+  # Gradle Wrapper keys the zip directory by the unsigned URL MD5 in base 36.
+  dist=gradle-$GRADLE_VERSION-bin
+  url_hash=$(python3 -B - "https://services.gradle.org/distributions/$dist.zip" <<'PYTHON'
+import hashlib
+import sys
+
+value = int.from_bytes(hashlib.md5(sys.argv[1].encode(), usedforsecurity=False).digest(), "big")
+digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+result = ""
+while value:
+    value, digit = divmod(value, len(digits))
+    result = digits[digit] + result
+print(result or "0")
+PYTHON
+  )
+  install -D -m 600 "$GRADLE_INPUTS/$dist.zip" "$GRADLE_USER_HOME/wrapper/dists/$dist/$url_hash/$dist.zip"
+fi
 bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$root/handoff"
 unset PACKAGE_AGE_IDENTITY GH_TOKEN
 (

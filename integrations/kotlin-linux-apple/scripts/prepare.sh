@@ -3,12 +3,9 @@ set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(uname -sm) == "Linux x86_64" ]]
 base=$(cd "$(dirname "$0")/.." && pwd)
 cd "$XTOOL_WORK"
-case "$KOTLIN_VERSION" in
-  2.4.10) linux=c9e356e8518144f275f1514cfe38b07db949f93e47e054832b8974fff1fd33e0; mac=55ded039bb56a69aec9df354a92b42df9e916104e3c53d8d9852d9cc6617ed9d ;;
-  2.4.20) linux=32d33c15c4da668a8d47a0ce2aea95be2c2cf8f5d1d65f6f4ed3697e4686dc7f; mac=b70d4fd2855fdb054fc9604beaa7de83c18d786454ae948de72a226e81f07dc8 ;;
-  2.4.21) linux=4935d8c8da90a2d2a8ff51da7d2c264c0d6026e1d35a8f169e218d9209965678; mac=bf4edb526d91e17d0862102f69250525d788e79011f86c2c64362749adf260ae ;;
-  *) exit 2 ;;
-esac
+[[ "$KOTLIN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+releases="$base/public-tool-inputs/kotlin-$KOTLIN_VERSION.sha256"
+test -s "$releases"
 sdk_version=$(python3 "$base/scripts/sdk.py" "$SDKROOT" "$XTOOL_KONAN_TARGET")
 for dir in "$LLVM_HOME" "$SDKROOT" "$APPLE_TOOLCHAIN"; do
   [[ -d "$dir" && "$dir" =~ ^/[a-zA-Z0-9_./+-]+$ ]]
@@ -16,14 +13,17 @@ done
 for tool in ld libtool strip dsymutil; do test -x "$APPLE_TOOLCHAIN/bin/$tool"; done
 test -f "$APPLE_TOOLCHAIN/lib/swift/clang/include/stddef.h"
 target=$XTOOL_KONAN_TARGET
-for host in linux-x86_64 macos-aarch64; do
-  name=kotlin-native-prebuilt-$KOTLIN_VERSION-$host
-  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/JetBrains/kotlin/releases/download/v$KOTLIN_VERSION/$name.tar.gz" -o "$name.tar.gz"
-  digest=$mac
-  if [[ $host == linux-x86_64 ]]; then digest=$linux; fi
-  echo "$digest  $name.tar.gz" | sha256sum -c -
-  tar xf "$name.tar.gz"
-done
+while read -r digest url; do
+  name=${url##*/}
+  if [[ -n ${KOTLIN_RELEASE_ARCHIVES:-} ]]; then
+    archive="$KOTLIN_RELEASE_ARCHIVES/$name"
+  else
+    archive="$name"
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "$url" -o "$archive"
+  fi
+  printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+  tar xf "$archive"
+done < "$releases"
 mv "kotlin-native-prebuilt-linux-x86_64-$KOTLIN_VERSION" kn
 darwin=kotlin-native-prebuilt-macos-aarch64-$KOTLIN_VERSION
 for rel in "konan/targets/$target" "klib/platform/$target" "klib/common/stdlib/default/targets/$target"; do

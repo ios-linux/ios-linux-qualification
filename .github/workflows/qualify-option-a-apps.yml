@@ -48,20 +48,44 @@ jobs:
   select:
     if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     outputs:
       apps: ${{ steps.matrix.outputs.apps }}
+      gradle_versions: ${{ steps.matrix.outputs.gradle_versions }}
+      kotlin_versions: ${{ steps.matrix.outputs.kotlin_versions }}
       producer_sha: ${{ steps.matrix.outputs.producer_sha }}
     steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
       - id: matrix
         env:
           APPS: ${{ inputs.apps }}
           PHASE: ${{ inputs.phase }}
         run: |
+          set -euo pipefail
           [[ "$PHASE" == app || "$PHASE" == framework ]]
           apps=$(jq -ce 'select(type=="array" and length>0 and length<=5 and length==(unique|length) and all(.[]; . as $app | ["veyra","parlor","nativecmpkit","passvault","kirabot"] | index($app)!=null))' <<<"$APPS")
-          printf 'apps=%s\nproducer_sha=%s\n' "$apps" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-  qualify:
+          pins=$(jq -r '.[]' <<<"$apps" | while read -r app; do
+            source "integrations/option-a/$app/pin.env"
+            jq -cn --arg app "$app" --arg gradle "$GRADLE_VERSION" --arg kotlin "$KOTLIN_VERSION" \
+              '{app: $app, gradle: $gradle, kotlin: $kotlin}'
+          done | jq -cs .)
+          printf 'apps=%s\ngradle_versions=%s\nkotlin_versions=%s\nproducer_sha=%s\n' \
+            "$pins" "$(jq -c 'map(.gradle) | unique' <<<"$pins")" \
+            "$(jq -c 'map(.kotlin) | unique' <<<"$pins")" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+  seed-public-tools:
     needs: select
+    uses: ./.github/workflows/cache-public-tool-inputs.yml
+    permissions:
+      contents: read
+    with:
+      gradle_versions: ${{ needs.select.outputs.gradle_versions }}
+      kotlin_versions: ${{ needs.select.outputs.kotlin_versions }}
+  qualify:
+    needs: [select, seed-public-tools]
+    if: ${{ !cancelled() && needs.select.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:
@@ -70,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.select.outputs.apps) }}
+        include: ${{ fromJSON(needs.select.outputs.apps) }}
     env:
       APP: ${{ matrix.app }}
       PHASE: ${{ inputs.phase }}
@@ -100,6 +124,21 @@ jobs:
           bash scripts/setup/darwin-llvm.sh
           sudo apt-get install -y --no-install-recommends squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd
           bash scripts/setup/swift-linux.sh
+      - name: Restore the pinned public Gradle distribution
+        id: gradle-archive
+        uses: ./.github/actions/public-tool-inputs
+        with:
+          bundle: gradle-${{ matrix.gradle }}
+      - name: Restore public Konan host archives
+        id: konan-host
+        uses: ./.github/actions/public-tool-inputs
+        with:
+          bundle: konan-linux-x64
+      - name: Restore the pinned public Kotlin/Native release archives
+        id: kotlin-release
+        uses: ./.github/actions/public-tool-inputs
+        with:
+          bundle: kotlin-${{ matrix.kotlin }}
       - name: Provision cached native tools
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,6 +150,9 @@ jobs:
           PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
           PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
           GH_TOKEN: ${{ github.token }}
+          GRADLE_INPUTS: ${{ steps.gradle-archive.outputs.directory }}
+          KONAN_HOST_INPUTS: ${{ steps.konan-host.outputs.directory }}
+          KOTLIN_RELEASE_ARCHIVES: ${{ steps.kotlin-release.outputs.directory }}
         run: bash integrations/option-a/qualify.sh
       - name: Inspect runner memory after a job failure
         if: failure()

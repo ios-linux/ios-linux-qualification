@@ -23,6 +23,15 @@ on:
 permissions: {}
 
 jobs:
+  seed-public-tools:
+    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/cache-public-tool-inputs.yml
+    permissions:
+      contents: read
+    with:
+      gradle_versions: '["9.6.1"]'
+      kotlin_versions: ${{ inputs.kotlin_versions || '["2.4.20","2.4.21"]' }}
+
   build-utils:
     if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
     name: Build patched native-utils overlay (Kotlin ${{ matrix.version }})
@@ -38,10 +47,6 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.6.1'
-          cache-disabled: true
       - name: Build versioned Kotlin native-utils class overlay
         env:
           KOTLIN_VERSION: ${{ matrix.version }}
@@ -57,8 +62,8 @@ jobs:
           retention-days: 14
 
   qualify:
-    needs: build-utils
-    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    needs: [build-utils, seed-public-tools]
+    if: ${{ !cancelled() && needs.build-utils.result == 'success' && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main' }}
     name: Qualify cinterop (Kotlin ${{ matrix.version }}, ${{ matrix.target }})
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -98,12 +103,26 @@ jobs:
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
         with:
           version: 1.4.0
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore the pinned public Gradle distribution
+        id: gradle-archive
+        uses: ./.github/actions/public-tool-inputs
         with:
-          gradle-version: '9.6.1'
-          cache-disabled: true
+          bundle: gradle-9.6.1
+      - name: Restore public Konan host archives
+        id: konan-host
+        uses: ./.github/actions/public-tool-inputs
+        with:
+          bundle: konan-linux-x64
+      - name: Restore the pinned public Kotlin/Native release archives
+        id: kotlin-release
+        uses: ./.github/actions/public-tool-inputs
+        with:
+          bundle: kotlin-${{ matrix.version }}
 
-      - name: Install Ubuntu LLVM 20 + libclang + tooling
+      - name: Install Ubuntu LLVM 20 and initialize private Gradle and Konan storage
+        env:
+          GRADLE_INPUTS: ${{ steps.gradle-archive.outputs.directory }}
+          KONAN_HOST_INPUTS: ${{ steps.konan-host.outputs.directory }}
         run: |
           sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/x86sim
           sudo apt-get -o Acquire::Retries=3 update -qq
@@ -116,8 +135,12 @@ jobs:
           fi
           test -f /usr/lib/llvm-20/lib/libclang.so
           dir=$(mktemp -d "$RUNNER_TEMP/xtool-cinterop.XXXXXX")
-          printf 'XTOOL_WORK=%s\nGRADLE_USER_HOME=%s/gradle-home\nKONAN_DATA_DIR=%s/konan-data\nLLVM_HOME=/usr/lib/llvm-20\n' \
-            "$dir" "$dir" "$dir" >> "$GITHUB_ENV"
+          unzip -q "$GRADLE_INPUTS/gradle-9.6.1-bin.zip" -d "$dir"
+          test -x "$dir/gradle-9.6.1/bin/gradle"
+          mkdir -p "$dir/konan-data/dependencies/cache"
+          cp -- "$KONAN_HOST_INPUTS/"*.tar.gz "$dir/konan-data/dependencies/cache/"
+          printf 'XTOOL_WORK=%s\nGRADLE_USER_HOME=%s/gradle-home\nKONAN_DATA_DIR=%s/konan-data\nLLVM_HOME=/usr/lib/llvm-20\nGRADLE_BIN=%s/gradle-9.6.1/bin/gradle\n' \
+            "$dir" "$dir" "$dir" "$dir" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@v4
         with:
@@ -147,6 +170,7 @@ jobs:
           PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
           PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
           GH_TOKEN: ${{ github.token }}
+          KOTLIN_RELEASE_ARCHIVES: ${{ steps.kotlin-release.outputs.directory }}
         shell: bash
         run: |
           umask 077
