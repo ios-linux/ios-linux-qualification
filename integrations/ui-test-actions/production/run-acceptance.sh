@@ -198,16 +198,22 @@ from ui_sdk import LiveUI
 from qualification_uita import reply_result
 
 control, bundle, app = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+operation = "session.open"
 try:
     with LiveUI.open(control / "connection.json", control / "token", timeout=230, retries=0) as ui:
+        operation = "app.status"
         if reply_result(ui.action("app.status", {"id": bundle}), "app.status")["installed"]:
             raise RuntimeError("Fresh guest already contains the target")
+        operation = "app.install"
         if not reply_result(ui.action("app.install", {"id": bundle}), "app.install")["installed"]:
             raise RuntimeError("Installation state was not verified")
         if app == "parlor":
+            operation = "app.launch"
             reply_result(ui.action("app.launch", {"id": bundle, "timeout_ms": 45000}), "app.launch")
 except Exception as error:
-    raise SystemExit("UITA app provisioning failed: " + type(error).__name__) from None
+    status = getattr(error, "status", None)
+    detail = f" HTTP {status}" if type(status) is int else ""
+    raise SystemExit(f"UITA app provisioning failed during {operation}: {type(error).__name__}{detail}") from None
 PY
   fi
 done

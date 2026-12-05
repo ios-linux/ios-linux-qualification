@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 from qualification_uita import Blocked, Device, UITA_PIN, ci_only, dump, gate_summary, restart_app
@@ -319,12 +320,18 @@ def tablet_home(device, view, capture):
     device.scroll(web_entry)
     require(inside(rect(device, web_entry), **view), "Scrolled Home card is clipped")
     capture("scrolled")
-    device.text(search, "UI Components")
+    def enter_query(value):
+        device.tap(search)
+        device.command("text.replace", selector={"accessibility_id": "home.search",
+                                                 "owner_app": APP, "visible": True},
+                       text=value, method="native", verify_text=True)
+
+    enter_query("UI Components")
     filtered_count = device.wait(count)["label"]
     require(filtered_count != initial_count and not filtered_count.startswith("0 "),
             "Category query did not narrow the component index")
     device.wait(web_entry, absent=True)
-    device.text(search, "Adaptive Buttons")
+    enter_query("Adaptive Buttons")
     device.scroll(button_entry)
     require(inside(rect(device, button_entry), **view), "Filtered Home card is clipped")
     capture("filtered")
@@ -380,7 +387,7 @@ def tablet_scaffold(device, view, capture):
 def tablet_sheet(device, view, capture):
     device.wait("Sheet dismissals: 0")
     device.wait("Close", absent=True)
-    capture("before")
+    before = capture("before")
     device.tap("Show Bottom Sheet")
     device.wait("Allow swipe to hide: on")
     close = rect(device, "Close")
@@ -388,7 +395,16 @@ def tablet_sheet(device, view, capture):
     require(inside(close, **view) and inside(row, **view)
             and row["width"] >= view["width"] / 2,
             "Tablet sheet does not expose its wide, unclipped content")
-    capture("open")
+    require(before is not None, "Missing closed-sheet evidence")
+    deadline = time.monotonic() + 15
+    while True:
+        opened = capture("open")
+        require(opened is not None, "Missing open-sheet evidence")
+        if opened != before:
+            break
+        require(time.monotonic() < deadline, "Open sheet never produced a distinct frame")
+        time.sleep(0.5)
+    device.wait("Allow swipe to hide: on")
     device.click("Close", scope="all")
     device.wait("Close", absent=True)
     device.wait("Sheet dismissals: 1")
@@ -818,6 +834,7 @@ def main():
                     row.setdefault("captures", {})[label] = {
                         filename: file_hash(folder / filename) for filename in ("screen.png", "tree.json")
                     }
+                    return row["captures"][label]["screen.png"]
 
             try:
                 if name == "photos-single-fixture" and not args.photo_fixture_sha256:
@@ -867,6 +884,11 @@ def main():
                 row.update(status="failed", reason=str(error))
             except Exception as error:
                 row.update(status="failed", error_type=type(error).__name__)
+                # Keep local call sites, excluding exception text and request data.
+                row["suite_lines"] = [frame.lineno for frame in traceback.extract_tb(error.__traceback__)
+                                      if frame.filename == __file__]
+                if type(getattr(error, "status", None)) is int:
+                    row["http_status"] = error.status
             finally:
                 row["evidence_errors"] = (
                     [] if row["status"] == "passed" and "after" in row.get("captures", {})
