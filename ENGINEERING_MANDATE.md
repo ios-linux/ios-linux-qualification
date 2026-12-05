@@ -45,7 +45,7 @@ Rules:
 
 ## 2. Solve Kotlin/Native Apple `cinterop` on Linux
 
-High-priority engineering objective currently blocking pure-Ubuntu builds of **NativeCmpKit**, **PassVault**, and **KiraBot**.
+The Linux cinterop fixture matrix passed all six version/target cells. NativeCmpKit, PassVault and KiraBot each produced their original-host ARM64 simulator build on Ubuntu. Production native dependency qualification, guest runtime and maintained integration remain required. [Wave 15 receipts](ENGINEERING_CHECKPOINT.md#source-to-receipt-ledger)
 
 Investigate actual Kotlin/Native compiler and `cinterop` source code (never rely solely on docs or assumptions) and implement the required combination of:
 - Linux Clang and Linux-compatible `libclang`.
