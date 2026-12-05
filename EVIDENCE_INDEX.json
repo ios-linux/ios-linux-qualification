@@ -4945,6 +4945,25 @@
       "qualification": "partial",
       "repository_evidence": "evidence/results/ios-27-2-apple-and-bundled-compose-graphics.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47490169028/artifacts/15920206708"]
+    },
+    {
+      "name": "ubuntu-compose-continuous-graphics-with-metal-disabled",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488194920",
+      "requirements": ["PERF-025"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-compose-metal-disabled.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488194920/artifacts/15920078364",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488194920/artifacts/15920202168"
+      ]
+    },
+    {
+      "name": "apple-uikit-coordinate-input-and-landscape",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489548896",
+      "requirements": ["PERF-027"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-27-2-graphics-uikit-input-bound.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489548896/artifacts/15920181919"]
     }
   ]
 }
