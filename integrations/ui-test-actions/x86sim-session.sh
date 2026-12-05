@@ -88,6 +88,12 @@ if [[ "$mode" == secure-field ]]; then
 elif [[ "$mode" == compose-* ]]; then
   export UI_TEST_APP_IDS=org.ioslinuxqualification.compose
 fi
+if [[ "$mode" == session-recovery ]]; then
+  mkdir -p "$evidence/session-recovery"
+  PYTHONPATH="$upstream" "$python" integrations/ui-test-actions/x86sim-session-recovery.py \
+    "$upstream" "$work" "$evidence/session-recovery"
+  exit
+fi
 "$python" -u "$upstream/session.py" "$work" > "$work/server.log" 2>&1 &
 session=$!
 (
