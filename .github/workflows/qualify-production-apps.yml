@@ -18,10 +18,10 @@ on:
         options: [v0.11.0, ios-linux-ci-ghcr, ios-linux-ci]
         default: v0.11.0
       x86sim_ghcr_ref:
-        description: Tag or digest of the public ios-linux/x86sim-ci GHCR package
+        description: Tag or digest of the repo-owned qualification-x86sim-ci GHCR package
         type: string
         required: false
-        default: ghcr.io/ios-linux/x86sim-ci:main
+        default: ghcr.io/ios-linux/qualification-x86sim-ci:main
       x86sim_ci_run:
         description: Successful main-branch ios-linux/x86sim ci.yml run ID
         type: string

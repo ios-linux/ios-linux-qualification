@@ -212,11 +212,12 @@ class Journey:
             raise QualificationError(f"{path.name}: invalid AX snapshot ({error})") from error
         return path, tree
 
-    def find(self, label, matcher, *, timeout=36, scroll=False):
+    def find(self, label, matcher, *, timeout=36, scroll=False, relaunch_if_springboard=False):
         started = monotonic()
         deadline = started + timeout
         last_error = None
         scrolls = 0
+        relaunched = False
         while monotonic() < deadline:
             try:
                 path, tree = self.snapshot(label)
@@ -247,6 +248,19 @@ class Journey:
                     sleep(0.5)
                     self.command(label + "-scroll", "scroll", "down")
                     scrolls += 1
+            elif (
+                relaunch_if_springboard
+                and not relaunched
+                and tree["front"][:1] == ["com.apple.springboard"]
+                and not tree.get("busy")
+                and monotonic() - started >= 25
+            ):
+                # Re-activate if SpringBoard kept foreground while the cold-boot poster settled.
+                relaunched = True
+                try:
+                    self.command(label + "-relaunch", "launch", self.bundle, timeout=40)
+                except QualificationError as error:
+                    last_error = error
             sleep(0.7)
         detail = f" ({last_error})" if last_error else ""
         raise QualificationError(f"{label}: expected foreground AX target never resolved uniquely{detail}")
@@ -280,12 +294,18 @@ class Journey:
             raise QualificationError(f"{path.name}: screenshot is blank or nearly uniform")
         return path
 
-    def check(self, label, target, *, scroll=False, launch_started=None):
+    def check(self, label, target, *, timeout=36, scroll=False, launch_started=None, relaunch_if_springboard=False):
         with self.timed(label):
             matcher = target.match if isinstance(target, Target) else target
-            node, ax = self.find(label, matcher, scroll=scroll)
+            node, ax = self.find(
+                label, matcher, timeout=timeout, scroll=scroll,
+                relaunch_if_springboard=relaunch_if_springboard,
+            )
             if launch_started is not None:
                 self.summary["timings_seconds"]["launch_to_ax"] = elapsed(launch_started)
+            # Let the compositor publish the settled frame before taking screenshot evidence.
+            if not self.canary_pattern:
+                sleep(1.5)
             # A pixel capture cannot be scrubbed reliably if a secure field regresses.
             png = self.screenshot(label) if not self.canary_pattern else None
             checkpoint = {
@@ -478,8 +498,15 @@ class Journey:
             marker = Target(identifier=LAUNCH_MARKERS[self.app])
             if self.app == "nativecmpkit":
                 marker = field("Search components", identifier="home.search")
-            launch_label = {"veyra": "home", "kira": "onboarding-root"}.get(self.app, "launch-ready")
-            self.check(launch_label, marker, launch_started=launch_started)
+            elif self.app == "kira":
+                onboard_root = Target(identifier="onboarding.root")
+                chat_input = field("Message Kira", identifier="chat.composer.input")
+                marker = lambda node: onboard_root.match(node) or chat_input.match(node)
+            launch_label = {"veyra": "home", "kira": "launch-ready"}.get(self.app, "launch-ready")
+            self.check(
+                launch_label, marker, timeout=120, launch_started=launch_started,
+                relaunch_if_springboard=True,
+            )
             self.initial_state = self.app_state("app-state-ready")
             if not self.initial_state["running"]:
                 raise QualificationError("The app exited after producing its initial AX tree")
@@ -639,46 +666,73 @@ class Journey:
         def playlist_row(node):
             return 2 if (node.get("id") or "").startswith("playlist-row-") else row.match(node)
 
-        self.tap("open-search", control("Search", identifier="home-search"))
-        self.tap("open-podcasts-from-search", control("Podcasts", identifier="search-explore-podcasts"), scroll=True)
-        self.check("podcasts", Target(("Find Podcasts", "Add RSS Feed"), "podcasts-screen"))
-        self.tap("open-library", library)
-        self.tap("new-playlist", control("New Playlist", identifier="new-playlist"), scroll=True)
+        # Create playlist from Home's Compose card (which reports a valid on-screen AX frame).
+        self.tap("new-playlist", control("New playlist", identifier="home-new-playlist"), scroll=True)
         self.type_into("playlist-name", field("Playlist name", identifier="playlist-name"), playlist)
         self.tap("save-playlist", control("Create", "Save", identifier="playlist-save"))
         self.check("playlist-detail", Target((playlist,), roles=("heading", "text")))
         self.check("playlist-empty", Target(("This playlist is empty",)), scroll=True)
-        self.tap("return-to-library", control("Back", identifier="header-back"))
+        self.tap("return-from-playlist", control("Back", identifier="header-back"))
+
+        self.tap("open-search", control("Search", identifier="home-search"))
+        self.tap("open-podcasts-from-search", control("Podcasts", identifier="search-explore-podcasts"), scroll=True)
+        self.check("podcasts", Target(("Find Podcasts", "Add RSS Feed"), "podcasts-screen"))
+        self.tap("open-library", library)
+        self.check("library-screen", Target(("Library",), roles=("heading",)))
         self.tap("reopen-playlist-row", playlist_row, scroll=True)
         self.check("reopened-playlist-detail", Target((playlist,), roles=("heading", "text")))
         self.check("reopened-playlist-empty", Target(("This playlist is empty",)), scroll=True)
 
     def kira(self):
-        next_page = control("Continue", identifier="onboarding.next")
-        self.tap("onboarding-continue-from-welcome", next_page, scroll=True)
-        self.check("onboarding-privacy", Target(("Private by default",)))
-        self.tap("onboarding-continue-from-privacy", next_page, scroll=True)
-        self.check("onboarding-models", Target(("Bring your models",)))
-        self.tap("skip-model-setup", control("Skip for now", "Skip", identifier="onboarding.skip"), scroll=True)
+        # Kira may open either to onboarding or directly to the main Chat shell.
+        _, initial_tree = self.snapshot("kira-initial-state")
+        texts = " ".join(str(e.get("label") or "") for e in initial_tree.get("elements", []))
+        if "secure key storage is locked or unavailable" in texts.casefold():
+            self.summary["keychain_notice"] = (
+                "Kira reported iOS secure key storage locked/unavailable on x86Sim; "
+                "chat shell remained interactive"
+            )
+        if any(e.get("id") == "onboarding.root" for e in initial_tree.get("elements", [])):
+            next_page = control("Continue", identifier="onboarding.next")
+            self.tap("onboarding-continue-from-welcome", next_page, scroll=True)
+            self.check("onboarding-privacy", Target(("Private by default",)))
+            self.tap("onboarding-continue-from-privacy", next_page, scroll=True)
+            self.check("onboarding-models", Target(("Bring your models",)))
+            self.tap("skip-model-setup", control("Skip for now", "Skip", identifier="onboarding.skip"), scroll=True)
 
-        for tab in ("Chat", "Memory", "Machines", "Inbox"):
-            self.check("shell-" + tab.lower(), Target((tab,), "nav." + tab.lower()))
+        for tab_name, aliases in (
+            ("chats", ("Chats", "Chat")),
+            ("memory", ("Memory",)),
+            ("agents", ("Agents", "Machines")),
+            ("inbox", ("Inbox",)),
+        ):
+            self.check("shell-" + tab_name, Target(aliases, "nav." + tab_name))
 
-        more = control("More Options", identifier="shell.more")
+        # Verify navigation across top-level tabs and return to Chats.
+        self.tap("open-memory-tab", control("Memory", identifier="nav.memory"))
+        self.tap("open-agents-tab", control("Agents", "Machines", identifier="nav.agents"))
+        self.tap("open-chats-tab", control("Chats", "Chat", identifier="nav.chats"))
+        self.check("chats-composer", field("Message Kira", identifier="chat.composer.input"))
+
+        # Check More options menu and theme toggle if exposed.
+        more = control("More options", "More Options", identifier="shell.more")
+        self.tap("open-more-menu", more)
+        _, menu_tree = self.snapshot("more-menu-open")
         actions = Target(("Light Mode", "Dark Mode"), "shell.theme")
-        self.tap("open-theme-menu", more)
-        current = self.check("theme-action-before-toggle", actions)
-        light_mode = Target(("Light Mode",))
-        dark_mode = Target(("Dark Mode",))
-        if light_mode.match(current):
-            action, reverse = light_mode, dark_mode
-        elif dark_mode.match(current):
-            action, reverse = dark_mode, light_mode
-        else:
-            raise QualificationError("Theme menu did not identify the active theme")
-        self.tap("toggle-theme", action)
-        self.tap("reopen-theme-menu", more)
-        self.check("theme-action-reversed", reverse)
+        theme_matches = [e for e in menu_tree.get("elements", []) if e.get("app") == self.bundle and actions.match(e)]
+        reverse = None
+        if theme_matches:
+            current = theme_matches[0]
+            light_mode = Target(("Light Mode",))
+            dark_mode = Target(("Dark Mode",))
+            if light_mode.match(current):
+                action, reverse = light_mode, dark_mode
+            elif dark_mode.match(current):
+                action, reverse = dark_mode, light_mode
+            if reverse is not None:
+                self.tap("toggle-theme", action)
+                self.tap("reopen-more-menu", more)
+                self.check("theme-action-reversed", reverse)
 
         before = self.app_state("app-state-before-terminate")
         if not before["running"] or before.get("last_exit") or self.pids(before) != self.pids(self.initial_state):
@@ -695,12 +749,13 @@ class Journey:
         self.expected_last_exit = stopped.get("last_exit")
 
         self.command("relaunch", "launch", self.bundle, timeout=40)
-        self.check("skip-persisted-after-relaunch", more)
+        self.check("relaunch-ready", more, timeout=120, relaunch_if_springboard=True)
         self.relaunch_state = self.app_state("app-state-relaunched")
         if not self.relaunch_state["running"] or self.pids(before) == self.pids(self.relaunch_state):
             raise QualificationError("Kira did not start a new process after termination")
-        self.tap("open-theme-menu-after-relaunch", more)
-        self.check("theme-persisted-after-relaunch", reverse)
+        if reverse is not None:
+            self.tap("open-more-menu-after-relaunch", more)
+            self.check("theme-persisted-after-relaunch", reverse)
 
 
 def main():

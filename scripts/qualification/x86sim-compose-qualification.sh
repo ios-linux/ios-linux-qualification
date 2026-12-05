@@ -203,7 +203,7 @@ root = Path(sys.argv[1])
 seconds = int(sys.argv[2])
 devices = sys.argv[3:]
 bundle = "org.ioslinuxqualification.compose"
-capture_grace = 180  # warm-up and final checkpoint while all fixtures still run
+capture_grace = 180 if len(devices) == 1 else 260  # warm-up and final checkpoint while all fixtures still run
 fixture_seconds = seconds + capture_grace
 services = ("homed", "rapportd", "mtlvk", "metalhostd", "darlingserver", "SpringBoard", "Compose")
 csv_names = ("graphics-display-link.csv", "graphics-compose-clock.csv", "graphics-compose-animations.csv")
@@ -617,7 +617,7 @@ def qualify():
         (0, seconds // 3), (seconds // 3, 2 * seconds // 3), (2 * seconds // 3, seconds))
     try:
         with ThreadPoolExecutor(max_workers=len(devices) + 1) as pool:
-            warmup_deadline = time.monotonic() + 90
+            warmup_deadline = time.monotonic() + (90 if len(devices) == 1 else 180)
             launches = {d: pool.submit(app_launch, d) for d in devices}
             launch_errors = []
             for device, task in launches.items():
@@ -627,14 +627,29 @@ def qualify():
                     launch_errors.append(f"{device}: {exc}")
             if launch_errors:
                 raise RuntimeError("; ".join(launch_errors))
+            ax_ready = set() if len(devices) > 1 else set(devices)
             while True:
-                ready = [d for d, data in documents.items() if all(
-                    len(read(data / f"{name}.partial").splitlines()) > 1 for name in csv_names[:2])]
-                if len(ready) == len(devices):
+                csv_ready = [d for d, data in documents.items() if all(
+                    len(read(data / f"{name}.partial").splitlines()) > 1 for name in csv_names)]
+                for d in csv_ready:
+                    if d in ax_ready:
+                        continue
+                    try:
+                        snap = json.loads(sim(d, "snapshot", "--json", timeout=20))
+                        if any(
+                            e.get("app") == bundle and not e.get("offscreen") and not e.get("covered")
+                            for e in snap.get("elements", [])
+                        ):
+                            ax_ready.add(d)
+                    except Exception:
+                        pass
+                if len(csv_ready) == len(devices) and len(ax_ready) == len(devices):
                     break
                 if time.monotonic() >= warmup_deadline:
-                    raise RuntimeError(f"initial frame batches missing from {sorted(set(devices) - set(ready))}")
-                time.sleep(1)
+                    missing_csv = sorted(set(devices) - set(csv_ready))
+                    missing_ax = sorted(set(devices) - ax_ready)
+                    raise RuntimeError(f"warmup incomplete (csv missing={missing_csv}, ax missing={missing_ax})")
+                time.sleep(2)
             zero = time.monotonic()
             zero_wall_ns = time.time_ns()
             summary["active_start_unix_ns"] = zero_wall_ns
