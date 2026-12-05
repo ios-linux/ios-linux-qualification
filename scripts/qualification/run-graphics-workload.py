@@ -12,6 +12,7 @@ import signal
 import statistics
 import struct
 import subprocess
+import sys
 import threading
 import time
 
@@ -61,9 +62,12 @@ def host_cpu_clock():
 def sample_resources(dest, stop):
     with dest.open("w") as out:
         w = csv.writer(out)
-        w.writerow(["host_monotonic_ns", "load_1m", "cpu_pct_reported_sum", "rss_kib_sum", "matching_processes", "host_cpu_busy_pct"])
+        w.writerow(["host_monotonic_ns", "load_1m", "cpu_pct_reported_sum", "rss_kib_sum", "matching_processes",
+                    "host_cpu_busy_pct", "x86sim_slice_memory_kib"])
         cpu = host_cpu_clock()
         previous = cpu()
+        uid = os.getuid()
+        slice_memory = Path(f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/x86sim.slice/memory.current")
         while not stop.is_set():
             try:
                 entries = call(["ps", "-A", "-o", "pcpu=,rss=,comm="], timeout=8)
@@ -83,7 +87,10 @@ def sample_resources(dest, stop):
             host_busy = 100 * (1 - idle / total) if total > 0 and 0 <= idle <= total else ""
             previous = current
             process_values = (sum(p[0] for p in processes), sum(p[1] for p in processes), len(processes)) if entries is not None else ("", "", "")
-            w.writerow([time.monotonic_ns(), os.getloadavg()[0], *process_values, host_busy])
+            memory_kib = ""
+            if slice_memory.is_file():
+                memory_kib = int(slice_memory.read_text()) / 1024
+            w.writerow([time.monotonic_ns(), os.getloadavg()[0], *process_values, host_busy, memory_kib])
             out.flush()
             stop.wait(2)
 
@@ -167,7 +174,7 @@ def trial(args, mode, recorded, encode_rate=60):
     if "graphics-display-link.csv" not in missing:
         measurements["display_link_callback_cadence"] = summary(
             read_series(folder / "graphics-display-link.csv", "callback_uptime_s"), callback_reference=True)
-    for key in ("cpu_pct_reported_sum", "rss_kib_sum", "load_1m", "host_cpu_busy_pct"):
+    for key in ("cpu_pct_reported_sum", "rss_kib_sum", "load_1m", "host_cpu_busy_pct", "x86sim_slice_memory_kib"):
         resources = read_series(folder / "host-samples.csv", key)
         if resources:
             measurements.setdefault("host_process_samples", {})[key] = {
