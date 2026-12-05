@@ -25,6 +25,7 @@ case "$1" in
       rm -f artifact.zip xcode-sdk-input.tar.zst
     )
 
+    host_library_path=${LD_LIBRARY_PATH:-}
     export LD_LIBRARY_PATH="$work/tool/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     xtool="$work/tool/usr/bin/xtool"
     jq -er '.annotations["org.opencontainers.image.revision"]' "$work/appimage-manifest.json" |
@@ -50,7 +51,7 @@ SWIFT
     cat > "$project/Sources/DeviceReleaseProbe/ProbeApp.swift" <<'SWIFT'
 import UIKit
 
-#if DEBUG
+#if DEBUG && SWIFT_PACKAGE
 #error("This fixture must be compiled in Release.")
 #endif
 #if !os(iOS) || targetEnvironment(simulator) || !arch(arm64)
@@ -110,6 +111,30 @@ YAML
     ) > "$stage/cli-ipa.log" 2>&1 || { echo "::error::xtool CLI IPA build failed"; exit 1; }
     mv "$project/xtool/DeviceReleaseProbe.ipa" "$work/cli-device.ipa"
     python3 "$scripts/verify-xtool-ipa.py" cli "$work" "$evidence"
+
+    # Exercise the v2 original-host path against the same Swift source and SDK.
+    cat > "$project/xtool.yml" <<'YAML'
+version: 2
+bundleID: org.example.qualification.native-symbols
+product: NativeSymbolsProbe
+host:
+  sources: [Sources/DeviceReleaseProbe/ProbeApp.swift]
+  deploymentTarget: "17.0"
+  linkedFrameworks: [UIKit]
+  emitDSYM: true
+YAML
+    (
+      cd "$project"
+      export PATH="$PATH:/usr/lib/llvm-18/bin"
+      for configuration in release debug; do
+        "$xtool" dev build --configuration "$configuration" --triple arm64-apple-ios \
+          --receipt "$configuration.json" > "$stage/native-$configuration.log" 2>&1 || {
+          echo "::error::xtool native $configuration build failed"
+          exit 1
+        }
+        LD_LIBRARY_PATH="$host_library_path" python3 "$scripts/verify-xtool-ipa.py" "native-$configuration" "$project" "$evidence"
+      done
+    )
 
     # An independent native framework fixture isolates nested bundle signing from SwiftPM packaging.
     sdk="$stage/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS27.2.sdk"

@@ -91,7 +91,8 @@ def check_app(app, spec, fw, built, result):
          Path(arch["sdkRootPath"]).resolve() == Path(os.environ["SDKROOT"]), "Unexpected destination")
     need(plist["CFBundleExecutable"] == product and plist["CFBundleSupportedPlatforms"] == ["iPhoneSimulator"],
          "Unexpected host executable or platform")
-    loads, rpaths = inspect(bundle / product, 2, spec["host"]["deploymentTarget"])
+    loads, rpaths = inspect(bundle / product, 2, spec["host"]["deploymentTarget"],
+                            receipt_slices=raw.get("hostMachOUUIDs"))
     need("@executable_path/Frameworks" in rpaths, "Missing framework search path")
     allowed = {Path(product), Path("Info.plist"), Path("_CodeSignature/CodeResources")}
     expected = {}
@@ -112,14 +113,19 @@ def check_app(app, spec, fw, built, result):
         include(Path(spec["host"]["processedResourcesDirectory"]), Path("."))
     dyn = fw["linkage"] == "dynamic"
     name = fw["name"]
-    need(raw["frameworks"] == [dict(name=name, bundleID=fw["bundleID"], linkage=fw["linkage"], embedded=dyn)],
+    frameworks = raw["frameworks"]
+    need(isinstance(frameworks, list) and len(frameworks) == 1 and isinstance(frameworks[0], dict),
+         "Wrong framework receipt")
+    identity = dict(frameworks[0])
+    framework_slices = identity.pop("machOUUIDs", None) if dyn else None
+    need(identity == dict(name=name, bundleID=fw["bundleID"], linkage=fw["linkage"], embedded=dyn),
          "Wrong framework receipt")
     if dyn:
         rel = Path("Frameworks") / (name + ".framework")
         nested = plistlib.loads((bundle / rel / "Info.plist").read_bytes())
         need(nested["CFBundleIdentifier"] == fw["bundleID"] != spec["bundleID"] and
              nested["CFBundleExecutable"] == name, "Nested identity mismatch")
-        inspect(bundle / rel / name, 6, None)
+        inspect(bundle / rel / name, 6, None, receipt_slices=framework_slices)
         need("@rpath/" + name + ".framework/" + name in loads, "Missing dynamic framework load")
         allowed.update(rel / p for p in [name, "Info.plist", "_CodeSignature/CodeResources"])
         for item in ["Headers/" + name + ".h", "Modules/module.modulemap"]:

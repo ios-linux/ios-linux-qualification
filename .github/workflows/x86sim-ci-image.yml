@@ -120,7 +120,7 @@ jobs:
 
       - name: Cached Darling + arm64host
         id: darling
-        if: !inputs.fresh
+        if: ${{ !inputs.fresh }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -129,28 +129,28 @@ jobs:
           key: ${{ steps.keys.outputs.darling }}
       - name: Cached arm64jit
         id: arm64jit
-        if: !inputs.fresh
+        if: ${{ !inputs.fresh }}
         uses: actions/cache/restore@v4
         with:
           path: build/release/out/parts/arm64jit
           key: ${{ steps.keys.outputs.arm64jit }}
       - name: Cached mtlvk
         id: mtlvk
-        if: !inputs.fresh
+        if: ${{ !inputs.fresh }}
         uses: actions/cache/restore@v4
         with:
           path: build/release/out/parts/mtlvk
           key: ${{ steps.keys.outputs.mtlvk }}
       - name: Cached launcher
         id: launcher
-        if: !inputs.fresh
+        if: ${{ !inputs.fresh }}
         uses: actions/cache/restore@v4
         with:
           path: build/release/out/parts/launcher
           key: ${{ steps.keys.outputs.launcher }}
       - name: Cached lavapipe
         id: lavapipe
-        if: !inputs.fresh
+        if: ${{ !inputs.fresh }}
         uses: actions/cache/restore@v4
         with:
           path: build/release/out/parts/lavapipe

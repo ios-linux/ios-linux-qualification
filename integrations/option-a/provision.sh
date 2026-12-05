@@ -19,8 +19,11 @@ resolve() {
 xtool=$(resolve xtool "$XTOOL_IMAGE")
 oras manifest fetch "$xtool" > "$tools/manifest.json"
 revision=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/manifest.json")
-[[ $revision == f9bbb995ee15da73ab7b25dd9ac9ec5438d119e5 ]]
-# Guard against :main still pointing at the pre-hardening builder.
+if [[ $revision != b11c8a3842fab78e54fe0abc5ca55dde55dfdb7c ]]; then
+  echo "xtool image revision $revision does not match required revision b11c8a3842fab78e54fe0abc5ca55dde55dfdb7c" >&2
+  exit 1
+fi
+# Verify the source blobs for the pinned builder.
 while read -r digest path; do
   curl -fsSL --retry 3 "https://raw.githubusercontent.com/ios-linux/xtool/$revision/$path" -o "$tools/source"
   echo "$digest  $tools/source" | sha256sum -c -

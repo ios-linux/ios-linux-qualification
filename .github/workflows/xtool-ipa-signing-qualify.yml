@@ -75,7 +75,7 @@ jobs:
           path: .deps/xtool
           persist-credentials: false
 
-      - name: Restore encrypted SDK inputs and run the device Release and CLI IPA builds
+      - name: Build the device IPA and qualify native Release and Debug symbols
         timeout-minutes: 18
         env:
           PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}

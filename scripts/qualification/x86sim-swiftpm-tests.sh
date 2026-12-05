@@ -3,7 +3,7 @@ set -euo pipefail
 
 device=$1
 evidence=$2
-platform=/mnt/qualification/Xcode.app/Contents/Developer/Platforms
+platform="${QUALIFICATION_XCTEST_PLATFORMS:-/mnt/qualification/Xcode.app/Contents/Developer/Platforms}"
 fixture="$PWD/fixtures/swift-logic-tests"
 selector='QualificationLogicTests/SwiftTestingCounter/injectedFailure()'
 work=$(mktemp -d "$RUNNER_TEMP/swiftpm-tests.XXXXXX")
@@ -25,10 +25,20 @@ negative=0
 /usr/bin/time -p timeout 360 x86sim "${args[@]}" --only-testing "$selector" \
   --out "$work/negative" --junit "$evidence/negative.xml" \
   --json "$evidence/negative.json" 2>&1 | tee "$evidence/negative.log" || negative=$?
-printf 'positive_exit=%s\nnegative_exit=%s\n' "$positive" "$negative" | tee "$evidence/exit.txt"
-[[ "$positive" == 0 && "$negative" == 1 ]]
+xctest_negative=0
+# Evaluate the fault-enabled manifest in a fresh package directory.
+fault_fixture="$work/swift-logic-tests"
+mkdir "$fault_fixture"
+cp -R "$fixture"/{Package.swift,Sources,Tests} "$fault_fixture/"
+args=(dev test --xctest "$fault_fixture" --phone "$device" -- --platform "$platform" --timeout 180)
+QUALIFICATION_SWIFTPM_FAULTS=true /usr/bin/time -p timeout 360 x86sim "${args[@]}" \
+  --only-testing 'QualificationLogicTests/RunnerFailureTests/testInjectedAssertion' \
+  --out "$work/xctest-negative" --junit "$evidence/xctest-negative.xml" \
+  2>&1 | tee "$evidence/xctest-negative.log" || xctest_negative=$?
+printf 'positive_exit=%s\nnegative_exit=%s\nxctest_negative_exit=%s\n' "$positive" "$negative" "$xctest_negative" | tee "$evidence/exit.txt"
+[[ "$positive" == 0 && "$negative" == 1 && "$xctest_negative" == 1 ]]
 
-python3 - "$evidence" <<'PY'
+python3 -E - "$evidence" <<'PY'
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -48,4 +58,8 @@ negative = test_cases("negative.xml")
 assert set(negative) == {"injectedFailure"}
 failure = negative["injectedFailure"].find("failure")
 assert failure is not None and "QUALIFICATION_SWIFT_TESTING_NEGATIVE" in ET.tostring(failure, encoding="unicode")
+cases = ET.parse(evidence / "xctest-negative.xml").findall(".//testcase")
+assert len(cases) == 1 and cases[0].get("name") == "testInjectedAssertion"
+failure = cases[0].find("failure")
+assert failure is not None and "QUALIFICATION_XCTEST_ASSERTION_NEGATIVE" in ET.tostring(failure, encoding="unicode")
 PY

@@ -2,6 +2,10 @@ import Foundation
 import XCTest
 
 final class RunnerFailureTests: XCTestCase {
+    func testInjectedAssertion() {
+        XCTFail("QUALIFICATION_XCTEST_ASSERTION_NEGATIVE")
+    }
+
     func testFixtureCrashes() {
         FileHandle.standardError.write(Data("QUALIFICATION_XCTEST_CRASH_STARTED\n".utf8))
         fatalError("Intentional qualification fixture crash")

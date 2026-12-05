@@ -3,7 +3,9 @@ import hashlib
 import json
 from pathlib import Path
 import plistlib
+import re
 import struct
+import subprocess
 import sys
 
 from PIL import Image
@@ -92,7 +94,23 @@ frameworks:
 """)
 
 
-def verify():
+def verify_uuid(binary, slices):
+    # The fixture emits one thin arm64 slice for each signed Mach-O binary.
+    assert isinstance(slices, list) and len(slices) == 1, f"{binary}: expected one receipt UUID slice"
+    with binary.open("rb") as file:
+        _, cpu, subtype = struct.unpack("<3I", file.read(12))
+    entry = slices[0]
+    assert (entry["cpuType"], entry["cpuSubtype"]) == (cpu, subtype), f"{binary}: receipt CPU mismatch"
+    reported = entry.get("uuid")
+    assert isinstance(reported, str) and reported, f"{binary}: missing receipt UUID"
+    output = subprocess.check_output(
+        ["/usr/lib/llvm-20/bin/llvm-dwarfdump", "--uuid", str(binary)], text=True
+    )
+    actual = re.findall(r"^UUID: ([0-9A-Fa-f-]+) \(arm64\)", output, re.MULTILINE)
+    assert len(actual) == 1 and reported.lower() == actual[0].lower(), f"{binary}: receipt LC_UUID mismatch"
+
+
+def verify(receipt_path):
     from macho import inspect
 
     app = Path("xtool/Parity.app")
@@ -120,6 +138,15 @@ def verify():
         entry = seal[resource.relative_to(app).as_posix()]
         assert entry["hash2"] == hashlib.sha256(resource.read_bytes()).digest()
 
+    receipt = json.loads(Path(receipt_path).read_text())
+    verify_uuid(app / "Parity", receipt.get("hostMachOUUIDs"))
+    entries = receipt["frameworks"]
+    assert len(entries) == 1, "Expected one framework in the xtool build receipt"
+    probe = entries[0]
+    assert probe["name"] == "Probe" and probe["bundleID"] == FRAMEWORK_ID
+    assert probe["linkage"] == "dynamic" and probe["embedded"] is True
+    verify_uuid(framework / "Probe", probe.get("machOUUIDs"))
+
 
 if __name__ == "__main__":
-    {"prepare": prepare, "verify": verify}[sys.argv[1]]()
+    {"prepare": prepare, "verify": verify}[sys.argv[1]](*sys.argv[2:])

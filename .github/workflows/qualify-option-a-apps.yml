@@ -86,10 +86,10 @@ jobs:
           PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
           GH_TOKEN: ${{ github.token }}
         run: bash integrations/option-a/qualify.sh
-      - name: Inspect runner memory after a Veyra failure
-        if: failure() && matrix.app == 'veyra'
+      - name: Inspect runner memory after a job failure
+        if: failure()
         run: |
-          for crash in "$RUNNER_TEMP"/veyra-link-*.log; do
+          for crash in "$RUNNER_TEMP"/"$APP"-link-*.log; do
             if [[ -f $crash ]]; then
               # Avoid command lines, environment variables and full crash dumps.
               grep -m1 -E '^#  (SIG[A-Z]+|Internal Error|Out of Memory Error)' "$crash" || true

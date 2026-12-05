@@ -8,6 +8,8 @@ else
   unset LD_LIBRARY_PATH
 fi
 args=()
+compile_tasks=()
+module=""
 case "$APP" in
   veyra)
     # Release the single-use compile JVM before the framework link.
@@ -16,15 +18,29 @@ case "$APP" in
     args+=(-Pkotlin.native.disableCompilerDaemon=true
            "-Pkotlin.native.jvmArgs=-Xmx5g -XX:ErrorFile=$RUNNER_TEMP/veyra-link-%p.log")
     ;;
-  parlor) args+=(-Pkotlin.disableSwiftPMImport=true -I "$OPTION_A/parlor/compat.init.gradle");;
-  passvault) args+=(:core:crypto:cinteropRawSodiumIosSimulatorArm64);;
-  nativecmpkit) module=:sample:common; args+=(:nativecmpkit-webview:cinteropNskeyvalueobservingIosSimulatorArm64);;
-  kirabot) module=:app:shared; args+=(:core:database:cinteropSqlite3mcIosSimulatorArm64);;
+  parlor)
+    module=:composeApp
+    args+=(-Pkotlin.disableSwiftPMImport=true -I "$OPTION_A/parlor/compat.init.gradle")
+    ;;
+  passvault)
+    module=:shared
+    args+=(:core:crypto:cinteropRawSodiumIosSimulatorArm64)
+    ;;
+  nativecmpkit)
+    module=:sample:common
+    compile_tasks+=(:nativecmpkit-webview:cinteropNskeyvalueobservingIosSimulatorArm64)
+    ;;
+  kirabot)
+    module=:app:shared
+    compile_tasks+=(:core:database:cinteropSqlite3mcIosSimulatorArm64)
+    ;;
 esac
-if [[ $APP == kirabot || $APP == nativecmpkit ]]; then
-  # Release the compilation heap before handing the framework to the native linker.
-  "$XTOOL_NATIVE_TOOL" gradle "$PWD/gradlew" --max-workers=1 "${args[@]}" "${module}:compileKotlinIosSimulatorArm64"
-  args=(--max-workers=1 -Dorg.gradle.jvmargs=-Xmx2g -Pkotlin.native.disableCompilerDaemon=true
-        "-Pkotlin.native.jvmArgs=-Xmx5g -XX:ErrorFile=$RUNNER_TEMP/$APP-link-%p.log")
+if [[ -n $module ]]; then
+  # Release the single-use compile JVM before linking the framework with a separate K/N JVM.
+  "$XTOOL_NATIVE_TOOL" gradle "$PWD/gradlew" --max-workers=1 "${args[@]}" "${compile_tasks[@]}" \
+    "${module}:compileKotlinIosSimulatorArm64"
+  args+=(--max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8'
+         -Pkotlin.native.disableCompilerDaemon=true
+         "-Pkotlin.native.jvmArgs=-Xmx5g -XX:ErrorFile=$RUNNER_TEMP/$APP-link-%p.log")
 fi
 exec "$XTOOL_NATIVE_TOOL" gradle "$PWD/gradlew" "${args[@]}" "$@"

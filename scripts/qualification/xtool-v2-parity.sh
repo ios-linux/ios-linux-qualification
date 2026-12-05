@@ -84,31 +84,47 @@ helper="$GITHUB_WORKSPACE/scripts/qualification/xtool-v2-fixture.py"
 # Let xtool choose both tools and configure strict mode for its storyboard subprocess.
 unset XTOOL_ACTOOL XTOOL_IBTOOL X86SIM_IBTOOL_STRICT
 wrappers="$root/host-tools"
-mkdir "$wrappers"
+host_probe="$root/host-library-probe"
+mkdir "$wrappers" "$host_probe"
+appdir=$(realpath -e "$RUNNER_TEMP/option-a-tools/xtool/extracted")
+appimage_lib="$appdir/usr/lib"
+[[ -x $appdir/AppRun && -x $appdir/usr/bin/xtool && -d $appimage_lib ]]
+host_library_path="$host_probe${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+[[ ":$host_library_path:" != *":$appimage_lib:"* ]]
 cat > "$wrappers/actool" <<'WRAPPER'
-#!/usr/bin/env bash
+#!/bin/bash
 set -eu
-export LD_LIBRARY_PATH="${OPTION_A_HOST_LD_LIBRARY_PATH:-}"
-: > "${0%/*}/actool.called"
-exec "$ACTOOL" "$@"
-WRAPPER
-cat > "$wrappers/x86sim" <<'WRAPPER'
-#!/usr/bin/env bash
-set -eu
-export LD_LIBRARY_PATH="${OPTION_A_HOST_LD_LIBRARY_PATH:-}"
-if [[ ${1:-} != tool || ${2:-} != ibtool || ${X86SIM_IBTOOL_STRICT:-} != 1 ]]; then
-  echo 'Expected xtool to invoke x86sim tool ibtool with X86SIM_IBTOOL_STRICT=1' >&2
+# Check the child environment before any wrapper can change it.
+tool=${0##*/}
+if [[ ${LD_LIBRARY_PATH:-} != "$XTOOL_PARITY_HOST_LIBRARY_PATH" ]]; then
+  echo "Expected xtool to remove its AppImage library path and preserve the host library path for $tool" >&2
   exit 1
 fi
-: > "${0%/*}/x86sim.called"
-exec "$X86SIM" "$@"
+case "$tool" in
+  actool) target=$ACTOOL ;;
+  x86sim)
+    if [[ ${1:-} != tool || ${2:-} != ibtool || ${X86SIM_IBTOOL_STRICT:-} != 1 ]]; then
+      echo 'Expected xtool to invoke x86sim tool ibtool with X86SIM_IBTOOL_STRICT=1' >&2
+      exit 1
+    fi
+    target=$X86SIM
+    ;;
+esac
+: > "$0.called"
+exec "$target" "$@"
 WRAPPER
+cp "$wrappers/actool" "$wrappers/x86sim"
 chmod 700 "$wrappers/actool" "$wrappers/x86sim"
 export PATH="$wrappers:$PATH"
-build=(xtool dev build --configuration debug --triple arm64-apple-ios-simulator)
-"${build[@]}"
+# Exercise packaged-binary detection without the launcher's saved host path or APPDIR.
+build=(env -u XTOOL_HOST_LD_LIBRARY_PATH -u OPTION_A_HOST_LD_LIBRARY_PATH -u APPDIR
+  "LD_LIBRARY_PATH=$appimage_lib:$host_library_path"
+  "XTOOL_PARITY_HOST_LIBRARY_PATH=$host_library_path"
+  "$appdir/usr/bin/xtool" dev build --configuration debug --triple arm64-apple-ios-simulator)
+build_receipt="$root/xtool-build-receipt.json"
+"${build[@]}" --receipt "$build_receipt"
 [[ -f $wrappers/actool.called && -f $wrappers/x86sim.called ]]
-PYTHONPATH="$GITHUB_WORKSPACE/integrations/option-a" /usr/bin/python3 "$helper" verify
+PYTHONPATH="$GITHUB_WORKSPACE/integrations/option-a" /usr/bin/python3 "$helper" verify "$build_receipt"
 rm -rf xtool
 cp Probe.xcframework/{ios-arm64,ios-arm64-simulator}/Probe.framework/Probe
 reject 'targets platform 2, expected 7' "${build[@]}"
@@ -116,5 +132,6 @@ jq -n --arg xtool "$XTOOL_REF" --arg simulator "$SIM_REF" --arg sdk "$sdk_digest
   '{schema:1, runner:"ubuntu-24.04", xcode_build:"27B52", sdk_sha256:$sdk, xtool:$xtool, x86sim:$simulator,
     verified:["ios-only-triples","invalid-sdk-plist-rejected","directory-stub-rejected","simulator-slice-linked",
               "asset-catalog","launch-storyboard","merged-plist","framework-identity","adhoc-code-pages",
+              "native-appimage-child-loader-path","host-macho-uuid","embedded-framework-macho-uuid",
               "device-slice-rejected"]}' > "$root/receipt.json"
 mv "$root/receipt.json" "$RUNNER_TEMP/xtool-v2-parity-receipt.json"

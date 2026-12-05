@@ -354,10 +354,48 @@ def reject_uuid_mutation(binary, dwarf, offset, work):
             raise ContractError("accepted a one-byte UUID mutation")
 
 
+def probe_frame(binary, dwarf):
+    probe = "qualificationWindowReady"
+    table = subprocess.check_output(["llvm-nm-18", "--defined-only", binary], text=True)
+    addresses = re.findall(rf"^([0-9a-fA-F]+) [Tt] _{probe}$", table, re.M)
+    require(len(addresses) == 1, "unique Swift probe text symbol")
+    address = hex(int(addresses[0], 16))
+    frames = subprocess.check_output([
+        "llvm-symbolizer-18", "--no-inlines", "--functions=linkage", "--no-demangle",
+        "--obj", dwarf, address,
+    ], text=True).strip().splitlines()
+    require(len(frames) == 2 and frames[0] in (probe, "_" + probe), "Swift probe linkage name")
+    location = re.fullmatch(r"(?:.*/)?(ProbeApp[.]swift):([1-9][0-9]*):[0-9]+", frames[1])
+    require(location is not None, "Swift probe source line")
+    return {"function": probe, "address": address, "file": location[1], "line": int(location[2])}
+
+
+def native_symbols(project, evidence, configuration):
+    name = "NativeSymbolsProbe"
+    binary = project / "xtool" / (name + ".app") / name
+    bundle = binary.parent.with_suffix(".app.dSYM")
+    receipt = json.loads((project / (configuration + ".json")).read_text())
+    identifier, _ = image_uuid(binary, 2)
+    with binary.open("rb") as stream:
+        cpu, subtype = unpack("<II", stream.read(12), 4)
+    slices = [{"cpuType": cpu, "cpuSubtype": subtype, "uuid": str(uuid.UUID(bytes=identifier)).upper()}]
+    require(receipt.get("hostMachOUUIDs") == slices, "native host receipt slice and UUID")
+    result = {"hostMachOUUIDs": slices}
+    if configuration == "release":
+        require(receipt.get("dSYMBundleName") == bundle.name, "native Release receipt dSYM name")
+        dwarf = bundle / "Contents/Resources/DWARF" / name
+        match_uuid(binary, 2, dwarf)
+        result.update(dSYMBundleName=bundle.name, **probe_frame(binary, dwarf))
+    else:
+        require("dSYMBundleName" not in receipt, "Debug receipt omits dSYM")
+        require(not bundle.exists() and not bundle.is_symlink(), "Debug rebuild removed Release dSYM")
+        result["stale_dsym_removed"] = True
+    write_evidence(evidence, f"native-{configuration}-symbols.json", result)
+
+
 def symbolicate(work):
     app = work / APP
     name = "DeviceReleaseProbe"
-    probe = "qualificationWindowReady"
     symbols = work / "symbols"
     app_dwarf = symbols / (name + ".dSYM") / "Contents/Resources/DWARF" / name
     framework_dwarf = symbols / "SealProbe.dSYM/Contents/Resources/DWARF/SealProbe"
@@ -365,21 +403,10 @@ def symbolicate(work):
     framework_uuid, _ = match_uuid(app / FRAMEWORK / "SealProbe", 6, framework_dwarf)
     reject_uuid_mutation(app / name, app_dwarf, offset, work)
 
-    table = subprocess.check_output(["llvm-nm-18", "--defined-only", app / name], text=True)
-    addresses = re.findall(rf"^([0-9a-fA-F]+) [Tt] _{probe}$", table, re.M)
-    require(len(addresses) == 1, "unique Swift probe text symbol")
-    address = hex(int(addresses[0], 16))
-    frames = subprocess.check_output([
-        "llvm-symbolizer-18", "--no-inlines", "--functions=linkage", "--no-demangle",
-        "--obj", app_dwarf, address,
-    ], text=True).strip().splitlines()
-    require(len(frames) == 2 and frames[0] in (probe, "_" + probe), "Swift probe linkage name")
-    location = re.fullmatch(r"(?:.*/)?(ProbeApp[.]swift):([1-9][0-9]*):[0-9]+", frames[1])
-    require(location is not None, "Swift probe source line")
+    frame = probe_frame(app / name, app_dwarf)
     write_evidence(work, "symbolication.json", {
         "matched_uuids": {name: app_uuid, "SealProbe": framework_uuid},
-        "function": probe, "address": address,
-        "file": location[1], "line": int(location[2]), "one_byte_uuid_mutation": "rejected",
+        **frame, "one_byte_uuid_mutation": "rejected",
     })
 
 
@@ -473,6 +500,8 @@ if __name__ == "__main__":
     work, evidence = map(Path, sys.argv[2:])
     if command == "cli":
         cli(work, evidence)
+    elif command in ("native-release", "native-debug"):
+        native_symbols(work, evidence, command.removeprefix("native-"))
     elif command == "symbolicate":
         symbolicate(work)
     elif command == "prepare":

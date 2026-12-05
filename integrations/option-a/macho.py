@@ -2,6 +2,7 @@
 import hashlib
 from pathlib import Path
 import struct
+from uuid import UUID
 
 
 def need(ok, message):
@@ -9,20 +10,24 @@ def need(ok, message):
         raise ValueError(message)
 
 
-def inspect(path, filetype, minimum):
+def inspect(path, filetype, minimum, *, receipt_slices=None):
     data = path.read_bytes()
-    magic, cpu, _, kind, commands, size = struct.unpack_from("<6I", data)
+    magic, cpu, subtype, kind, commands, size = struct.unpack_from("<6I", data)
     need((magic, cpu, kind) == (0xfeedfacf, 0x0100000c, filetype), "Wrong Mach-O type")
     offset = 32
     loads = []
     rpaths = []
     signature = None
     platform = None
+    slice_record = {"cpuType": cpu, "cpuSubtype": subtype}
     for _ in range(commands):
         cmd, length = struct.unpack_from("<II", data, offset)
         need(length >= 8 and offset + length <= 32 + size, "Invalid load command")
         if cmd == 0x32:  # LC_BUILD_VERSION
             platform, version = struct.unpack_from("<II", data, offset + 8)
+        elif cmd == 0x1b:  # LC_UUID
+            need(length == 24 and "uuid" not in slice_record, "Invalid LC_UUID")
+            slice_record["uuid"] = str(UUID(bytes=data[offset + 8:offset + 24])).upper()
         elif cmd == 0x1d:  # LC_CODE_SIGNATURE
             sigoff, sigsize = struct.unpack_from("<II", data, offset + 8)
             signature = data[sigoff:sigoff + sigsize]
@@ -32,6 +37,8 @@ def inspect(path, filetype, minimum):
             (rpaths if cmd == 0x8000001c else loads).append(value)
         offset += length
     need(offset == size + 32 and platform == 7, "Expected simulator build version")
+    if receipt_slices is not None:
+        need(receipt_slices == [slice_record], "Mach-O UUID receipt mismatch: " + path.name)
     if minimum:
         major, minor = map(int, minimum.split("."))
         need(version == (major << 16 | minor << 8), "Wrong host deployment target")
