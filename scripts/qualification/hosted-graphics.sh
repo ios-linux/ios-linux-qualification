@@ -64,6 +64,12 @@ fi
 
 if [[ "$host" == ubuntu ]]; then
   X86SIM_APP_AOT=0 timeout 180 x86sim --phone "$device" install "$work/Qualification.app"
+  export QUALIFICATION_FFMPEG_BIN
+  QUALIFICATION_FFMPEG_BIN=$(command -v ffmpeg)
+  mkdir -p "$work/bin"
+  install -m 755 scripts/qualification/ffmpeg-hosted-cpu.sh "$work/bin/ffmpeg"
+  export QUALIFICATION_RECORDER_PATH="$work/bin:$PATH"
+  printf 'linux_recording_encoder=libx264 (standard CPU runner)\n' >> "$evidence/environment.txt"
 else
   python3 -c 'import subprocess, sys; subprocess.run(sys.argv[1:], timeout=160, check=True)' \
     xcrun simctl install "$device" "$work/Qualification.app"
@@ -87,12 +93,6 @@ if [[ "${GRAPHICS_INPUT_TRIAL:-false}" == true ]]; then
 fi
 
 if [[ "$host" == ubuntu ]]; then
-  export QUALIFICATION_FFMPEG_BIN
-  QUALIFICATION_FFMPEG_BIN=$(command -v ffmpeg)
-  mkdir -p "$work/bin"
-  install -m 755 scripts/qualification/ffmpeg-hosted-cpu.sh "$work/bin/ffmpeg"
-  export QUALIFICATION_RECORDER_PATH="$work/bin:$PATH"
-  printf 'linux_recording_encoder=libx264 (standard CPU runner)\n' >> "$evidence/environment.txt"
   modes=(compose swiftui uikit)
   if [[ -n "${COMPOSE_FIXTURE_RUN:-}" && "${BOOT_EXPERIMENT:-}" != v0.11.0-no-watchdog ]]; then
     modes=(compose)

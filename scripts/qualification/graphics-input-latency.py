@@ -1,9 +1,11 @@
 """Bound injected input to first changed screenshot on both standard runners."""
 
 import csv
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import signal
 import struct
 import subprocess
 import sys
@@ -34,15 +36,17 @@ def shot(path):
     return start, end, width, height
 
 
-def color(path):
+def color(path, right_edge=False):
     if host == "macos":
         red, green = call([os.environ["QUALIFICATION_GRAPHICS_WITNESS"], str(path)]).split()
         return int(red), int(green)
     values = call(["ffmpeg", "-v", "error", "-i", str(path), "-vf", "scale=100:200",
                    "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"])
     red, green = 0, 0
-    for y in range(9, 33):
-        for x in range(69, 96):
+    vertical = range(143, 190) if right_edge else range(9, 33)
+    horizontal = range(87, 100) if right_edge else range(69, 96)
+    for y in vertical:
+        for x in horizontal:
             index = (y * 100 + x) * 3
             r, g, b = values[index:index + 3]
             red += r > 175 and g < 65 and 10 < b < 112
@@ -58,6 +62,63 @@ def tap(identifier):
     else:
         cmd = [os.environ["QUALIFICATION_AXE"], "tap", "-x", x, "-y", "81", "--udid", device]
     return call(cmd, timeout=24)
+
+
+@contextmanager
+def rotation_recording(evidence):
+    if os.environ.get("GRAPHICS_ROTATION_VIDEO") != "true":
+        yield
+        return
+    output = evidence / "orientation.mp4"
+    env = dict(os.environ)
+    if host == "ubuntu":
+        env["PATH"] = env["QUALIFICATION_RECORDER_PATH"]
+        cmd = ["x86sim", "ctl", "simctl", "io", "recordVideo", "--codec", "h264",
+               "--fps", "30", "--secs", "40", str(output)]
+    else:
+        cmd = sim + ["io", device, "recordVideo", "--codec=h264", str(output)]
+    with (evidence / "orientation-recorder.log").open("w") as log:
+        recorder = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            sleep(4)
+            if recorder.poll() is not None:
+                raise RuntimeError("The rotation recorder exited before input")
+            yield
+        finally:
+            sleep(6)
+            if recorder.poll() is None:
+                os.killpg(recorder.pid, signal.SIGINT)
+                try:
+                    recorder.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    os.killpg(recorder.pid, signal.SIGTERM)
+                    recorder.wait(timeout=8)
+    if not output.is_file() or not output.stat().st_size:
+        raise RuntimeError("The native orientation recording is absent or empty")
+
+
+def observe_rotation(evidence, result, portrait):
+    right_before = color(portrait, right_edge=True)[1] if host == "ubuntu" else 0
+    landscape = evidence / "landscape.png"
+    with rotation_recording(evidence):
+        if host == "ubuntu":
+            call(sim + ["orientation", "landscapeLeft"])
+        else:
+            tap("qualification-graphics-rotate")
+        for _ in range(8):
+            _, _, width, height = shot(landscape)
+            if width > height:
+                result["landscape_dimensions"] = [width, height]
+                return
+            if host == "ubuntu":
+                _, right_after = color(landscape, right_edge=True)
+                top_green = color(landscape)[1]
+                if right_after > max(45, right_before + 40) and top_green < 30:
+                    result["landscape_canvas"] = [width, height]
+                    result["rotated_marker"] = {"right_edge_green": right_after, "portrait_right_edge_green": right_before}
+                    return
+            sleep(.6)
+        raise RuntimeError("No landscape orientation was verified in the framebuffer")
 
 
 def probe(mode):
@@ -132,20 +193,8 @@ def probe(mode):
     (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     if failure:
         raise RuntimeError(f"Action did not complete normally: {failure}")
-    if host == "ubuntu":
-        call(sim + ["orientation", "landscapeLeft"])
-    else:
-        tap("qualification-graphics-rotate")
-    for _ in range(8):
-        _, _, width, height = shot(evidence / "landscape.png")
-        if width > height:
-            result["landscape_dimensions"] = [width, height]
-            (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
-            if host == "macos":
-                tap("qualification-graphics-rotate")
-            return
-        sleep(.6)
-    raise RuntimeError("The guest did not deliver a landscape framebuffer")
+    observe_rotation(evidence, result, after)
+    (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
 if __name__ == "__main__":

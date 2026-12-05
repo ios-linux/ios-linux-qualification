@@ -61,7 +61,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction or a two-runner hybrid test
         type: choice
-        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, uikit-interop-drag, uikit-interop-selector, uikit-interop-toggle, uikit-subclass-matched-kotlin, sheet, benchmark, graphics, graphics-swiftui, graphics-uikit, graphics-input, hybrid-two-runners]
+        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, uikit-interop-drag, uikit-interop-selector, uikit-interop-toggle, uikit-subclass-matched-kotlin, sheet, benchmark, graphics, graphics-swiftui, graphics-uikit, graphics-input, graphics-orientation, hybrid-two-runners]
         default: 'false'
       compose_fixture_run:
         description: Reuse the prior run's synthetic Compose app, Kotlin framework, or framework fixture video
@@ -261,7 +261,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       REFERENCE_BUNDLE_ID: org.ioslinuxqualification.compose
       COMPOSE_GRAPHICS_TEST: ${{ startsWith(inputs.compose_app_jit, 'graphics') }}
-      GRAPHICS_INPUT_TRIAL: ${{ inputs.compose_app_jit == 'graphics-input' }}
+      GRAPHICS_INPUT_TRIAL: ${{ inputs.compose_app_jit == 'graphics-input' || inputs.compose_app_jit == 'graphics-orientation' }}
+      GRAPHICS_ROTATION_VIDEO: ${{ inputs.compose_app_jit == 'graphics-orientation' }}
       COMPOSE_CINTEROP: ${{ inputs.compose_cinterop }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
@@ -1151,7 +1152,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMPOSE_FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
-          GRAPHICS_INPUT_TRIAL: ${{ inputs.compose_app_jit == 'graphics-input' }}
+          GRAPHICS_INPUT_TRIAL: ${{ inputs.compose_app_jit == 'graphics-input' || inputs.compose_app_jit == 'graphics-orientation' }}
+          GRAPHICS_ROTATION_VIDEO: ${{ inputs.compose_app_jit == 'graphics-orientation' }}
           GRAPHICS_MODE: ${{ inputs.compose_app_jit == 'graphics-swiftui' && 'swiftui' || inputs.compose_app_jit == 'graphics-uikit' && 'uikit' || 'all' }}
         run: bash scripts/qualification/hosted-graphics.sh ubuntu "$RUNNER_TEMP/graphics" "${COMPOSE_FIXTURE_RUN:-$GITHUB_RUN_ID}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
