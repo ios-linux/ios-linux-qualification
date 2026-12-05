@@ -48,7 +48,7 @@ final class QualificationReleaseCrashSceneDelegate: UIResponder, UIWindowSceneDe
         if CommandLine.arguments.contains("--qualification-intentional-crash") {
             let path = FileManager.default.temporaryDirectory.appendingPathComponent("qualification-crash.raw").path
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(2)) {
-                guard let address = path.withCString({ qualification_arm_crash($0) }) else {
+                guard let address = path.withCString({ qualification_arm_crash($0, #dsohandle) }) else {
                     NSLog("Could not arm qualification crash capture")
                     return
                 }

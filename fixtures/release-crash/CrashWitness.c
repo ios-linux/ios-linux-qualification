@@ -2,7 +2,7 @@
 
 #include <dlfcn.h>
 #include <fcntl.h>
-#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -22,8 +22,8 @@ static struct {
 _Static_assert(sizeof(report) == 96, "crash report wire layout");
 static int report_fd = -1;
 
-static int record_image(const struct mach_header_64 *header, struct loaded_image *image) {
-    if (!header || header->magic != MH_MAGIC_64) return -1;
+static int record_image(const struct mach_header_64 *header, uint32_t type, struct loaded_image *image) {
+    if (!header || header->magic != MH_MAGIC_64 || header->filetype != type) return -1;
     const uint8_t *command = (const uint8_t *)(header + 1);
     uint32_t remaining = header->sizeofcmds;
     for (uint32_t i = 0; i < header->ncmds && remaining >= sizeof(struct load_command); ++i) {
@@ -51,11 +51,12 @@ static void capture_fault(int sig, siginfo_t *info, void *context) {
     (void)signal(sig, SIG_DFL);
 }
 
-const uint64_t *qualification_arm_crash(const char *path) {
+const uint64_t *qualification_arm_crash(const char *path, const void *app_header) {
+    // x86Sim inserts dylibs that dyld can enumerate before the app.
     Dl_info framework;
-    if (!dladdr((const void *)qualification_arm_crash, &framework)
-        || record_image((const struct mach_header_64 *)_dyld_get_image_header(0), &report.app)
-        || record_image(framework.dli_fbase, &report.framework)) return NULL;
+    if (record_image(app_header, MH_EXECUTE, &report.app)
+        || !dladdr((const void *)qualification_arm_crash, &framework)
+        || record_image(framework.dli_fbase, MH_DYLIB, &report.framework)) return NULL;
 
     size_t length = (size_t)getpagesize();
     void *page = mmap(NULL, length, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);

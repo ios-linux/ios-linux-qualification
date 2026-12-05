@@ -204,8 +204,10 @@ def report_address(body, app_uuid, framework_uuid, preferred_base, text_size):
     require(body["exception"] in EXCEPTIONS, "unexpected crash exception")
     app, framework = body["usedImages"]
     require(app["name"] == APP and framework["name"] == FRAMEWORK, "crash-report image names")
-    if uuid.UUID(app["uuid"]) != uuid.UUID(app_uuid) or uuid.UUID(framework["uuid"]) != uuid.UUID(framework_uuid):
-        raise UUIDMismatch("crash-report image UUID mismatch")
+    for image, expected in ((app, app_uuid), (framework, framework_uuid)):
+        reported = uuid.UUID(image["uuid"])
+        if reported != uuid.UUID(expected):
+            raise UUIDMismatch(f"crash-report image UUID mismatch for {image['name']}: {reported} != {expected}")
     require(body["faultingThread"] == 0, "sanitized faulting thread")
     thread, = body["threads"]
     frame, = thread["frames"]
@@ -254,7 +256,7 @@ def analyze(handoff, evidence):
         "dsym_uuid": str(uuid.UUID(bytes=dwarf_uuid)),
         "image_offset": body["threads"][0]["frames"][0]["imageOffset"],
         "link_address": hex(address), "function": function, "file": SOURCE, "line": line_number,
-        "exception": EXCEPTION, "wrong_app_uuid": "rejected", "wrong_framework_uuid": "rejected",
+        "exception": body["exception"], "wrong_app_uuid": "rejected", "wrong_framework_uuid": "rejected",
     })
 
 
