@@ -23,13 +23,17 @@ def native_focus(pid):
     if len(endpoints) != 1 or not endpoints[0].is_socket():
         raise RuntimeError("Expected one SIMAX endpoint for the synthetic app's running process")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(5)
+        client.settimeout(7)
         client.connect(str(endpoints[0]))
-        client.sendall(b'{"op":"focus"}\n')
         with client.makefile("rb") as response:
+            client.sendall(b'{"op":"info"}\n')
+            identity = json.loads(response.readline(65536))
+            if identity.get("bundle") != app["id"] or identity.get("pid") != pid or identity.get("error"):
+                raise RuntimeError("SIMAX could not verify the synthetic app on the selected connection")
+            client.sendall(b'{"op":"focus"}\n')
             focus = json.loads(response.readline(65536))
-    if focus.get("bundle") != app["id"] or focus.get("pid") != pid or focus.get("error"):
-        raise RuntimeError("SIMAX did not return a focus result for the synthetic app")
+    if type(focus.get("focused")) is not bool or focus.get("error"):
+        raise RuntimeError("SIMAX could not report the native focus of the verified synthetic app")
     return focus
 
 
@@ -63,6 +67,7 @@ def verify_focused_field(ui, candidate):
     active = ui.action("tree.snapshot", {"scope": "active"})["result"]
     value_absent = secret not in json.dumps(active)
     (evidence / "secure-focus.json").write_text(json.dumps({
+        "native_app_identity_verified_on_focus_connection": True,
         "native_before_text_input": bool(before.get("text_input")),
         "native_focused_kind": focus.get("kind") if focus.get("kind") in ("securefield", "textfield", "searchfield") else "other",
         "tap_to_native_focus_ms": focus_ms,

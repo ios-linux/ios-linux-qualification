@@ -4440,6 +4440,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47460178884/artifacts/15908345481"
       ]
+    },
+    {
+      "name": "ubuntu-swiftui-secure-focus-response-envelope",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47460787533",
+      "requirements": [
+        "UIA-028"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-swiftui-secure-focus-response-envelope.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47460787533/artifacts/15907207263"
+      ]
     }
   ]
 }
