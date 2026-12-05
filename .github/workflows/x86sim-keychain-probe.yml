@@ -15,7 +15,7 @@ jobs:
     if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
     name: Compare unsigned vs ad-hoc vs entitlement-signed Keychain on Ubuntu x86Sim
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 75
     permissions:
       contents: read
       packages: read
@@ -69,7 +69,7 @@ jobs:
           trap - EXIT
           rm -f "$X86SIM_CI_DIR/x86sim.AppImage"
 
-      - name: Fetch persistent encrypted Xcode SDK & build 3 Keychain probe variants on Ubuntu
+      - name: Fetch persistent encrypted Xcode SDK & build control and production-shaped Keychain probes on Ubuntu
         env:
           PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
           PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
@@ -117,12 +117,41 @@ jobs:
           build_variant adhoc-with-entitlements -adhoc_codesign \
             -sectcreate __TEXT __entitlements "$PWD/fixtures/xtool-probe/KeychainSimulator.entitlements"
 
+          kira=KIRATEST00.dev.kira.app.uitest
+          vault=PVTEST0000.com.passvault.ios.debug
+          for variant in kirabot passvault; do
+            group=$kira
+            foreign=$vault
+            if [[ "$variant" == passvault ]]; then group=$vault; foreign=$kira; fi
+            bundle=$(awk '$1 == "bundleID:" && !/^ / {print $2}' "integrations/option-a/$variant/xtool.yml")
+            [[ "$bundle" == "${group#*.}" ]]
+            app="$RUNNER_TEMP/variants/$variant/KeychainProbe.app"
+            ent="$work/$variant.entitlements"
+            python3 - "$group" "$ent" <<'PY'
+          import plistlib, sys
+          from pathlib import Path
+          group, path = sys.argv[1:]
+          Path(path).write_bytes(plistlib.dumps({"application-identifier": group, "keychain-access-groups": [group]}))
+          PY
+            build_variant "$variant" -adhoc_codesign -sectcreate __TEXT __entitlements "$ent"
+            python3 scripts/qualification/check-storage-entitlements.py "$app/KeychainProbe" "$ent" section \
+              > "$RUNNER_TEMP/keychain-evidence/$variant-entitlements.json"
+            python3 - "$app/Info.plist" "$bundle" "$group" "$foreign" <<'PY'
+          import plistlib, sys
+          from pathlib import Path
+          path, bundle, group, foreign = sys.argv[1:]
+          info = plistlib.loads(Path(path).read_bytes())
+          info.update(CFBundleIdentifier=bundle, ProbeGroup=group, ProbeForeignGroup=foreign)
+          Path(path).write_bytes(plistlib.dumps(info))
+          PY
+          done
+
       - name: Fetch iOS 27.2 runtime
         timeout-minutes: 35
         run: bash scripts/qualification/x86sim-fetch-runtime.sh "$RUNNER_TEMP/keychain-evidence" "$QUALIFICATION_IOS_BUILD"
 
-      - name: Run all 3 Keychain variants on x86Sim and record exact OSStatus + securityd state
-        timeout-minutes: 25
+      - name: Run control and production-shaped Keychain variants on x86Sim and record exact OSStatus + securityd state
+        timeout-minutes: 35
         run: |
           evidence="$RUNNER_TEMP/keychain-evidence"
           x86sim device create --model 'iPhone 17 Pro' --ios "$QUALIFICATION_IOS_BUILD" kc-dev
@@ -174,6 +203,29 @@ jobs:
             fi
           done
 
+          for variant in kirabot passvault; do
+            out="$evidence/$variant"
+            mkdir -p "$out"
+            bundle=$(awk '$1 == "bundleID:" && !/^ / {print $2}' "integrations/option-a/$variant/xtool.yml")
+            timeout 60 x86sim --phone kc-dev install "$RUNNER_TEMP/variants/$variant/KeychainProbe.app"
+            container=$(timeout 20 x86sim --phone kc-dev get_app_container "$bundle" data)
+            [[ -n "$container" && -d "$container" ]]
+            for phase in write reopen; do
+              receipt="$container/Documents/$phase.json"
+              [[ ! -e "$receipt" ]]
+              timeout 130 x86sim --phone kc-dev launch --terminate-running-process --console "$bundle" > /dev/null 2>&1 &
+              console=$!
+              for _ in $(seq 1 120); do
+                [[ -s "$receipt" ]] && break
+                kill -0 "$console" 2>/dev/null || break
+                sleep 1
+              done
+              timeout 20 x86sim --phone kc-dev terminate "$bundle"
+              wait "$console" || true
+              cp "$receipt" "$out/$phase.json"
+            done
+          done
+
           # Capture non-sensitive guest securityd/keychain directory status
           # Include daemon job/oslog output and native crash/exit reports when emitted.
           (cd "$dev_root/data" && find var/log Library/Logs -type f -iname '*securityd*' \
@@ -187,8 +239,14 @@ jobs:
           ls -la "$dev_root/data/Library/Keychains" > "$evidence/keychains-dir.txt" 2>&1 || true
           timeout 30 x86sim stop kc-dev >/dev/null 2>&1 || true
           for variant in unsigned adhoc-no-entitlements adhoc-with-entitlements; do
-            jq -e '(.cases | map(.explicitGroup) == [false,true]) and
-              all(.cases[]; [.add,.read,.delete] | all(type == "number"))' "$evidence/$variant/keychain.json" >/dev/null
+            status=-34018
+            if [[ "$variant" == adhoc-with-entitlements ]]; then status=0; fi
+            jq -e --argjson status "$status" '(.cases | map(.explicitGroup) == [false,true]) and
+              all(.cases[]; [.add,.read,.update,.delete] | all(. == $status))' "$evidence/$variant/keychain.json" >/dev/null
+          done
+
+          for variant in kirabot passvault; do
+            python3 scripts/qualification/verify-keychain-relaunch.py "$evidence/$variant" "$evidence/$variant-entitlements.json"
           done
 
       - name: Restore runner settings & upload evidence
