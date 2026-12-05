@@ -16,16 +16,18 @@ The workflow checks the whole-file digest and uses the pinned x86Sim v0.11.0 `ac
 
 ## Selection and publication
 
-The helper locates the signed XAR Content and decompresses XZ/raw PBZX chunks in bounded memory. The first streaming pass reads the Xcode version plist in memory, inventories selected ODC entries and counts unique hardlink payloads. The second streams an ODC archive into `cpio -idmv` with explicit path patterns for these five inputs.
+The helper locates the signed XAR Content and decompresses XZ/raw PBZX chunks in bounded memory. The first streaming pass reads the Xcode version plist in memory, inventories selected ODC entries and counts unique hardlink payloads. The second streams an ODC archive into `cpio -idmv` with explicit path patterns for the following inputs.
 
+- Xcode’s `Contents/Info.plist` and `Contents/version.plist`, plus both iOS platform manifests.
 - `iPhoneOS*.sdk` and `iPhoneSimulator*.sdk` under their respective platform SDK directories, including the unversioned aliases.
 - `XcodeDefault.xctoolchain`, including its Apple binaries and Swift/Clang resources.
-- `XCTRunner.app` from the iPhoneSimulator Xcode Agents directory.
+- Platform `Developer/Library/Frameworks`, `Developer/Library/PrivateFrameworks` and `Developer/usr/lib` where supplied for device and simulator. The simulator runner candidate requires XCTest and XCTestCore.
+- The complete simulator `XCTRunner.app` and its sibling `xctest` launcher when supplied.
 - `XcodeSystemResources.pkg` from Xcode's Resources/Packages directory.
 
 Top-level Xcode documentation, unrelated platform files, and all macOS/watchOS/tvOS/visionOS SDK trees are outside the allowlist. The toolchain subtree is retained intact. When a selected hardlink's data member is outside the allowlist, the second pass emits those bytes under the first selected name. GNU cpio creates the remaining links, and the script checks the resulting types, regular file sizes and inode identity before archiving. No full Xcode bundle, standalone PBZX, raw CPIO, uncompressed tar or plaintext ZIP is staged. The Apple toolchain in the archive is a Darwin payload. Ubuntu execution uses the existing Linux Swift/LLVM and linker paths. [XIP layout](https://github.com/saagarjha/unxip/tree/6c3990517fcc4c1db6952fccf4c562fb14097601)
 
-The producer uses the existing encrypted ZIP schema and marks `sdk_scope: ios-only` in the internal manifest and OCI annotations. It keeps the shared private package with candidate tags and a separate promotion target, `sealed-ios-xctrunner`. The existing `sealed-full-xctrunner` input serves consumers that still need the macOS SDK and platform support files. The xtool SDK importer currently looks up `MacOSX.sdk` and finalizes all three platforms. The selected archive also omits adjacent XCTest frameworks and the standalone `xctest` launcher. Any consumer depending on these paths needs its compatibility gate or its existing input. [xtool SDK setup](https://github.com/ios-linux/xtool/blob/main/Sources/XToolSupport/SDKBuilder.swift)
+The producer uses the existing encrypted ZIP schema and marks `sdk_scope: ios-only` in the internal manifest and OCI annotations. It keeps the shared private package with candidate tags and a separate promotion target, `sealed-ios-xctrunner`. The existing `sealed-full-xctrunner` input serves consumers that still need the macOS SDK and platform support files. The merged xtool slim importer accepts versioned device and simulator SDKs without a macOS SDK. The producer verifies both settings formats, the resolved nonempty libSystem stubs, and the raw Apple Clang builtin headers used by Kotlin. XCTest runner consumers can copy the template from the staged archive after slim installation. [Merged xtool SDK importer](https://github.com/ios-linux/xtool/blob/f9bbb995ee15da73ab7b25dd9ac9ec5438d119e5/Sources/XToolSupport/SDKBuilder.swift)
 
 Private package checks and anonymous denial precede upload. Only ciphertext is published. The first `ingest` produces an immutable digest to qualify. Promotion to `sealed-ios-xctrunner` checks the expected current digest, retains the prior iOS-only version under `retained-ios-…`, and rechecks visibility and the final tag. GHCR tag assignment is non-atomic. Coordinate all writers to that tag through the workflow's concurrency group. The Ubuntu consumer must qualify and pin the intended digest explicitly.
 
@@ -53,7 +55,7 @@ The root-only admission threshold is **36,507,222,016 B (34 GiB)** from the extr
 
 ## Actions acceptance
 
-1. Place the workflow at `.github/workflows/linux-native-xcode-store.yml` and script at `scripts/qualification/linux-native-xcode-ingest.sh`. Dispatch `ingest` in the protected qualification environment with the authorized XIP and independent hash.
+1. Use `.github/workflows/linux-native-xcode-store.yml`, which calls `scripts/setup/linux-native-xcode-ingest.sh`. Dispatch `ingest` in the protected qualification environment with the authorized XIP and independent hash.
 2. Observe the disk measurement lines across cleanup, extraction, archiving and sealing on the standard runner. Verify the signed package checks, both SDK aliases, hardlinks and Mach-O slices. Independently check the immutable private candidate's inner hashes and contents.
 3. Use the candidate on standard Ubuntu for the relevant Linux build, `x86sim ctl xip applesim`, and a Linux-built XCTest fixture. Record consumer paths and peak disk when receiving, decrypting and unpacking the archive. Test consumer support files explicitly. Keep the existing full digest available for older consumers.
 4. Promote the accepted iOS-only digest. Compare cold Linux to the recorded **91 s end-to-end / 79 s macOS job / 68 s preparation** cold seed and **10 s end-to-end / 7 s Ubuntu job / 2 s check** warm ensure. The cold seed called macOS. The warm ensure skipped it. [Cold seed 47539808916](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47539808916) · [Warm ensure 47540319175](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47540319175)

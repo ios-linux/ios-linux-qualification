@@ -404,21 +404,30 @@ if [[ "$OPERATION" != promote ]]; then
   contents='Xcode*.app/Contents'
   developer="$contents/Developer"
   metadata=(Contents/Info.plist Contents/version.plist)
-  for platform in iPhoneOS iPhoneSimulator MacOSX; do
+  for platform in iPhoneOS iPhoneSimulator; do
     metadata+=("Contents/Developer/Platforms/$platform.platform/Info.plist")
   done
   includes=()
   for path in "${metadata[@]}"; do
     includes+=("Xcode*.app/$path")
   done
+  support_paths=()
+  agents=Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents
   for platform in iPhoneOS iPhoneSimulator; do
-    sdk="$developer/Platforms/$platform.platform/Developer/SDKs/$platform*.sdk"
+    platform_dev="Contents/Developer/Platforms/$platform.platform/Developer"
+    sdk="Xcode*.app/$platform_dev/SDKs/$platform*.sdk"
     includes+=("$sdk" "$sdk/*")
+    for subtree in Library/Frameworks Library/PrivateFrameworks usr/lib; do
+      support_paths+=("$platform_dev/$subtree")
+    done
+  done
+  for path in "${support_paths[@]}"; do
+    includes+=("Xcode*.app/$path" "Xcode*.app/$path/*")
   done
   toolchain_path="$developer/Toolchains/XcodeDefault.xctoolchain"
-  runner_path="$developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app"
-  includes+=("$toolchain_path" "$toolchain_path/*" "$runner_path" "$runner_path/*"
-             "$contents/Resources/Packages/XcodeSystemResources.pkg")
+  runner="$agents/XCTRunner.app"
+  includes+=("$toolchain_path" "$toolchain_path/*" "Xcode*.app/$runner" "Xcode*.app/$runner/*"
+             "Xcode*.app/$agents/xctest" "$contents/Resources/Packages/XcodeSystemResources.pkg")
   export -f pbzx
   LC_ALL=C bash -euo pipefail -c '
     work=$1 xip=$2 selected_limit=$3
@@ -475,14 +484,39 @@ PYVERIFY
   paths=("${metadata[@]}")
   for platform in iPhoneOS iPhoneSimulator; do
     sdk_dir="Contents/Developer/Platforms/$platform.platform/Developer/SDKs"
-    [[ -d "$sdk_dir/${platform}27.2.sdk" && -d "$sdk_dir/$platform.sdk" ]] ||
-      die "The $platform 27.2 SDK or its alias is missing."
+    sdk="$sdk_dir/${platform}27.2.sdk"
+    versioned=("$sdk_dir/$platform"[0-9]*.sdk)
+    [[ ${#versioned[@]} == 1 && -d "$sdk" && "$sdk" -ef "$sdk_dir/$platform.sdk" ]] ||
+      die "Expected one $platform 27.2 SDK and its matching alias."
+    for file in SDKSettings.json SDKSettings.plist usr/lib/libSystem.tbd; do
+      [[ -f "$sdk/$file" && -s "$sdk/$file" ]] || die "Missing $platform SDK file: $file"
+    done
+    [[ -d "$sdk/System/Library/Frameworks" ]] || die "Missing $platform SDK frameworks."
+    python3 - "$sdk" "$platform" <<'PYSETTINGS' || die "Invalid $platform SDK settings."
+import json
+from pathlib import Path
+import plistlib
+import sys
+
+sdk = Path(sys.argv[1])
+expected = {sys.argv[2].lower(), sdk.stem.lower()}
+settings = json.loads((sdk / "SDKSettings.json").read_bytes())
+plist = plistlib.loads((sdk / "SDKSettings.plist").read_bytes())
+if (str(settings.get("Version")) != "27.2"
+        or any(doc["CanonicalName"].lower() not in expected for doc in (settings, plist))):
+    raise SystemExit(1)
+PYSETTINGS
     paths+=("$sdk_dir"/"$platform"*.sdk)
   done
-
-  agents=Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents
+  for path in "${support_paths[@]}"; do
+    if [[ -d "$path" ]]; then paths+=("$path"); fi
+  done
+  sim_lib=Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library
+  for path in Frameworks/XCTest.framework PrivateFrameworks/XCTestCore.framework; do
+    [[ -d "$sim_lib/$path" ]] || die "Missing simulator XCTest support: $path"
+  done
+  if [[ -f "$agents/xctest" ]]; then paths+=("$agents/xctest"); fi
   toolchain=Contents/Developer/Toolchains/XcodeDefault.xctoolchain
-  runner="$agents/XCTRunner.app"
   runner_binary=$(python3 - "$runner" <<'PY' 2>"$log"
 import plistlib
 from pathlib import Path
@@ -507,7 +541,11 @@ PY
     [[ "$description" == *Mach-O* && "$description" =~ (^|[^[:alnum:]_])arm64([^[:alnum:]_]|$) ]] ||
       die 'The expected Apple arm64 Mach-O slice is missing.'
   done
-  [[ -d "$toolchain/usr/lib/swift" ]] || die 'Swift toolchain resources are missing.'
+  [[ -d "$toolchain/usr/lib/clang" ]] || die 'Clang toolchain resources are missing.'
+  for header in float.h stddef.h; do
+    file="$toolchain/usr/lib/swift/clang/include/$header"
+    [[ -f "$file" && -s "$file" && -r "$file" ]] || die "Missing Apple Clang builtin header: $header"
+  done
   paths+=("$runner" "$toolchain")
   printf 'xip_extract_and_inspect_seconds=%d\n' "$((SECONDS - step_start))"
 
