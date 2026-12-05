@@ -9,3 +9,6 @@
 *.mobileprovision
 *.xip
 *.dmg
+
+__pycache__/
+*.pyc

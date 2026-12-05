@@ -106,7 +106,7 @@ def audio(host_pid):
         return {"status": "simulator-data-root-unavailable"}
     runtime = Path(data) / "var" / f"run-a64-{device}"
     tap = runtime / "simaudio-tap.sock"
-    result = {"status": "device-tap-unavailable",
+    result = {"status": "device-tap-unavailable", "pcm_scope": "device",
               "service_socket_present": (runtime / "simaudio.sock").is_socket(),
               "device_output_tap_present": tap.is_socket()}
     if host_pid:
@@ -153,6 +153,6 @@ while True:
              "process": process, "room": room, "audio": audio_state, "journal": journal,
              "now_playing": {"status": "metadata-unavailable", "daemon": media_daemon},
              "playback_telemetry": {"status": "unavailable",
-                                    "reason": "The exact product exposes journal events and the simulator exposes device PCM, without per-item player samples or stream ownership"}})
+                                    "missing": ["native-player-samples", "app-pcm-attribution"]}})
     time.sleep(1)
 PY

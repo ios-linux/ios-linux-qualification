@@ -15,7 +15,8 @@
     "active": false,
     "runner_origin": "https_url_required",
     "rss_enclosure": "discovery_only_kmpyt_first_result_required",
-    "audio": "synthetic-source-unavailable",
+    "audio": "no-pinned-admitted-audio-fixture",
+    "native_observer": "app-scoped-player-and-pcm-unavailable",
     "video": "ios-video-surface-absent"
   }
 }

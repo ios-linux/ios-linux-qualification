@@ -16,7 +16,7 @@ import time
 from traceback import walk_tb
 from urllib.request import ProxyHandler, Request, build_opener
 
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image
 from ui_sdk import LiveUI
 from qualification_uita import Blocked, data_container, dump, gate_summary, reply_result
 from veyra_observations import SnapshotUnavailable, file_stamp, room_path, room_snapshot
@@ -34,10 +34,6 @@ RESOURCE_FILES = tuple(
 
 
 class MissingMediaRoute(Blocked):
-    pass
-
-
-class NoIosVideoSurface(Blocked):
     pass
 
 
@@ -537,23 +533,23 @@ class Journey:
         if not self.ready:
             raise Blocked("Install/launch did not pass")
         if key not in self.recipe:
-            if key == "video":
-                raise NoIosVideoSurface("ios-video-surface-absent")
-            raise MissingMediaRoute(f"{key} requires a verified UITA route for the pinned app")
+            raise MissingMediaRoute("no-pinned-admitted-audio-fixture" if key != "private_feed_rejection"
+                                    else "negative-feed-recipe-unavailable")
         return self.recipe[key]
 
     def native(self, label, *, after=-1, accept=lambda sample: True, seconds=35):
         if not self.args.native_state:
-            raise MissingPlaybackTelemetry("An app-scoped native playback probe is required")
+            raise MissingPlaybackTelemetry("native-state-collector-unavailable")
         def read():
             if not self.args.native_state.is_file():
                 return None
             state = read_json(self.args.native_state)
-            if state.get("playback_telemetry", {}).get("status") == "unavailable":
-                raise MissingPlaybackTelemetry("App-scoped player, decoder and Now Playing telemetry unavailable")
+            if state.get("schema") != 1 or state.get("playback_telemetry", {}).get("status") != "observed":
+                raise MissingPlaybackTelemetry("app-scoped-player-and-pcm-unavailable")
             if state.get("pid") not in self.status()["process_ids"]:
                 return None
-            if state.get("sample_seq", -1) <= after or not accept(state):
+            if (type(state.get("sample_seq")) is not int
+                    or not after < state["sample_seq"] <= time.monotonic_ns() or not accept(state)):
                 return None
             return state
         state = until(read, seconds, f"fresh native evidence for {label}")
@@ -564,16 +560,19 @@ class Journey:
         return self.native(label, after=after, seconds=seconds, accept=lambda s:
             s.get("source_title") == identity and s.get("phase") == "PLAYING" and s.get("rate", 0) > 0
             and (position is None or position(s["position_ms"]))
-            and (generation is None or s.get("generation") == generation))
+            and type(s.get("generation")) is int and (generation is None or s["generation"] == generation))
 
     def advances(self, label, identity, first):
-        return self.playing(label, identity, after=first["sample_seq"], generation=first["generation"],
-                            position=lambda ms: ms >= first["position_ms"] + 1500)
+        advanced = self.playing(label, identity, after=first["sample_seq"], generation=first["generation"],
+                                position=lambda ms: ms >= first["position_ms"] + 1500)
+        require(advanced["pid"] == first["pid"], "Process changed during playback progression")
+        return advanced
 
     def still(self, label, first, phase):
         time.sleep(2)
-        return self.native(label, after=first["sample_seq"], accept=lambda s:
+        return self.native(label, after=time.monotonic_ns(), accept=lambda s:
             s.get("source_title") == first["source_title"] and s.get("phase") == phase
+            and s["pid"] == first["pid"]
             and s["generation"] == first["generation"]
             and abs(s["position_ms"] - first["position_ms"]) <= 400 and s["rate"] == 0)
 
@@ -582,6 +581,7 @@ class Journey:
         asset = config.get("fixture")
         if asset:
             baseline = self.fixture("status")["seq"]
+        opened_after = time.monotonic_ns()
         self.steps(config["open"])
         self.seen(**config["visible"])
         self.observed.append("media-ui-visible")
@@ -590,7 +590,7 @@ class Journey:
                               e["event"] == "request" and e["method"] == "GET" and e["code"] in (200, 206)
                               for e in self.fixture("status")["events"]), description="media fixture GET")
             self.observed.append("media-origin-get")
-        return self.playing(key + "-playing", config["title"])
+        return self.playing(key + "-playing", config["title"], after=opened_after)
 
     def audio(self):
         config = self.media_config("audio")
@@ -601,43 +601,37 @@ class Journey:
         require(next_sample["decoded_audio_frames"] > start["decoded_audio_frames"]
                 and abs(next_sample["audio_peak_hz"] - 440) <= 10 and next_sample["audio_rms"] > 0.005,
                 "Missing actual decoded 440 Hz audio")
+        pause_after = time.monotonic_ns()
         self.steps(config["pause"])
-        paused = self.native("audio-paused", after=next_sample["sample_seq"], accept=lambda s:
-                             s["phase"] == "PAUSED" and s["source_title"] == title and s["rate"] == 0)
+        paused = self.native("audio-paused", after=pause_after, accept=lambda s:
+                             s["phase"] == "PAUSED" and s["source_title"] == title and s["rate"] == 0
+                             and s["pid"] == next_sample["pid"] and s["generation"] == next_sample["generation"])
         still = self.still("audio-paused-hold", paused, "PAUSED")
+        seek_after = time.monotonic_ns()
         self.steps(config["seek"])
-        seek = self.native("audio-seek", after=still["sample_seq"], accept=lambda s:
-                           s["source_title"] == title and s["generation"] == paused["generation"]
-                           and s["seek_sequence"] > paused["seek_sequence"] and s["seek_finished"]
+        seek = self.native("audio-seek", after=seek_after, accept=lambda s:
+                           s["source_title"] == title and s["pid"] == paused["pid"]
+                           and s["generation"] == paused["generation"]
+                           and s["seek_sequence"] > still["seek_sequence"] and s["seek_finished"] is True
                            and s["rate"] == 0 and abs(s["position_ms"] - config["seek_ms"]) <= 2500)
+        resume_after = time.monotonic_ns()
         self.steps(config["resume"])
-        resumed = self.playing("audio-resumed", title, after=seek["sample_seq"],
+        resumed = self.playing("audio-resumed", title, after=resume_after,
+                               generation=seek["generation"],
                                position=lambda ms: abs(ms - seek["position_ms"]) <= 6000)
-        self.advances("audio-resume-advanced", title, resumed)
+        require(resumed["pid"] == seek["pid"], "Process changed during pause/seek/resume")
+        decoded = self.advances("audio-resume-advanced", title, resumed)
+        require(decoded["decoded_audio_frames"] > resumed["decoded_audio_frames"]
+                and abs(decoded["audio_peak_hz"] - 440) <= 10 and decoded["audio_rms"] > 0.005,
+                "Missing actual decoded 440 Hz audio after resume")
+        return {"evidence": {"seek_position_ms": seek["position_ms"],
+                             "paused_hold_delta_ms": still["position_ms"] - paused["position_ms"],
+                             "resumed_advanced_ms": decoded["position_ms"] - resumed["position_ms"],
+                             "resumed_decoded_frames": decoded["decoded_audio_frames"] - resumed["decoded_audio_frames"]}}
 
     def video(self):
-        config = self.media_config("video")
-        title = config["title"]
-        first = self.open_media("video", config)
-        crop = tuple(config["frame_region"])
-        samples = []
-        for index, (color, offset) in enumerate((("red", 0), ("blue", 2000), ("red", 0))):
-            def in_next_color_window(ms):
-                return ms > first["position_ms"] and offset + 300 <= ms % 4000 <= offset + 1250
-
-            frame = self.playing(f"video-native-{index}", title, after=first["sample_seq"],
-                                 generation=first["generation"], position=in_next_color_window)
-            picture = self.screen(f"video-{index}")
-            require(0 <= crop[0] < crop[2] <= picture.width and 0 <= crop[1] < crop[3] <= picture.height,
-                    "Video ROI outside current screenshot viewport")
-            image = picture.crop(crop)
-            red, _, blue = ImageStat.Stat(image).mean
-            require((red - blue if color == "red" else blue - red) > 55, f"Expected {color} fixture marker")
-            samples.append((frame, image))
-            first = frame
-        for (prev, before), (curr, after) in zip(samples, samples[1:]):
-            require(curr["decoded_video_pts_ms"] > prev["decoded_video_pts_ms"], "Video decode PTS stalled")
-            require(sum(ImageStat.Stat(ImageChops.difference(before, after)).mean) > 65, "Visible frame stalled")
+        return {"status": "not-shipped-at-pinned-commit", "reason": "ios-video-surface-absent",
+                "evidence": {"source_commit": COMMIT}}
 
     def background(self):
         config = self.media_config("background")
@@ -646,9 +640,10 @@ class Journey:
         pids = set(self.status()["process_ids"])
         self.move(foreground=False, pids=pids)
         away = self.native("background-entered", after=first["sample_seq"], accept=lambda s:
-                           s["lifecycle"] == "background" and s["phase"] == "PLAYING" and s["source_title"] == title)
+                           s["lifecycle"] == "background" and s["phase"] == "PLAYING" and s["source_title"] == title
+                           and s["pid"] == first["pid"] and s["generation"] == first["generation"])
         advanced = self.native("background-advanced", after=away["sample_seq"], accept=lambda s:
-            s["lifecycle"] == "background" and s["generation"] == away["generation"]
+            s["lifecycle"] == "background" and s["pid"] == away["pid"] and s["generation"] == away["generation"]
             and s["phase"] == "PLAYING" and s["source_title"] == title and s["rate"] > 0
             and s["position_ms"] >= away["position_ms"] + 2000)
         self.move(foreground=True, pids=pids)
@@ -664,20 +659,25 @@ class Journey:
         title = config["title"]
         start = self.open_media("now-playing", config)
         metadata = self.native("native-media-session", after=start["sample_seq"], accept=lambda s:
-            s.get("source_title") == title and s.get("session_category") == "AVAudioSessionCategoryPlayback"
+            s.get("source_title") == title and s["pid"] == start["pid"] and s["generation"] == start["generation"]
+            and s.get("session_category") == "AVAudioSessionCategoryPlayback"
             and s.get("session_active") is True and s.get("now_playing_title") == title
             and s.get("now_playing_rate", 0) > 0 and s.get("now_playing_duration_ms", 0) >= 119000
             and abs(s["position_ms"] - s["now_playing_elapsed_ms"]) < 5000)
         self.steps(config["open_os_surface"])
         self.seen(**config["os_title"])
+        pause_after = time.monotonic_ns()
         self.steps(config["os_pause"])
-        paused = self.native("os-command-paused", after=metadata["sample_seq"], accept=lambda s:
+        paused = self.native("os-command-paused", after=pause_after, accept=lambda s:
             s["phase"] == "PAUSED" and s["source_title"] == title and s["now_playing_rate"] == 0
+            and s["pid"] == metadata["pid"] and s["generation"] == metadata["generation"]
             and s["remote_command_seq"] > metadata["remote_command_seq"])
-        self.still("os-command-hold", paused, "PAUSED")
+        still = self.still("os-command-hold", paused, "PAUSED")
+        play_after = time.monotonic_ns()
         self.steps(config["os_play"])
-        resumed = self.playing("os-command-resumed", title, after=paused["sample_seq"])
-        require(resumed["remote_command_seq"] > paused["remote_command_seq"], "No OS play command observed")
+        resumed = self.playing("os-command-resumed", title, after=play_after, generation=paused["generation"])
+        require(resumed["pid"] == paused["pid"] and resumed["remote_command_seq"] > still["remote_command_seq"],
+                "No same-process OS play command observed")
         self.advances("os-command-advanced", title, resumed)
         self.steps(config["close_os_surface"])
 
@@ -687,17 +687,23 @@ class Journey:
         for may_resume in (True, False):
             name = "resume" if may_resume else "hold"
             first = self.open_media("interruption-" + name, config)
+            begin_after = time.monotonic_ns()
             self.steps(config["begin_os_interruption"])
-            began = self.native(f"interruption-{name}-began", after=first["sample_seq"], accept=lambda s:
+            began = self.native(f"interruption-{name}-began", after=begin_after, accept=lambda s:
                 s["interruption_seq"] > first["interruption_seq"] and s["interruption"] == "began"
+                and s["pid"] == first["pid"] and s["generation"] == first["generation"]
                 and s["phase"] == "PAUSED" and s["source_title"] == title)
-            self.still(f"interruption-{name}-settled", began, "PAUSED")
+            settled = self.still(f"interruption-{name}-settled", began, "PAUSED")
+            end_after = time.monotonic_ns()
             self.steps(config["end_os_interruption_resume" if may_resume else "end_os_interruption_hold"])
-            ended = self.native(f"interruption-{name}-ended", after=began["sample_seq"], accept=lambda s:
-                s["interruption_seq"] > began["interruption_seq"] and s["interruption"] == "ended"
+            ended = self.native(f"interruption-{name}-ended", after=end_after, accept=lambda s:
+                s["interruption_seq"] > settled["interruption_seq"] and s["interruption"] == "ended"
+                and s["pid"] == began["pid"] and s["generation"] == began["generation"]
                 and s["interruption_should_resume"] is may_resume and s["source_title"] == title)
             if may_resume:
-                resumed = self.playing("interruption-auto-resumed", title, after=ended["sample_seq"])
+                resumed = self.playing("interruption-auto-resumed", title, after=ended["sample_seq"],
+                                       generation=ended["generation"])
+                require(resumed["pid"] == ended["pid"], "Process changed after interruption")
                 self.advances("interruption-auto-advanced", title, resumed)
             else:
                 self.still("interruption-no-auto-resume", ended, "PAUSED")
@@ -719,6 +725,8 @@ class Journey:
 
         def origin_event(after, predicate):
             status = self.fixture("status")
+            require(status["events"] and status["events"][0]["seq"] <= after + 1,
+                    "Missing contiguous origin observation")
             return next((event for event in status["events"]
                          if event["seq"] > after and event.get("name") == name and predicate(event)), None)
 
@@ -727,28 +735,35 @@ class Journey:
         drop = self.fixture("drop")["seq"]
         try:
             # Force an unbuffered seek via the real UI. A cached-only run cannot pass this case.
+            seek_after = time.monotonic_ns()
             self.steps(config["seek_unbuffered"])
-            failed = self.native("network-stalled", after=advancing["sample_seq"], seconds=65, accept=lambda s:
-                s["phase"] in ("BUFFERING", "ERROR") and s["source_title"] == title and s["rate"] == 0)
-            time.sleep(2)
-            stalled = self.native("network-stalled-hold", after=failed["sample_seq"], accept=lambda s:
+            failed = self.native("network-stalled", after=seek_after, seconds=65, accept=lambda s:
                 s["phase"] in ("BUFFERING", "ERROR") and s["source_title"] == title and s["rate"] == 0
+                and s["pid"] == advancing["pid"])
+            time.sleep(2)
+            stalled = self.native("network-stalled-hold", after=time.monotonic_ns(), accept=lambda s:
+                s["phase"] in ("BUFFERING", "ERROR") and s["source_title"] == title and s["rate"] == 0
+                and s["pid"] == failed["pid"] and s["generation"] == failed["generation"]
                 and abs(s["position_ms"] - failed["position_ms"]) <= 400)
             until(lambda: origin_event(drop, lambda e: e["method"] == "GET" and
                   (e["event"] == "refused" or e["event"] == "incomplete" and e["expected"] > e["sent"])),
                   description="a guest media request interrupted by the origin")
         finally:
             restore = self.fixture("restore")["seq"]
+            restored_after = time.monotonic_ns()
         if stalled["phase"] == "ERROR":
             self.steps(config["retry"])
-        recovered = self.playing("network-recovered", title, after=stalled["sample_seq"], seconds=65)
-        require(abs(recovered["position_ms"] - config["expected_resume_ms"]) <= 6000,
-                "Unexpected position after network recovery")
+        recovered = self.playing("network-recovered", title, after=restored_after, seconds=65)
+        require(recovered["pid"] == stalled["pid"]
+                and abs(recovered["position_ms"] - config["expected_resume_ms"]) <= 6000,
+                "Unexpected process or position after network recovery")
         self.advances("network-recovered-advanced", title, recovered)
-        until(lambda: origin_event(restore, lambda e: e["event"] == "request" and
-              e["method"] == "GET" and e["code"] == 206 and e["start"] > 0),
-              description="new nonzero HTTP 206 after restore")
+        reply = until(lambda: origin_event(restore, lambda e: e["event"] == "complete"
+                      and e["request_seq"] > restore and e["method"] == "GET" and e["code"] == 206
+                      and e["start"] > 0 and e["sent"] == e["expected"] and e["sent"] > 0),
+                      description="completed nonzero HTTP 206 after restore")
         (self.output / "network-origin-events.json").write_text(json.dumps(self.fixture("status"), indent=2) + "\n")
+        return {"evidence": {"recovered_range_start": reply["start"], "recovered_range_bytes": reply["sent"]}}
 
     def download(self):
         config = self.media_config("download")
@@ -757,12 +772,29 @@ class Journey:
         self.restart()
         self.steps(config["open"])
         self.absent(**config["downloaded"])
-        baseline = self.fixture("restore")["seq"]
+        origin = self.fixture("restore")
+        baseline = origin["seq"]
+        asset = origin["assets"][name]
+
+        def materialized():
+            return self.room_read("""
+                SELECT a.id FROM downloads AS d
+                JOIN offline_assets AS a ON a.id = d.assetId
+                JOIN materialization_receipts AS r ON r.id = a.id
+                WHERE d.status = 'COMPLETE' AND d.subjectId = a.subjectId AND a.subjectId = r.subjectId
+                  AND a.sizeBytes = ? AND a.sizeBytes = r.sizeBytes AND a.sha256 = ? AND a.sha256 = r.sha256
+                  AND d.executionBindingId = a.executionBindingId AND a.executionBindingId = r.executionBindingId
+                  AND a.ownershipGeneration = r.ownershipGeneration
+                """, (asset["bytes"], asset["sha256"]))
+
+        require(not materialized(), "Dedicated download fixture already materialized")
         self.steps(config["save"])
 
         def completed_transfer():
             state = self.fixture("status")
-            size = state["assets"][name]["bytes"]
+            require(not state["dropped"] and state["events"] and state["events"][0]["seq"] <= baseline + 1,
+                    "Download requires a contiguous live origin observation")
+            size = asset["bytes"]
             ranges = sorted(
                 (event["start"], event["start"] + event["sent"])
                 for event in state["events"]
@@ -779,26 +811,37 @@ class Journey:
 
         until(completed_transfer, seconds=100, description="complete transfer of the dedicated download fixture")
         self.seen(**config["downloaded"])
-        self.observed.append("complete-download-and-saved-ui")
+        completed = until(materialized, seconds=30, description="saved bytes and Room materialization receipt")
+        require(len(completed) == 1, "Expected a single matching materialization")
+        self.observed.append("complete-download-and-saved-materialization")
         previous = self.stop()
         require(previous, "Download completed without a live Veyra process")
-        self.fixture("drop")
+        drop = self.fixture("drop")["seq"]
         try:
             self.launch()
             self.assert_new_process(previous)
             self.steps(config["open_saved"])
             self.seen(**config["downloaded"])
             require(self.fixture("status")["dropped"], "Origin available during cold reopen")
+            require(materialized() == completed, "Cold reopen changed the saved materialization")
             self.observed.append("saved-ui-in-fresh-process-with-origin-dropped")
+            play_after = time.monotonic_ns()
             self.steps(config["play_saved"])
-            start = self.playing("download-offline-playing", title)
+            start = self.playing("download-offline-playing", title, after=play_after)
             decoded = self.advances("download-offline-advanced", title, start)
+            require(start.get("local_asset_sha256") == decoded.get("local_asset_sha256") == asset["sha256"],
+                    "Native player did not open the saved fixture")
             require(decoded["decoded_audio_frames"] > start["decoded_audio_frames"]
                     and abs(decoded["audio_peak_hz"] - 440) <= 10 and decoded["audio_rms"] > 0.005,
                     "No decoded signal from the saved fixture after cold launch")
-            require(self.fixture("status")["dropped"], "Fixture origin was restored during offline playback")
+            state = self.fixture("status")
+            require(state["dropped"] and state["events"] and state["events"][0]["seq"] <= drop
+                    and not any(event["seq"] > drop and event["event"] == "restore" for event in state["events"]),
+                    "Fixture origin was not continuously dropped during offline playback")
         finally:
             self.fixture("restore")
+        return {"evidence": {"fixture_sha256": asset["sha256"], "bytes": asset["bytes"],
+                             "cold_materialization_reopened": True}}
 
     def install_failure_evidence(self, error):
         evidence = {
@@ -864,9 +907,7 @@ class Journey:
             except Exception as error:
                 self.results[name] = {"status": "blocked" if isinstance(error, Blocked) else "fail",
                                       "type": type(error).__name__, "detail": str(error)}
-                if isinstance(error, NoIosVideoSurface):
-                    self.results[name]["status"] = "not-shipped-at-pinned-commit"
-                if isinstance(error, (MissingMediaRoute, NoIosVideoSurface)):
+                if isinstance(error, (MissingMediaRoute, MissingPlaybackTelemetry)):
                     self.results[name]["reason"] = str(error)
                     continue
                 install_failure = name == "original-install-launch"

@@ -65,10 +65,10 @@ export UI_TEST_STARTUP_TIMEOUT=120 UI_TEST_DEVICE_ISOLATION=1
 export UI_TEST_IOS_X86SIM UI_TEST_APP_IDS="$bundle"
 UI_TEST_IOS_X86SIM=$(command -v x86sim)
 export UI_TEST_IOS_X86SIM_TEXT_MODE=software-targeted
-export UI_TEST_IOS_X86SIM_SECURE_FOCUS=1 UI_TEST_IOS_SECURE_FIELD_IDS=''
+export UI_TEST_IOS_X86SIM_SECURE_FOCUS=1 UI_TEST_IOS_SECURE_FIELD_IDS='' UI_TEST_IOS_X86SIM_LONG_INSTALL=1
 if [[ "$app" == kirabot ]]; then
   # The pinned Compose form supplies this ID even when AX reports a plain proxy.
-  export UI_TEST_IOS_SECURE_FIELD_IDS=model.key UI_TEST_IOS_X86SIM_LONG_INSTALL=1
+  export UI_TEST_IOS_SECURE_FIELD_IDS=model.key
 fi
 export UI_TEST_APP_INSTALLS
 UI_TEST_APP_INSTALLS=$(jq -cn --arg id "$bundle" --arg path "$handoff/$product" '{($id):$path}')
@@ -199,7 +199,7 @@ from qualification_uita import reply_result
 
 control, bundle, app = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 try:
-    with LiveUI.open(control / "connection.json", control / "token", timeout=80, retries=0) as ui:
+    with LiveUI.open(control / "connection.json", control / "token", timeout=230, retries=0) as ui:
         if reply_result(ui.action("app.status", {"id": bundle}), "app.status")["installed"]:
             raise RuntimeError("Fresh guest already contains the target")
         if not reply_result(ui.action("app.install", {"id": bundle}), "app.install")["installed"]:
@@ -311,8 +311,15 @@ case "$app" in
     export VEYRA_FIXTURE_TOKEN
     VEYRA_FIXTURE_TOKEN=$(python3 -c 'from secrets import token_hex; print(token_hex(32))')
     echo "::add-mask::$VEYRA_FIXTURE_TOKEN"
+    origin_options=(--feed-only)
+    if [[ -f "$inputs/media-recipe.json" ]] && jq -e '
+      has("download") or any(to_entries[]; .key != "private_feed_rejection" and .key != "video"
+        and (.value | has("fixture")))
+    ' "$inputs/media-recipe.json" >/dev/null; then
+      origin_options=()
+    fi
     python3 "$suites/media-fixture-server.py" --bind "$bind" --port 8765 \
-      --root "$work/media" > "$work/origin.log" 2>&1 &
+      --root "$work/media" "${origin_options[@]}" > "$work/origin.log" 2>&1 &
     children+=("$!")
     wait_fixture "$origin" "${children[-1]}"
     options=()
