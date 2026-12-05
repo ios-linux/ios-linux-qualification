@@ -4696,6 +4696,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470694947/artifacts/15912716335"
       ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-metal-compute",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707",
+      "requirements": [
+        "FWK-034"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-metal-compute.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707/artifacts/15912741766"
+      ]
     }
   ]
 }

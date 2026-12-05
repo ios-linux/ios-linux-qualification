@@ -455,6 +455,8 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 365. A fresh signed simulator and SDK package for the secure sibling native-element retry is being prepared by [publisher 47472909398](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472909398). The [hosted native-sibling replay](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040) dispatched with `ui_latency=secure-focus-classify`, `software_vulkan=true`, `early_frame_capture=true`, and `boot_experiment=v0.11.0-no-watchdog-software-compositing`. Remove the scoped package and credentials after the signed receipt.
 
+366. The [Ubuntu Metal run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707/artifacts/15912741766) passed with matching source SHA-256 and all four exact readback words. Its probe took 6.123 seconds on Mesa llvmpipe versus 1.968 seconds on macOS ARM64. Ubuntu built and linked with xtool. The simulator binary still declared SDK 17.0 in Mach-O metadata while using SDK 27.2 input. [Ubuntu result and screenshot](evidence/results/ubuntu-ios-27-2-metal-compute.json) · [Apple reference and screenshot](evidence/results/macos-arm64-ios-27-2-metal-compute.json)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
@@ -462,7 +464,6 @@ Each number matches a section of the original brief. A checkbox marks closure of
 | [Ubuntu UIKit switch drag with Maven Central mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642) | Preserve the matched manifest, complete the build and verify whether dragging changes the native switch value, Compose event count and frame colors. |
 | [Ubuntu UIKit switch by native element](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018) | Require native routing, two Compose events and three frame states. |
 | [Ubuntu focused secure-field classification with a native sibling action](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040) | Verify secure redaction and denied text entry, preserved visible plain sibling, then use its native element route and confirm plain focus. |
-| [Matched Metal compute](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847) | Compare the [Ubuntu result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707) to the Apple source manifest, four exact readback words, runtime timing and screenshots. |
 
 ## Scheduled continuation
 
