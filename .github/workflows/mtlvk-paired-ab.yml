@@ -16,6 +16,21 @@ on:
         description: Arm B AppImage OCI ref
         type: string
         default: ghcr.io/ios-linux/qualification-x86sim-ci:mtlvk-arm-b
+      mesa_driver:
+        description: Lavapipe ICD for both arms unless arm B overrides it
+        type: choice
+        options: [bundled, system]
+        default: bundled
+      arm_b_mesa_driver:
+        description: Override arm B to compare drivers on the same image
+        type: choice
+        options: [same, bundled, system]
+        default: same
+      boot_mode:
+        description: Measure the install boot or restart the installed device first
+        type: choice
+        options: [cold, warm]
+        default: cold
       seconds:
         description: Active seconds per leg (30–600, at most 150 for ABBA)
         type: string
@@ -252,11 +267,15 @@ jobs:
       - name: Run paired legs on this runner
         env:
           QUALIFICATION_SECONDS: ${{ inputs.seconds }}
+          MESA_DRIVER: ${{ inputs.mesa_driver }}
+          ARM_B_MESA_DRIVER: ${{ inputs.arm_b_mesa_driver }}
+          BOOT_MODE: ${{ inputs.boot_mode }}
           ORDER: ${{ inputs.order }}
         run: |
           /usr/bin/python3 scripts/qualification/run-mtlvk-paired-ab.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
-            --installer .deps/x86sim/ci/x86sim-ci.sh --seconds "$QUALIFICATION_SECONDS" --order "$ORDER"
+            --installer .deps/x86sim/ci/x86sim-ci.sh --seconds "$QUALIFICATION_SECONDS" --order "$ORDER" \
+            --mesa-driver "$MESA_DRIVER" --arm-b-mesa-driver "$ARM_B_MESA_DRIVER" --boot-mode "$BOOT_MODE"
 
       - name: Restore runner settings
         if: always()

@@ -39,6 +39,7 @@ COUNTERS = (
     *BASELINE_OPTIONAL_COUNTERS, "stamps_not_available", "gpu_end_to_handler_nanos",
 )
 RESOURCE_METRICS = (
+    "host_busy_core_pct", "tracked_core_pct", "residual_core_pct",
     "compose_cpu_pct", "compose_rss_mib", "mtlvk_cpu_pct", "mtlvk_rss_mib", "host_cpu_busy_pct",
 )
 ACTIVE_METRICS = (
@@ -111,6 +112,62 @@ def host_cpu_ticks():
     with Path("/proc/stat").open() as handle:
         fields = list(map(int, handle.readline().split()[1:9]))
     return sum(fields), fields[3] + fields[4]
+
+
+def cpu_snapshot():
+    # One stat read per thread group, including the observer and runner services.
+    host = host_cpu_ticks()
+    stamp = time.monotonic_ns()
+    processes = {}
+    skipped = 0
+    for path in Path("/proc").iterdir():
+        if not path.name.isdecimal():
+            continue
+        try:
+            raw = (path / "stat").read_bytes()
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            skipped += 1
+            continue
+        prefix, _, fields = raw.rpartition(b")")
+        comm = prefix.partition(b"(")[2].decode(errors="replace")
+        fields = fields.split()
+        processes[int(path.name)] = (int(fields[19]), int(fields[11]) + int(fields[12]),
+                                     int(fields[21]), comm, fields[0])
+    return host, stamp, processes, skipped
+
+
+def cpu_interval(previous, current, pids, identities, hz, page_mib):
+    (total0, idle0), start, before, _ = previous
+    (total1, idle1), end, after, skipped = current
+    scale = 100 * NANOSECONDS / (hz * (end - start))
+    busy = total1 - total0 - (idle1 - idle0)
+    sample = {"host_cpu_busy_pct": 100 * busy / (total1 - total0),
+              "host_busy_core_pct": busy * scale, "interval_ns": end - start,
+              "end_monotonic_ns": end, "unreadable_or_vanished": skipped}
+    ranked = []
+    tracked = 0
+    for pid, (identity, ticks, _, comm, _) in after.items():
+        old = before.get(pid)
+        if old is None or old[0] != identity:
+            continue
+        delta = ticks - old[1]
+        tracked += delta
+        if delta:
+            ranked.append((delta, pid, identity, comm))
+    sample["tracked_core_pct"] = tracked * scale
+    sample["residual_core_pct"] = (busy - tracked) * scale
+    sample["top_processes"] = [
+        {"pid": pid, "comm": comm, "start_ticks": identity, "cpu_pct": delta * scale}
+        for delta, pid, identity, comm in sorted(ranked, reverse=True)[:20]
+    ]
+    for name, pid in pids.items():
+        old, new = before.get(pid), after.get(pid)
+        if (old is None or new is None or old[0] != identities[name] or new[0] != identities[name]
+                or new[4] == b"Z" or new[1] < old[1]):
+            raise ValueError(f"{name} process identity changed")
+        sample[f"{name}_cpu_pct"] = (new[1] - old[1]) * scale
+        sample[f"{name}_rss_mib"] = new[2] * page_mib
+    return sample
 
 
 def renderer_log(pid):
@@ -219,11 +276,10 @@ def measure_active(ring_path, folder, seconds, pids, pid_identity, log):
         baseline_sequence = previous_sequence = struct.unpack_from("<Q", ring, 32)[0]
         start_wall = time.time_ns()
         start_guest = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
-        start = prior = time.monotonic_ns()
+        start = time.monotonic_ns()
         duration = seconds * NANOSECONDS
         end = start + duration
-        previous = {name: process_sample(pid) for name, pid in pids.items()}
-        host_previous = host_cpu_ticks()
+        previous = cpu_snapshot()
         next_stamp = next_canvas = start
         next_resources = start + NANOSECONDS
         last_schedule = start
@@ -280,20 +336,11 @@ def measure_active(ring_path, folder, seconds, pids, pid_identity, log):
                     writer.writerow((seq, wall, fingerprint, fault))
 
             if now >= next_resources:
-                sample = {"elapsed_s": (now - start) / NANOSECONDS}
-                elapsed = (now - prior) / NANOSECONDS
-                for name, pid in pids.items():
-                    current = process_sample(pid)
-                    if current[0] != pid_identity[name] or current[1] < previous[name][1]:
-                        raise ValueError(f"{name} process identity changed")
-                    sample[f"{name}_cpu_pct"] = 100 * (current[1] - previous[name][1]) / (host_hz * elapsed)
-                    sample[f"{name}_rss_mib"] = current[2] * page_mib
-                    previous[name] = current
-                total, idle = host_cpu_ticks()
-                sample["host_cpu_busy_pct"] = 100 * (1 - (idle - host_previous[1]) / (total - host_previous[0]))
-                host_previous = total, idle
+                current = cpu_snapshot()
+                sample = cpu_interval(previous, current, pids, pid_identity, host_hz, page_mib)
+                sample["elapsed_s"] = (current[1] - start) / NANOSECONDS
                 resources.append(sample)
-                prior = now
+                previous = current
                 next_resources += NANOSECONDS
 
             last_schedule += 3_000_000
@@ -432,6 +479,22 @@ def run_leg(args, fixture, image, folder, work, leg):
     try:
         command(["bash", str(args.installer), "install", str(image)], timeout=300, env=env,
                 log=folder / "appimage-install.log")
+        driver = leg["mesa_driver"]
+        manifests = list((install / "appimage").rglob("lavapipe/lvp_icd.json") if driver == "bundled"
+                         else Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json"))
+        if len(manifests) != 1 or not manifests[0].is_file():
+            raise ValueError(f"Expected one {driver} lavapipe manifest, found {manifests}")
+        for key in ("VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES", "MESA_SHADER_CACHE_DISABLE",
+                    "MESA_GLSL_CACHE_DISABLE", "MTLVK_LAVAPIPE_ICD"):
+            env.pop(key, None)
+        env["VK_DRIVER_FILES"] = str(manifests[0])
+        env["MTLVK_PIPELINE_CACHE"] = str(cache / "mtlvk-pipelines")
+        keys = ("VK_DRIVER_FILES", "MESA_SHADER_CACHE_DIR", "MTLVK_PIPELINE_CACHE")
+        for key in keys[1:]:
+            Path(env[key]).mkdir(parents=True, exist_ok=True)
+        (folder / "mesa-selection.txt").write_text(
+            f"mesa_driver={driver}\nboot_mode={args.boot_mode}\nMESA_SHADER_CACHE_DISABLE=unset\n"
+            + "".join(f"{key}={env[key]}\n" for key in keys))
         create_attempted = True
         sim("device", "create", "--model", "iPhone 17 Pro", "--ios", RUNTIME_BUILD, DEVICE,
             timeout=180, log=folder / "create.log")
@@ -445,6 +508,15 @@ def run_leg(args, fixture, image, folder, work, leg):
             raise ValueError("Expected only the paired benchmark device to be running")
         command([str(install / "bin/x86sim"), "--phone", DEVICE, "install", str(fixture)],
                 timeout=180, env=dict(env, X86SIM_APP_AOT="0"), log=folder / "fixture-install.log")
+
+        if args.boot_mode == "warm":
+            container = Path(phone("get_app_container", BUNDLE, "data")).resolve(strict=True)
+            sim("stop", DEVICE, timeout=120, log=folder / "warm-stop.log")
+            sim("start", DEVICE, "--wait", "120", timeout=300, log=folder / "warm-boot.log")
+            phone("wait", "home", "600", timeout=620, log=folder / "warm-home.log")
+            if Path(phone("get_app_container", BUNDLE, "data")).resolve(strict=True) != container:
+                raise ValueError("Compose data container changed on warm boot")
+            leg["warm_container_preserved"] = True
 
         phone("launch", "--terminate-running-process", "--env", "QUALIFICATION_GRAPHICS_MODE=compose",
               "--env", f"QUALIFICATION_GRAPHICS_SECONDS={args.seconds + 180}", BUNDLE,
@@ -461,6 +533,28 @@ def run_leg(args, fixture, image, folder, work, leg):
         app_pid = check_app(phone, folder, "start")
         renderer_pid, = renderer_pids()
         log = renderer_log(renderer_pid)
+        banner = [line for line in log.read_text(errors="replace").splitlines()
+                  if line.startswith("mtlvk: Vulkan driver ")]
+        if not banner:
+            raise ValueError("Missing loaded Vulkan driver banner")
+        leg["loaded_driver"] = banner[-1]
+        maps = Path(f"/proc/{renderer_pid}/maps").read_text(errors="replace").splitlines()
+        libs = {Path(parts[5]).resolve() for line in maps if len(parts := line.split(None, 5)) == 6
+                and Path(parts[5]).name.startswith("libvulkan_lvp.so")}
+        with (folder / "mesa-selection.txt").open("a") as evidence:
+            print(banner[-1], file=evidence)
+            for lib in sorted(libs):
+                print(f"mapped_driver={lib}", file=evidence)
+        selected = Path(json.loads(manifests[0].read_text())["ICD"]["library_path"])
+        if len(libs) != 1:
+            raise ValueError(f"Expected one mapped lavapipe library, found {libs}")
+        loaded, = libs
+        if driver == "bundled" or selected.is_absolute():
+            matches = loaded == (manifests[0].parent / selected).resolve()
+        else:
+            matches = loaded.is_relative_to(Path("/usr/lib")) and loaded.name == selected.name
+        if not matches:
+            raise ValueError(f"Mapped driver {loaded} differs from {manifests[0]} selection")
         pids = {"compose": app_pid, "mtlvk": renderer_pid}
         identities = {name: process_sample(pid)[0] for name, pid in pids.items()}
         leg["host_pids"] = pids
@@ -588,7 +682,7 @@ def render_report(report, evidence):
         return "—" if value is None else f"{value:,}" if isinstance(value, int) else f"{value:,.3f}"
 
     lines = ["### Paired mtlvk graphics benchmark", "",
-             f"**{report['status'].upper()}** · {report['order']} · {report['seconds']} s per leg",
+             f"**{report['status'].upper()}** · {report['order']} · {report['seconds']} s per leg · {report['boot_mode']} boot",
              "", "| Metric | Arm A | Arm B | B − A |", "| --- | ---: | ---: | ---: |"]
     if host := report.get("host"):
         models = ", ".join(host["cpu_models"])
@@ -600,11 +694,11 @@ def render_report(report, evidence):
                   "", "Arm values are arithmetic means of equal-duration legs. Process CPU is percent of one "
                       "logical core. Unique frames are distinct sparse RGB fingerprints of observed publications. "
                       "Pixel checks cover the captured screenshots and observed SIMFB samples.",
-                  "", "| Leg | Arm | Pixels sampled / not observed | Canvas witnesses | Cleanup |",
-                  "| ---: | --- | ---: | ---: | --- |"])
+                  "", "| Leg | Arm | Mesa | Pixels sampled / not observed | Canvas witnesses | Cleanup |",
+                  "| ---: | --- | --- | ---: | ---: | --- |"])
     for leg in report["legs"]:
         m = leg["metrics"]
-        lines.append(f"| {leg['index']} | {leg['arm']} | {fmt(m.get('simfb_publications_observed'))} / "
+        lines.append(f"| {leg['index']} | {leg['arm']} | {leg['mesa_driver']} | {fmt(m.get('simfb_publications_observed'))} / "
                      f"{fmt(m.get('simfb_unobserved_sequences'))} | "
                      f"{fmt(leg.get('pixel_geometry', {}).get('witnesses'))} | "
                      f"{'Passed' if leg['cleanup_passed'] else 'Failed'} |")
@@ -631,6 +725,9 @@ def main():
     parser.add_argument("--installer", required=True, type=Path)
     parser.add_argument("--seconds", required=True, type=int)
     parser.add_argument("--order", required=True, choices=("ABBA", "AB", "BA"))
+    parser.add_argument("--mesa-driver", choices=("bundled", "system"), default="bundled")
+    parser.add_argument("--arm-b-mesa-driver", choices=("same", "bundled", "system"), default="same")
+    parser.add_argument("--boot-mode", choices=("cold", "warm"), default="cold")
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
         parser.error("Run this entry point in GitHub Actions")
@@ -639,7 +736,7 @@ def main():
 
     evidence = args.evidence
     report = {"order": args.order, "seconds": args.seconds, "runtime_build": RUNTIME_BUILD,
-              "arms": {}, "legs": [], "errors": []}
+              "boot_mode": args.boot_mode, "arms": {}, "legs": [], "errors": []}
     try:
         report["host"] = {
             "cpu_models": (evidence / "cpu-model.txt").read_text().splitlines(),
@@ -670,6 +767,8 @@ def main():
             work = Path(os.environ["X86SIM_DATA"]).parent / f"leg-{index:02d}"
             leg = {"index": index, "arm": arm, "metrics": {}, "screenshots": {},
                    "errors": [], "cleanup_passed": False}
+            leg["mesa_driver"] = (args.arm_b_mesa_driver if arm == "B" and args.arm_b_mesa_driver != "same"
+                                  else args.mesa_driver)
             report["legs"].append(leg)
             run_leg(args, fixture, images[arm], folder, work, leg)
             write_json(folder / "leg-summary.json", leg)
