@@ -459,6 +459,8 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 367. The secure native-sibling retry verified the signed package from publisher `47472909398`. The temporary identity and package reference were deleted. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473166596) passed and the package endpoint returned HTTP 404. The mirror-assisted physical drag build succeeded and has entered Ubuntu guest boot. The xcross native-element replay is still building.
 
+368. The original Core Graphics and Core Text fixture fills a 192 × 96 RGBA bitmap, shapes five known glyphs, validates exact solid and background colors plus the rasterized ink, and displays the bitmap in the native framebuffer. Run the same Swift source on standard Ubuntu and standard macOS ARM64. Private Ubuntu inputs are being prepared by [publisher 47473379973](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473379973).
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |

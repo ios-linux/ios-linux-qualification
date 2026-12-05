@@ -25,6 +25,10 @@ if useMetalFixture {
     swiftSettings.append(.define("QUALIFICATION_METAL"))
     linkerSettings.append(.linkedFramework("Metal"))
 }
+if ProcessInfo.processInfo.environment["QUALIFICATION_CGTEXT_SOURCE"] == "true" {
+    swiftSettings.append(.define("QUALIFICATION_CGTEXT"))
+    linkerSettings += [.linkedFramework("CoreGraphics"), .linkedFramework("CoreText")]
+}
 if let section = ProcessInfo.processInfo.environment["QUALIFICATION_KEYCHAIN_SECTION_PATH"] {
     linkerSettings.append(.unsafeFlags([
         "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__entitlements",

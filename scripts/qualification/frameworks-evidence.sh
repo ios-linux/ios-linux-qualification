@@ -26,6 +26,11 @@ if [[ "${QUALIFICATION_METAL_SOURCE:-false}" == true ]]; then
   states='[.status]'
   shasum -a 256 fixtures/xtool-probe/Sources/QualificationProbe/{QualificationApp,MetalQualification}.swift \
     > "$evidence/metal-source.sha256"
+elif [[ "${QUALIFICATION_CGTEXT_SOURCE:-false}" == true ]]; then
+  marker="$data_root/Documents/qualification-cgtext.json"
+  states='[.status]'
+  shasum -a 256 fixtures/xtool-probe/Sources/QualificationProbe/{QualificationApp,GraphicsTextQualification}.swift \
+    > "$evidence/cgtext-source.sha256"
 elif [[ "${QUALIFICATION_VIDEO_ONLY:-false}" == true ]]; then
   test -s "${QUALIFICATION_VIDEO_PATH:?Missing original video input}"
   export SIMCTL_CHILD_QUALIFICATION_VIDEO_ONLY=true
@@ -53,6 +58,13 @@ if [[ "${QUALIFICATION_METAL_SOURCE:-false}" == true ]]; then
   jq -e '.stage == "readback" and (.device | length > 0) and
          .values == ["01234567", "10325476", "23016745", "32107654"]' \
     "$evidence/framework-results.json" > /dev/null
+  test -s "$evidence/frameworks.png"
+elif [[ "${QUALIFICATION_CGTEXT_SOURCE:-false}" == true ]]; then
+  jq -e '.glyphCount == 5 and .lineWidth >= 45 and .lineWidth <= 120 and
+         .inkPixels >= 100 and .inkPixels <= 2200 and
+         [.bitmapWidth, .bitmapHeight] == [192, 96] and
+         .colorSample == [24, 96, 224, 255] and .backgroundSample == [255, 255, 255, 255]' \
+    "$evidence/framework-results.json" >/dev/null
   test -s "$evidence/frameworks.png"
 fi
 if [[ -n "${QUALIFICATION_VIDEO_PATH:-}" ]]; then

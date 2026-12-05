@@ -132,3 +132,7 @@ Dispatch the standard Ubuntu runtime workflow with `ui_latency=session-recovery`
 ### Metal compute on the matched runtimes
 
 Dispatch the Ubuntu runtime workflow with `xtool_app=frameworks-metal`, software Vulkan enabled, and a signed private component handoff. Use `v0.11.0-no-watchdog` to keep x86Sim’s Metal path enabled. On macOS, dispatch `macos-metal-reference.yml`. Match `metal-source.sha256` across the hosted jobs and compare their four exact words, stage, elapsed time and screenshot. [Apple Metal command structure](https://developer.apple.com/documentation/metal/setting-up-a-command-structure) · [x86Sim architecture](https://github.com/x86sim/x86sim/blob/v0.11.0/docs/ARCHITECTURE.md)
+
+### Core Graphics and Core Text on the matched runtimes
+
+Dispatch the Ubuntu runtime with `xtool_app=frameworks-cgtext` and a signed private input handoff. On macOS, dispatch `macos-metal-reference.yml` with `probe=cgtext`. Match `cgtext-source.sha256` and inspect `framework-results.json` and `frameworks.png`. The original app independently checks solid pixels, glyph count and actual text rasterization before publishing its result. [Core Text line API](https://developer.apple.com/documentation/coretext/ctline)

@@ -13,6 +13,8 @@ struct QualificationApp: App {
         WindowGroup {
             #if QUALIFICATION_METAL
             MetalQualificationView()
+            #elseif QUALIFICATION_CGTEXT
+            GraphicsTextQualificationView()
             #elseif QUALIFICATION_HARDWARE
             HardwareQualificationView()
             #elseif QUALIFICATION_FRAMEWORKS
