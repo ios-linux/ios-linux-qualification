@@ -45,7 +45,7 @@ Rules:
 
 ## 2. Solve Kotlin/Native Apple `cinterop` on Linux
 
-The Linux cinterop fixture matrix passed all six version/target cells. NativeCmpKit, PassVault and KiraBot each produced their original-host ARM64 simulator build on Ubuntu. Production native dependency qualification, guest runtime and maintained integration remain required. [Wave 15 receipts](ENGINEERING_CHECKPOINT.md#source-to-receipt-ledger)
+The Linux cinterop fixture matrix passed all six version/target cells (`47564165600`). All five production apps (Veyra, Parlor, NativeCmpKit, PassVault, KiraBot) produced original-host ARM64 simulator builds on Ubuntu with `public-tool-inputs-v2` cold→warm cache reuse verified (`47575073871` → `47577256501`). Production native dependency guest runtime acceptance remains required. [Wave 15C receipts](ENGINEERING_CHECKPOINT.md#source-to-receipt-ledger)
 
 Investigate actual Kotlin/Native compiler and `cinterop` source code (never rely solely on docs or assumptions) and implement the required combination of:
 - Linux Clang and Linux-compatible `libclang`.
