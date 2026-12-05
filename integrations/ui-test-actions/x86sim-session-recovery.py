@@ -1,72 +1,18 @@
 """Verify recovery from a killed automation server on the same booted guest."""
 
-from contextlib import contextmanager
-import hashlib
 import json
 import os
 from pathlib import Path
-import secrets
 import signal
-import subprocess
 import sys
-from threading import Event, Thread
 from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from agent import ClientError
 from device_isolation import DeviceLockStore, canonical_device_key
 from ui_sdk import LiveUI
-
-
-@contextmanager
-def server(upstream, control, log_path, state):
-    control.mkdir(mode=0o700)
-    token = secrets.token_hex(32)
-    with os.fdopen(os.open(control / "token", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
-        file.write(token + "\n")
-    env = {
-        **os.environ,
-        "UITA_STATE_DIR": str(state),
-        "UI_TEST_TOKEN_SHA256": hashlib.sha256(token.encode()).hexdigest(),
-        "UI_TEST_ORIGIN_PORT": "0",
-    }
-    stop_heartbeat = Event()
-
-    def renew_hold():
-        while not stop_heartbeat.is_set():
-            (control / "hold-heartbeat").touch()
-            stop_heartbeat.wait(5)
-
-    with log_path.open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(
-            [sys.executable, "-u", str(upstream / "session.py"), str(control)],
-            env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-        )
-        heartbeat = Thread(target=renew_hold, daemon=True)
-        heartbeat.start()
-        try:
-            connection = control / "connection.json"
-            deadline = monotonic() + 135
-            while not connection.is_file():
-                if process.poll() is not None or monotonic() >= deadline:
-                    raise RuntimeError("The owned automation server did not publish a connection")
-                sleep(0.25)
-            metadata = json.loads(connection.read_text())
-            if metadata["transport"] != "local" or urlsplit(metadata["url"]).hostname != "127.0.0.1":
-                raise RuntimeError("The hosted recovery fixture requires a loopback session")
-            yield process, metadata
-        finally:
-            stop_heartbeat.set()
-            heartbeat.join(timeout=5)
-            (control / "stop").touch()
-            try:
-                process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=5)
-                raise
+from x86sim_leases import server
 
 
 def observe_count(ui, bundle, count):

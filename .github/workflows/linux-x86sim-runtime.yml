@@ -1,5 +1,43 @@
 name: x86Sim iOS runtime on standard Ubuntu
 on:
+  workflow_call:
+    secrets:
+      QUALIFICATION_COMPONENT_AGE_IDENTITY:
+        required: true
+    inputs:
+      lease_contract:
+        type: boolean
+        required: true
+      component_package:
+        type: string
+        default: 'registry'
+      two_devices:
+        type: boolean
+        default: true
+      distributed:
+        type: string
+        default: 'false'
+      ui_latency:
+        type: string
+        default: 'false'
+      peer_network:
+        type: string
+        default: 'false'
+      hybrid_compose:
+        type: string
+        default: 'false'
+      compose_app_jit:
+        type: string
+        default: 'false'
+      swiftpm_tests:
+        type: string
+        default: 'false'
+      xtool_app:
+        type: string
+        default: 'false'
+      boot_experiment:
+        type: string
+        default: 'v0.11.0-no-watchdog'
   workflow_dispatch:
     inputs:
       component_package:
@@ -1092,6 +1130,7 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
+          LEASE_CONTRACT: ${{ inputs.lease_contract }}
           PARALLEL_UI: ${{ inputs.parallel_ui || inputs.ui_latency == '2-matched' }}
           PEER_NETWORK: ${{ inputs.peer_network == 'true' || inputs.peer_network == 'reconnect' }}
           PEER_BONJOUR: ${{ inputs.peer_network == 'bonjour' }}
@@ -1101,6 +1140,9 @@ jobs:
           UI_TEST_MEASURE_OBSERVATIONS: ${{ inputs.ui_latency == 'true' || inputs.ui_latency == '4-cold' || inputs.ui_latency == '2-matched' }}
           UI_TEST_MATCHED_CONCURRENCY: ${{ inputs.ui_latency == '2-matched' }}
         run: bash scripts/qualification/x86sim-two-devices.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Require the two-lease receipt
+        if: inputs.lease_contract && !cancelled()
+        run: jq -e '.mode == "guest" and .cross_token_status == [401,401]' "$RUNNER_TEMP/runtime-evidence/leases/leases.json"
       - name: Verify exact TCP frames from the original Android app to the iOS guest
         if: "!cancelled() && inputs.peer_network == 'android' && steps.uikit.outcome == 'success'"
         timeout-minutes: 22

@@ -77,6 +77,29 @@ esac
       /usr/bin/time -p timeout 620 x86sim --phone "$primary" wait home 600
     } 2>&1 | tee "$evidence/primary-resume-after-peer.log"
   fi
+  if [[ "${LEASE_CONTRACT:-false}" == true ]]; then
+    peer_app="$RUNNER_TEMP/Peer.app"
+    cp -a "$app" "$peer_app"
+    python3 - "$peer_app/Info.plist" <<'PYTHON'
+import plistlib
+import sys
+from pathlib import Path
+
+manifest = Path(sys.argv[1])
+info = plistlib.loads(manifest.read_bytes())
+info["CFBundleIdentifier"] = "org.ioslinuxqualification.peer"
+manifest.write_bytes(plistlib.dumps(info))
+PYTHON
+    x86sim --phone "$peer" install "$peer_app"
+    x86sim --phone "$peer" launch org.ioslinuxqualification.peer
+    x86sim --phone "$primary" launch --terminate-running-process "$bundle"
+    for device in "$primary" "$peer"; do
+      x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 120
+    done
+    bash integrations/ui-test-actions/lease-contract.sh guest "$evidence/leases" \
+      "$(command -v x86sim)" "$primary" "$peer"
+    exit 0
+  fi
   x86sim device list
   x86sim limits --json > "$evidence/two-device-limits.json"
   if [[ "${PEER_NETWORK:-false}" == true || "${PEER_BONJOUR:-false}" == true || "${PEER_MULTIPEER:-false}" == true ]]; then

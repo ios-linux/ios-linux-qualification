@@ -71,3 +71,9 @@ keep the configured secure IDs and enable `UI_TEST_IOS_X86SIM_SECURE_FOCUS=1` wh
 The Ubuntu synthetic CLI contract exercises fresh install and allowlist rejection,
 background/foreground with PID preservation and PID change detection, scoped Unicode
 replacement, clearing, readback mismatch, focus loss, and secure-field redaction.
+
+## Backend selection and paired leases
+
+Set `UI_TEST_TARGET=ios UI_TEST_IOS_BACKEND=x86sim` on Linux. The executable defaults to `x86sim` on PATH. Existing callers can still select it by supplying `UI_TEST_IOS_X86SIM` with an explicit path. Each session requires a prebooted device and a nonempty bundle allowlist. With both backend settings absent, Darwin follows the pinned native iOS startup path. The Ubuntu unit test mocks the host and verifies that the session calls the native simulator opener. Backend selection and device operations are tracked in [upstream #85](https://github.com/ui-test-actions/ui-test-actions/issues/85).
+
+For [upstream #86](https://github.com/ui-test-actions/ui-test-actions/issues/86), `x86sim_leases.py` manages child processes and control directories. UITA owns bearer authentication and the shared device lock store. `lease-contract.sh` prepares an ephemeral patched checkout and runs the same HTTP client against either the fixture CLI or the two installed UIKit guests. Each guest uses its own bundle, device profile, bearer and output directory. See DESIGN.md alongside this README for the dispatch command and acceptance checks.

@@ -70,7 +70,7 @@ if [[ "${UI_TEST_VERIFY_SOAK:-false}" == true ]]; then
     *) printf 'Unsupported native soak duration: %s seconds\n' "$UI_TEST_SOAK_SECONDS" >&2; exit 2 ;;
   esac
 fi
-export UI_TEST_IOS_X86SIM="$driver" UI_TEST_DEVICE="$device"
+export UI_TEST_IOS_BACKEND=x86sim UI_TEST_IOS_X86SIM="$driver" UI_TEST_DEVICE="$device"
 export UI_TEST_DEVICE_ISOLATION=1
 export UI_TEST_APP_IDS=org.ioslinuxqualification.reference
 export QUALIFICATION_X86SIM_FIXTURE_STATE="$work/fake-count"

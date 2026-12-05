@@ -17,9 +17,9 @@ home_state = state.with_name("fake-home")
 install_state = state.with_name("fake-installed")
 field_value = state.with_name("fake-text-value")
 phone, device, command, *args = sys.argv[1:]
-assert phone == "--phone" and device == "qualification"
+assert phone == "--phone" and device == os.environ.get("FIXTURE_PHONE", "qualification")
 count = int(state.read_text()) if state.exists() else 0
-app = "org.ioslinuxqualification.reference"
+app = os.environ.get("FIXTURE_BUNDLE", "org.ioslinuxqualification.reference")
 pid = int(process_state.read_text()) if process_state.exists() else 121
 focused = keyboard_focus.read_text() if keyboard_focus.exists() else ""
 home = home_state.exists()

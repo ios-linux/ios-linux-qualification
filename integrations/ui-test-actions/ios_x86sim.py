@@ -59,7 +59,7 @@ class X86Sim:
         self.command = (path, "--phone", device)
         self.device = device
         self.app_ids = frozenset(item.strip() for item in app_ids.split(",") if item.strip())
-        if not all(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", app) for app in self.app_ids):
+        if not self.app_ids or not all(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", app) for app in self.app_ids):
             raise ValueError("UI_TEST_APP_IDS must contain valid iOS bundle identifiers.")
         try:
             install_paths = json.loads(os.environ.get("UI_TEST_APP_INSTALLS") or "{}")

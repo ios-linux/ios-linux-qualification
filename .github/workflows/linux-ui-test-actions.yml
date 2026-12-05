@@ -1,6 +1,11 @@
 name: ui-test-actions iOS entry point on Ubuntu
 on:
   workflow_dispatch:
+    inputs:
+      real_guests:
+        description: Verify two licensed iOS guests on the same Ubuntu runner (main branch)
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
@@ -38,7 +43,7 @@ jobs:
           path: ${{ runner.temp }}/ios-entry-point
   patched-ios-contract:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -59,6 +64,10 @@ jobs:
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh qualification \
             "$RUNNER_TEMP/uita-contract" "$PWD/fixtures/ui-test-actions/x86sim-cli-fixture" cli-fixture
+      - name: Verify paired leases and cancellation on loopback
+        run: |
+          bash integrations/ui-test-actions/lease-contract.sh fixture "$RUNNER_TEMP/uita-contract/leases" \
+            "$PWD/fixtures/ui-test-actions/x86sim-cli-fixture" qualification qualification-peer
       - name: Verify x86Sim rejects a direct public tunnel
         run: |
           work=$(mktemp -d "$RUNNER_TEMP/uita-transport-guard.XXXXXX")
@@ -97,3 +106,16 @@ jobs:
         with:
           name: ui-test-actions-x86sim-contract
           path: ${{ runner.temp }}/uita-contract
+
+  real-guest-leases:
+    if: inputs.real_guests
+    needs: patched-ios-contract
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+    uses: ./.github/workflows/linux-x86sim-runtime.yml
+    with:
+      lease_contract: true
+    secrets:
+      QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
