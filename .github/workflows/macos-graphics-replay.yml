@@ -10,7 +10,7 @@ on:
         description: Record all scenes on separate runner jobs or replay one scene
         required: true
         type: choice
-        options: [all, compose, swiftui, uikit, input, orientation]
+        options: [all, compose, swiftui, uikit, input, orientation, orientation-compose]
         default: all
 permissions:
   actions: read
@@ -25,9 +25,9 @@ jobs:
         scene: ${{ fromJSON(inputs.scenes == 'all' && '["compose","swiftui","uikit"]' || format('["{0}"]', inputs.scenes)) }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      GRAPHICS_MODE: ${{ matrix.scene }}
-      GRAPHICS_INPUT_TRIAL: ${{ matrix.scene == 'input' || matrix.scene == 'orientation' }}
-      GRAPHICS_ROTATION_VIDEO: ${{ matrix.scene == 'orientation' }}
+      GRAPHICS_MODE: ${{ matrix.scene == 'orientation-compose' && 'compose' || matrix.scene }}
+      GRAPHICS_INPUT_TRIAL: ${{ matrix.scene == 'input' || startsWith(matrix.scene, 'orientation') }}
+      GRAPHICS_ROTATION_VIDEO: ${{ startsWith(matrix.scene, 'orientation') }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:

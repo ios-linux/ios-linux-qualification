@@ -38,7 +38,7 @@ def read_artifacts(records, work, out):
     for record in records:
         config, run, artifact = record.split(":")
         if (not re.fullmatch(r"[a-z0-9-]+", config) or not re.fullmatch(r"[0-9]+", run)
-                or not re.fullmatch(r"(?:macos-graphics-observations(?:-compose|-swiftui|-uikit|-orientation)?|ubuntu-graphics-observations)", artifact)):
+                or not re.fullmatch(r"(?:macos-graphics-observations(?:-compose|-swiftui|-uikit|-orientation(?:-compose)?)?|ubuntu-graphics-observations)", artifact)):
             raise ValueError(f"Unexpected public observation specification: {record}")
         path, artifact_id = retrieve(run, artifact, work)
         if path is None:

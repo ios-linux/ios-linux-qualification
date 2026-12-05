@@ -17,6 +17,8 @@ host, device, root = sys.argv[1:]
 root = Path(root)
 sim = ["x86sim", "--phone", device] if host == "ubuntu" else ["xcrun", "simctl"]
 bundle = "org.ioslinuxqualification.compose"
+target_scene = os.environ.get("GRAPHICS_MODE")
+apple_touch = host == "macos" and target_scene == "compose"
 
 
 def call(command, **kwargs):
@@ -59,6 +61,9 @@ def tap(identifier):
     x = "340" if identifier == "qualification-graphics-tap" else "52"
     if host == "ubuntu":
         cmd = sim + ["tap", f"{x} 81", "--after", "none"]
+    elif apple_touch:
+        cmd = [os.environ["QUALIFICATION_AXE"], "touch", "-x", x, "-y", "81", "--down", "--up",
+               "--delay", "0.11", "--udid", device]
     else:
         cmd = [os.environ["QUALIFICATION_AXE"], "tap", "-x", x, "-y", "81", "--udid", device]
     return call(cmd, timeout=24)
@@ -185,8 +190,11 @@ def probe(mode):
             worker.join(2)
             raise RuntimeError(f"No first green output was verified: {failure}")
     worker.join(25)
+    input_route = {"ubuntu": "x86Sim logical point", "macos": "AXe coordinate"}
+    if apple_touch:
+        input_route["macos"] = "AXe physical contact"
     result = {"mode": mode, "host": host, "method": "bounds from timed screenshot requests plus app witness",
-              "input_route": "x86Sim logical point" if host == "ubuntu" else "AXe coordinate",
+              "input_route": input_route[host],
               "first_change_lower_ms": (max(previous_start, request) - request) / 1e6,
               "first_change_upper_ms": (sample[1] - request) / 1e6,
               "tap_transport_error": failure}
@@ -210,7 +218,8 @@ if __name__ == "__main__":
         observer = Thread(target=sample_ring, args=(ring, root / "input-live-ring.csv", stop), daemon=True)
         observer.start()
     try:
-        for scene in ("compose", "swiftui", "uikit"):
+        modes = ("compose", "swiftui", "uikit")
+        for scene in (target_scene,) if target_scene in modes else modes:
             try:
                 probe(scene)
             except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as err:
