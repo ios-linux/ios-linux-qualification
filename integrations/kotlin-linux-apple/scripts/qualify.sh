@@ -9,12 +9,25 @@ src=$PWD/fixture/native-lib/src/nativeInterop/cinterop
 out=$PWD/$XTOOL_KONAN_TARGET
 mkdir -p "$out" modules standalone
 case "$XTOOL_KONAN_TARGET" in
-  ios_arm64) suffix=IosArm64; platform=2; opposite=ios_simulator_arm64 ;;
-  ios_simulator_arm64) suffix=IosSimulatorArm64; platform=7; opposite=ios_arm64 ;;
+  ios_arm64) suffix=IosArm64; platform=2; opposite=ios_simulator_arm64; opposite_platform=7 ;;
+  ios_simulator_arm64) suffix=IosSimulatorArm64; platform=7; opposite=ios_arm64; opposite_platform=2 ;;
   *) exit 2 ;;
 esac
 if python3 "$base/scripts/sdk.py" "$SDKROOT" "$opposite" 2> mismatch.log; then exit 1; fi
 grep -q 'SDK/target mismatch' mismatch.log
+
+# Each fixture archive is generated from exactly one object.
+check_fixture_archive() {
+  local archive=$1 member=$2 expected_platform=$3 members
+  members=$("$LLVM_HOME/bin/llvm-ar" t "$archive") || return 1
+  if [[ $members != "$member" ]]; then
+    printf 'Expected %s to contain exactly %s\n' "$archive" "$member" >&2
+    return 1
+  fi
+  "$LLVM_HOME/bin/llvm-ar" p "$archive" "$member" > "$out/archive-member.o" || return 1
+  python3 "$base/scripts/macho.py" "$out/archive-member.o" "$expected_platform" 1
+}
+
 for binding in pair apple; do
   flags=()
   extension=c
@@ -23,8 +36,8 @@ for binding in pair apple; do
     flags=(-fobjc-arc -fblocks -fmodules "-fmodules-cache-path=$PWD/modules")
   fi
   "$tool" clang "${flags[@]}" -c "$src/$binding.$extension" -o "$out/$binding.o"
-  python3 "$base/scripts/macho.py" "$out/$binding.o" "$platform"
   "$LLVM_HOME/bin/llvm-ar" rcs "$out/lib$binding.a" "$out/$binding.o"
+  check_fixture_archive "$out/lib$binding.a" "$binding.o" "$platform"
   options=()
   if [[ $binding == apple ]]; then
     # libclang and the bitcode driver derive different implicit context hashes.
@@ -104,17 +117,19 @@ fi
 sed -i '/^int64_t probe_sum(ProbePair pair);$/d' "$src/pair.h"
 if "${gradle[@]}" --rerun-tasks ":native-lib:compileKotlin$suffix" >missing.log 2>&1; then exit 1; fi
 grep -Ei 'unresolved reference.*probe_sum' missing.log
-# Both inputs are arm64. Only the LC_BUILD_VERSION platform differs.
+# Swift LLVM's ld64.lld treats iOS device and simulator object platforms as
+# compatible. Exercise the same archive check used before cinterop.
+echo "Checking opposite arm64 archive (platform $opposite_platform, target $platform)"
 otherTriple=arm64-apple-ios17.0
 if [[ $platform == 2 ]]; then otherTriple+=-simulator; fi
 echo 'int wrong_slice(void) { return 1; }' | "$LLVM_HOME/bin/clang" -target "$otherTriple" -x c -c - -o "$out/opposite.o"
 "$LLVM_HOME/bin/llvm-ar" rcs "$out/opposite.a" "$out/opposite.o"
-echo 'int wrong_slice(void); int main(void) { return wrong_slice(); }' > "$out/needs.c"
-if "$tool" clang -fuse-ld=lld --ld-path="$APPLE_TOOLCHAIN/bin/ld" "$out/needs.c" "$out/opposite.a" -Wl,-fatal_warnings -o "$out/rejected" >slice.log 2>&1; then
-  cat slice.log >&2
+check_fixture_archive "$out/opposite.a" opposite.o "$opposite_platform"
+if check_fixture_archive "$out/opposite.a" opposite.o "$platform" >slice.log 2>&1; then
+  echo "Archive check accepted arm64 platform $opposite_platform for target $platform" >&2
   exit 1
 fi
-grep -Ei 'built for|incompatible.*platform|platform.*mismatch|has platform .*different from target platform' slice.log || {
+grep -Fx "Mach-O platform mismatch (expected $platform, found $opposite_platform)" slice.log || {
   cat slice.log >&2
   exit 1
 }
@@ -130,7 +145,7 @@ paths = [Path(dynamic), Path(framework)/"Probe.framework/Probe", Path(out)/"host
 receipt = {"version": os.environ["KOTLIN_VERSION"], "target": os.environ["XTOOL_KONAN_TARGET"],
            "platform": int(platform), "sdk": "27.2", "minimumOS": "17.0",
            "sha256": {p.name:digest(p) for p in paths},
-           "negativeControls": ["SDK/target mismatch", "missing binding", "opposite arm64 archive"],
+           "negativeControls": ["SDK/target mismatch", "missing binding", "opposite arm64 archive preflight"],
            "runtime": "standalone and Gradle framework returned 27" if platform == "7" else "physical device pending"}
 Path("receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
 PY

@@ -2,17 +2,36 @@
 import struct
 import sys
 from pathlib import Path
-data = Path(sys.argv[1]).read_bytes()
-magic, cpu, _, kind, count, _, _, _ = struct.unpack_from("<8I", data)
-assert (magic, cpu) == (0xfeedfacf, 0x0100000c)
+
+
+def require(condition, message):
+    if not condition:
+        sys.exit(f"{path} {message}")
+
+
+path = Path(sys.argv[1])
+expected_platform = int(sys.argv[2])
+data = path.read_bytes()
+require(len(data) >= 32, "has a truncated Mach-O header")
+magic, cpu, _, kind, count, command_bytes, _, _ = struct.unpack_from("<8I", data)
+require((magic, cpu) == (0xfeedfacf, 0x0100000c), "is not thin arm64 Mach-O")
 if len(sys.argv) > 3:
-    assert kind == int(sys.argv[3]), kind
+    require(kind == int(sys.argv[3]), f"has unexpected Mach-O file type {kind}")
 offset = 32
+end = offset + command_bytes
+require(end <= len(data), "has truncated Mach-O load commands")
 versions = []
 for _ in range(count):
+    require(offset + 8 <= end, "has a truncated Mach-O load command header")
     cmd, size = struct.unpack_from("<II", data, offset)
-    assert size >= 8 and offset + size <= len(data)
+    require(size >= 8 and offset + size <= end, "has an invalid Mach-O load command size")
     if cmd == 0x32:
+        require(size >= 24, "has a truncated LC_BUILD_VERSION")
         versions.append(struct.unpack_from("<II", data, offset + 8))
     offset += size
-assert versions == [(int(sys.argv[2]), 17 << 16)], versions
+require(offset == end, "has an inconsistent Mach-O load command table size")
+require(len(versions) == 1 and versions[0][1] == 17 << 16,
+        f"must have one LC_BUILD_VERSION with minimum iOS 17.0, found {versions}")
+actual_platform = versions[0][0]
+if actual_platform != expected_platform:
+    sys.exit(f"Mach-O platform mismatch (expected {expected_platform}, found {actual_platform})")
