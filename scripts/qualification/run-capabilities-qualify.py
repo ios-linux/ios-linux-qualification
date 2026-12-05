@@ -354,7 +354,9 @@ def broker(ip, token, out):
             stdout=log, stderr=subprocess.STDOUT,
         )
         try:
-            yield await_socket(listener, ip)
+            address = await_socket(listener, ip)
+            report(out / "broker-address.json", {"address": f"{address[0]}:{address[1]}"})
+            yield address
         finally:
             if listener.poll() is None:
                 listener.terminate()
@@ -428,9 +430,9 @@ def mc_result(device, other, run, payload):
     device.wait("mc-payload", lambda s: has_label(s, "mc-status", label), seconds=150)
 
 
-def diagnostic_command(argv):
+def diagnostic_command(argv, *, env=None, timeout=5):
     try:
-        result = command(argv, check=False, timeout=5, label=" ".join(argv))
+        result = command(argv, check=False, env=env, timeout=timeout, label=" ".join(argv))
     except (Failure, OSError) as error:
         return {"error": str(error)}
     return {"returncode": result.returncode, "stdout": result.stdout.decode(errors="replace"),
@@ -464,15 +466,18 @@ def network_evidence(out, interface=None):
             state["ip_route_to_advertised"] = diagnostic_command(["ip", "route", "get", state["advertised_ip"]])
         state["ip_br_addr"] = diagnostic_command(["ip", "-br", "addr"])
         state["ip_route"] = diagnostic_command(["ip", "route"])
+        state["ip_j_addr"] = diagnostic_command(["ip", "-j", "addr"])
+        state["ip_j_route"] = diagnostic_command(["ip", "-j", "route"])
         report(out / "wireguard.json", state)
 
 
-def collect_mc_logs(device):
+def collect_network_device_evidence(device):
     paths = sorted((device.data / "var/log").glob(f"oslog.{device.app.stem}.*.log"))
     errors = [] if paths else ["No app oslog file found"]
-    paths.append(device.data / MC_STDERR)
+    paths.extend([device.data / MC_STDERR, device.data / "var/run/x86sim-hostnet.plist"])
     for source in paths:
         if not source.is_file():
+            errors.append(f"Missing {source.name}")
             continue
         try:
             data = source.read_bytes()
@@ -483,9 +488,21 @@ def collect_mc_logs(device):
     if errors:
         report(device.out / "mc-log-capture.json", {"errors": errors})
 
+    # AppRun installs this simulator binary under X86SIM_DATA/host. Use the
+    # device's bootstrap via spawn to read the guest-local dynamic store.
+    netconfig = Path(os.environ["X86SIM_DATA"]) / "host/netconfig/arm64/netconfig"
+    env = dict(os.environ)
+    for key in ("X86SIM_HOST_STORE", "SIMCTL_CHILD_X86SIM_HOST_STORE"):
+        env.pop(key, None)
+    dump = diagnostic_command(
+        ["x86sim", "--phone", device.name, "spawn", "--timeout", "35", str(netconfig), "-dump"],
+        env=env, timeout=45,
+    )
+    report(device.out / "guest-netconfig.json", dump)
+
 
 @contextmanager
-def mc_diagnostics(out, *devices):
+def network_diagnostics(out, *devices):
     done = Event()
 
     def sample_udp():
@@ -507,7 +524,7 @@ def mc_diagnostics(out, *devices):
         done.set()
         sampler.join()
         for device in devices:
-            collect_mc_logs(device)
+            collect_network_device_evidence(device)
 
 
 def same_host(args):
@@ -528,6 +545,7 @@ def same_host(args):
         # Keep the second boot queued while the one-minute load from the first boot decays.
         b = network_device("dev-b", address, ip, token, args, stack, dual_env,
                            dedicated_renderer=True, admission_wait=300)
+        stack.enter_context(network_diagnostics(args.out, a, b))
         launch_network(a, b.name, run)
         launch_network(b, a.name, run)
         discovery(a, b.name, run, ip, "init")
@@ -537,11 +555,10 @@ def same_host(args):
         discovery(b, a.name, run, ip, "updated")
         update(b)
         discovery(a, b.name, run, ip, "updated")
-        with mc_diagnostics(args.out, a, b):
-            a.tap("start-mc")
-            b.tap("start-mc")
-            mc_result(a, b.name, run, "ping")
-            mc_result(b, a.name, run, "pong")
+        a.tap("start-mc")
+        b.tap("start-mc")
+        mc_result(a, b.name, run, "ping")
+        mc_result(b, a.name, run, "pong")
     print("Same-host Bonjour TXT mutation and Multipeer ping/pong passed.")
 
 
@@ -598,8 +615,11 @@ def wireguard(args, host):
         else:
             details = exchange("broker")
             token, run = details["token"], details["run"]
-            address = remote, details["port"]
+            address = remote, int(details["port"])
+            report(args.out / "broker-address.json", {"address": f"{address[0]}:{address[1]}"})
         device = network_device(name, address, local, token, args, stack)
+        stack.enter_context(network_diagnostics(args.out, device))
+        exchange("both-guests-ready")
         launch_network(device, other, run)
         exchange("both-published-init")
         discovery(device, other, run, remote, "init")
@@ -607,9 +627,8 @@ def wireguard(args, host):
         update(device)
         discovery(device, other, run, remote, "updated")
         exchange("both-observed-updated")
-        with mc_diagnostics(args.out, device):
-            device.tap("start-mc")
-            mc_result(device, other, run, "ping" if host else "pong")
+        device.tap("start-mc")
+        mc_result(device, other, run, "ping" if host else "pong")
         exchange("both-received-mc-payload")
     require(all((state[field] or 0) > 0 for field in ("handshake", "rx_bytes", "tx_bytes")),
             "WireGuard did not report a handshake and bidirectional traffic")

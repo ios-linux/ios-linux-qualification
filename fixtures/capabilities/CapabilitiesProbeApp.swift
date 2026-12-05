@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import MultipeerConnectivity
 import Network
+import os
 import SwiftUI
 import UIKit
 
@@ -138,8 +139,18 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
     private var invited = false
     private var connected = false
 
+    private static let networkLog = OSLog(subsystem: "org.ioslinuxqualification.capabilities", category: "network")
+
+    private static func logNetwork(_ message: String) {
+        let timestamp = String(format: "%.3f", Date().timeIntervalSince1970)
+        let line = "\(timestamp) [probe-network] \(message)"
+        try? FileHandle.standardError.write(contentsOf: Data("\(line)\n".utf8))
+        os_log("%{public}@", log: networkLog, type: .default, line)
+    }
+
     func startBonjour() {
         guard publisher == nil else { return }
+        Self.logNetwork("Bonjour start name=\(name)")
         let service = NetService(domain: "local.", type: type, name: name, port: 0)
         publisher = service
         service.delegate = self
@@ -152,6 +163,7 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
         let browse = NWBrowser(for: .bonjourWithTXTRecord(type: String(type.dropLast()), domain: "local."), using: .tcp)
         browser = browse
         browse.stateUpdateHandler = { [weak self] state in
+            Self.logNetwork("NWBrowser state=\(state)")
             if case .failed(let error) = state { self?.bonjourStatus = "BONJOUR_ERROR:\(error)" }
             if case .waiting(let error) = state { self?.bonjourStatus = "BONJOUR_WAITING:\(error)" }
         }
@@ -169,8 +181,18 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
     }
 
     private func observe(_ results: Set<NWBrowser.Result>) {
+        Self.logNetwork("NWBrowser results count=\(results.count)")
         for result in results {
-            guard case .service(let name, let type, let domain, _) = result.endpoint, name == remote else { continue }
+            guard case .service(let name, let type, let domain, let interface) = result.endpoint else { continue }
+            let interfaces = result.interfaces.map { $0.name }.sorted()
+            let scope = interface?.name ?? "any"
+            var txtKeys: [String] = []
+            if case .bonjour(let record) = result.metadata {
+                txtKeys = record.dictionary.keys.sorted()
+            }
+            Self.logNetwork("NWBrowser result name=\(name.debugDescription) scope=\(scope) "
+                            + "interfaces=\(interfaces) txtKeys=\(txtKeys)")
+            guard name == remote else { continue }
             if case .bonjour(let record) = result.metadata, let phase = record.dictionary["phase"] {
                 self.phase = phase
             }
@@ -178,6 +200,7 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
                 let service = NetService(domain: domain, type: type.hasSuffix(".") ? type : "\(type).", name: name)
                 resolver = service
                 service.delegate = self
+                Self.logNetwork("NetService resolve start name=\(name)")
                 service.resolve(withTimeout: 20)
             }
             showDiscovery()
@@ -195,7 +218,10 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
     }
 
     func netServiceDidResolveAddress(_ sender: NetService) {
-        guard sender.port > 0 else { return }
+        guard sender.port > 0 else {
+            Self.logNetwork("NetService resolve error name=\(sender.name) invalidPort=\(sender.port)")
+            return
+        }
         address = sender.addresses?.compactMap { data in
             data.withUnsafeBytes { bytes -> String? in
                 guard bytes.count >= MemoryLayout<sockaddr_in>.size else { return nil }
@@ -210,10 +236,13 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
                 }
             }
         }.first
+        let ipv4 = address ?? "none"
+        Self.logNetwork("NetService resolve success name=\(sender.name) ipv4=\(ipv4) port=\(sender.port)")
         showDiscovery()
     }
 
     func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
+        Self.logNetwork("NetService resolve error name=\(sender.name) error=\(errorDict)")
         bonjourStatus = "BONJOUR_ERROR:\(errorDict)"
     }
 
@@ -228,12 +257,14 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
             self.advertiser = advertiser
             advertiser.delegate = self
             mcStatus = "MC:advertising"
+            Self.logNetwork("MCSession advertise name=\(name)")
             advertiser.startAdvertisingPeer()
         } else {
             let browser = MCNearbyServiceBrowser(peer: identity, serviceType: mcType)
             peerBrowser = browser
             browser.delegate = self
             mcStatus = "MC:browsing"
+            Self.logNetwork("MCSession browse name=\(name)")
             browser.startBrowsingForPeers()
         }
     }
@@ -245,6 +276,7 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
                   info?["run"] == self.run else { return }
             self.invited = true
             self.mcStatus = "MC:inviting"
+            Self.logNetwork("MCSession invite peer=\(peerID.displayName.debugDescription)")
             browser.invitePeer(peerID, to: session, withContext: Data(self.run.utf8), timeout: 45)
         }
     }
@@ -264,6 +296,7 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
                 self.invited = true
                 self.mcStatus = "MC:accepted"
             }
+            Self.logNetwork("MCSession invitation peer=\(peerID.displayName.debugDescription) accepted=\(accept)")
             invitationHandler(accept, accept ? self.session : nil)
         }
     }
@@ -274,6 +307,14 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
 
     func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
         DispatchQueue.main.async {
+            let stateName: String
+            switch state {
+            case .notConnected: stateName = "notConnected"
+            case .connecting: stateName = "connecting"
+            case .connected: stateName = "connected"
+            @unknown default: stateName = "unknown(\(state.rawValue))"
+            }
+            Self.logNetwork("MCSession state peer=\(peerID.displayName.debugDescription) state=\(stateName)")
             guard peerID.displayName == self.remote else { return }
             if state == .connected {
                 self.connected = true

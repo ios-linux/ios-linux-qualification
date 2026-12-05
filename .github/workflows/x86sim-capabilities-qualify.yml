@@ -310,6 +310,8 @@ jobs:
           MODE: ${{ matrix.mode }}
           MIN_FPS: ${{ inputs.minimum_recording_fps }}
         run: |
+          # netconfig readback must use the guest-local dynamic store.
+          unset X86SIM_HOST_STORE SIMCTL_CHILD_X86SIM_HOST_STORE
           python3 "$QUAL_HARNESS" "$MODE" --out "$RUNNER_TEMP/capability-evidence" \
             --app "$RUNNER_TEMP/fixture/CapabilitiesProbeApp.app" --image "$CI_IMAGE" \
             --min-fps "$MIN_FPS"
