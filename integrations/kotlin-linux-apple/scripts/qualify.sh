@@ -110,8 +110,14 @@ if [[ $platform == 2 ]]; then otherTriple+=-simulator; fi
 echo 'int wrong_slice(void) { return 1; }' | "$LLVM_HOME/bin/clang" -target "$otherTriple" -x c -c - -o "$out/opposite.o"
 "$LLVM_HOME/bin/llvm-ar" rcs "$out/opposite.a" "$out/opposite.o"
 echo 'int wrong_slice(void); int main(void) { return wrong_slice(); }' > "$out/needs.c"
-if "$tool" clang -fuse-ld=lld --ld-path="$APPLE_TOOLCHAIN/bin/ld" "$out/needs.c" "$out/opposite.a" -Wl,-fatal_warnings -o "$out/rejected" >slice.log 2>&1; then exit 1; fi
-grep -Ei 'built for|incompatible.*platform|platform.*mismatch' slice.log
+if "$tool" clang -fuse-ld=lld --ld-path="$APPLE_TOOLCHAIN/bin/ld" "$out/needs.c" "$out/opposite.a" -Wl,-fatal_warnings -o "$out/rejected" >slice.log 2>&1; then
+  cat slice.log >&2
+  exit 1
+fi
+grep -Ei 'built for|incompatible.*platform|platform.*mismatch|has platform .*different from target platform' slice.log || {
+  cat slice.log >&2
+  exit 1
+}
 # A receipt is emitted only after all applicable controls have passed.
 python3 - "$platform" "$framework" "$out" "$dynamic" <<'PY'
 import hashlib, json, os, sys
