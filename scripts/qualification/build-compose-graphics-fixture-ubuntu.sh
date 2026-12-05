@@ -58,6 +58,11 @@ run_private() {
   printf '%s_seconds=%d\n' "$stage" "$((SECONDS - started))"
   if (( status != 0 )); then
     printf '::error::%s failed (exit %d).\n' "$stage" "$status" >&2
+    if [[ -s "$work/$stage.log" ]]; then
+      echo "--- sanitized tail of $stage.log (last 60 lines) ---" >&2
+      tail -n 60 "$work/$stage.log" \
+        | sed -E "s|$work|<work>|g; s|${RUNNER_TEMP:-/tmp}|<runner_temp>|g; s|Xcode\.app[^[:space:]]*|<sdk>|g" >&2 || true
+    fi
     return "$status"
   fi
 }
