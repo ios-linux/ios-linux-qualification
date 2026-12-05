@@ -535,12 +535,16 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 408. The [consolidated qualification report](reports/consolidated-qualification.md) records the whole technical scope, original brief, exact public Actions census and practical verdicts. The missing high-value evidence is sustained matched graphical interaction, stage-correlated remote latency, broader native discovery and project-specific production validation. The next independent hosted trial is the original Ubuntu localization fixture with the Swift Build namespace and standalone catalog compiler fallback.
 
+409. The [Ubuntu localization retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47484209936) verified the signed receipt from publisher `47484048354`. The temporary identity and reference were removed. The [cleanup](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47484281371) passed and the package endpoint returned HTTP 404. The Ubuntu Release-symbol follow-up now selects Swift Build with the namespace check and captures the linker debug map before its standalone fallback. Dispatch that follow-up separately with `swiftpm_tests=xcode-release-symbols`.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
-| [Localization retry private publisher](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47484048354) | On successful publication, dispatch `swiftpm_tests=xcode-localization` with the signed registry reference, software Vulkan, early frame capture and `v0.11.0-no-watchdog`. Delete private input and credentials after receipt. |
+| [Ubuntu localization retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47484209936) | Check the engine and packaging logs, compare built and installed hashes, and require the original English/French native text and frame. |
 
 ## Scheduled continuation
+
+The schedule listing during the consolidated report returned disabled with no next run and last status failed. It did not identify why the task was disabled. The current report turn resumed the hosted tests directly.
 
 The 30-minute T3 Code continuation is bound to the qualification conversation. A scheduled one-time proof completed at 05:01 UTC and returned `QUALIFICATION_SCHEDULER_EXECUTED`. The 09:24 request began automatically at 10:21 UTC after the preceding continuation finished. The 10:24 and 10:54 requests were cancelled before starting. The task remained enabled at 11:24 UTC. The 11:24 request queued while the preceding turn was active and started at 11:27 UTC. The 11:54, 12:24 and 12:54 requests also started automatically after their preceding turns completed. The 13:24 request queued while the preceding turn was active and started at 13:27 UTC. The 13:54 request started automatically at 13:54:47 UTC. The 14:24 request started automatically after the preceding run. The 17:54 request started at 17:54:53 UTC. The 18:24 request queued at 18:24:32 UTC while the preceding turn was active. The 18:54 request started automatically at 18:55:02 UTC. Each continuation checks GitHub Actions for equivalent experiments before dispatching. The task ID is `scheduled-task:command:mcp:313bfbf0-d497-4b0d-abcf-9e0dd6bbf49c:schedule-task:ios-linux-qualification-30m-v1`. Disable it when the technical scope is complete or the user cancels it.

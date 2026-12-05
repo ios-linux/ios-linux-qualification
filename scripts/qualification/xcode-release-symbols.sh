@@ -43,7 +43,9 @@ case "$(uname -s)" in
   Linux)
     app="$X86SIM_CI_DIR/appimage/AppRun"
     "$app" version | tee "$evidence/toolchain.txt"
-    export XCODEBUILD_ENGINE=xcbuild
+    unset XCODEBUILD_ENGINE
+    /usr/bin/time -p "$app" dev setup swiftbuild 2>&1 | tee "$evidence/swift-build-setup.log"
+    printf 'engine=swift-build\n' > "$evidence/build-engine.txt"
     build=("$app" x86sim tool xcodebuild)
     uuid=(llvm-dwarfdump-18 --uuid)
     nm=(llvm-nm-18 -n)
@@ -77,6 +79,7 @@ else
   fi
   echo 'generation=standalone-dsymutil' | tee -a "$evidence/generation.txt"
   "${generate[@]}" --version > "$evidence/dsymutil-version.txt"
+  "${generate[@]}" --dump-debug-map "$binary" > "$evidence/debug-map.txt" 2>&1
   /usr/bin/time -p "${generate[@]}" "$binary" -o "$dsym" 2>&1 | tee "$evidence/dsymutil.log"
 fi
 test -s "$debug_file"

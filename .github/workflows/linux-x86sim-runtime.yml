@@ -440,7 +440,7 @@ jobs:
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup toolchain --mode full \
             2>&1 | tee "$RUNNER_TEMP/runtime-evidence/swiftpm-toolchain.log"
       - name: Verify the runner user namespace for Swift Build
-        if: (startsWith(inputs.swiftpm_tests, 'xcuitest-') || inputs.swiftpm_tests == 'xcode-workspace' || inputs.swiftpm_tests == 'xcode-localization') && steps.swiftpm-toolchain.outcome == 'success'
+        if: (startsWith(inputs.swiftpm_tests, 'xcuitest-') || inputs.swiftpm_tests == 'xcode-workspace' || inputs.swiftpm_tests == 'xcode-localization' || inputs.swiftpm_tests == 'xcode-release-symbols') && steps.swiftpm-toolchain.outcome == 'success'
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           {
