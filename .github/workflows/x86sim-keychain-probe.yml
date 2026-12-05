@@ -109,7 +109,8 @@ jobs:
           }
 
           # 1. Unsigned (simulates CODE_SIGNING_ALLOWED=NO without ad-hoc signature)
-          build_variant unsigned
+          build_variant unsigned -no_adhoc_codesign
+          if grep -q LC_CODE_SIGNATURE "$RUNNER_TEMP/keychain-evidence/unsigned-macho.txt"; then exit 1; fi
           # 2. Ad-hoc signed WITHOUT entitlements
           build_variant adhoc-no-entitlements -adhoc_codesign
           # 3. Ad-hoc signed WITH KeychainSimulator.entitlements (__TEXT,__entitlements)
@@ -126,6 +127,9 @@ jobs:
           evidence="$RUNNER_TEMP/keychain-evidence"
           x86sim device create --model 'iPhone 17 Pro' --ios "$QUALIFICATION_IOS_BUILD" kc-dev
           x86sim fidelity kc-dev fast
+          dev_root=$(x86sim device path kc-dev)
+          export X86SIM_OSLOG=securityd
+          export X86SIM_OSLOG_DIR="/Volumes/SystemRoot$dev_root/data/var/log"
           timeout 300 x86sim start kc-dev --wait 120 2>&1 | tee "$evidence/boot.txt"
           timeout 620 x86sim --phone kc-dev wait home 600 2>&1 | tee "$evidence/home.txt"
 
@@ -135,23 +139,33 @@ jobs:
             mkdir -p "$out"
             x86sim --phone kc-dev uninstall org.ioslinuxqualification.xtool >/dev/null 2>&1 || true
             if ! x86sim --phone kc-dev install "$RUNNER_TEMP/variants/$variant/KeychainProbe.app" >"$out/install.log" 2>&1; then
-              echo '{"install_failed": true}' > "$out/keychain.json"
+              cat "$out/install.log"
               continue
             fi
-            timeout 25 x86sim --phone kc-dev launch --terminate-running-process --oslog org.ioslinuxqualification.xtool >"$out/launch.log" 2>&1 || true
-            container=$(timeout 20 x86sim --phone kc-dev get_app_container org.ioslinuxqualification.xtool data 2>/dev/null || true)
-            for _ in $(seq 1 30); do
+            bundle=org.ioslinuxqualification.xtool
+            container=$(timeout 20 x86sim --phone kc-dev get_app_container "$bundle" data 2>"$out/container.err") || container=''
+            # Keep the console attached while the app starts. Poll for its atomic report concurrently.
+            timeout 130 x86sim --phone kc-dev launch --terminate-running-process --oslog --console "$bundle" >"$out/launch.log" 2>&1 &
+            console=$!
+            for _ in $(seq 1 120); do
               if [[ -n "$container" && -s "$container/Documents/keychain.json" ]]; then
                 cp "$container/Documents/keychain.json" "$out/keychain.json"
                 break
               fi
-              if grep -q 'KEYCHAIN_PROBE_JSON=' "$out/launch.log" 2>/dev/null; then
-                sed -n 's/.*KEYCHAIN_PROBE_JSON=//p' "$out/launch.log" | tail -1 > "$out/keychain.json"
+              if grep -q '^KEYCHAIN_PROBE_JSON=' "$out/launch.log"; then
                 break
               fi
+              kill -0 "$console" 2>/dev/null || break
               sleep 1
             done
+            timeout 15 x86sim --phone kc-dev logs "$bundle" >"$out/app.log" 2>&1 || true
             x86sim --phone kc-dev terminate org.ioslinuxqualification.xtool >/dev/null 2>&1 || true
+            status=0
+            wait "$console" || status=$?
+            echo "$status" > "$out/launch.exit"
+            if [[ ! -s "$out/keychain.json" ]]; then
+              sed -n 's/^KEYCHAIN_PROBE_JSON=//p' "$out/launch.log" | tail -1 > "$out/keychain.json"
+            fi
             if [[ -s "$out/keychain.json" ]]; then
               cat "$out/keychain.json"
             else
@@ -161,11 +175,20 @@ jobs:
           done
 
           # Capture non-sensitive guest securityd/keychain directory status
-          dev_root=$(x86sim device path kc-dev)
+          # Include daemon job/oslog output and native crash/exit reports when emitted.
+          (cd "$dev_root/data" && find var/log Library/Logs -type f -iname '*securityd*' \
+            -exec cp --parents -t "$evidence" -- {} +) || true
+          translator="$X86SIM_CACHE/a64prefix-kc-dev/private/var/tmp/x86sim-a64"
+          if [[ -d "$translator" ]]; then
+            mkdir -p "$evidence/translator"
+            find "$translator" -maxdepth 1 -type f -iname '*securityd*' \
+              -exec cp -t "$evidence/translator" -- {} +
+          fi
           ls -la "$dev_root/data/Library/Keychains" > "$evidence/keychains-dir.txt" 2>&1 || true
           timeout 30 x86sim stop kc-dev >/dev/null 2>&1 || true
           for variant in unsigned adhoc-no-entitlements adhoc-with-entitlements; do
-            test -s "$evidence/$variant/keychain.json"
+            jq -e '(.cases | map(.explicitGroup) == [false,true]) and
+              all(.cases[]; [.add,.read,.delete] | all(type == "number"))' "$evidence/$variant/keychain.json" >/dev/null
           done
 
       - name: Restore runner settings & upload evidence
