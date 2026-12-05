@@ -90,10 +90,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ steps.handoff.outputs.run_id }}
         run: |
+          expected_wf=".github/workflows/qualify-production-apps.yml"
+          if [[ "$BUILD_SOURCE" == ubuntu-option-a ]]; then
+            expected_wf=".github/workflows/qualify-option-a-apps.yml"
+          fi
           if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
-              --jq 'select(.status == "completed" and .head_branch == "main") | .id' 2>/dev/null) \
+              --jq --arg wf "$expected_wf" 'select(.status == "completed" and .head_branch == "main" and .head_repository.full_name == .repository.full_name and .path == $wf) | .id' 2>/dev/null) \
               || [[ "$run" != "$RUN_ID" ]]; then
-            echo "::error::The configured producer must be a completed main-branch run"
+            echo "::error::The configured producer must be a completed same-repo main-branch run of $expected_wf"
             exit 1
           fi
 
@@ -264,7 +268,8 @@ jobs:
           umask 077
           stage=$(mktemp -d "$RUNNER_TEMP/uita-components.XXXXXX")
           trap 'rm -rf "$stage"' EXIT
-          if ! (
+          if ! bash -euo pipefail -c '
+            stage="$1"
             bash scripts/setup/receive-xcode-registry.sh "$stage"
             unset PACKAGE_AGE_IDENTITY GH_TOKEN
             cd "$stage"
@@ -273,7 +278,7 @@ jobs:
             x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM"
             bash "$GITHUB_WORKSPACE/scripts/qualification/x86sim-fetch-runtime.sh" \
               "$stage" "$QUALIFICATION_IOS_BUILD"
-          ) > "$stage/provision.log" 2>&1; then
+          ' _ "$stage" > "$stage/provision.log" 2>&1; then
             echo "::error::Private component verification or simulator runtime provisioning failed"
             exit 1
           fi

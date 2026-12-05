@@ -282,7 +282,13 @@ def main():
                     if errors:
                         row.setdefault("checkpoint_errors", {})[label] = errors
 
-                device.steps(recording.get("steps", steps), app=args.bundle_id, checkpoint=checkpoint)
+                active_steps = recording.get("steps", steps)
+                if recording.get("steps") and not any(
+                    isinstance(step, (list, tuple)) and step and step[0] in {"visible", "gone"}
+                    for step in active_steps
+                ):
+                    raise ValueError("Recording override must include at least one visible/gone observable assertion")
+                device.steps(active_steps, app=args.bundle_id, checkpoint=checkpoint)
                 if fixture and not recording.get("steps"):
                     raise Blocked(fixture)
                 row["status"] = "passed"

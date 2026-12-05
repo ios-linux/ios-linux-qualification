@@ -40,8 +40,8 @@ cleanup() {
 trap cleanup EXIT
 
 cd "$GITHUB_WORKSPACE"
-git -C "$client" apply integrations/ui-test-actions/x86sim-session.patch
-cp integrations/ui-test-actions/ios_x86sim.py "$client/"
+git -C "$client" apply "$GITHUB_WORKSPACE/integrations/ui-test-actions/x86sim-session.patch"
+cp "$GITHUB_WORKSPACE/integrations/ui-test-actions/ios_x86sim.py" "$client/"
 export PYTHONPATH="$client:$suites"
 export UI_TEST_TARGET=ios UI_TEST_TRANSPORT=local UI_TEST_DURATION=150
 export UI_TEST_STARTUP_TIMEOUT=120 UI_TEST_DEVICE_ISOLATION=1
@@ -54,6 +54,31 @@ UI_TEST_APP_INSTALLS=$(jq -cn --arg id "$bundle" --arg path "$handoff/$product" 
 
 # Guest creation/boot is infrastructure setup. Keep guest and SDK logs private.
 bash scripts/setup/x86sim-userns.sh >> "$work/provision.log" 2>&1
+broker_env=()
+if [[ "$app" == parlor ]]; then
+  broker_port=$(python3 - <<'PY'
+import socket
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    print(s.getsockname()[1])
+PY
+  )
+  broker_token=$(python3 -c 'from secrets import token_hex; print(token_hex(24))')
+  X86SIM_MDNS_TOKEN="$broker_token" x86sim ctl mdnsbroker --listen "127.0.0.1:$broker_port" --token-env X86SIM_MDNS_TOKEN >> "$work/mdnsbroker.log" 2>&1 &
+  children+=("$!")
+  for _ in $(seq 1 30); do
+    if python3 - "$broker_port" <<'PY' >/dev/null 2>&1
+import socket, sys
+with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=0.5):
+    pass
+PY
+    then
+      break
+    fi
+    sleep 0.2
+  done
+  broker_env=(env "X86SIM_MDNS_BROKER=127.0.0.1:$broker_port" "X86SIM_MDNS_TOKEN=$broker_token")
+fi
 for device in "${devices[@]}"; do
   mkdir -m 700 "$work/$device"
   {
@@ -62,7 +87,7 @@ for device in "${devices[@]}"; do
     if [[ "$app" == parlor ]]; then
       bash scripts/qualification/x86sim-software-compositing.sh "$device" "$work/$device/graphics.json"
     fi
-    timeout 300 x86sim start "$device" --wait 120
+    timeout 300 "${broker_env[@]}" x86sim start "$device" --wait 120
     timeout 620 x86sim --phone "$device" wait home 600
   } >> "$work/provision.log" 2>&1
 

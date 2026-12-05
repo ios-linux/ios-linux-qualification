@@ -19,9 +19,17 @@ on:
         options: [all, mafia, last-light, whodunit, word-impostor, egyptian-dominoes, ghamza]
         default: all
       app_run_id:
-        description: Trusted main-branch qualify-production-apps.yml run containing parlor-sim-app
+        description: Trusted main-branch producer run containing the Parlor simulator artifact
         type: string
         required: true
+      build_source:
+        description: Expected Parlor producer lane (ubuntu-option-a, ubuntu-xcross-transitional, or macos-reference)
+        type: choice
+        default: ubuntu-option-a
+        options:
+          - ubuntu-option-a
+          - ubuntu-xcross-transitional
+          - macos-reference
       image_ref:
         description: Optional exact GHCR digest for the pinned route-ifindex build
         type: string
@@ -51,6 +59,7 @@ jobs:
     outputs:
       roles: ${{ steps.plan.outputs.roles }}
       image: ${{ steps.plan.outputs.image }}
+      artifact_name: ${{ steps.plan.outputs.artifact_name }}
     steps:
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
         with:
@@ -60,17 +69,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APP_RUN_ID: ${{ inputs.app_run_id }}
+          BUILD_SOURCE: ${{ inputs.build_source }}
           IMAGE_REF: ${{ inputs.image_ref }}
           TOPOLOGY: ${{ inputs.topology }}
         run: |
           [[ "$APP_RUN_ID" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID" | jq -e '
-            (.path == ".github/workflows/qualify-production-apps.yml" or .path == ".github/workflows/qualify-option-a-apps.yml") and
+          case "$BUILD_SOURCE" in
+            ubuntu-option-a)
+              expected_wf=".github/workflows/qualify-option-a-apps.yml"
+              artifact_name="parlor-ubuntu-sim-app"
+              ;;
+            ubuntu-xcross-transitional)
+              expected_wf=".github/workflows/qualify-production-apps.yml"
+              artifact_name="parlor-ubuntu-sim-app"
+              ;;
+            macos-reference)
+              expected_wf=".github/workflows/qualify-production-apps.yml"
+              artifact_name="parlor-sim-app"
+              ;;
+            *) echo "::error::Unsupported build_source $BUILD_SOURCE"; exit 1 ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID" | jq -e --arg wf "$expected_wf" '
+            .path == $wf and
             .head_branch == "main" and .head_repository.full_name == .repository.full_name and
             .status == "completed"' > /dev/null
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.name == "parlor-sim-app" and (.expired | not)) | .id' \
+            --jq --arg name "$artifact_name" '.artifacts[] | select(.name == $name and (.expired | not)) | .id' \
             | awk 'END {exit (NR != 1)}'
+          printf 'artifact_name=%s\n' "$artifact_name" >> "$GITHUB_OUTPUT"
 
           registry=ghcr.io/ios-linux/qualification-x86sim-ci
           if [[ -n "$IMAGE_REF" ]]; then
@@ -200,7 +226,7 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: parlor-sim-app
+          name: ${{ needs.plan.outputs.artifact_name }}
           run-id: ${{ inputs.app_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/parlor-app
@@ -208,14 +234,22 @@ jobs:
         timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_SOURCE: ${{ inputs.build_source }}
         run: |
           umask 077
           stage="$RUNNER_TEMP/parlor-app"
           cd "$stage"
-          jq -e --arg revision "$PARLOR_REF" '
+          jq -e --arg revision "$PARLOR_REF" --arg lane "$BUILD_SOURCE" '
             .repository == "parlor-game/parlor" and .commit == $revision and .product == "Parlor.app" and
             .bundle_id == "me.parlor.ios.debug" and .platform == "iOS Simulator" and
-            .architecture == "arm64" and .xcode_build == "27B52"' build-receipt.json >/dev/null
+            .architecture == "arm64" and
+            (if $lane == "ubuntu-option-a" then
+               .build_source == "ubuntu-option-a" and .build_host == "ubuntu-24.04"
+             elif $lane == "ubuntu-xcross-transitional" then
+               .build_host == "ubuntu-24.04" and .sdk_xcode_build == "27B52"
+             else
+               .xcode_build == "27B52"
+             end)' build-receipt.json >/dev/null
           read -r hash archive < app.sha256
           [[ "$hash" =~ ^[0-9a-f]{64}$ && "$archive" == simulator-app.tar ]]
           printf '%s  simulator-app.tar\n' "$hash" | sha256sum --check --status
@@ -243,7 +277,8 @@ jobs:
           umask 077
           stage=$(mktemp -d "$X86SIM_ROOT/apple-input.XXXXXX")
           trap 'rm -rf "$stage"' EXIT
-          (
+          if ! bash -euo pipefail -c '
+            stage="$1"
             cd "$stage"
             bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
             unset PACKAGE_AGE_IDENTITY GH_TOKEN
@@ -251,7 +286,10 @@ jobs:
             sha256sum --check --status package.sha256
             x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM"
             bash "$GITHUB_WORKSPACE/scripts/qualification/x86sim-fetch-runtime.sh" "$stage" "$IOS_BUILD"
-          ) > "$stage/setup.log" 2>&1 || { echo '::error::Simulator input staging failed'; exit 1; }
+          ' _ "$stage" > "$stage/setup.log" 2>&1; then
+            echo '::error::Simulator input staging failed'
+            exit 1
+          fi
 
       - name: Qualify room discovery, reconnect, and two fresh matches per game
         timeout-minutes: 125
