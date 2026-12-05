@@ -15,7 +15,7 @@ Each primary job runs SwiftUI, UIKit, and Compose scenes with a requested 150-se
 | `graphics-display-link.csv` | Guest-monotonic times at which the app's CADisplayLink callback ran, plus frame timestamps and the requested next timestamp. Requested 60 Hz. | Exact CoreAnimation presents or displayed frames. Missed 60 Hz opportunities are an estimate for this callback cadence only. |
 | `graphics-compose-clock.csv` | Calls to Compose's own frame clock. | Completed Skiko rendering and compositor delivery. |
 | `graphics-compose-animations.csv` | Actual Compose tween elapsed time against requested duration, measured at the original animation coroutine. | When the final pixel became visible. |
-| `compositor-ring.csv` | On Ubuntu only, observed SIMFB publication sequence, publish time, frame age, submits, superseded presents and watchdog copies. The no-video control still keeps the ring awake. | Apple compositor counters. Idle identical pixels are coalesced upstream. Observer sequence gaps are sampling gaps, not measured application drops. |
+| `compositor-ring.csv` | On Ubuntu only, observed SIMFB publication sequence, publish time, frame age, submits, superseded presents and watchdog copies. The corrected no-video control also keeps the ring awake. | Apple compositor counters. x86Sim coalesces identical pixels. Sequence gaps describe the observer. |
 | `usage.mp4` and `video-pts.csv` | Actual H.264 video and encoded frame timestamps. Both record from before app launch until the raw app evidence is exportable. | Application FPS. The Linux encoder can add repeated samples at a fixed rate. |
 | `host-samples.csv` | Host load and process CPU/RSS snapshots for app, compositor, translation and recorder process names. Replays also measure interval host CPU busy time from kernel counters. | Unique physical memory and guest GPU hardware use. Summed RSS may double count shared pages. The initial run predates the interval host CPU column. |
 
@@ -36,7 +36,24 @@ Initial matrix:
 
 Upstream v0.11.0 selects NVENC from FFmpeg's advertised encoder names. The standard hosted Ubuntu FFmpeg listed NVENC, then returned exit 255 with `Cannot load libcuda.so.1`. Software x264 wrote the expected 60 H.264 frames from one second of synthetic input. The benchmark replays select software H.264, cap the encoder at two threads, and try the 30 FPS setting if the 60 FPS attempt cannot produce a qualifying movie. [Hosted encoder log](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486973304/artifacts/15918123973) · [Pinned recorder implementation](https://github.com/x86sim/x86sim/blob/v0.11.0/tools/launcher/core/src/simctl.rs)
 
-The CPU-encoder replays reuse the original app from `47486072408`. [Runner Mesa default threads](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47487350979) · [Runner Mesa one thread](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47487354528) · [Bundled lavapipe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47487358332). The [input and orientation companion](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486744637) uses its own source-matched app across the two runners.
+The CPU-encoder replays reuse the original app from `47486072408`. The first replay group preserved an absent temporary identity failure and two superseded dispatches. The corrected group checks identity metadata before dispatch and recognizes the v3 SIMFB ring. [Runner Mesa default threads](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488373734) · [Runner Mesa one thread](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488187064) · [Bundled lavapipe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488191553) · [Metal disabled](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488194920).
+
+## Initial Ubuntu observations
+
+The hosted analysis recovered app-owned callbacks from the full raw files. The four Ubuntu jobs used the same app archive SHA-256 `1b398e45893fb3453c3d85ff86d699437ea3e81e03e41c7330425702c0b0c0c8`. The initial ring reader rejected the real v3 header. Its continuous publication sampling did not run, so these unrecorded observations cannot characterize the corrected active compositor path. [Hosted dataset](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488089997/artifacts/15919531657) · [Recoverable observations](../../evidence/results/ios-27-2-initial-graphics-cadence.json) · [Cadence chart](initial-graphics-cadence.html) · [Pinned ring writer source](https://github.com/x86sim/x86sim/blob/v0.11.0/host/simfb/simfb.c#L524)
+
+| Ubuntu configuration and scene | Display-link callbacks, n | Mean callback Hz | Callback p95 | Compose clock Hz |
+| --- | ---: | ---: | ---: | ---: |
+| System Mesa, Compose | 126 | 0.99 | 3,111.6 ms | 0.94 |
+| System Mesa, SwiftUI | 845 | 5.90 | 638.8 ms | — |
+| System Mesa one thread, Compose | 123 | 0.94 | 3,086.7 ms | 0.92 |
+| Bundled lavapipe, Compose | 140 | 1.08 | 3,008.1 ms | 1.21 |
+| Metal disabled, Compose | NOT MEASURED | — | — | — |
+| System Mesa, UIKit | NOT MEASURED | — | — | — |
+
+System Mesa Compose recorded two intended 700 ms Canvas tweens at 1,759 and 35,561 ms, and two intended 1,400 ms tweens at 2,077 and 3,160 ms. These intervals describe the Compose coroutine. Default Mesa also logged an `llvmpipe-2` segmentation fault at 06:14 UTC after the UIKit launch request timed out. The Metal-disabled boot passed its helper-absence check and launched the fixture. The 185-second observation captured no required Compose export. Its original movie also failed at NVENC startup, an independent capture error. [Default Mesa diagnostic logs](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486072408/artifacts/15919476610) · [Metal-disabled initial observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486099172/artifacts/15918857649)
+
+The initial injected-input run produced a dark Ubuntu frame with a live status bar. Apple reached the red witness in Compose and SwiftUI. Its AX preparation and screenshot calls timed out before a verified changed pixel. First-visible response and rotation remained unmeasured in that attempt. [Input evidence and screenshots](../../evidence/results/ios-27-2-graphics-input-initial.json) · [Ubuntu input retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488378533)
 
 ## Acceptance and remaining instrumentation
 

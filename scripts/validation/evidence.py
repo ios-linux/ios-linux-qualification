@@ -16,6 +16,9 @@ with Path("REQUIREMENTS_TRACEABILITY.csv").open(newline="") as source:
     rows = list(csv.DictReader(source))
 by_id = {row["id"]: row for row in rows}
 require(bool(rows) and len(by_id) == len(rows), "Missing or duplicate requirement identifiers")
+for row in rows:
+    require(None not in row and all(value is not None for value in row.values()),
+            f"Unexpected number of requirement fields in {row['id']}")
 
 run_prefix = "https://github.com/ios-linux/ios-linux-qualification/actions/runs/"
 issue_prefix = "https://github.com/ios-linux/ios-linux-qualification/issues/"
