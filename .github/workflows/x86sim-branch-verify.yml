@@ -12,11 +12,26 @@ on:
         type: boolean
         default: false
 
+  workflow_call:
+    inputs:
+      x86sim_ref:
+        type: string
+        required: true
+      simax_only:
+        type: boolean
+        required: true
+    secrets:
+      QUALIFICATION_COMPONENT_AGE_IDENTITY:
+        required: true
+    outputs:
+      x86sim_sha:
+        value: ${{ jobs.build-simax-linux.outputs.x86sim_sha }}
+
 permissions: {}
 
 jobs:
   rust-launcher-tests:
-    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    if: inputs.simax_only != true && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
     name: Rust launcher unit tests (${{ inputs.x86sim_ref }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -50,7 +65,7 @@ jobs:
           cargo check --bins
 
   rust-mtlvk-tests:
-    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    if: inputs.simax_only != true && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
     name: Rust mtlvk unit tests (${{ inputs.x86sim_ref }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -88,10 +103,12 @@ jobs:
           cargo test --bin mtlvk -- --nocapture
 
   build-simax-linux:
-    if: inputs.build_simax == true && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    if: (inputs.build_simax == true || inputs.simax_only == true) && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
     name: Cross-compile arm64 libsimax.dylib on Ubuntu (${{ inputs.x86sim_ref }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
+    outputs:
+      x86sim_sha: ${{ steps.compile.outputs.x86sim_sha }}
     permissions:
       contents: read
       packages: read
@@ -126,6 +143,7 @@ jobs:
           ld64.lld --version
 
       - name: Decrypt ephemeral private SDK and cross-compile libsimax.dylib on Linux
+        id: compile
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
@@ -140,6 +158,7 @@ jobs:
 
           bash scripts/setup/receive-xcode-registry.sh "$handoff_dir"
           mkdir -p "$xcode_dir" "$scratch_dir"
+          unset PACKAGE_AGE_IDENTITY GH_TOKEN
           (
             cd "$handoff_dir"
             unzip -q -o artifact.zip xcode-sdk-input.tar.zst sdk.sha256
@@ -148,21 +167,27 @@ jobs:
           )
           rm -rf "$handoff_dir"
 
-          sdk_ios=$(find "$xcode_dir/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs" -maxdepth 1 -name 'iPhoneSimulator*.sdk' -type d | head -n 1)
-          sdk_mac=$(find "$xcode_dir/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs" -maxdepth 1 -name 'MacOSX*.sdk' -type d | head -n 1)
+          sdk_ios="$xcode_dir/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator.sdk"
           test -d "$sdk_ios"
-          test -d "$sdk_mac"
+          # linux-env.sh checks SDK_MAC even though the iOS clang target only uses SDK_IOS.
+          sdk_mac="$scratch_dir/unused-macos-sysroot"
+          mkdir -p "$sdk_mac"
+          x86sim_sha=$(git -C x86sim-src rev-parse HEAD)
 
           rm -f x86sim-src/host/simax/arm64/libsimax.dylib
           (
             cd x86sim-src
-            SDK_IOS="$sdk_ios" SDK_MAC="$sdk_mac" X86SIM_SCRATCH="$scratch_dir" \
+            X86SIM_PLATFORM=ios SDK_IOS="$sdk_ios" SDK_MAC="$sdk_mac" \
+              X86SIM_SCRATCH="$scratch_dir" X86SIM_STATE="$scratch_dir/state" \
               bash build/mac-build-arm64-shims.sh simax
           )
           test -s x86sim-src/host/simax/arm64/libsimax.dylib
           mkdir -p "$RUNNER_TEMP/simax-out"
           cp x86sim-src/host/simax/arm64/libsimax.dylib "$RUNNER_TEMP/simax-out/libsimax.dylib"
-          sha256sum "$RUNNER_TEMP/simax-out/libsimax.dylib" | tee "$RUNNER_TEMP/simax-out/libsimax.dylib.sha256"
+          (cd "$RUNNER_TEMP/simax-out" && sha256sum libsimax.dylib > libsimax.dylib.sha256)
+          cat "$RUNNER_TEMP/simax-out/libsimax.dylib.sha256"
+          printf '%s\n' "$x86sim_sha" > "$RUNNER_TEMP/simax-out/source-revision.txt"
+          printf 'x86sim_sha=%s\n' "$x86sim_sha" >> "$GITHUB_OUTPUT"
           llvm-objdump --macho --private-headers "$RUNNER_TEMP/simax-out/libsimax.dylib" | tee "$RUNNER_TEMP/simax-out/macho-headers.txt"
           grep -qi "ARM64" "$RUNNER_TEMP/simax-out/macho-headers.txt"
           grep -qi "DYLIB" "$RUNNER_TEMP/simax-out/macho-headers.txt"
@@ -176,4 +201,6 @@ jobs:
             ${{ runner.temp }}/simax-out/libsimax.dylib
             ${{ runner.temp }}/simax-out/libsimax.dylib.sha256
             ${{ runner.temp }}/simax-out/macho-headers.txt
+            ${{ runner.temp }}/simax-out/source-revision.txt
+          if-no-files-found: error
           retention-days: 14

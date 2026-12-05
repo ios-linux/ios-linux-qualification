@@ -31,8 +31,20 @@ on:
 permissions: {}
 
 jobs:
+  simax:
+    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/x86sim-branch-verify.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      x86sim_ref: ${{ inputs.x86sim_ref }}
+      simax_only: true
+    secrets:
+      QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+
   build-appimage:
-    if: github.ref == 'refs/heads/main'
+    needs: simax
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     permissions:
@@ -51,7 +63,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: ${{ inputs.x86sim_ref }}
+          ref: ${{ needs.simax.outputs.x86sim_sha }}
           fetch-depth: 0
           submodules: false
           persist-credentials: false
@@ -59,6 +71,7 @@ jobs:
       - name: Validate inputs and record source revision
         id: meta
         env:
+          EXPECTED_SHA: ${{ needs.simax.outputs.x86sim_sha }}
           TAG_ALIAS: ${{ inputs.tag_alias }}
           ENABLE_SURFACE_DIAG: ${{ inputs.enable_surface_diag }}
           M2V_REPO: ${{ inputs.metal2vulkan_repo }}
@@ -74,6 +87,7 @@ jobs:
             [[ "$M2V_REF" =~ ^[A-Za-z0-9_./-]{1,128}$ ]]
           fi
           sha=$(git rev-parse HEAD)
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$sha" == "$EXPECTED_SHA" ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "short_sha=${sha:0:12}" >> "$GITHUB_OUTPUT"
 
@@ -82,29 +96,8 @@ jobs:
         with:
           version: 1.4.0
 
-      - name: Try fast mirror from ios-linux/x86sim-ci when no submodule override
-        id: mirror
-        if: inputs.metal2vulkan_repo == '' && !inputs.fresh && !inputs.enable_surface_diag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
-        run: |
-          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          mkdir -p "$OUT"
-          if oras pull "ghcr.io/ios-linux/x86sim-ci:sha-${SHORT_SHA}" --output "$OUT" 2>&1; then
-            shopt -s nullglob
-            imgs=("$OUT"/*x86_64.AppImage)
-            if [[ ${#imgs[@]} == 1 && -s "${imgs[0]}" ]]; then
-              echo "mirrored=true" >> "$GITHUB_OUTPUT"
-              echo "name=${imgs[0]##*/}" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-          echo "mirrored=false" >> "$GITHUB_OUTPUT"
-
       - name: Component keys
         id: keys
-        if: steps.mirror.outputs.mirrored != 'true'
         env:
           ENABLE_SURFACE_DIAG: ${{ inputs.enable_surface_diag }}
           M2V_REPO: ${{ inputs.metal2vulkan_repo }}
@@ -127,7 +120,7 @@ jobs:
 
       - name: Cached Darling + arm64host
         id: darling
-        if: steps.mirror.outputs.mirrored != 'true' && !inputs.fresh
+        if: !inputs.fresh
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -136,28 +129,28 @@ jobs:
           key: ${{ steps.keys.outputs.darling }}
       - name: Cached arm64jit
         id: arm64jit
-        if: steps.mirror.outputs.mirrored != 'true' && !inputs.fresh
+        if: !inputs.fresh
         uses: actions/cache/restore@v4
         with:
           path: build/release/out/parts/arm64jit
           key: ${{ steps.keys.outputs.arm64jit }}
       - name: Cached mtlvk
         id: mtlvk
-        if: steps.mirror.outputs.mirrored != 'true' && !inputs.fresh
+        if: !inputs.fresh
         uses: actions/cache/restore@v4
         with:
           path: build/release/out/parts/mtlvk
           key: ${{ steps.keys.outputs.mtlvk }}
       - name: Cached launcher
         id: launcher
-        if: steps.mirror.outputs.mirrored != 'true' && !inputs.fresh
+        if: !inputs.fresh
         uses: actions/cache/restore@v4
         with:
           path: build/release/out/parts/launcher
           key: ${{ steps.keys.outputs.launcher }}
       - name: Cached lavapipe
         id: lavapipe
-        if: steps.mirror.outputs.mirrored != 'true' && !inputs.fresh
+        if: !inputs.fresh
         uses: actions/cache/restore@v4
         with:
           path: build/release/out/parts/lavapipe
@@ -165,7 +158,6 @@ jobs:
 
       - name: Plan build components
         id: plan
-        if: steps.mirror.outputs.mirrored != 'true'
         env:
           HIT_darling: ${{ steps.darling.outputs.cache-hit }}
           HIT_arm64jit: ${{ steps.arm64jit.outputs.cache-hit }}
@@ -191,7 +183,7 @@ jobs:
           { echo "rest=${rest# }"; echo "hits=${hits# }"; echo "cc=$cc"; echo "rust=$rust"; echo "any=$any"; } | tee -a "$GITHUB_OUTPUT"
 
       - name: Free disk space for Darling build
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.darling == 'true'
+        if: steps.plan.outputs.darling == 'true'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
             /usr/local/graalvm /usr/local/share/powershell /usr/share/swift
@@ -199,7 +191,6 @@ jobs:
           df -h /
 
       - name: Checkout required submodules
-        if: steps.mirror.outputs.mirrored != 'true'
         env:
           B_DARLING: ${{ steps.plan.outputs.darling }}
           B_ARM64JIT: ${{ steps.plan.outputs.arm64jit }}
@@ -229,19 +220,18 @@ jobs:
           fi
 
       - name: Install build packages
-        if: steps.mirror.outputs.mirrored != 'true'
         timeout-minutes: 15
         run: |
           if [ "${{ steps.plan.outputs.any }}" = true ]; then sudo build/release/deps-ubuntu.sh
           else sudo build/release/deps-ubuntu.sh --pack; fi
 
       - name: Install Rust
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.rust == 'true'
+        if: steps.plan.outputs.rust == 'true'
         run: rustup toolchain install stable --profile minimal && rustup default stable
 
       - name: Restore ccache
         id: ccache
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.cc == 'true'
+        if: steps.plan.outputs.cc == 'true'
         uses: actions/cache/restore@v4
         with:
           path: .ccache
@@ -249,7 +239,7 @@ jobs:
           restore-keys: qual-x86sim-ccache-${{ runner.os }}-
 
       - name: Cargo cache
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.rust == 'true'
+        if: steps.plan.outputs.rust == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -261,12 +251,12 @@ jobs:
           restore-keys: qual-x86sim-cargo-${{ runner.os }}-
 
       - name: Build Darling + arm64host
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.darling == 'true'
+        if: steps.plan.outputs.darling == 'true'
         run: |
           STEPS="darling arm64host" JOBS=$(nproc) build/release/build.sh
           build/release/ci.sh collect darling
       - name: Save Darling + arm64host
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.darling == 'true'
+        if: steps.plan.outputs.darling == 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -275,7 +265,7 @@ jobs:
           key: ${{ steps.keys.outputs.darling }}
 
       - name: Stage cached components
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.hits != ''
+        if: steps.plan.outputs.hits != ''
         run: for c in ${{ steps.plan.outputs.hits }}; do build/release/ci.sh stage "$c"; done
 
       - name: Build mtlvk with surface diagnostics
@@ -286,60 +276,84 @@ jobs:
           ../../build/release/ci.sh collect mtlvk
 
       - name: Build remaining components
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.rest != ''
+        if: steps.plan.outputs.rest != ''
         run: |
           STEPS="${{ steps.plan.outputs.rest }}" JOBS=$(nproc) build/release/build.sh
           for c in ${{ steps.plan.outputs.rest }}; do build/release/ci.sh collect "$c"; done
           rm -rf build/release/out/lavapipe-build
 
       - name: Save arm64jit
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.arm64jit == 'true'
+        if: steps.plan.outputs.arm64jit == 'true'
         uses: actions/cache/save@v4
         with:
           path: build/release/out/parts/arm64jit
           key: ${{ steps.keys.outputs.arm64jit }}
       - name: Save mtlvk
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.mtlvk == 'true'
+        if: steps.plan.outputs.mtlvk == 'true'
         uses: actions/cache/save@v4
         with:
           path: build/release/out/parts/mtlvk
           key: ${{ steps.keys.outputs.mtlvk }}
       - name: Save launcher
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.launcher == 'true'
+        if: steps.plan.outputs.launcher == 'true'
         uses: actions/cache/save@v4
         with:
           path: build/release/out/parts/launcher
           key: ${{ steps.keys.outputs.launcher }}
       - name: Save lavapipe
-        if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.lavapipe == 'true'
+        if: steps.plan.outputs.lavapipe == 'true'
         uses: actions/cache/save@v4
         with:
           path: build/release/out/parts/lavapipe
           key: ${{ steps.keys.outputs.lavapipe }}
 
       - name: AppImage downloads cache
-        if: steps.mirror.outputs.mirrored != 'true'
         uses: actions/cache@v4
         with:
           path: build/release/out/downloads
           key: qual-x86sim-dl-${{ hashFiles('build/release/appimage.sh', 'build/webinspector.sh') }}
 
+      - name: Check out the qualification AppImage reader
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          path: .qualification
+          sparse-checkout: scripts/provenance/appimage-offset.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Download iOS SIMAX built from this exact x86Sim revision
+        uses: actions/download-artifact@v4
+        with:
+          name: libsimax-arm64-linux-built
+          path: ${{ runner.temp }}/simax-out
+
       - name: Pack AppImage
         id: pack
-        if: steps.mirror.outputs.mirrored != 'true'
+        shell: bash
         env:
           ZSTD_LEVEL: '9'
         run: |
+          simax="$RUNNER_TEMP/simax-out"
+          test "$(cat "$simax/source-revision.txt")" = "$(git rev-parse HEAD)"
+          (cd "$simax" && sha256sum --check libsimax.dylib.sha256)
+          test -s "$simax/libsimax.dylib"
+          git ls-files --error-unmatch -- host/simax/arm64/libsimax.dylib
+          install -m 644 "$simax/libsimax.dylib" host/simax/arm64/libsimax.dylib
           rm -rf build/release/out/dbuild/src
           V=$(git describe --tags --always)
           VERSION="$V" build/release/appimage.sh
-          echo "name=x86sim-${V#v}-x86_64.AppImage" >> "$GITHUB_OUTPUT"
+          name="x86sim-${V#v}-x86_64.AppImage"
+          offset=$(python3 .qualification/scripts/provenance/appimage-offset.py "$OUT/$name")
+          unsquashfs -no-progress -offset "$offset" -cat "$OUT/$name" \
+            usr/share/x86sim/payload/host/simax/arm64/libsimax.dylib |
+            cmp "$simax/libsimax.dylib" -
+          echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - name: Publish open-source CI AppImage to repo-owned GHCR package
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          APPIMAGE_NAME: ${{ steps.mirror.outputs.mirrored == 'true' && steps.mirror.outputs.name || steps.pack.outputs.name }}
+          APPIMAGE_NAME: ${{ steps.pack.outputs.name }}
           SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
           TAG_ALIAS: ${{ inputs.tag_alias }}
           FULL_SHA: ${{ steps.meta.outputs.sha }}
