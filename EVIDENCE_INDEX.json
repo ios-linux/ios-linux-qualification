@@ -4580,6 +4580,16 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47465988449/artifacts/15909444593"
       ]
+    },
+    {
+      "name": "ubuntu-27-2-three-guest-native-soak",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462675733",
+      "requirements": ["REL-018"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-27-2-three-guest-native-soak.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462675733/artifacts/15910536535"
+      ]
     }
   ]
 }
