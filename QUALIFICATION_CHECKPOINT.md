@@ -472,6 +472,9 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 375. The [Ubuntu native element click](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018/artifacts/15912479495) confirmed `x86sim-native-element` and returned success for the requested switch. Both switch and Compose state stayed at zero. The new opt-in `element.toggle` route verifies the current binary state, issues the already passing directional drag and polls for the requested native value. The hosted client requires an unchanged response when setting the same state twice. [Failed click and framebuffer](evidence/results/ubuntu-27-2-compose-uikit-switch-native-click.json)
 
+376. The [hosted toggle comparison](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349) uses the same Apple-matched Compose source and signed input from publisher `47474625127`. The [Ubuntu driver contract job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474791691) tests the changed downstream patch separately. Clean up the ephemeral input after the toggle run verifies the signed receipt.
+377. The crash probe private input from publisher `47474182785` was removed after receipt. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474369503) passed and the package endpoint returned HTTP 404.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
@@ -479,6 +482,7 @@ Each number matches a section of the original brief. A checkbox marks closure of
 | [Core Graphics and Core Text comparison](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473576886) | Match the [Apple result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473520794), fixture source, two solid color samples, shaped glyphs, ink count, and frame. |
 | [Intentional UIKit app crash](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474310150) | Verify a fresh SIGABRT, preserved data and native input after relaunch with a distinct guest PID. |
 | [xtool beta Metal guest run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463) | Verify the exact stable source, SDK 27.2 Mach-O metadata, and completed native Metal readback. |
+| [Authenticated Compose switch toggle](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349) | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
 | [Ubuntu focused secure-field classification with a native sibling action](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040) | Verify secure redaction and denied text entry, preserved visible plain sibling, then use its native element route and confirm plain focus. |
 
 ## Scheduled continuation
