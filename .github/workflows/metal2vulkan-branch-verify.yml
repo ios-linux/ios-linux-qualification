@@ -81,13 +81,19 @@ jobs:
             tests::draw::on_device::every_device_batches_adjacent_vertex_bindings
             tests::draw::on_device::every_device_records_only_changed_triangle_facing
             tests::draw::on_device::every_device_records_depth_bias_only_when_needed
+            tests::draw::on_device::every_device_combines_equal_stencil_faces
+            tests::draw::on_device::every_device_records_only_changed_primitive_restart
           )
+          extra_cargo_args=()
+          if grep -q '^experimental-gpu-tests[[:space:]]*=' crates/metal2vulkan-runtime/Cargo.toml; then
+            extra_cargo_args+=(--features experimental-gpu-tests)
+          fi
           # Earlier refs contain only the tests introduced up to that point.
-          listed=$(cargo test -p metal2vulkan-runtime --lib -- --list --exact "${tests[@]}")
+          listed=$(cargo test -p metal2vulkan-runtime --lib "${extra_cargo_args[@]}" -- --list --exact "${tests[@]}")
           printf '%s\n' "$listed"
           if ! grep -q ': test$' <<< "$listed"; then
             echo '::error::No deterministic draw tests matched in the CPU ICD build.'
             exit 1
           fi
-          cargo test -p metal2vulkan-runtime --lib -- \
+          cargo test -p metal2vulkan-runtime --lib "${extra_cargo_args[@]}" -- \
             --exact --test-threads=1 --nocapture "${tests[@]}"

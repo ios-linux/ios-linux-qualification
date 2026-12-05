@@ -93,7 +93,23 @@ gradle=("$tool" gradle "${GRADLE_BIN:-gradle}" -p "$PWD/fixture" --console=plain
   -Dorg.gradle.jvmargs=-Xmx2g -Pkotlin.native.disableCompilerDaemon=true \
   -Pkotlin.native.jvmArgs=-Xmx4g -Pkotlin.native.binary.enableDebugTransparentStepping=false \
   -Pkotlin.disableSwiftPMImport=true)
-"${gradle[@]}" ":app-shared:linkDebugFramework$suffix" ":app-shared:linkDynamicDebugFramework$suffix" >gradle.log 2>&1 || { tail -100 gradle.log; exit 1; }
+gradle_ok=0
+for attempt in 1 2 3; do
+  if "${gradle[@]}" ":app-shared:linkDebugFramework$suffix" ":app-shared:linkDynamicDebugFramework$suffix" >gradle.log 2>&1; then
+    gradle_ok=1
+    break
+  fi
+  if [[ "$attempt" -lt 3 ]] && grep -Eq 'Could not resolve|Could not parse POM|status code (429|50[0-4])|Connection reset|Read timed out' gradle.log; then
+    echo "Transient Gradle dependency resolution error (attempt $attempt/3); retrying after backoff..." >&2
+    sleep $((attempt * 15))
+    continue
+  fi
+  break
+done
+if [[ "$gradle_ok" != 1 ]]; then
+  tail -100 gradle.log
+  exit 1
+fi
 for task in ":native-lib:cinteropPair" ":native-lib:cinteropApple" ":native-lib:compileKotlin" ":app-shared:compileKotlin"; do
   grep -Fx "> Task $task$suffix" gradle.log
 done
