@@ -38,6 +38,12 @@ class Failure(Exception):
     pass
 
 
+class WaitTimeout(Failure):
+    def __init__(self, message, *, springboard_front):
+        super().__init__(message)
+        self.springboard_front = springboard_front
+
+
 def require(condition, message):
     if not condition:
         raise Failure(message)
@@ -171,6 +177,7 @@ class Device:
     def wait(self, label, predicate, seconds=100):
         deadline = time.monotonic() + seconds
         last_error = None
+        springboard_front = False
         while time.monotonic() < deadline:
             try:
                 snapshot, _ = self.snapshot(label=f"{label}-last")
@@ -180,12 +187,16 @@ class Device:
                 last_error = error
                 time.sleep(1.5)
                 continue
+            springboard_front = snapshot.get("front") == ["com.apple.springboard"]
             if is_front(snapshot) and predicate(snapshot):
                 (self.out / f"{label}.json").write_bytes((self.out / f"{label}-last.json").read_bytes())
                 return snapshot
             time.sleep(1)
         detail = f" (last error: {last_error})" if last_error else ""
-        raise Failure(f"{self.name} did not reach {label}; see its last snapshot{detail}")
+        raise WaitTimeout(
+            f"{self.name} did not reach {label}; see its last snapshot{detail}",
+            springboard_front=springboard_front,
+        )
 
     def stop(self):
         self.run("stop", self.name, phone=False, timeout=30, check=False)
@@ -414,9 +425,10 @@ def launch_network(device, other, run):
                 seconds=45 if attempt == 0 else 90,
             )
             return
-        except RuntimeError:
+        except WaitTimeout as error:
             if attempt == 1:
                 raise
+            print(f"{error}. Relaunching the network probe.", file=sys.stderr)
 
 
 def discovery(device, other, run, ip, phase):
@@ -547,12 +559,29 @@ def network_diagnostics(out, *devices):
             collect_network_device_evidence(device)
 
 
+def same_host_initial_discovery(a, b, ip):
+    for attempt in range(2):
+        run = secrets.token_hex(8)
+        launch_network(a, b.name, run)
+        launch_network(b, a.name, run)
+        try:
+            discovery(a, b.name, run, ip, "init")
+            discovery(b, a.name, run, ip, "init")
+            return run
+        except WaitTimeout as error:
+            if attempt == 1 or not error.springboard_front:
+                raise
+            # Relaunch both with fresh service names so a guest cannot reuse its
+            # earlier resolve result or qualify against a stale advertisement.
+            print(f"{error}. Relaunching the pair after SpringBoard took focus.", file=sys.stderr)
+
+
 def same_host(args):
     with ExitStack() as stack, network_evidence(args.out) as state:
         route = json.loads(command(["ip", "-j", "-4", "route", "get", "192.0.2.1"]).stdout)
         ip = route[0]["prefsrc"]
         state["advertised_ip"] = ip
-        token, run = secrets.token_hex(32), secrets.token_hex(8)
+        token = secrets.token_hex(32)
         address = stack.enter_context(broker("127.0.0.1", token, args.out))
         dual_env = {
             "LP_NUM_THREADS": "1",
@@ -566,10 +595,7 @@ def same_host(args):
         b = network_device("dev-b", address, ip, token, args, stack, dual_env,
                            dedicated_renderer=True, admission_wait=300)
         stack.enter_context(network_diagnostics(args.out, a, b))
-        launch_network(a, b.name, run)
-        launch_network(b, a.name, run)
-        discovery(a, b.name, run, ip, "init")
-        discovery(b, a.name, run, ip, "init")
+        run = same_host_initial_discovery(a, b, ip)
         broker_auth(address, token, f"{a.name}-{run}", args.out)
         update(a)
         discovery(b, a.name, run, ip, "updated")
