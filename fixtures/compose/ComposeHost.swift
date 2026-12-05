@@ -36,13 +36,19 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
         }
         #if QUALIFICATION_GRAPHICS_RUNTIME
         if ProcessInfo.processInfo.environment["QUALIFICATION_GRAPHICS_MODE"] == "compose" {
-            return ComposeGraphicsProbeKt.makeGraphicsController(onFrames: { csv in
-                try? csv.write(to: URL.documentsDirectory.appendingPathComponent("graphics-compose-clock.csv"),
-                               atomically: true, encoding: .utf8)
-            }, onAnimations: { csv in
-                try? csv.write(to: URL.documentsDirectory.appendingPathComponent("graphics-compose-animations.csv"),
-                               atomically: true, encoding: .utf8)
-            })
+            let telemetry: ComposeGraphicsTelemetry?
+            do {
+                telemetry = try ComposeGraphicsTelemetry()
+            } catch {
+                telemetry = nil
+                print("Compose graphics telemetry setup failed: \(error)")
+            }
+            return ComposeGraphicsProbeKt.makeGraphicsController(
+                durationSeconds: GraphicsQualification.durationSeconds,
+                onFrames: { telemetry?.appendFrames($0) },
+                onAnimations: { telemetry?.appendAnimations($0) },
+                onComplete: { telemetry?.finish() }
+            )
         }
         #endif
         #if QUALIFICATION_COMPOSE_SHEET_RUNTIME
@@ -82,6 +88,48 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }
+
+#if QUALIFICATION_GRAPHICS_RUNTIME
+@MainActor
+private final class ComposeGraphicsTelemetry {
+    private let frames: GraphicsCSV
+    private let animations: GraphicsCSV
+    private var failed = false
+
+    init() throws {
+        try GraphicsQualification.clearMarker("graphics-compose-complete.txt")
+        frames = try GraphicsCSV("graphics-compose-clock.csv", header: "frame_clock_ns")
+        animations = try GraphicsCSV("graphics-compose-animations.csv",
+                                     header: "cycle,operation,requested_ms,elapsed_ms")
+    }
+
+    func appendFrames(_ batch: String) {
+        record { try frames.append(batch) }
+    }
+
+    func appendAnimations(_ batch: String) {
+        record { try animations.append(batch) }
+    }
+
+    func finish() {
+        record {
+            try animations.finish()
+            try frames.finish()
+            try GraphicsQualification.markComplete("graphics-compose-complete.txt")
+        }
+    }
+
+    private func record(_ write: () throws -> Void) {
+        guard !failed else { return }
+        do {
+            try write()
+        } catch {
+            failed = true
+            print("Compose graphics telemetry export failed: \(error)")
+        }
+    }
+}
+#endif
 
 @main
 struct ComposeReferenceApp: App {

@@ -40,12 +40,23 @@ import platform.UIKit.UIViewController
 import kotlin.time.TimeSource
 
 @OptIn(ExperimentalForeignApi::class)
-fun makeGraphicsController(onFrames: (String) -> Unit, onAnimations: (String) -> Unit): UIViewController =
-    ComposeUIViewController { GraphicsScenario(onFrames, onAnimations) }
+fun makeGraphicsController(
+    durationSeconds: Int,
+    onFrames: (String) -> Unit,
+    onAnimations: (String) -> Unit,
+    onComplete: () -> Unit,
+): UIViewController = ComposeUIViewController {
+    GraphicsScenario(durationSeconds.takeIf { it > 0 } ?: 150, onFrames, onAnimations, onComplete)
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalForeignApi::class)
 @Composable
-private fun GraphicsScenario(onFrames: (String) -> Unit, onAnimations: (String) -> Unit) {
+private fun GraphicsScenario(
+    durationSeconds: Int,
+    onFrames: (String) -> Unit,
+    onAnimations: (String) -> Unit,
+    onComplete: () -> Unit,
+) {
     val vertical = rememberLazyListState()
     val horizontal = rememberLazyListState()
     val focus = remember { FocusRequester() }
@@ -60,7 +71,9 @@ private fun GraphicsScenario(onFrames: (String) -> Unit, onAnimations: (String) 
         animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Reverse),
         label = "Canvas motion",
     )
-    val timings = remember { mutableListOf("cycle,operation,requested_ms,elapsed_ms") }
+    val timings = remember { mutableListOf<String>() }
+    val started = remember { TimeSource.Monotonic.markNow() }
+    val durationMs = durationSeconds * 1_000L
     var cycle by remember { mutableIntStateOf(0) }
     var counter by remember { mutableIntStateOf(0) }
     var navigate by remember { mutableStateOf(false) }
@@ -72,28 +85,46 @@ private fun GraphicsScenario(onFrames: (String) -> Unit, onAnimations: (String) 
     // This measures the Compose frame clock, independently of the display-link callback
     // and of video capture. A callback does not prove that a frame reached the screen.
     LaunchedEffect(Unit) {
-        val samples = ArrayList<Long>(10000)
-        val started = TimeSource.Monotonic.markNow()
-        while (started.elapsedNow().inWholeSeconds < 150) {
+        val samples = ArrayList<Long>(650)
+        var nextFlushMs = 10_000L
+        while (true) {
             samples.add(withFrameNanos { it })
+            val elapsedMs = started.elapsedNow().inWholeMilliseconds
+            val complete = elapsedMs >= durationMs
+            if (complete || elapsedMs >= nextFlushMs) {
+                onFrames(samples.joinToString("\n", postfix = "\n"))
+                samples.clear()
+                if (timings.isNotEmpty()) {
+                    onAnimations(timings.joinToString("\n", postfix = "\n"))
+                    timings.clear()
+                }
+                nextFlushMs = (elapsedMs / 10_000L + 1) * 10_000L
+            }
+            if (complete) {
+                onComplete()
+                break
+            }
         }
-        onFrames("frame_clock_ns\n" + samples.joinToString("\n", postfix = "\n"))
     }
 
     LaunchedEffect(Unit) {
         if (NSProcessInfo.processInfo.environment["QUALIFICATION_GRAPHICS_INPUT"] == "1") delay(28000)
-        repeat(22) { index ->
-            cycle = index
+        var index = 0
+        while (if (durationSeconds == 150) index < 22 else started.elapsedNow().inWholeMilliseconds < durationMs) {
+            val iteration = index++
+            cycle = iteration
             counter++
-            val fast = index % 2 == 0
+            val fast = iteration % 2 == 0
             launch { vertical.animateScrollToItem(if (fast) 110 else 0) }
             launch { horizontal.animateScrollToItem(if (fast) 20 else 0) }
             launch { springPhase.animateTo(if (fast) 1f else 0f, spring()) }
             launch {
-                val started = TimeSource.Monotonic.markNow()
+                val animationStart = TimeSource.Monotonic.markNow()
                 colorPhase.animateTo(if (fast) 1f else 0f, tween(if (fast) 700 else 1400, easing = LinearEasing))
-                timings.add("$index,canvas-tween,${if (fast) 700 else 1400},${started.elapsedNow().inWholeMilliseconds}")
-                onAnimations(timings.joinToString("\n", postfix = "\n"))
+                val elapsedMs = animationStart.elapsedNow().inWholeMilliseconds
+                if (started.elapsedNow().inWholeMilliseconds < durationMs) {
+                    timings.add("$iteration,canvas-tween,${if (fast) 700 else 1400},$elapsedMs")
+                }
             }
             delay(2000)
             navigate = !navigate
@@ -110,7 +141,7 @@ private fun GraphicsScenario(onFrames: (String) -> Unit, onAnimations: (String) 
             draft = draft.dropLast(4)
             focusManager.clearFocus()
             draft = ""
-            if (index % 3 == 0) {
+            if (iteration % 3 == 0) {
                 dialog = true
                 delay(1000)
                 dialog = false

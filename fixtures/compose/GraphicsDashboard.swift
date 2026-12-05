@@ -2,16 +2,74 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
+enum GraphicsQualification {
+    static let durationSeconds: Int32 = {
+        let value = ProcessInfo.processInfo.environment["QUALIFICATION_GRAPHICS_SECONDS"]
+        guard let value, let seconds = Int32(value), seconds > 0 else { return 150 }
+        return seconds
+    }()
+
+    static func clearMarker(_ name: String) throws {
+        let url = URL.documentsDirectory.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
+    static func markComplete(_ name: String) throws {
+        let url = URL.documentsDirectory.appendingPathComponent(name)
+        try "\(durationSeconds)\n".write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
+@MainActor
+final class GraphicsCSV {
+    private let output: URL
+    private let partial: URL
+    private var handle: FileHandle?
+
+    init(_ name: String, header: String) throws {
+        output = URL.documentsDirectory.appendingPathComponent(name)
+        partial = output.appendingPathExtension("partial")
+        try GraphicsQualification.clearMarker(name)
+        try Data((header + "\n").utf8).write(to: partial, options: .atomic)
+        handle = try FileHandle(forWritingTo: partial)
+        try handle?.seekToEnd()
+    }
+
+    func append(_ batch: String) throws {
+        guard !batch.isEmpty, let handle else { return }
+        try handle.write(contentsOf: Data(batch.utf8))
+    }
+
+    func finish() throws {
+        try handle?.close()
+        handle = nil
+        try FileManager.default.moveItem(at: partial, to: output)
+    }
+}
+
 @MainActor
 final class GraphicsMeter: NSObject, ObservableObject {
     private var link: CADisplayLink?
+    private var started = false
     private var start = 0.0
+    private var nextFlush = 10.0
     private var rows: [String] = []
+    private var writer: GraphicsCSV?
 
     func begin() {
-        guard link == nil else { return }
+        guard !started else { return }
+        started = true
+        do {
+            try GraphicsQualification.clearMarker("graphics-display-link-complete.txt")
+            writer = try GraphicsCSV("graphics-display-link.csv",
+                                     header: "callback_uptime_s,display_timestamp_s,target_timestamp_s")
+        } catch {
+            print("Graphics display-link setup failed: \(error)")
+            return
+        }
         start = CACurrentMediaTime()
-        rows = ["callback_uptime_s,display_timestamp_s,target_timestamp_s"]
         let displayLink = CADisplayLink(target: self, selector: #selector(tick(_:)))
         displayLink.preferredFramesPerSecond = 60
         displayLink.add(to: .main, forMode: .common)
@@ -19,18 +77,32 @@ final class GraphicsMeter: NSObject, ObservableObject {
     }
 
     @objc private func tick(_ frame: CADisplayLink) {
+        guard let writer else { return }
         let now = CACurrentMediaTime()
+        let elapsed = now - start
         rows.append("\(now),\(frame.timestamp),\(frame.targetTimestamp)")
-        if now - start >= 150 {
-            link?.invalidate()
-            link = nil
-            let output = URL.documentsDirectory.appendingPathComponent("graphics-display-link.csv")
-            do {
-                try (rows.joined(separator: "\n") + "\n").write(to: output, atomically: true, encoding: .utf8)
-            } catch {
-                print("Graphics display-link export failed: \(error)")
+        let complete = elapsed >= Double(GraphicsQualification.durationSeconds)
+        guard complete || elapsed >= nextFlush else { return }
+
+        do {
+            try writer.append(rows.joined(separator: "\n") + "\n")
+            rows.removeAll(keepingCapacity: true)
+            nextFlush = (floor(elapsed / 10) + 1) * 10
+            if complete {
+                try writer.finish()
+                try GraphicsQualification.markComplete("graphics-display-link-complete.txt")
+                stop()
             }
+        } catch {
+            print("Graphics display-link export failed: \(error)")
+            stop()
         }
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
+        writer = nil
     }
 }
 

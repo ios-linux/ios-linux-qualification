@@ -1,0 +1,135 @@
+name: Verify ios-linux/x86sim Feature Branches (Rust Tests & Linux libsimax Cross-Compile)
+
+on:
+  workflow_dispatch:
+    inputs:
+      x86sim_ref:
+        description: Branch or commit SHA of ios-linux/x86sim to test
+        type: string
+        default: main
+      build_simax:
+        description: Cross-compile host/simax/arm64/libsimax.dylib on standard Ubuntu using encrypted SDK handoff
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  rust-launcher-tests:
+    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    name: Rust launcher unit tests (${{ inputs.x86sim_ref }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout ios-linux/x86sim
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ios-linux/x86sim
+          ref: ${{ inputs.x86sim_ref }}
+          persist-credentials: false
+
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Restore Cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/launcher/target
+          key: x86sim-branch-cargo-${{ runner.os }}-${{ hashFiles('tools/launcher/Cargo.lock') }}
+          restore-keys: x86sim-branch-cargo-${{ runner.os }}-
+
+      - name: Compile launcher binaries and run unit tests
+        run: |
+          cd tools/launcher
+          cargo test --lib -- --nocapture
+          cargo check --bins
+
+  build-simax-linux:
+    if: inputs.build_simax == true && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    name: Cross-compile arm64 libsimax.dylib on Ubuntu (${{ inputs.x86sim_ref }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout qualification repo
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+
+      - name: Checkout ios-linux/x86sim
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ios-linux/x86sim
+          ref: ${{ inputs.x86sim_ref }}
+          path: x86sim-src
+          persist-credentials: false
+
+      - name: Setup ORAS
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+
+      - name: Install clang, lld, llvm, and zstd
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld llvm zstd unzip
+
+      - name: Decrypt ephemeral private SDK and cross-compile libsimax.dylib on Linux
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+        run: |
+          set -euo pipefail
+          handoff_dir=$(mktemp -d "$RUNNER_TEMP/simax-sdk-handoff.XXXXXX")
+          xcode_dir="$RUNNER_TEMP/simax-xcode-input/Xcode.app"
+          scratch_dir="$RUNNER_TEMP/simax-scratch"
+          trap 'rm -rf "$handoff_dir" "$RUNNER_TEMP/simax-xcode-input" "$scratch_dir"' EXIT
+          umask 077
+
+          bash scripts/setup/receive-xcode-registry.sh "$handoff_dir"
+          mkdir -p "$xcode_dir" "$scratch_dir"
+          (
+            cd "$handoff_dir"
+            unzip -q -o artifact.zip xcode-sdk-input.tar.zst sdk.sha256
+            sha256sum -c sdk.sha256
+            tar --use-compress-program=zstd -xf xcode-sdk-input.tar.zst -C "$xcode_dir"
+          )
+          rm -rf "$handoff_dir"
+
+          sdk_ios=$(find "$xcode_dir/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs" -maxdepth 1 -name 'iPhoneSimulator*.sdk' -type d | head -n 1)
+          sdk_mac=$(find "$xcode_dir/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs" -maxdepth 1 -name 'MacOSX*.sdk' -type d | head -n 1)
+          test -d "$sdk_ios"
+          test -d "$sdk_mac"
+
+          rm -f x86sim-src/host/simax/arm64/libsimax.dylib
+          (
+            cd x86sim-src
+            SDK_IOS="$sdk_ios" SDK_MAC="$sdk_mac" X86SIM_SCRATCH="$scratch_dir" \
+              bash build/mac-build-arm64-shims.sh simax
+          )
+          test -s x86sim-src/host/simax/arm64/libsimax.dylib
+          mkdir -p "$RUNNER_TEMP/simax-out"
+          cp x86sim-src/host/simax/arm64/libsimax.dylib "$RUNNER_TEMP/simax-out/libsimax.dylib"
+          sha256sum "$RUNNER_TEMP/simax-out/libsimax.dylib" | tee "$RUNNER_TEMP/simax-out/libsimax.dylib.sha256"
+          llvm-objdump --macho --private-headers "$RUNNER_TEMP/simax-out/libsimax.dylib" | tee "$RUNNER_TEMP/simax-out/macho-headers.txt"
+          grep -q "ARM64" "$RUNNER_TEMP/simax-out/macho-headers.txt"
+          grep -q "DYLIB" "$RUNNER_TEMP/simax-out/macho-headers.txt"
+          grep -q "IOSSIMULATOR" "$RUNNER_TEMP/simax-out/macho-headers.txt"
+
+      - name: Upload freshly cross-compiled open-source libsimax.dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: libsimax-arm64-linux-built
+          path: |
+            ${{ runner.temp }}/simax-out/libsimax.dylib
+            ${{ runner.temp }}/simax-out/libsimax.dylib.sha256
+            ${{ runner.temp }}/simax-out/macho-headers.txt
+          retention-days: 14
