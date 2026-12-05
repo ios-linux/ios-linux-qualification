@@ -86,11 +86,22 @@ jobs:
           PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
           GH_TOKEN: ${{ github.token }}
         run: bash integrations/option-a/qualify.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - name: Upload the simulator app handoff
+        if: inputs.phase == 'app'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: option-a-${{ matrix.app }}-${{ inputs.phase }}
+          name: ${{ matrix.app }}-ubuntu-sim-app
           path: |
-            ${{ runner.temp }}/option-a-export/receipt.json
-            ${{ runner.temp }}/option-a-export/simulator.app.tar.gz
+            ${{ runner.temp }}/option-a-export/simulator-app.tar
+            ${{ runner.temp }}/option-a-export/app.sha256
+            ${{ runner.temp }}/option-a-export/build-receipt.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload the framework receipt
+        if: inputs.phase == 'framework'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: option-a-${{ matrix.app }}-framework
+          path: ${{ runner.temp }}/option-a-export/receipt.json
           retention-days: 1
           if-no-files-found: error

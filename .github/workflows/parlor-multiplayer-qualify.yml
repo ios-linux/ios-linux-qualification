@@ -94,7 +94,7 @@ jobs:
             .head_branch == "main" and .head_repository.full_name == .repository.full_name and
             .status == "completed"' > /dev/null
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID/artifacts?per_page=100" \
-            --jq --arg name "$artifact_name" '.artifacts[] | select(.name == $name and (.expired | not)) | .id' \
+            | jq -r --arg name "$artifact_name" '.artifacts[] | select(.name == $name and (.expired | not)) | .id' \
             | awk 'END {exit (NR != 1)}'
           printf 'artifact_name=%s\n' "$artifact_name" >> "$GITHUB_OUTPUT"
 

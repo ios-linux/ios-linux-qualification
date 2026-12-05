@@ -4,7 +4,9 @@ Place `qualify-apps-uita.yml` in `.github/workflows/`. Place `run-acceptance.sh`
 
 ## Producer artifacts
 
-Set the Actions variable `QUALIFICATION_UITA_HANDOFFS` to a JSON object mapping a build source to app entries. Each entry names a completed `main` run in the qualification repository and its simulator app artifact.
+For Option A, dispatch with `build_source=ubuntu-option-a` and pass the completed app-phase producer run ID as `app_run_id`. The workflow resolves `<app>-ubuntu-sim-app` for every selected app in that run. The KiraBot artifact uses the pinned `dev.kira.app.uitest` identity.
+
+For a configured handoff, set the Actions variable `QUALIFICATION_UITA_HANDOFFS` to a JSON object mapping a build source to app entries. Each entry names a completed `main` run in the qualification repository and its simulator app artifact.
 
 ```json
 {

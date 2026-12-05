@@ -13,6 +13,10 @@ on:
         type: choice
         options: [ubuntu-option-a, ubuntu-xcross-transitional, macos-reference]
         default: ubuntu-option-a
+      app_run_id:
+        description: Option A app-phase producer run ID (optional when using the configured handoff)
+        type: string
+        required: false
       strict_all_gates:
         description: Require documented gaps to fail KiraBot and PassVault
         type: boolean
@@ -60,6 +64,7 @@ jobs:
         id: handoff
         env:
           HANDOFFS: ${{ vars.QUALIFICATION_UITA_HANDOFFS }}
+          APP_RUN_ID: ${{ inputs.app_run_id }}
         run: |
           umask 077
           mkdir -p "$RUNNER_TEMP/uita-reports"
@@ -71,11 +76,26 @@ jobs:
             kirabot) spec='dev.kira.app Kira.app ce0b2cd2f69efad4aed53ba64cd792ac94e72978' ;;
           esac
           read -r bundle product commit <<< "$spec"
+          artifact_name="$APP-ubuntu-sim-app"
+          if [[ "$BUILD_SOURCE" == ubuntu-option-a && "$APP" == kirabot ]]; then
+            bundle=dev.kira.app.uitest
+          fi
           HANDOFFS=${HANDOFFS:-'{}'}
-          if ! handoff=$(jq -cer --arg source "$BUILD_SOURCE" --arg app "$APP" '
+          if [[ -n "$APP_RUN_ID" ]]; then
+            if [[ "$BUILD_SOURCE" != ubuntu-option-a || ! "$APP_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::app_run_id requires a numeric Option A producer run ID"
+              exit 1
+            fi
+            run_id="$APP_RUN_ID"
+            artifact="$artifact_name"
+          elif handoff=$(jq -cer --arg source "$BUILD_SOURCE" --arg app "$APP" --arg name "$artifact_name" '
               .[$source][$app] | select(type == "object"
                 and (.run_id | tostring | test("^[1-9][0-9]*$"))
-                and (.artifact | strings | test("^[A-Za-z0-9_.-]{1,128}$")))' <<< "$HANDOFFS" 2>/dev/null); then
+                and (.artifact | strings | test("^[A-Za-z0-9_.-]{1,128}$"))
+                and ($source != "ubuntu-option-a" or .artifact == $name))' <<< "$HANDOFFS" 2>/dev/null); then
+            run_id=$(jq -r '.run_id' <<< "$handoff")
+            artifact=$(jq -r '.artifact' <<< "$handoff")
+          else
             jq -n --arg app "$APP" --arg source "$BUILD_SOURCE" \
               '{app:$app,build_source:$source,status:"blocked",reason:"No producer artifact configured"}' \
               > "$RUNNER_TEMP/uita-reports/$APP.json"
@@ -86,7 +106,8 @@ jobs:
             echo "bundle=$bundle"
             echo "product=$product"
             echo "commit=$commit"
-            jq -r '"run_id=\(.run_id)","artifact=\(.artifact)"' <<< "$handoff"
+            echo "run_id=$run_id"
+            echo "artifact=$artifact"
           } >> "$GITHUB_OUTPUT"
 
       - name: Verify the producer run is a completed main-branch run
@@ -98,8 +119,8 @@ jobs:
           if [[ "$BUILD_SOURCE" == ubuntu-option-a ]]; then
             expected_wf=".github/workflows/qualify-option-a-apps.yml"
           fi
-          if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
-              --jq --arg wf "$expected_wf" 'select(.status == "completed" and .head_branch == "main" and .head_repository.full_name == .repository.full_name and .path == $wf) | .id' 2>/dev/null) \
+          if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" 2>/dev/null | \
+              jq -er --arg wf "$expected_wf" 'select(.status == "completed" and .head_branch == "main" and .head_repository.full_name == .repository.full_name and .path == $wf) | .id') \
               || [[ "$run" != "$RUN_ID" ]]; then
             echo "::error::The configured producer must be a completed same-repo main-branch run of $expected_wf"
             exit 1

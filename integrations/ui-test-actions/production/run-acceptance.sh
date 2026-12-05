@@ -201,7 +201,7 @@ case "$app" in
     children+=("$!")
     wait_fixture "$origin" "${children[-1]}"
     python3 "$suites/kirabot-uita-suite.py" "${single[@]}" --output "$evidence/kirabot.json" \
-      --base-url "$origin/v1" --fixture-control "$origin" "${strict_gates[@]}" \
+      --bundle-id "$bundle" --base-url "$origin/v1" --fixture-control "$origin" "${strict_gates[@]}" \
       > "$work/suite.log" 2>&1 || status=$?
     ;;
   veyra)

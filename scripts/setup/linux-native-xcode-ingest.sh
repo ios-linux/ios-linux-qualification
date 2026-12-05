@@ -403,7 +403,14 @@ if [[ "$OPERATION" != promote ]]; then
   mkdir "$work/expanded" "$work/input"
   contents='Xcode*.app/Contents'
   developer="$contents/Developer"
+  metadata=(Contents/Info.plist Contents/version.plist)
+  for platform in iPhoneOS iPhoneSimulator MacOSX; do
+    metadata+=("Contents/Developer/Platforms/$platform.platform/Info.plist")
+  done
   includes=()
+  for path in "${metadata[@]}"; do
+    includes+=("Xcode*.app/$path")
+  done
   for platform in iPhoneOS iPhoneSimulator; do
     sdk="$developer/Platforms/$platform.platform/Developer/SDKs/$platform*.sdk"
     includes+=("$sdk" "$sdk/*")
@@ -412,12 +419,15 @@ if [[ "$OPERATION" != promote ]]; then
   runner_path="$developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app"
   includes+=("$toolchain_path" "$toolchain_path/*" "$runner_path" "$runner_path/*"
              "$contents/Resources/Packages/XcodeSystemResources.pkg")
-  (
-    export LC_ALL=C
+  export -f pbzx
+  LC_ALL=C bash -euo pipefail -c '
+    work=$1 xip=$2 selected_limit=$3
+    shift 3
     cd "$work/expanded"
-    pbzx "$xip" "$work" "$selected_limit" "${includes[@]}" |
-      cpio -idmv --quiet --no-absolute-filenames --no-preserve-owner "${includes[@]}"
-  ) > "$log" 2>&1 || die 'Streaming PBZX/CPIO extraction failed or exceeded the selected footprint.'
+    pbzx "$xip" "$work" "$selected_limit" "$@" |
+      cpio -idmv --quiet --no-absolute-filenames --no-preserve-owner "$@"
+  ' _ "$work" "$xip" "$selected_limit" "${includes[@]}" > "$log" 2>&1 ||
+    die 'Streaming PBZX/CPIO extraction failed or exceeded the selected footprint.'
   printf 'post_extract_root_available_bytes=%s post_extract_xip_fs_available_bytes=%s\n' \
     "$(free_bytes "$work")" "$(free_bytes "$xip_dir")"
   rm -f -- "$xip"
@@ -462,7 +472,7 @@ PYVERIFY
   ' "$work/pkg-verification.json" > /dev/null || die 'Resource package Apple trust or optional signer pin failed.'
   pkg_bytes=$(stat -c %s "$pkg")
   (( pkg_bytes < layer_limit )) || die 'Resource package exceeds the sealed layer budget.'
-  paths=()
+  paths=("${metadata[@]}")
   for platform in iPhoneOS iPhoneSimulator; do
     sdk_dir="Contents/Developer/Platforms/$platform.platform/Developer/SDKs"
     [[ -d "$sdk_dir/${platform}27.2.sdk" && -d "$sdk_dir/$platform.sdk" ]] ||
@@ -505,10 +515,13 @@ PY
   # Archive paths are relative to Xcode.app. GNU tar preserves symlinks and
   # records each selected hardlink group with an in-archive data member.
   archive_limit=$((layer_limit - pkg_bytes))
-  (
-    ulimit -f "$((archive_limit / 1024))"
-    tar -cf - -- "${paths[@]}" | zstd -q -T3 -9 -o "$work/input/xcode-sdk-input.tar.zst"
-  ) > "$log" 2>&1 || die 'Component archive creation failed or exceeded the layer budget.'
+  bash -euo pipefail -c '
+    ulimit -f "$1"
+    archive=$2
+    shift 2
+    tar -cf - -- "$@" | zstd -q -T3 -9 -o "$archive"
+  ' _ "$((archive_limit / 1024))" "$work/input/xcode-sdk-input.tar.zst" "${paths[@]}" > "$log" 2>&1 ||
+    die 'Component archive creation failed or exceeded the layer budget.'
   printf 'sdk_archive_bytes=%s resource_pkg_bytes=%s post_archive_root_available_bytes=%s\n' \
     "$(stat -c %s "$work/input/xcode-sdk-input.tar.zst")" "$pkg_bytes" "$(free_bytes "$work")"
   mv -- "$pkg" "$work/input/XcodeSystemResources.pkg"
@@ -525,11 +538,12 @@ PY
       toolchain_scope:"full", sdk_scope:"ios-only"
     }' > manifest.json
 
-  (
-    ulimit -f "$((layer_limit / 1024))"
+  bash -euo pipefail -c '
+    ulimit -f "$1"
     zip -q -0 - XcodeSystemResources.pkg package.sha256 xcode-sdk-input.tar.zst sdk.sha256 manifest.json |
-      "$age" --encrypt --recipient "$AGE_RECIPIENT" --output "$seal_dir/inputs.zip.age"
-  ) > "$log" 2>&1 || die 'Component sealing failed or exceeded the layer budget.'
+      "$2" --encrypt --recipient "$3" --output "$4"
+  ' _ "$((layer_limit / 1024))" "$age" "$AGE_RECIPIENT" "$seal_dir/inputs.zip.age" > "$log" 2>&1 ||
+    die 'Component sealing failed or exceeded the layer budget.'
   printf 'post_seal_root_available_bytes=%s post_seal_output_fs_available_bytes=%s\n' \
     "$(free_bytes "$work")" "$(free_bytes "$seal_dir")"
   cd "$seal_dir"

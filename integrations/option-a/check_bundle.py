@@ -44,6 +44,7 @@ def check_map(app):
 def check_app(app, spec, fw, built, result):
     product = spec["product"]
     bundle = Path("xtool") / (product + ".app")
+    need(bundle.is_dir() and not bundle.is_symlink(), "Expected a regular app bundle directory")
     files = inventory(bundle)
     plist = plistlib.loads((bundle / "Info.plist").read_bytes())
     sources = spec["host"]["sources"]
@@ -118,6 +119,9 @@ def check_app(app, spec, fw, built, result):
         need(plist["UILaunchStoryboardName"] == "PassVaultLaunchScreen" and "UILaunchScreen" not in plist, "Wrong launch storyboard")
         story = bundle / "PassVaultLaunchScreen.storyboardc"
         need(len(list(story.glob("*.nib"))) == 2, "Missing compiled launch scene")
+    if app == "parlor":
+        compose_root = Path("compose-resources/composeResources")
+        need(any(compose_root in rel.parents for rel in files), "Missing Parlor Compose resources")
     if app in ("parlor", "passvault"):
         for locale in ("ar", "en"):
             loc = (bundle / (locale + ".lproj") / "InfoPlist.strings").read_bytes()
@@ -142,12 +146,47 @@ def check_app(app, spec, fw, built, result):
                 if p.suffix.lower() in {".h", ".hpp", ".a", ".o", ".tbd", ".dylib", ".swiftinterface",
                                         ".swiftmodule", ".modulemap"} or not p.suffix:
                     need(digest(p) not in sizes[p.stat().st_size], "SDK material matched app payload")
-    archive = result / "simulator.app.tar.gz"
-    with tarfile.open(archive, "w:gz") as tar:
+    provenance = {
+        "repository": os.environ["SOURCE_REPOSITORY"],
+        "product": bundle.name,
+        "bundle_id": plist["CFBundleIdentifier"],
+        "platform": "iOS Simulator",
+        "architecture": "arm64",
+        "build_source": "ubuntu-option-a",
+        "build_host": "ubuntu-24.04",
+        "sdk_xcode_build": os.environ["SDK_XCODE_BUILD"],
+        "hostSources": sources,
+    }
+    if app == "veyra":
+        source_plist = spec["host"]["infoPath"]
+        subprocess.run(["git", "diff", "--exit-code", "HEAD", "--", source_plist], check=True)
+        need("audio" in plist.get("UIBackgroundModes", []), "Missing Veyra audio background mode")
+        resource_root = Path("compose-resources/composeResources/dev.veyra.generated.resources")
+        resource_names = [
+            "font/ibm_plex_sans_arabic_regular.ttf",
+            "font/ibm_plex_sans_arabic_medium.ttf",
+            "font/ibm_plex_sans_arabic_semibold.ttf",
+            "files/licenses/font_manifest.json",
+            "files/legal/index.json",
+        ]
+        provenance.update(
+            host="original-swift",
+            source_plist=source_plist,
+            executable_sha256=digest(files[Path(product)]),
+            plist_sha256=digest(files[Path("Info.plist")]),
+            framework_bundle_id=fw["bundleID"],
+            resources={name: digest(files[resource_root / name]) for name in resource_names},
+        )
+
+    archive = result / "simulator-app.tar"
+    with tarfile.open(archive, "w", dereference=True) as tar:
         # Add only the inspected regular files, preserving executable mode.
         for rel, path in sorted(files.items()):
-            tar.add(path, arcname=str(Path(bundle.name) / rel), recursive=False)
-    return dict(hostSources=sources, appArchiveSHA256=digest(archive))
+            tar.add(path, arcname=(Path(bundle.name) / rel).as_posix(), recursive=False)
+    archive_sha256 = digest(archive)
+    (result / "app.sha256").write_text(f"{archive_sha256}  {archive.name}\n")
+    provenance["appArchiveSHA256"] = archive_sha256
+    return provenance
 
 
 app = os.environ["APP"]
@@ -159,8 +198,12 @@ result = Path(os.environ["EXPORT_DIR"])
 result.mkdir(mode=0o700)
 receipt = dict(app=app, phase=os.environ["PHASE"], commit=subprocess.check_output(
     ["git", "rev-parse", "HEAD"], text=True).strip(), target="arm64-apple-ios-simulator",
-    bundleID=spec["bundleID"], frameworkSHA256=digest(built / fw["name"]),
+    frameworkSHA256=digest(built / fw["name"]),
     xtool=os.environ["XTOOL_REF"], x86sim=os.environ["SIM_REF"])
 if receipt["phase"] == "app":
     receipt.update(check_app(app, spec, fw, built, result))
-(result / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    receipt_name = "build-receipt.json"
+else:
+    receipt["bundleID"] = spec["bundleID"]
+    receipt_name = "receipt.json"
+(result / receipt_name).write_text(json.dumps(receipt, indent=2) + "\n")

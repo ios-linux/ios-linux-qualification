@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hosted Actions acceptance draft for dev.kira.app. All UI uses ui-test-actions LiveUI."""
+"""Hosted Actions acceptance for KiraBot. All UI uses ui-test-actions LiveUI."""
 
 import argparse
 import json
@@ -33,6 +33,7 @@ class Suite:
     def __init__(self, ui, options, results):
         self.ui = ui
         self.opts = options
+        self.bundle_id = options.bundle_id
         self.results = results
         self.theme_action = None
         self.provider_ready = False
@@ -46,10 +47,10 @@ class Suite:
                                             "limit": 1000, "format": "full"})
 
     def nodes(self, tree, identifier=None, label=None, *, contains=False):
-        if tree.get("foreground_app") != APP or tree.get("truncated"):
+        if tree.get("foreground_app") != self.bundle_id or tree.get("truncated"):
             return []
         available = [node for node in tree["nodes"]
-                     if node.get("owner_app") == APP and node.get("visible")]
+                     if node.get("owner_app") == self.bundle_id and node.get("visible")]
         if identifier:
             exact = [node for node in available if node.get("accessibility_id") == identifier]
             if exact:
@@ -128,7 +129,7 @@ class Suite:
     def absent(self, identifier=None, label=None, *, contains=False):
         def absent_from_app():
             tree = self.tree()
-            return tree.get("foreground_app") == APP and not tree.get("truncated") and not self.nodes(
+            return tree.get("foreground_app") == self.bundle_id and not tree.get("truncated") and not self.nodes(
                 tree, identifier, label, contains=contains,
             )
 
@@ -175,27 +176,27 @@ class Suite:
             raise Blocked("Local provider configuration has not passed")
 
     def launch(self):
-        self.action("app.launch", {"id": APP, "timeout_ms": 45000})
+        self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
         self.found("shell.more", "More options", timeout=60)
 
     def stop(self):
-        before = self.action("app.status", {"id": APP})
+        before = self.action("app.status", {"id": self.bundle_id})
         if not before["running"]:
             raise AssertionError("Expected a live process before kill")
-        self.action("app.terminate", {"id": APP})
-        self.until(lambda: not self.action("app.status", {"id": APP})["running"], "App did not exit")
+        self.action("app.terminate", {"id": self.bundle_id})
+        self.until(lambda: not self.action("app.status", {"id": self.bundle_id})["running"], "App did not exit")
         return set(before["process_ids"])
 
     def restart(self):
         previous = self.stop()
         self.launch()
-        current = set(self.action("app.status", {"id": APP})["process_ids"])
+        current = set(self.action("app.status", {"id": self.bundle_id})["process_ids"])
         if not previous or not current or previous.intersection(current):
             raise AssertionError("Relaunch did not expose a fresh PID")
 
     def startup(self):
-        if not self.action("app.status", {"id": APP})["running"]:
-            self.action("app.launch", {"id": APP, "timeout_ms": 45000})
+        if not self.action("app.status", {"id": self.bundle_id})["running"]:
+            self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
         def app_ready():
             tree = self.tree()
             return self.nodes(tree, "onboarding.next", "Continue") or self.nodes(
@@ -396,7 +397,7 @@ class Suite:
             db = self.opts.store_dir / "kira.db"
         else:
             device = self.action("device.info")["device_id"]
-            home = data_container(device, APP) / "Library/Application Support"
+            home = data_container(device, self.bundle_id) / "Library/Application Support"
             candidates = list(home.rglob("kira.db"))
             if len(candidates) != 1:
                 raise Blocked("Could not identify one app-owned kira.db")
@@ -487,6 +488,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--connection", type=Path)
     parser.add_argument("--token-file", type=Path)
+    parser.add_argument("--bundle-id", choices=(APP, "dev.kira.app.uitest"), default=APP)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--fixture-control", required=True)
@@ -537,7 +539,7 @@ def main():
 
     def write_report():
         summary = gate_summary(cases, strict_all_gates=opts.strict_all_gates)
-        report = {"bundle_id": APP, "lane": lane, "status": summary["status"], "cases": cases, "summary": summary}
+        report = {"bundle_id": opts.bundle_id, "lane": lane, "status": summary["status"], "cases": cases, "summary": summary}
         dump(opts.output, report)
         return report
 

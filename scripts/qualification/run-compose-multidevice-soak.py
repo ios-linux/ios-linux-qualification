@@ -187,6 +187,7 @@ class RingObserver:
         self.sequence = struct.unpack_from("<Q", self.ring, 32)[0]
         self.next_keepalive = 0
         self.rows = deque()
+        self.last_wall_ns = 0
 
     def close(self):
         if hasattr(self, "ring"):
@@ -230,14 +231,17 @@ class RingObserver:
                     fingerprint = hashlib.blake2b(pixels, digest_size=12).hexdigest()
             if record != struct.unpack_from("<QQIIII", self.ring, 64 + slot * 32):
                 continue  # The slot was overwritten while its pixels were being read.
-            self.rows.append((now, seq, wall_ns, age_us, fingerprint, fault))
+            if not wall_ns or wall_ns < self.last_wall_ns:
+                raise ValueError(f"Invalid SIMFB publication timestamp in {self.path.name}")
+            self.last_wall_ns = wall_ns
+            self.rows.append((wall_ns / 1e9, seq, wall_ns, age_us, fingerprint, fault))
             self.sequence = seq
 
     def window(self, start, end):
         rows = []
-        while self.rows and self.rows[0][0] <= end:
+        while self.rows and self.rows[0][2] <= end:
             row = self.rows.popleft()
-            if row[0] > start:
+            if row[2] > start:
                 rows.append(row)
         return rows
 
@@ -368,9 +372,10 @@ class Diagnostics:
         self.crash_paths = set()
 
     def sample(self, devices, processes):
-        kernel = Counter(line for line in command("sudo", "-n", "dmesg", timeout=5).splitlines()
+        kernel = Counter(hashlib.sha256(line.encode()).digest() for line in command("sudo", "-n", "dmesg", timeout=5).splitlines()
                          if KERNEL_FAULT.search(line))
-        faults = {"kernel": list((kernel - self.kernel).elements()), "renderer": [], "guest_crashes": []}
+        faults = {"kernel": sum((kernel - self.kernel).values()), "renderer": 0,
+                  "oversized_renderer_lines": 0, "guest_crashes": 0}
         self.kernel = kernel
         cache = Path(os.environ["X86SIM_CACHE"])
         logs = {cache / f"launcher-boot-device-a64-{d.name}.log" for d in devices}
@@ -389,14 +394,27 @@ class Diagnostics:
             with path.open("rb") as handle:
                 info = os.fstat(handle.fileno())
                 identity = info.st_dev, info.st_ino
-                offset = self.log_offsets.get(identity, 0)
-                handle.seek(offset if offset <= info.st_size else 0)
-                chunk = handle.read()
-                end = chunk.rfind(b"\n") + 1
-                self.log_offsets[identity] = handle.tell() - len(chunk) + end
-            faults["renderer"].extend({"log": path.name, "message": line}
-                                      for line in chunk[:end].decode(errors="replace").splitlines()
-                                      if RENDERER_FAULT.search(line))
+                offset, partial, oversized = self.log_offsets.get(identity, (0, b"", False))
+                if offset > info.st_size:
+                    offset, partial, oversized = 0, b"", False
+                handle.seek(offset)
+                # Read up to the snapshot size. Count and skip oversized lines once.
+                while handle.tell() < info.st_size:
+                    piece = handle.readline(min(8192, info.st_size - handle.tell()))
+                    if not piece:
+                        break
+                    if not oversized:
+                        if len(partial) + len(piece) > 65536:
+                            faults["oversized_renderer_lines"] += 1
+                            oversized = True
+                            partial = b""
+                        else:
+                            partial += piece
+                    if piece.endswith(b"\n"):
+                        if not oversized and RENDERER_FAULT.search(partial.decode(errors="replace")):
+                            faults["renderer"] += 1
+                        partial, oversized = b"", False
+                self.log_offsets[identity] = handle.tell(), partial, oversized
         for d in devices:
             if d.path is None:
                 continue
@@ -406,7 +424,7 @@ class Diagnostics:
                         if path.suffix not in (".ips", ".crash") or path in self.crash_paths:
                             continue
                         self.crash_paths.add(path)
-                        faults["guest_crashes"].append({"device": d.name, "file": path.name})
+                        faults["guest_crashes"] += 1
         return faults
 
 
@@ -480,6 +498,7 @@ def renderer_timings(processes, baselines):
 
 def restart_device(device, active_seconds, baseline, stop, record):
     record["started_monotonic_s"] = time.monotonic()
+    record["started_unix_ns"] = time.time_ns()
     try:
         device.launch(active_seconds, "restart")
         probe = device.ready(stop, 120, prior_clock=baseline["clock"])
@@ -489,6 +508,7 @@ def restart_device(device, active_seconds, baseline, stop, record):
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         record["error"] = str(exc)
     finally:
+        record["finished_unix_ns"] = time.time_ns()
         record["finished_monotonic_s"] = time.monotonic()
 
 
@@ -537,9 +557,13 @@ def active_run(args, devices, report, diagnostics, output, stop):
             zero = time.monotonic()
             report["active_started_unix_ns"] = time.time_ns()
             ticks = list(range(INTERVAL, args.seconds, INTERVAL)) + [args.seconds]
+            if ticks[-1] - ticks[-2] < 12:
+                del ticks[-2]  # Merge the tail so it spans a full fixture flush.
             lo = zero
+            wall_lo = report["active_started_unix_ns"]
             try:
                 for tick in ticks:
+                    wall_hi = report["active_started_unix_ns"] + tick * 1_000_000_000
                     hi = zero + tick
                     time.sleep(max(0, hi - time.monotonic()))
                     lag = time.monotonic() - hi
@@ -585,8 +609,8 @@ def active_run(args, devices, report, diagnostics, output, stop):
                                 if not clock_progressed(old["clock"], probe["clock"]):
                                     issues.append("Compose clock reset after relaunch readiness")
                             previous_probe[name] = probe
-                        rows = rings[name].window(lo, hi)
-                        frames, cadence, ages = frame_metrics(rows, previous_frame.get(name), lo, hi)
+                        rows = rings[name].window(wall_lo, wall_hi)
+                        frames, cadence, ages = frame_metrics(rows, previous_frame.get(name), wall_lo / 1e9, wall_hi / 1e9)
                         if rows:
                             previous_frame[name] = rows[-1]
                         failure = failures.get(name)
@@ -594,15 +618,15 @@ def active_run(args, devices, report, diagnostics, output, stop):
                             issues.append(f"SIMFB reader failed: {failure}")
                         if frames["frame_faults"].get("invalid_frame") or frames["nonmonotonic_publisher_timestamps"]:
                             issues.append("Invalid SIMFB metadata or publication timestamp")
-                        began = restart.get("started_monotonic_s")
-                        ended = restart.get("finished_monotonic_s", math.inf)
-                        planned_window = d == target and began is not None and began < hi and ended > lo
+                        began = restart.get("started_unix_ns")
+                        ended = restart.get("finished_unix_ns", math.inf)
+                        planned_window = d == target and began is not None and began < wall_hi and ended > wall_lo
                         if d != target and began is not None:
                             peer_restart_pixels[name].update(
-                                frame[4] for frame in rows if began <= frame[0] <= ended and frame[4]
+                                frame[4] for frame in rows if began <= frame[2] <= ended and frame[4]
                             )
-                        if d == target and ready and ended < hi:
-                            recovered = [frame for frame in rows if frame[0] > ended and frame[4]]
+                        if d == target and ready and ended < wall_hi:
+                            recovered = [frame for frame in rows if frame[2] > ended and frame[4]]
                             recovery_pixels |= len({frame[4] for frame in recovered}) >= 2
                         if not planned_window:
                             frame_intervals[name].extend(cadence)
@@ -616,7 +640,7 @@ def active_run(args, devices, report, diagnostics, output, stop):
                         else:
                             # Sequence/metadata checks above still apply to the target during relaunch.
                             for frame in rows:
-                                if not (began is not None and began <= frame[0] <= ended) and frame[5]:
+                                if not (began is not None and began <= frame[2] <= ended) and frame[5]:
                                     issues.append("Bad SIMFB content outside the deliberate restart")
                                     break
                         row["devices"][name] = {"probe": probe, "frames": frames,
@@ -628,6 +652,7 @@ def active_run(args, devices, report, diagnostics, output, stop):
                     output.flush()
                     errors.extend(f"+{tick}s {issue}" for issue in tick_errors)
                     lo = hi
+                    wall_lo = wall_hi
                 if restart_job is None or not restart_job.done():
                     errors.append("Target app did not recover within the timed run")
                 last_faults = diagnostics.sample(devices, procs)
@@ -678,10 +703,10 @@ def write_metrics(report, devices, samples, frame_intervals, frame_ages):
     report["host_metrics"]["tracked_process_rss_kib_last_minus_first"] = (
         samples[-1]["host"]["tracked_process_rss_kib_sum"] - samples[0]["host"]["tracked_process_rss_kib_sum"]
     )
-    report["host_metrics"]["kernel_fault_lines"] = sum(len(s["faults"]["kernel"]) for s in samples)
+    report["host_metrics"]["kernel_fault_lines"] = sum(s["faults"]["kernel"] for s in samples)
     report["host_metrics"]["oom_kills"] = sum(s["host"].get("oom_kills_since_previous_sample", 0) for s in samples)
-    report["host_metrics"]["renderer_log_fault_lines"] = sum(len(s["faults"]["renderer"]) for s in samples)
-    report["host_metrics"]["guest_crashes"] = sum(len(s["faults"]["guest_crashes"]) for s in samples)
+    report["host_metrics"]["renderer_log_fault_lines"] = sum(s["faults"]["renderer"] for s in samples)
+    report["host_metrics"]["guest_crashes"] = sum(s["faults"]["guest_crashes"] for s in samples)
     report["host_metrics"]["mtlvk_mean_vk_submit_call_ms"] = distribution(
         r["mean_vk_submit_call_ms"] for s in samples for r in s["renderer_timings"]
     )
@@ -791,7 +816,7 @@ def main():
                       X86SIM_MIN_FREE_MEM="5G", X86SIM_MAX_LOAD="4x")
     args.evidence.mkdir(parents=True, exist_ok=True)
     devices = [Device(f"dev-{i}", args.evidence) for i in range(1, args.devices + 1)]
-    report = {"schema_version": 1, "device_count": args.devices, "duration_seconds": args.seconds,
+    report = {"schema_version": 2, "device_count": args.devices, "duration_seconds": args.seconds,
               "interval_seconds": INTERVAL, "runtime_build": RUNTIME_BUILD, "lp_num_threads": os.getenv("LP_NUM_THREADS"),
               "devices": {d.name: {} for d in devices}, "errors": []}
     attempted = []
