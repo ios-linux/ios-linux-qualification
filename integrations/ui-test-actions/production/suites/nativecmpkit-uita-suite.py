@@ -320,11 +320,12 @@ def tablet_home(device, view, capture):
     device.scroll(web_entry)
     require(inside(rect(device, web_entry), **view), "Scrolled Home card is clipped")
     capture("scrolled")
+
     def enter_query(value):
         device.tap(search)
-        device.command("text.replace", selector={"accessibility_id": "home.search",
-                                                 "owner_app": APP, "visible": True},
-                       text=value, method="native", verify_text=True)
+        # Resolve the native editor from the new focus after the Compose tap.
+        result = device.command("text.replace", text=value, method="native", verify_text=True)
+        require(result.get("verified") is True, "Home search replacement was not verified")
 
     enter_query("UI Components")
     filtered_count = device.wait(count)["label"]

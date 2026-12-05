@@ -249,10 +249,25 @@ def secure(device):
         entered = "ENTRY:1:0" if identifier == "swiftui-secure" else "ENTRY:1:1"
         focus = "swiftui" if identifier == "swiftui-secure" else "uikit"
         label = f"type-{identifier}"
-        device.tap(identifier)
+        def ready(snapshot):
+            return (
+                has_label(snapshot, "entry-status", previous_entry)
+                and element(snapshot, identifier).get("role") == "securefield"
+                and not any(snapshot.get(flag) for flag in ("busy", "animating", "overlay", "locked"))
+            )
+
+        def focused(snapshot):
+            return (
+                ready(snapshot)
+                and has_label(snapshot, "focus-status", f"FOCUS:{focus}")
+                and element(snapshot, identifier).get("focused") is True
+            )
+
         for attempt in range(3):
-            device.wait(f"before-type-{focus}", lambda s: has_label(s, "focus-status", f"FOCUS:{focus}")
-                        and has_label(s, "entry-status", previous_entry))
+            snapshot = device.wait(f"ready-to-focus-{focus}", ready)
+            if not focused(snapshot):
+                device.tap(identifier)
+            device.wait(f"before-type-{focus}", focused)
             result = device.run("type", value, label=label, check=False)
             if result.returncode == 0:
                 break
