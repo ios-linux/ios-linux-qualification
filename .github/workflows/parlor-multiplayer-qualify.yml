@@ -56,6 +56,7 @@ jobs:
       actions: read
       packages: read
     outputs:
+      producer_sha: ${{ steps.plan.outputs.producer_sha }}
       roles: ${{ steps.plan.outputs.roles }}
       image: ${{ steps.plan.outputs.image }}
       artifact_name: ${{ steps.plan.outputs.artifact_name }}
@@ -89,10 +90,13 @@ jobs:
               ;;
             *) echo "::error::Unsupported build_source $BUILD_SOURCE"; exit 1 ;;
           esac
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID" | jq -e --arg wf "$expected_wf" '
+          metadata=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID")
+          jq -e --arg wf "$expected_wf" '
             .path == $wf and
             .head_branch == "main" and .head_repository.full_name == .repository.full_name and
-            .status == "completed"' > /dev/null
+            .status == "completed"' <<< "$metadata" > /dev/null
+          sha=$(jq -er '.head_sha | select(test("^[a-f0-9]{40}$"))' <<< "$metadata")
+          printf 'producer_sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID/artifacts?per_page=100" \
             | jq -r --arg name "$artifact_name" '.artifacts[] | select(.name == $name and (.expired | not)) | .id' \
             | awk 'END {exit (NR != 1)}'
@@ -133,6 +137,8 @@ jobs:
       matrix:
         role: ${{ fromJSON(needs.plan.outputs.roles) }}
     env:
+      PRODUCER_SHA: ${{ needs.plan.outputs.producer_sha }}
+      PRODUCER_RUN_ID: ${{ inputs.app_run_id }}
       CI_IMAGE: ${{ needs.plan.outputs.image }}
       ROLE: ${{ matrix.role }}
       TOPOLOGY: ${{ inputs.topology }}
@@ -169,6 +175,8 @@ jobs:
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
         with:
           version: 1.4.0
+      - name: Test Parlor evidence contract
+        run: python3 -B "$SUITE_DIR/test_parlor_matrix.py"
       - name: Prepare Ubuntu and the pinned controller
         run: |
           test "$(uname -sm)" = "Linux x86_64"
@@ -275,6 +283,9 @@ jobs:
           python3 scripts/qualification/run-capabilities-qualify.py install \
             --out "$RUNNER_TEMP/parlor-install" --image "$CI_IMAGE" \
             --installer "$PWD/.deps/x86sim/ci/x86sim-ci.sh"
+          digest=$(jq -er --arg image "$CI_IMAGE" 'select(.image == $image) | .sha256 |
+            select(test("^[a-f0-9]{64}$"))' "$RUNNER_TEMP/parlor-install/image.json")
+          printf 'APPIMAGE_SHA256=%s\n' "$digest" >> "$GITHUB_ENV"
           rm -f "$X86SIM_CI_DIR/x86sim.AppImage"
       - name: Stage authorized simulator inputs
         timeout-minutes: 35
@@ -333,5 +344,5 @@ jobs:
         with:
           name: parlor-${{ inputs.topology }}-${{ inputs.device_count }}-${{ matrix.role }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/parlor-evidence/
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 14

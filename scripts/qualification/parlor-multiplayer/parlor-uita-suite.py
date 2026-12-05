@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from parlor_transport import during_play
 import threading
 import time
 
@@ -35,6 +36,12 @@ EXITS = {
 
 class Blocked(RuntimeError):
     pass
+
+
+def binding():
+    return {name.lower(): os.environ[name] for name in (
+        "PRODUCER_SHA", "PRODUCER_RUN_ID", "PARLOR_APP_SHA256", "CI_IMAGE",
+        "APPIMAGE_SHA256", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SHA")}
 
 
 def ci_only():
@@ -147,9 +154,13 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     parallel(devices, lambda device: device.wait(marker, scroll=4))
     record["phase"] = "peer-reconnect"
     recover(host, devices[1], marker, lobbies, scenarios.AWAY)
+    record["away_marker_cleared"] = True
     record["peer_rejoined"] = True
     record["phase"] = "play-and-compare-terminal-state"
-    scenarios.play(devices, game, args.source)
+    with during_play(host, devices[1], args.topology) as transport:
+        scenarios.play(devices, game, args.source)
+    record["transport"] = transport
+    record["synchronized_seats"] = len(devices)
     record["terminal_state_verified"] = True
     record["phase"] = "close-room"
     leave(devices, game.id)
@@ -287,7 +298,8 @@ def main():
             code = None
             try:
                 for iteration in (1, 2):
-                    record = {"session": iteration, "status": "running"}
+                    record = {"session": iteration, "status": "running", "binding": binding(),
+                              "game": game, "topology": args.topology, "devices": count}
                     row["runs"].append(record)
                     if heartbeat_lost.is_set():
                         raise Blocked("Lost a live session heartbeat")

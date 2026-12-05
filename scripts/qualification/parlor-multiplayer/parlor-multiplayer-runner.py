@@ -181,7 +181,7 @@ def rendezvous(role):
             except OSError:
                 require(time.monotonic() < deadline, "Private coordinator did not become available")
                 time.sleep(2)
-    with connection, connection.makefile("rb") as stream:
+    with connection, connection.makefile("rb", buffering=0) as stream:
         connection.settimeout(115 * 60)
 
         def exchange(stage, **payload):
@@ -192,7 +192,7 @@ def rendezvous(role):
             require(message.pop("stage", None) == stage, "Unexpected peer rendezvous stage")
             return message
 
-        yield exchange
+        yield exchange, connection
 
 
 def create_device_map(private, lanes, settings, role):
@@ -227,7 +227,7 @@ def create_device_map(private, lanes, settings, role):
 def confirm_wireguard():
     handshakes = run(["sudo", "wg", "show", "ui-wg", "latest-handshakes"]).decode().split()
     transfers = run(["sudo", "wg", "show", "ui-wg", "transfer"]).decode().split()
-    require(len(handshakes) == 2 and len(transfers) == 3
+    require(len(handshakes) == 2 and len(transfers) == 3 and handshakes[0] == transfers[0]
             and min(int(handshakes[1]), int(transfers[1]), int(transfers[2])) > 0,
             "WireGuard lacks a handshake and bidirectional witness")
 
@@ -268,7 +268,7 @@ def link_recovery(path, remote_lanes, uita):
     confirm_wireguard()
 
 
-def run_suite(private, evidence, manifest, uita, source):
+def run_suite(private, evidence, manifest, uita, source, connection):
     output = evidence / "journeys"
     with (private / "journeys.log").open("wb") as log:
         result = subprocess.run(
@@ -276,6 +276,8 @@ def run_suite(private, evidence, manifest, uita, source):
              "--devices", str(manifest), "--client-dir", str(uita), "--source", str(source),
              "--topology", os.environ["TOPOLOGY"], "--game", os.environ["GAME"], "--out", str(output)],
             stdout=log, stderr=subprocess.STDOUT, timeout=90 * 60,
+            pass_fds=(connection.fileno(),) if connection else (),
+            env=os.environ | ({"PARLOR_COORDINATOR_FD": str(connection.fileno())} if connection else {}),
         )
     require((output / "report.json").is_file(), "Journey runner produced no sanitized report")
     return result.returncode == 0
@@ -312,12 +314,12 @@ def qualify(report, temp, evidence):
         "X86SIM_MAX_LOAD": "4x",
     }
     report["seats_on_runner"] = len(owned)
-    receipt = {"image": os.environ["CI_IMAGE"], "app_sha256": os.environ["PARLOR_APP_SHA256"]}
-    report.update(receipt)
+    receipt = suite.binding()
+    report.update(binding=receipt, topology=os.environ["TOPOLOGY"], devices=count, game=game)
 
     with ExitStack() as stack:
         report["phase"] = "network-setup"
-        exchange = stack.enter_context(rendezvous(role)) if address else None
+        exchange, connection = stack.enter_context(rendezvous(role)) if address else (None, None)
         if exchange:
             boot_id = hashlib.sha256(Path("/proc/sys/kernel/random/boot_id").read_bytes()).hexdigest()
             other = exchange("provenance", boot_id=boot_id, **receipt)
@@ -370,8 +372,17 @@ def qualify(report, temp, evidence):
 
         if role == "peer":
             report["phase"] = "remote-hold"
-            outcome = exchange("outcome")
-            return outcome.get("passed") is True
+            from parlor_transport import ports
+            while True:
+                command = exchange("command")
+                if "passed" in command:
+                    return command["passed"] is True
+                pid = command["p2_pid"]
+                state = json.loads(run(["x86sim", "--phone", devices["p2"], "app-state", BUNDLE, "--json"]))
+                app, = state["apps"]
+                require(app["bundle_id"] == BUNDLE and [p["pid"] for p in app["processes"]] == [pid],
+                        "Remote socket owner does not match p2")
+                exchange("ports", ports=ports(pid))
 
         passed = False
         try:
@@ -382,10 +393,10 @@ def qualify(report, temp, evidence):
                 link_recovery(manifest, remote, uita)
                 report["wireguard_control_recovered"] = True
             report["phase"] = "multiplayer-journeys"
-            passed = run_suite(private, evidence, manifest, uita, source)
+            passed = run_suite(private, evidence, manifest, uita, source, connection)
         finally:
             if exchange:
-                exchange("outcome", passed=passed)
+                exchange("command", passed=passed)
         return passed
 
 

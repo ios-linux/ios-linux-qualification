@@ -146,6 +146,9 @@ for role, expected in expectations.items():
     observed = read(role) or {}
     events = [event["event"] for event in observed.get("events", [])]
     print(f"{role}: {', '.join(events)}")
+    payload_events = [event for event in events if event.startswith(("sent:", "received:"))]
+    expected_payloads = [event for event in expected if event.startswith(("sent:", "received:"))]
     ordered = iter(events)
-    if not (observed.get("terminal") and observed.get("role") == role and all(event in ordered for event in expected)):
+    if not (observed.get("terminal") is True and observed.get("role") == role
+            and payload_events == expected_payloads and events[-1:] == ["passed"] and all(event in ordered for event in expected)):
         raise RuntimeError(f"The {role} did not complete the checked Multipeer exchange")
