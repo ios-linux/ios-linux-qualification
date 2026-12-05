@@ -242,16 +242,24 @@ def analyze(handoff, evidence):
         "expected_line": line_number,
         "symbols": symbols,
     })
-    matched = [
-        frame for frame in symbols
-        if "qualificationIntentionalCrash" in frame["FunctionName"]
-        and Path(frame["FileName"]).name == SOURCE
-        and frame["Line"] == line_number
-    ]
+    def demangle_swift(name):
+        if name.startswith("$s") and shutil.which("swift"):
+            return command("swift", "demangle", "--compact", name).strip()
+        return name
+
+    # Swift word-substitution mangles "qualificationIntentionalCrash" in module
+    # "QualificationReleaseCrash" to "$s25QualificationReleaseCrash024qualificationIntentionalC0ys6UInt64VSPyADGF".
+    mangled_crash = "$s25QualificationReleaseCrash024qualificationIntentionalC0ys6UInt64VSPyADGF"
+    matched = []
+    for frame in symbols:
+        demangled = demangle_swift(frame["FunctionName"])
+        if (("qualificationIntentionalCrash" in demangled or frame["FunctionName"] == mangled_crash)
+                and Path(frame["FileName"]).name == SOURCE
+                and frame["Line"] == line_number):
+            matched.append((frame, demangled))
     require(len(matched) >= 1,
             f"faulting PC {hex(address)} did not resolve to {SOURCE}:{line_number}; got {symbols!r}")
-    frame = matched[0]
-    function = frame["FunctionName"]
+    frame, function = matched[0]
 
     for index, image in enumerate((APP, FRAMEWORK)):
         wrong = copy.deepcopy(body)
