@@ -97,6 +97,9 @@ jobs:
             tests::draw::on_device::every_device_reuses_stencil_across_render_passes
             tests::draw::on_device::every_device_reuses_depth_and_stencil_tests_across_render_passes
             render_encoder::offset_tests::on_device::a_shorter_draw_reuses_the_recorded_push_prefix
+            tests::pass::on_device::every_device_preserves_sparse_color_slots_across_passes
+            tests::attachment_views::on_device::every_device_keeps_a_cubes_faces_and_its_layered_view
+            tests::attachment_views::on_device::every_device_bounds_an_arrays_views_and_keeps_a_held_one_until_it_retires
           )
           extra_cargo_args=()
           if grep -q '^experimental-gpu-tests[[:space:]]*=' crates/metal2vulkan-runtime/Cargo.toml; then

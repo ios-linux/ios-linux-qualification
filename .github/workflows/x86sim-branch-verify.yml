@@ -160,13 +160,17 @@ jobs:
           export VK_DRIVER_FILES="${icds[0]}"
           export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
 
-          test_name=conn::surface::tests::lavapipe_publishes_initialized_direct_and_staged_planes
-          listed=$(cargo test --bin mtlvk -- --ignored --exact --list "$test_name")
-          if ! grep -Fxq "$test_name: test" <<< "$listed"; then
+          test_names=(
+            conn::surface::tests::lavapipe_publishes_initialized_direct_and_staged_planes
+            conn::surface::tests::negotiated_compose_surfaces_are_direct
+          )
+          listed=$(cargo test --bin mtlvk -- --ignored --exact --list "${test_names[@]}")
+          printf '%s\n' "$listed"
+          if ! grep -Fq "conn::surface::tests::lavapipe_publishes_initialized_direct_and_staged_planes: test" <<< "$listed"; then
             echo '::error::The selected x86Sim ref does not contain the ignored surface broker test.'
             exit 1
           fi
-          cargo test --bin mtlvk -- --ignored --exact --nocapture "$test_name"
+          cargo test --bin mtlvk -- --ignored --exact --test-threads=1 --nocapture "${test_names[@]}"
 
   build-simax-linux:
     if: (inputs.build_simax == true || inputs.simax_only == true) && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
