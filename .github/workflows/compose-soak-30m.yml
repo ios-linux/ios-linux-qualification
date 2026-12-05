@@ -6,27 +6,34 @@ on:
       x86sim_source:
         description: x86Sim AppImage source
         type: choice
-        options: [v0.11.0, ios-linux-ci]
+        options: [v0.11.0, ios-linux-ci-ghcr, ios-linux-ci]
         default: v0.11.0
+      x86sim_ghcr_ref:
+        description: Public GHCR OCI ref for ios-linux-ci-ghcr
+        type: string
+        default: ghcr.io/ios-linux/x86sim-ci:main
       x86sim_ci_run:
         description: Successful ios-linux/x86sim ci.yml run ID for ios-linux-ci
         type: string
         default: ''
       seconds:
         description: Active interval in seconds (30–1800)
-        type: number
-        default: 1800
+        type: string
+        default: '1800'
   workflow_call:
     inputs:
       x86sim_source:
         type: string
         default: v0.11.0
+      x86sim_ghcr_ref:
+        type: string
+        default: ghcr.io/ios-linux/x86sim-ci:main
       x86sim_ci_run:
         type: string
         default: ''
       seconds:
-        type: number
-        default: 1800
+        type: string
+        default: '1800'
       concurrent:
         type: boolean
         default: false
@@ -82,6 +89,7 @@ jobs:
             '[{"devices":1,"threads":""}]') }}
     env:
       X86SIM_SOURCE: ${{ inputs.x86sim_source }}
+      X86SIM_GHCR_REF: ${{ inputs.x86sim_ghcr_ref }}
       X86SIM_CI_RUN: ${{ inputs.x86sim_ci_run }}
       QUALIFICATION_SECONDS: ${{ inputs.seconds }}
       DEVICE_COUNT: ${{ matrix.devices }}
@@ -102,6 +110,7 @@ jobs:
           (( QUALIFICATION_SECONDS >= 30 && QUALIFICATION_SECONDS <= 1800 ))
           case "$X86SIM_SOURCE" in
             v0.11.0) ;;
+            ios-linux-ci-ghcr) [[ "$X86SIM_GHCR_REF" == ghcr.io/ios-linux/x86sim-ci* ]] ;;
             ios-linux-ci) [[ "$X86SIM_CI_RUN" =~ ^[0-9]+$ ]] ;;
             *) exit 2 ;;
           esac

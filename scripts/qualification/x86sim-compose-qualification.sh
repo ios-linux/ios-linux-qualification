@@ -26,6 +26,18 @@ if [[ "$mode" == install ]]; then
       (cd "$work" && sha256sum -c "$GITHUB_WORKSPACE/manifests/x86sim-0.11.0.sha256")
       sha=$release_sha
       ;;
+    ios-linux-ci-ghcr)
+      ref=${X86SIM_GHCR_REF:-ghcr.io/ios-linux/x86sim-ci:main}
+      [[ "$ref" == ghcr.io/ios-linux/x86sim-ci* ]] || { echo "Ref must point to ghcr.io/ios-linux/x86sim-ci: $ref" >&2; exit 2; }
+      oras pull "$ref" --output "$work"
+      mapfile -d '' -t images < <(find "$work" -type f -name '*x86_64.AppImage' -print0)
+      [[ ${#images[@]} == 1 && -s "${images[0]}" ]]
+      appimage=${images[0]}
+      if [[ -f "$work/SHA256SUMS" ]]; then
+        (cd "$work" && grep -F "${appimage##*/}" SHA256SUMS | sha256sum -c -)
+      fi
+      sha=$ref
+      ;;
     ios-linux-ci)
       [[ "${X86SIM_CI_RUN:-}" =~ ^[0-9]+$ ]] || { echo 'Provide x86sim_ci_run.' >&2; exit 2; }
       gh api "repos/ios-linux/x86sim/actions/runs/$X86SIM_CI_RUN" > "$evidence/x86sim-ci-run.json"
