@@ -411,7 +411,7 @@ def sample_host(stop, zero, sampler_errors, device_paths, scopes):
 
 
 def kernel_faults(folder, baseline):
-    lines = run(["sudo", "-n", "dmesg", "--time-format=raw"]).splitlines()
+    lines = run(["sudo", "-n", "dmesg"]).splitlines()
     filtered = [line for line in lines if renderer_fault.search(line)]
     previous = Counter(baseline)
     new = []
