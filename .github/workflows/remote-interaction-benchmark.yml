@@ -136,7 +136,7 @@ jobs:
           cp fixtures/x86sim-uikit/Info.plist "$app/"
           bash scripts/setup/xtool-linker.sh "$work/toolset"
           clang-18 -target arm64-apple-ios17.0-simulator -isysroot "$sdk" \
-            -iframework "$sdk/System/Library/SubFrameworks" -fobjc-arc \
+            -iframework "$sdk/System/Library/SubFrameworks" -DQUALIFICATION_UI_REPEATED_TAPS=1 -fobjc-arc \
             -c fixtures/x86sim-uikit/Main.m -o "$work/Main.o"
           "$work/toolset/bin/ld64.lld" -arch arm64 -platform_version ios-simulator 17.0 27.2 \
             -syslibroot "$sdk" -framework Foundation -framework UIKit -lobjc -lSystem -adhoc_codesign \

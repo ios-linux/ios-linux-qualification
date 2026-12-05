@@ -631,8 +631,8 @@ class Journey:
         self.check("second-page-loaded", Target(("Second deterministic page",)))
         self.tap("evaluate-javascript-title", control("Evaluate JavaScript title"))
         self.check("javascript-title-and-visible-heading", Target((
-            f"JS: {SECOND_PAGE}", f'JS: "{SECOND_PAGE}"', SECOND_PAGE,
-        )))
+            f"JS: {SECOND_PAGE}", f'JS: "{SECOND_PAGE}"',
+        ), roles=("text",)))
 
     def check_masked_input(self, label, target, secret):
         self.type_into(label, target, secret, scroll=True)
