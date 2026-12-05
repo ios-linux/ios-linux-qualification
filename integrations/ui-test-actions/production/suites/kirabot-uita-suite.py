@@ -35,6 +35,7 @@ class Suite:
         self.opts = options
         self.bundle_id = options.bundle_id
         self.results = results
+        self.menu_transitions = {}
         self.theme_action = None
         self.provider_ready = False
         self.store_ready = False
@@ -224,25 +225,64 @@ class Suite:
                 raise AssertionError("Encrypted store reports an open or unlock error in the simulator")
         self.store_ready = True
 
+    def theme_menu(self, phase, expected=None, previous_bounds=None):
+        evidence = self.menu_transitions.setdefault(phase, {})
+        tree, anchor = self.found("shell.more", "More options", enabled=True)
+        evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
+        bounds = anchor["bounds"]
+        if previous_bounds is not None:
+            evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
+        reply_result(self.ui.click(id=anchor["id"], snapshot_id=tree["snapshot_id"],
+                                   settle="off"), "element.click")
+        evidence["anchor_click_dispatched"] = True
+
+        def observe():
+            tree = self.tree()
+            evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
+            if not evidence["guest_foreground"] or tree.get("truncated"):
+                return None
+            counts = {label: len(self.nodes(tree, label=label))
+                      for label in ("New chat", "Settings", "Light mode", "Dark mode")}
+            evidence["row_counts"] = counts
+            actions = [label for label in ("Light mode", "Dark mode") if counts[label]]
+            if (counts["New chat"] == counts["Settings"] == 1 and len(actions) == 1 and
+                    counts[actions[0]] == 1 and expected in (None, actions[0])):
+                hits = self.nodes(tree, label=actions[0])
+                if hits[0].get("enabled"):
+                    return actions[0], bounds, tree, hits[0]
+
+        return self.until(observe, "Expected ordinary menu rows and exactly one enabled theme action")
+
     def theme(self):
-        self.reopen_menu()
-        tree = self.tree()
-        current = [label for label in ("Light mode", "Dark mode") if self.nodes(tree, label=label)]
-        if len(current) != 1:
-            raise AssertionError("Menu did not expose exactly one theme action")
-        self.theme_action = "Dark mode" if current[0] == "Light mode" else "Light mode"
-        self.tap("shell.theme", current[0])
-        self.absent(label=current[0])
-        self.found("shell.more", "More options")
-        self.reopen_menu()
-        self.found(label=self.theme_action)
-        self.restart()
-        self.reopen_menu()
-        self.found(label=self.theme_action)
+        _, composer = self.found("chat.composer.input", "Message Kira")
+        box = composer["bounds"]
+        action, bounds, _, _ = self.theme_menu("initial")
+        # A normal outside tap on the underlying composer dismisses the native popup.
+        self.ui.screenshot()
+        self.action("pointer.click", {"x": box["x"] + box["width"] // 2,
+                                      "y": box["y"] + box["height"] // 2, "settle": "off"})
+        self.absent(label="New chat")
+        action, bounds, tree, row = self.theme_menu("dismiss_reopen", action, bounds)
+        for index in range(2):
+            expected = "Dark mode" if action == "Light mode" else "Light mode"
+            phase = "dark_to_light" if action == "Light mode" else "light_to_dark"
+            reply_result(self.ui.click(id=row["id"], snapshot_id=tree["snapshot_id"],
+                                       settle="off"), "element.click")
+            self.menu_transitions[phase] = {"theme_click_dispatched": True}
+            self.absent(label="New chat")
+            action, bounds, tree, row = self.theme_menu(phase, expected, bounds)
+            self.theme_action = action
+            if index == 0 and self.store_ready:
+                # Read the changed state before a second toggle can restore the default.
+                self.restart()
+                self.menu_transitions["cold_readback"] = {"distinct_pid": True}
+                self.keychain_store()
+                action, bounds, tree, row = self.theme_menu("cold_readback", expected)
         self.tap("nav.settings", "Settings")
         self.found("settings.dark", "Dark mode")
         self.tap("shell.back", "Back")
         self.chat_tab()
+        self.need_store()
 
     def secure_field(self):
         # The OpenAI form requires both a model ID and a nonempty key to enable Save.
@@ -596,9 +636,12 @@ def main():
     for name in ("startup", "keychain_store", *journeys):
         cases.setdefault(name, {"status": "blocked", "detail": "An upstream journey or session did not run."})
 
+    suite = None
+
     def write_report():
         summary = gate_summary(cases, strict_all_gates=opts.strict_all_gates)
         report = {"bundle_id": opts.bundle_id, "lane": lane, "status": summary["status"], "cases": cases, "summary": summary}
+        report["menu_transitions"] = suite.menu_transitions if suite else {}
         dump(opts.output, report)
         return report
 

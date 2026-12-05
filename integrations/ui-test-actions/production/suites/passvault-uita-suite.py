@@ -157,6 +157,7 @@ class Suite:
         self.master, self.login, self.wrong, self.backup = (marker() for _ in range(4))
         self.canaries = [self.master, self.login, self.wrong, self.backup]
         self.results = results
+        self.keyboard_transitions = {}
         self.frames_checked = 0
         self.capture_ready = False
         self.device = self.call("device.info")
@@ -180,12 +181,14 @@ class Suite:
         require(response.get("ok", True), "Session command failed")
         return response["result"]
 
-    def tree(self, *, app_only=True):
+    def tree(self, *, app_only=True, require_foreground=False):
         result = self.call("tree.snapshot", {
             "scope": "active" if app_only else "all", "force_refresh": True,
             "include_hidden": True, "limit": 2500, "max_text_len": 2048,
         })
         require(not result.get("truncated"), "Accessibility observation was truncated")
+        if require_foreground and result.get("foreground_app") != BUNDLE:
+            return []
         if app_only and result.get("foreground_app") not in (None, "", BUNDLE):
             return []
         return [node for node in result["nodes"] if not app_only or node.get("owner_app") == BUNDLE]
@@ -322,26 +325,44 @@ class Suite:
         if len(candidates) == 1:
             self.tap(candidates[0])
 
-    def blur(self):
+    def blur(self, name):
+        evidence = self.keyboard_transitions.setdefault(name, {})
         until = monotonic() + 8
         while True:
-            before = self.tree(app_only=False)
-            done = [node for node in before if node.get("visible", True) and
-                    node.get("enabled", True) and node.get("role") == "button"
-                    and node.get("owner_app") == BUNDLE and
+            before = self.tree(app_only=False, require_foreground=True)
+            editors = [node for node in before if node.get("owner_app") == BUNDLE and
+                       password(node) and node.get("visible")]
+            done = [node for node in before if node.get("visible") and
+                    node.get("role") == "button" and node.get("owner_app") == BUNDLE and
                     named("nav.dismissKeyboard", "Done")(node)]
-            if len(done) == 1 and self.keyboard_present(before) and any(
-                    password(node) and focused(node) for node in before):
+            ready = {
+                "masked_editor_focused": len(editors) == 1 and focused(editors[0]) and
+                                         editors[0].get("value") in ("", None) and
+                                         editors[0].get("label") in ("", "Secure field", None) and
+                                         not editors[0].get("accessibility_id"),
+                "ime_keys_visible": any(node.get("role") == "key" and node.get("visible") is True
+                                        for node in before),
+                "one_enabled_done": len(done) == 1 and done[0].get("enabled") is True,
+            }
+            evidence["before_tap"] = ready
+            if all(ready.values()):
                 self.tap(done[0])
+                evidence["tap_dispatched"] = True
                 break
             if monotonic() >= until:
                 raise CheckFailed("Focused field, live keyboard and app Done were not jointly observable")
             sleep(0.4)
         until = monotonic() + 22
         while monotonic() < until:
-            nodes = self.tree(app_only=False)
-            secure = [node for node in nodes if password(node) and node.get("visible", True)]
-            if len(secure) == 1 and not focused(secure[0]) and not self.keyboard_present(nodes):
+            nodes = self.tree(app_only=False, require_foreground=True)
+            secure = [node for node in nodes if node.get("owner_app") == BUNDLE and
+                      password(node) and node.get("visible")]
+            after = {
+                "editor_focus_cleared": len(secure) == 1 and secure[0].get("focused") is False,
+                "ime_dismissed": bool(nodes) and not self.keyboard_present(nodes),
+            }
+            evidence["after_tap"] = after
+            if all(after.values()):
                 return
             sleep(0.4)
         raise CheckFailed("Done did not remove both keyboard and secure-field focus")
@@ -350,7 +371,7 @@ class Suite:
         self.enter_secret(secret, erase=erase)
         self.redaction(name + "-focused", focus=True)
         if check_blur:
-            self.stage(name + "-keyboard-dismiss", self.blur)
+            self.stage(name + "-keyboard-dismiss", lambda: self.blur(name))
             self.redaction(name + "-unfocused", focus=False)
 
     def onboarding(self):
@@ -360,12 +381,14 @@ class Suite:
         # Deliberate mismatch, then replace it with the original passphrase.
         self.enter_secret(self.wrong)
         self.find(named("onboard.mismatch", "Passwords do not match"), visible=False)
+        self.keyboard_transitions["master"]["confirmation_reached"] = True
         self.find(lambda node: named("onboard.next", "Create encrypted vault")(node) and
                   not node.get("enabled", True), visible=False)
         self.secure("confirmation", self.master, erase=len(self.wrong))
         self.button("onboard.next", "Create encrypted vault", scroll=True)
         self.button("onboard.finish", "Continue", scroll=True)
         self.find(named("vault.empty", "Add credential"))
+        self.keyboard_transitions["confirmation"]["vault_reached"] = True
 
     def row(self, *, timeout=35):
         return self.find(lambda node: node.get("accessibility_id", "").startswith("vault.row.")
@@ -856,6 +879,7 @@ def main():
                            physical_device=(physical_case,), source_exclusions=("sqlcipher",))
     report = {"bundle_id": BUNDLE, "simulator_only": True, "status": summary["status"],
               "canary_detected": "canary-leak" in cases, "ocr_frames_checked": suite.frames_checked if suite else 0,
+              "keyboard_transitions": suite.keyboard_transitions if suite else {},
               "cases": cases, "summary": summary}
     dump(args.output, report)
     return int(summary["status"] == "failed")
