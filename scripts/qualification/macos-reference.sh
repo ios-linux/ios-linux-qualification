@@ -86,6 +86,9 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     if [[ "${REFERENCE_SWIFT_CINTEROP:-false}" == true ]]; then
       swift_args+=(-D QUALIFICATION_CINTEROP_RUNTIME)
     fi
+    if [[ "${COMPOSE_GRAPHICS_TEST:-false}" == true ]]; then
+      swift_args+=(-D QUALIFICATION_GRAPHICS_RUNTIME fixtures/compose/GraphicsDashboard.swift)
+    fi
     if [[ "${COMPOSE_SHEET_TEST:-false}" == true ]]; then
       swift_args+=(-D QUALIFICATION_COMPOSE_SHEET_RUNTIME)
     fi
@@ -195,6 +198,9 @@ if [[ -n "${REFERENCE_EXPORT_DIR:-}" ]]; then
   (
     cd "$REFERENCE_EXPORT_DIR"
     shasum -a 256 ComposeQualification.tar > app.sha256
+    if [[ "${COMPOSE_GRAPHICS_TEST:-false}" == true ]]; then
+      cp "$evidence/provenance.txt" graphics-build-provenance.txt
+    fi
   )
   exit 0
 fi

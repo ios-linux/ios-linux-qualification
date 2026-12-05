@@ -1,0 +1,233 @@
+"""Run matching synthetic graphics sessions on hosted Apple and x86Sim guests."""
+
+import argparse
+import csv
+import json
+import mmap
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import statistics
+import struct
+import subprocess
+import threading
+import time
+
+BUNDLE = "org.ioslinuxqualification.compose"
+MODES = ("compose", "swiftui", "uikit")
+
+
+def call(command, **kwargs):
+    return subprocess.check_output(command, text=True, timeout=kwargs.pop("timeout", 60), **kwargs).strip()
+
+
+def stamp(log, event, **fields):
+    log.write(json.dumps({"event": event, "host_monotonic_ns": time.monotonic_ns(), **fields}) + "\n")
+    log.flush()
+
+
+def sample_ring(path, dest, stop):
+    """Read the pinned SIMFB v2 header and request frames in both conditions."""
+    with path.open("r+b") as f, mmap.mmap(f.fileno(), 4096) as header, dest.open("w") as out:
+        magic, version = struct.unpack_from("<4sI", header)
+        if magic != b"SFBR" or version != 2:
+            raise RuntimeError(f"Unsupported SIMFB header {magic!r}, version {version}")
+        w = csv.writer(out)
+        w.writerow(["host_monotonic_ns", "sequence", "publish_realtime_ns", "age_us",
+                    "submits", "superseded", "watchdog_copies", "copied"])
+        previous = -1
+        next_stamp = 0
+        while not stop.is_set():
+            now = time.monotonic_ns()
+            if now >= next_stamp:
+                struct.pack_into("<Q", header, 48, time.time_ns() + 3_000_000_000)
+                next_stamp = now + 1_000_000_000
+            seq, slot = struct.unpack_from("<QI", header, 32)
+            if seq and seq != previous and slot < 4:
+                slot_seq, published, _, _, _, age = struct.unpack_from("<QQIIII", header, 64 + 32 * slot)
+                counters = struct.unpack_from("<4Q", header, 192)
+                if slot_seq == seq and struct.unpack_from("<Q", header, 32)[0] == seq:
+                    w.writerow([now, seq, published, age, *counters])
+                    previous = seq
+            stop.wait(.003)
+
+
+def sample_resources(dest, stop):
+    with dest.open("w") as out:
+        w = csv.writer(out)
+        w.writerow(["host_monotonic_ns", "load_1m", "cpu_pct_reported_sum", "rss_kib_sum", "matching_processes"])
+        while not stop.is_set():
+            entries = call(["ps", "-A", "-o", "pcpu=,rss=,comm="], timeout=10)
+            processes = []
+            for line in entries.splitlines():
+                fields = line.split(None, 2)
+                if len(fields) == 3 and re.search(r"Qualification|backboardd|mtlvk|ffmpeg|simctl|darling|Simulator", fields[2]):
+                    try:
+                        processes.append((float(fields[0]), int(fields[1])))
+                    except ValueError:
+                        continue
+            w.writerow([time.monotonic_ns(), os.getloadavg()[0], sum(p[0] for p in processes),
+                        sum(p[1] for p in processes), len(processes)])
+            out.flush()
+            stop.wait(2)
+
+
+def summary(timestamps):
+    intervals = [(b - a) * 1000 for a, b in zip(timestamps, timestamps[1:]) if b > a]
+    if len(intervals) < 2:
+        raise ValueError("Too few timing intervals")
+    ordered = sorted(intervals)
+    def percentile(q):
+        return ordered[max(0, int(q * len(ordered) + .999999) - 1)]
+    windows = {}
+    for t in timestamps:
+        second = int(t - timestamps[0])
+        windows[second] = windows.get(second, 0) + 1
+    # Omit the last partial window, but retain empty complete seconds.
+    rates = [windows.get(second, 0) for second in range(max(windows))]
+    periods = sum(max(1, round(ms * 60 / 1000)) for ms in intervals)
+    return dict(samples=len(timestamps), average_events_per_second=1000 / statistics.mean(intervals),
+                median_one_second_rate=statistics.median(rates), min_one_second_rate=min(rates),
+                max_one_second_rate=max(rates), p50_ms=percentile(.5), p95_ms=percentile(.95),
+                p99_ms=percentile(.99), interval_over_25_ms_pct=100 * sum(ms > 25 for ms in intervals) / len(intervals),
+                missed_60hz_callback_opportunities_pct=100 * (periods - len(intervals)) / periods)
+
+
+def read_series(path, key, scale=1):
+    with path.open() as f:
+        return [float(r[key]) / scale for r in csv.DictReader(f)]
+
+
+def assess_video(trial):
+    video = trial / "usage.mp4"
+    result = json.loads(call(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                              "-show_entries", "stream=codec_name,width,height,avg_frame_rate,duration,nb_frames",
+                              "-of", "json", str(video)]))
+    stream, = result["streams"]
+    (trial / "video-stream.json").write_text(json.dumps(stream, indent=2) + "\n")
+    if float(stream["duration"]) < 150:
+        raise RuntimeError(f"Video did not span the full workload: {stream}")
+    pts = call(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                "frame=best_effort_timestamp_time", "-of", "csv=p=0", str(video)])
+    timestamps = [row.split(",")[0] for row in pts.splitlines() if re.match(r"^\d", row)]
+    (trial / "video-pts.csv").write_text("video_pts_s\n" + "\n".join(timestamps) + "\n")
+    digests = call(["ffmpeg", "-v", "error", "-i", str(video), "-vf", "fps=1,scale=96:-2",
+                    "-f", "framemd5", "-"], timeout=90)
+    unique = {line.rsplit(",", 1)[-1].strip() for line in digests.splitlines() if line and not line.startswith("#")}
+    (trial / "video-sampled-digests.txt").write_text(digests + "\n")
+    if len(unique) < 20:
+        raise RuntimeError("Recording shows fewer than twenty distinct one-Hz sampled images")
+    return {"encoded_stream": stream, "distinct_one_hz_samples": len(unique), "video_pts": summary(list(map(float, timestamps)))}
+
+
+def trial(args, mode, recorded):
+    folder = args.evidence / f"{mode}-{'video' if recorded else 'baseline'}"
+    folder.mkdir(exist_ok=True)
+    linux = args.host == "ubuntu"
+    sim = ["x86sim", "--phone", args.device] if linux else ["xcrun", "simctl"]
+    file_command = sim + (["get_app_container", BUNDLE, "data"] if linux else
+                          ["get_app_container", args.device, BUNDLE, "data"])
+    data = Path(call(file_command)) / "Documents"
+    data.mkdir(exist_ok=True)
+    for old in data.glob("graphics-*.csv"):
+        old.unlink()
+    stop = threading.Event()
+    threads = [threading.Thread(target=sample_resources, args=(folder / "host-samples.csv", stop), daemon=True)]
+    if linux:
+        threads.append(threading.Thread(target=sample_ring, args=(args.ring, folder / "compositor-ring.csv", stop), daemon=True))
+    for t in threads:
+        t.start()
+
+    recorder = None
+    record_log = None
+    try:
+        with (folder / "events.jsonl").open("w") as events:
+            if recorded:
+                video = str(folder / "usage.mp4")
+                record_cmd = (["x86sim", "ctl", "simctl", "io", "recordVideo", "--codec", "h264",
+                               "--secs", "205", video] if linux else
+                              sim + ["io", args.device, "recordVideo", "--codec=h264", video])
+                env = dict(os.environ)
+                if linux:
+                    env["SIMFB_RING_LINUX"] = str(args.ring)
+                record_log = (folder / "recorder.log").open("w")
+                recorder = subprocess.Popen(record_cmd, env=env, stdout=record_log,
+                                            stderr=subprocess.STDOUT, start_new_session=True)
+                stamp(events, "recorder-started")
+                time.sleep(3)
+                if recorder.poll() is not None:
+                    raise RuntimeError("Recorder exited before the workload")
+            child_env = dict(os.environ, SIMCTL_CHILD_QUALIFICATION_GRAPHICS_MODE=mode)
+            cmd = sim + (["launch", "--terminate-running-process", "--env", f"QUALIFICATION_GRAPHICS_MODE={mode}", BUNDLE] if linux
+                         else ["launch", "--terminate-running-process", args.device, BUNDLE])
+            stamp(events, "launch-request")
+            (folder / "launch.log").write_text(call(cmd, timeout=40, env=child_env) + "\n")
+            stamp(events, "launch-returned")
+            required = {"graphics-display-link.csv"}
+            if mode == "compose":
+                required.update(("graphics-compose-clock.csv", "graphics-compose-animations.csv"))
+            deadline = time.monotonic() + 185
+            while time.monotonic() < deadline and not all((data / name).is_file() for name in required):
+                if recorder and recorder.poll() is not None:
+                    raise RuntimeError("Recorder exited before the app exported its timings")
+                time.sleep(.5)
+            for name in sorted(required):
+                shutil.copyfile(data / name, folder / name)
+            stamp(events, "app-timings-collected")
+    finally:
+        stop.set()
+        for t in threads:
+            t.join(12)
+        if recorder and recorder.poll() is None:
+            try:
+                os.killpg(recorder.pid, signal.SIGINT)
+                recorder.wait(timeout=18)
+            except subprocess.TimeoutExpired:
+                os.killpg(recorder.pid, signal.SIGTERM)
+                recorder.wait(timeout=8)
+        if record_log:
+            record_log.close()
+
+    measurements = {"mode": mode, "recorded": recorded, "host": args.host,
+                    "display_link_callback_cadence": summary(read_series(folder / "graphics-display-link.csv", "callback_uptime_s"))}
+    if mode == "compose":
+        measurements["compose_frame_clock"] = summary(read_series(folder / "graphics-compose-clock.csv", "frame_clock_ns", 1e9))
+    if linux:
+        with (folder / "compositor-ring.csv").open() as f:
+            ring = list(csv.DictReader(f))
+        measurements["compositor_ring_publications"] = summary([int(row["publish_realtime_ns"]) / 1e9 for row in ring])
+        measurements["ring_sequences_missed_by_observer"] = sum(
+            max(0, int(b["sequence"]) - int(a["sequence"]) - 1) for a, b in zip(ring, ring[1:]))
+        measurements["compositor_count_deltas"] = {
+            key: int(ring[-1][key]) - int(ring[0][key]) for key in ("submits", "superseded", "watchdog_copies", "copied")}
+    if recorded:
+        measurements["video"] = assess_video(folder)
+    (folder / "summary.json").write_text(json.dumps(measurements, indent=2) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("host", choices=["ubuntu", "macos"])
+    parser.add_argument("device")
+    parser.add_argument("evidence", type=Path)
+    parser.add_argument("--ring", type=Path)
+    parser.add_argument("--modes", nargs="+", choices=MODES, default=MODES)
+    args = parser.parse_args()
+    args.evidence.mkdir(parents=True, exist_ok=True)
+    errors = []
+    for mode in args.modes:
+        for recorded in (True, False):
+            try:
+                trial(args, mode, recorded)
+            except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
+                print(f"{mode} recorded={recorded}: {error}", flush=True)
+                errors.append(f"{mode} recorded={recorded}: {error}")
+    (args.evidence / "errors.json").write_text(json.dumps(errors, indent=2) + "\n")
+    if errors:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

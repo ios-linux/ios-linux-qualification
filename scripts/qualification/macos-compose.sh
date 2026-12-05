@@ -44,7 +44,7 @@ fi
 if [[ "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
   git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$evidence/compose-uikit-interop-source.sha256"
 fi
-if [[ "${COMPOSE_SHEET_TEST:-false}" == true ]]; then
+if [[ "${COMPOSE_SHEET_TEST:-false}" == true || "${COMPOSE_GRAPHICS_TEST:-false}" == true ]]; then
   export ORG_GRADLE_PROJECT_qualificationComposeSheet=true
   git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$evidence/compose-sheet-source.sha256"
 fi

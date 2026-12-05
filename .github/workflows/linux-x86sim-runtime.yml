@@ -61,7 +61,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction or a two-runner hybrid test
         type: choice
-        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, uikit-interop-drag, uikit-interop-selector, uikit-interop-toggle, uikit-subclass-matched-kotlin, sheet, benchmark, hybrid-two-runners]
+        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, uikit-interop-drag, uikit-interop-selector, uikit-interop-toggle, uikit-subclass-matched-kotlin, sheet, benchmark, graphics, hybrid-two-runners]
         default: 'false'
       compose_fixture_run:
         description: Reuse the prior run's synthetic Compose app, Kotlin framework, or framework fixture video
@@ -256,10 +256,11 @@ jobs:
   compose-fixture:
     if: inputs.hybrid_compose && inputs.compose_fixture_run == ''
     runs-on: xcode-27
-    timeout-minutes: 22
+    timeout-minutes: 55
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       REFERENCE_BUNDLE_ID: org.ioslinuxqualification.compose
+      COMPOSE_GRAPHICS_TEST: ${{ inputs.compose_app_jit == 'graphics' }}
       COMPOSE_CINTEROP: ${{ inputs.compose_cinterop }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
@@ -272,7 +273,17 @@ jobs:
           name: synthetic-compose-simulator-fixture
           path: ${{ runner.temp }}/compose-app
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
+      - name: Record and measure the Apple graphics reference
+        if: inputs.compose_app_jit == 'graphics'
+        run: bash scripts/qualification/hosted-graphics.sh macos "$RUNNER_TEMP/graphics" "$RUNNER_TEMP/compose-app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && inputs.compose_app_jit == 'graphics'
+        with:
+          name: macos-graphics-observations
+          path: ${{ runner.temp }}/graphics
+          if-no-files-found: warn
+          retention-days: 30
   runtime:
     permissions:
       contents: read
@@ -823,7 +834,7 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') }}
-          X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') || inputs.swiftpm_tests == 'cancellation' || startsWith(inputs.swiftpm_tests, 'xcuitest-') || inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' }}
+          X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') || inputs.swiftpm_tests == 'cancellation' || startsWith(inputs.swiftpm_tests, 'xcuitest-') || inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' || inputs.compose_app_jit == 'graphics' }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
           COMPOSE_UIKIT_INTEROP_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'uikit-') }}
@@ -872,7 +883,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.ui_latency, 'secure-') && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && !startsWith(inputs.swiftpm_tests, 'xcuitest-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && inputs.compose_app_jit != 'hybrid-two-runners' && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || startsWith(inputs.compose_app_jit, 'uikit-') || inputs.compose_app_jit == 'benchmark' || inputs.compose_app_jit == 'sheet'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.ui_latency, 'secure-') && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && !startsWith(inputs.swiftpm_tests, 'xcuitest-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && inputs.compose_app_jit != 'hybrid-two-runners' && inputs.compose_app_jit != 'graphics' && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || startsWith(inputs.compose_app_jit, 'uikit-') || inputs.compose_app_jit == 'benchmark' || inputs.compose_app_jit == 'sheet'))"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -1120,7 +1131,7 @@ jobs:
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$evidence/runtime" "$(<"$evidence/app-path.txt")"
       - name: Verify Compose rendering and native interaction on the Ubuntu guest
         id: hybrid-compose
-        if: "!cancelled() && inputs.hybrid_compose && steps.sim.outcome == 'success'"
+        if: "!cancelled() && inputs.hybrid_compose && inputs.compose_app_jit != 'graphics' && steps.sim.outcome == 'success'"
         timeout-minutes: 12
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -1131,6 +1142,22 @@ jobs:
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
           COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'hybrid-two-runners' }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
+      - name: Record and measure the matching graphics workloads on Ubuntu
+        if: "!cancelled() && inputs.hybrid_compose && inputs.compose_app_jit == 'graphics' && steps.sim.outcome == 'success'"
+        timeout-minutes: 37
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+          GH_TOKEN: ${{ github.token }}
+          COMPOSE_FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
+          BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
+        run: bash scripts/qualification/hosted-graphics.sh ubuntu "$RUNNER_TEMP/graphics" "${COMPOSE_FIXTURE_RUN:-$GITHUB_RUN_ID}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && inputs.compose_app_jit == 'graphics'
+        with:
+          name: ubuntu-graphics-observations
+          path: ${{ runner.temp }}/graphics
+          if-no-files-found: warn
+          retention-days: 30
       - name: Verify an independent authenticated Compose session and framebuffer on each Ubuntu runner
         if: "!cancelled() && inputs.compose_app_jit == 'hybrid-two-runners' && steps.hybrid-compose.outcome == 'success'"
         timeout-minutes: 8

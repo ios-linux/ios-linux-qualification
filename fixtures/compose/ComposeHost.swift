@@ -34,6 +34,17 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
         if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_KEYBOARD"] == "1" {
             return ComposeReferenceKt.makeKeyboardController { onComposed() }
         }
+        #if QUALIFICATION_GRAPHICS_RUNTIME
+        if ProcessInfo.processInfo.environment["QUALIFICATION_GRAPHICS_MODE"] == "compose" {
+            return ComposeGraphicsProbeKt.makeGraphicsController(onFrames: { csv in
+                try? csv.write(to: URL.documentsDirectory.appendingPathComponent("graphics-compose-clock.csv"),
+                               atomically: true, encoding: .utf8)
+            }, onAnimations: { csv in
+                try? csv.write(to: URL.documentsDirectory.appendingPathComponent("graphics-compose-animations.csv"),
+                               atomically: true, encoding: .utf8)
+            })
+        }
+        #endif
         #if QUALIFICATION_COMPOSE_SHEET_RUNTIME
         if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_SHEET"] == "1" {
             return ComposeSheetProbeKt.makeComposeSheetController { onComposed() }
@@ -76,11 +87,23 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
 struct ComposeReferenceApp: App {
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_APPEARANCE"] == "1" {
-                ComposeReferenceView().ignoresSafeArea()
+            #if QUALIFICATION_GRAPHICS_RUNTIME
+            if let mode = ProcessInfo.processInfo.environment["QUALIFICATION_GRAPHICS_MODE"] {
+                GraphicsDashboard(mode: mode) { ComposeReferenceView() }
             } else {
-                ComposeReferenceView()
+                referenceView
             }
+            #else
+            referenceView
+            #endif
+        }
+    }
+
+    @ViewBuilder private var referenceView: some View {
+        if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_APPEARANCE"] == "1" {
+            ComposeReferenceView().ignoresSafeArea()
+        } else {
+            ComposeReferenceView()
         }
     }
 }
