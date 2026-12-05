@@ -13,9 +13,11 @@ import socket
 import subprocess
 import sys
 import tempfile
+from threading import Event, Thread
 import time
 
 BUNDLE = "org.ioslinuxqualification.capabilities"
+MC_STDERR = Path("tmp/capabilities-mc.stderr")
 REGISTRY_RE = r"ghcr\.io/ios-linux/(?:qualification-)?x86sim-ci"
 BUILD = "24B8117"
 FIELDS = {"swiftui-secure": "CanarySecret#7721", "uikit-secure": "CanaryUIKit#8832"}
@@ -138,8 +140,9 @@ class Device:
         self.run("wait", "home", "600", timeout=630, label="home")
         self.run("install", self.app, timeout=150)
 
-    def launch(self, **settings):
-        args = [part for key, value in settings.items() for part in ("--env", f"{key}={value}")]
+    def launch(self, *, oslog=False, **settings):
+        args = ["--oslog", "--stderr", str(MC_STDERR)] if oslog else []
+        args.extend(part for key, value in settings.items() for part in ("--env", f"{key}={value}"))
         for attempt in range(3):
             try:
                 self.run("launch", "--terminate-running-process", *args, BUNDLE, timeout=90)
@@ -399,7 +402,7 @@ def network_device(name, address, advertise, token, args, stack, extra_env=None,
 
 
 def launch_network(device, other, run):
-    device.launch(QUAL_PEER=device.name, QUAL_OTHER=other, QUAL_RUN=run)
+    device.launch(oslog=True, QUAL_PEER=device.name, QUAL_OTHER=other, QUAL_RUN=run)
     device.wait("published-init", lambda s: has_label(s, "publisher-status", "PUBLISH:init"))
 
 
@@ -424,11 +427,94 @@ def mc_result(device, other, run, payload):
     device.wait("mc-payload", lambda s: has_label(s, "mc-status", label), seconds=150)
 
 
+def diagnostic_command(argv):
+    try:
+        result = command(argv, check=False, timeout=5, label=" ".join(argv))
+    except (Failure, OSError) as error:
+        return {"error": str(error)}
+    return {"returncode": result.returncode, "stdout": result.stdout.decode(errors="replace"),
+            "stderr": result.stderr.decode(errors="replace")}
+
+
+@contextmanager
+def network_evidence(out, interface=None):
+    state = {"interface": interface, "handshake": None, "rx_bytes": None, "tx_bytes": None}
+    try:
+        yield state
+    finally:
+        state["captured_at_unix"] = time.time()
+        if interface:
+            errors = {}
+            for query, fields in (("latest-handshakes", ("handshake",)),
+                                  ("transfer", ("rx_bytes", "tx_bytes"))):
+                sample = diagnostic_command(["sudo", "-n", "wg", "show", interface, query])
+                columns = sample.get("stdout", "").split()
+                if sample.get("returncode") == 0 and len(columns) == len(fields) + 1:
+                    try:
+                        values = [int(value) for value in columns[1:]]
+                        state.update(zip(fields, values))
+                    except ValueError:
+                        errors[query] = "Non-numeric WireGuard counters"
+                else:
+                    errors[query] = sample.get("error") or sample.get("stderr") or "Expected one WireGuard peer"
+            if errors:
+                state["wireguard_errors"] = errors
+        elif "advertised_ip" in state:
+            state["ip_route_to_advertised"] = diagnostic_command(["ip", "route", "get", state["advertised_ip"]])
+        state["ip_br_addr"] = diagnostic_command(["ip", "-br", "addr"])
+        state["ip_route"] = diagnostic_command(["ip", "route"])
+        report(out / "wireguard.json", state)
+
+
+def collect_mc_logs(device):
+    paths = sorted((device.data / "var/log").glob(f"oslog.{device.app.stem}.*.log"))
+    errors = [] if paths else ["No app oslog file found"]
+    paths.append(device.data / MC_STDERR)
+    for source in paths:
+        if not source.is_file():
+            continue
+        try:
+            data = source.read_bytes()
+            guarded(data, source.name)
+            (device.out / source.name).write_bytes(data)
+        except (Failure, OSError) as error:
+            errors.append(str(error))
+    if errors:
+        report(device.out / "mc-log-capture.json", {"errors": errors})
+
+
+@contextmanager
+def mc_diagnostics(out, *devices):
+    done = Event()
+
+    def sample_udp():
+        with (out / "mc-udp-sockets.jsonl").open("w", buffering=1) as log:
+            while True:
+                final_sample = done.is_set()
+                timestamp = time.time()
+                sample = diagnostic_command(["sudo", "-n", "ss", "-unap"])
+                log.write(json.dumps({"captured_at_unix": timestamp, **sample}) + "\n")
+                if final_sample:
+                    return
+                done.wait(1)
+
+    sampler = Thread(target=sample_udp)
+    sampler.start()
+    try:
+        yield
+    finally:
+        done.set()
+        sampler.join()
+        for device in devices:
+            collect_mc_logs(device)
+
+
 def same_host(args):
-    route = json.loads(command(["ip", "-j", "-4", "route", "get", "192.0.2.1"]).stdout)
-    ip = route[0]["prefsrc"]
-    token, run = secrets.token_hex(32), secrets.token_hex(8)
-    with ExitStack() as stack:
+    with ExitStack() as stack, network_evidence(args.out) as state:
+        route = json.loads(command(["ip", "-j", "-4", "route", "get", "192.0.2.1"]).stdout)
+        ip = route[0]["prefsrc"]
+        state["advertised_ip"] = ip
+        token, run = secrets.token_hex(32), secrets.token_hex(8)
         address = stack.enter_context(broker("127.0.0.1", token, args.out))
         dual_env = {
             "LP_NUM_THREADS": "1",
@@ -448,10 +534,11 @@ def same_host(args):
         discovery(b, a.name, run, ip, "updated")
         update(b)
         discovery(a, b.name, run, ip, "updated")
-        a.tap("start-mc")
-        b.tap("start-mc")
-        mc_result(a, b.name, run, "ping")
-        mc_result(b, a.name, run, "pong")
+        with mc_diagnostics(args.out, a, b):
+            a.tap("start-mc")
+            b.tap("start-mc")
+            mc_result(a, b.name, run, "ping")
+            mc_result(b, a.name, run, "pong")
     print("Same-host Bonjour TXT mutation and Multipeer ping/pong passed.")
 
 
@@ -493,9 +580,9 @@ def wireguard_channel(host):
 def wireguard(args, host):
     local, remote = (WG_HOST, WG_PEER) if host else (WG_PEER, WG_HOST)
     name, other = ("dev-a", "dev-b") if host else ("dev-b", "dev-a")
-    # A separate kernel boot ID proves the two matrix cells are on different VMs.
-    identity = hashlib.sha256(Path("/proc/sys/kernel/random/boot_id").read_bytes()).hexdigest()
-    with ExitStack() as stack:
+    with ExitStack() as stack, network_evidence(args.out, "ui-wg") as state:
+        # A separate kernel boot ID proves the two matrix cells are on different VMs.
+        identity = hashlib.sha256(Path("/proc/sys/kernel/random/boot_id").read_bytes()).hexdigest()
         exchange = stack.enter_context(wireguard_channel(host))
         peer = exchange("identity", identity=identity, image=args.image)
         require(peer["identity"] != identity and peer["image"] == args.image,
@@ -517,16 +604,12 @@ def wireguard(args, host):
         update(device)
         discovery(device, other, run, remote, "updated")
         exchange("both-observed-updated")
-        device.tap("start-mc")
-        mc_result(device, other, run, "ping" if host else "pong")
+        with mc_diagnostics(args.out, device):
+            device.tap("start-mc")
+            mc_result(device, other, run, "ping" if host else "pong")
         exchange("both-received-mc-payload")
-        handshake = command(["sudo", "wg", "show", "ui-wg", "latest-handshakes"]).stdout.split()
-        transfers = command(["sudo", "wg", "show", "ui-wg", "transfer"]).stdout.split()
-        require(len(handshake) == 2 and len(transfers) == 3
-                and min(int(handshake[1]), int(transfers[1]), int(transfers[2])) > 0,
-                "WireGuard did not report a handshake and bidirectional traffic")
-        report(args.out / "wireguard.json", {"handshake": int(handshake[1]), "rx_bytes": int(transfers[1]),
-                                             "tx_bytes": int(transfers[2])})
+    require(all((state[field] or 0) > 0 for field in ("handshake", "rx_bytes", "tx_bytes")),
+            "WireGuard did not report a handshake and bidirectional traffic")
     print(f"{name}: cross-runner Bonjour TXT mutation and Multipeer ping/pong passed.")
 
 

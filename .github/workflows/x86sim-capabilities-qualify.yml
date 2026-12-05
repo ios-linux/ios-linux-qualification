@@ -214,7 +214,7 @@ jobs:
           printf 'X86SIM_CI_DIR=/mnt/x86sim/ci\n' >> "$GITHUB_ENV"
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends \
-            ffmpeg mesa-vulkan-drivers wireguard-tools
+            ffmpeg iproute2 mesa-vulkan-drivers wireguard-tools
           bash scripts/setup/x86sim-userns.sh
           unzip -q "$RUNNER_TEMP/fixture/capabilities-fixture.zip" -d "$RUNNER_TEMP/fixture"
           test -x "$RUNNER_TEMP/fixture/CapabilitiesProbeApp.app/CapabilitiesProbeApp"
