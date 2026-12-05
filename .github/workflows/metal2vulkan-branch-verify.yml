@@ -104,6 +104,10 @@ jobs:
             tests::retained_import::only_a_first_whole_blit_skips_the_import
             tests::draw::on_device::every_device_keeps_its_draw_state_across_an_ended_rendering
             tests::draw::on_device::every_device_moves_an_image_its_pass_renders_at_home_to_the_loop_in_one_barrier
+            tests::blit::on_device::every_device_coalesces_back_to_back_blit_barriers
+            tests::blit::on_device::every_device_coalesces_blit_closing_barrier_into_following_render_pass
+            tests::layouts::on_device::every_barrier_rt_records_is_counted
+            tests::blit::on_device::every_device_synchronizes_a_managed_buffer
           )
           extra_cargo_args=()
           if grep -q '^experimental-gpu-tests[[:space:]]*=' crates/metal2vulkan-runtime/Cargo.toml; then
