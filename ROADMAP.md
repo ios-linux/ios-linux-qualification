@@ -21,9 +21,11 @@ Ubuntu built and ran original SwiftUI and Compose applications through the separ
 
 The xcross appearance workload passed on runner Mesa. Both precompiled Kotlin framework paths built an original Swift host on Ubuntu and verified Compose rendering and native input. The original Ubuntu XCUITest source build, native screenshot attachment, Kotlin and Compose tests, and default Swift Build workspace passed. The unchanged official x86Sim Action passed cold preparation and native input on standard Ubuntu with system Darling and the recorded 8× load configuration. A separate bounded-wait run passed at the normal 2× limit. Six iOS apps exchanged TCP frames across two standard runners. Native Multipeer discovery timed out on Ubuntu. The matched XCUITest plan verified configuration selection and retry. Interrupted runtime fetch and automation-server recovery passed on Ubuntu. Remaining active experiments cover original Compose switch interaction, focused secure-field classification and matched Metal compute. [Section checklist](QUALIFICATION_CHECKPOINT.md) · [Runtime benchmarks](reports/performance/ios-27-2-runtime.md) · [Cost and capacity](reports/cost/initial.md)
 
-## Priority before engineering handoff
+## Graphics delivery and next experiments
 
-1. Finish same-binary UIKit, SwiftUI and Compose recordings on Ubuntu x86-64 and macOS ARM64. Verify each 150-second window and distinguish app callbacks, Apple video timestamps and Linux compositor sequences.
-2. Compare Compose with video enabled and disabled under runner Mesa, one renderer thread, bundled lavapipe and Metal-disabled compositing. Preserve render/encoder failures and the true application outcome.
-3. Bound actual injected-input latency with an app-owned color marker and frame capture. Validate orientation and native gesture separately if the continuous recorder cannot handle geometry switches.
-4. Publish the raw datasets, recordings and graphics comparison, followed by the validated engineering handoff. Capture exact active and remaining work. [Graphics experiment](reports/performance/continuous-graphics.md)
+The same-binary UIKit, SwiftUI and Compose graphics recordings passed on Ubuntu x86-64 and macOS ARM64. Ubuntu used a fast, reduced-resolution framebuffer. The hosted results distinguish app callbacks, Linux compositor sequences and encoded presentation timestamps. Metal-disabled Compose failed. Both hosts have injected-input evidence with explicit timing limits. [Graphics benchmarks and recordings](reports/performance/continuous-graphics.md)
+
+1. Repeat the validated profile with native accessibility stage timing and a 30-minute Compose workload. Preserve every attempt and collect renderer faults, CPU, memory and exact UI state.
+2. Trace local, remote and Apple UI activity through dispatch, visible response and native verification. Use this to resolve the earlier 9.551-second remote sample before proposing broad automation migration.
+3. Resolve native discovery and integrate the Linux backend upstream. Complete secure-field classification and the remaining toolchain coverage against acceptance criteria.
+4. Reassess production workloads, device deployment and release paths when separately authorized. [Handoff and dependency-aware acceptance criteria](HANDOFF.md)
