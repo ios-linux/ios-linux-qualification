@@ -29,7 +29,9 @@ def inventory(root):
 def check_map(app):
     if app == "parlor":
         link = Path(".option-a/framework-link.map").read_text()
-        for name in ["56", "Concurrency", "Packs"]:
+        # compat.init.gradle verifies and supplies 56, Concurrency, and Packs;
+        # ld64.lld pulls archive members on demand (56 and Concurrency are referenced by ComposeApp).
+        for name in ["56", "Concurrency"]:
             need(re.search(r"(?m)^\[\s*\d+\].*libswiftCompatibility" + name + r"\.a\(", link),
                  "Missing compatibility archive member: " + name)
     if app == "passvault":
