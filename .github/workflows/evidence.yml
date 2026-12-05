@@ -5,6 +5,9 @@ on:
     paths:
       - .github/workflows/evidence.yml
       - scripts/validation/evidence.py
+      - HANDOFF.md
+      - QUALIFICATION_CHECKPOINT.md
+      - reports/performance/continuous-graphics.md
       - REQUIREMENTS_TRACEABILITY.csv
       - EVIDENCE_INDEX.json
       - evidence/results/**

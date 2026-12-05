@@ -4,6 +4,7 @@ import csv
 import json
 from pathlib import Path
 import re
+from urllib.parse import unquote, urlsplit
 
 
 def require(test, message):
@@ -68,3 +69,20 @@ for configuration in configurations:
         require(bool(configuration["evidence"]), f"Missing compatibility evidence for {configuration['capability']}")
 
 print(f"Validated {len(rows)} tracked requirements, {len(by_run)} run references and {len(matrix_rows)} compatibility rows")
+
+
+for document in (Path("HANDOFF.md"), Path("reports/performance/continuous-graphics.md")):
+    if not document.is_file():
+        continue
+    checked_links = 0
+    for destination in re.findall(r"\]\(([^)]+)\)", document.read_text()):
+        target = urlsplit(destination)
+        if target.scheme or not target.path:
+            continue
+        clean_path = unquote(target.path)
+        link = (document.parent / clean_path).resolve()
+        require(link.is_relative_to(Path.cwd()), f"Local link escapes the repository in {document}: {destination}")
+        require(link.exists(), f"Broken local link in {document}: {destination}")
+        checked_links += 1
+    require(checked_links > 0 or document.name != "HANDOFF.md", f"No local evidence links in {document}")
+    print(f"Validated {checked_links} repository-relative links in {document}")
