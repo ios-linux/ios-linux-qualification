@@ -106,7 +106,11 @@ PY
   llvm-readobj-18 --file-headers --macho-version-min "$app/Qualification"
   sha256sum "${sources[@]}" "$app/Qualification"
   bundle=org.ioslinuxqualification.reference
-  /usr/bin/time -p x86sim --phone "$device" install "$app"
+  if [[ "${QUALIFICATION_INSTALL_RECOVERY:-false}" == true ]]; then
+    python3 scripts/qualification/x86sim-install-recovery.py "$device" "$app" "$bundle" "$evidence"
+  else
+    /usr/bin/time -p x86sim --phone "$device" install "$app"
+  fi
   if [[ "${QUALIFICATION_LOCATION:-false}" == true ]]; then
     python3 scripts/qualification/location-evidence.py x86sim "$device" "$bundle" "$evidence"
     exit 0

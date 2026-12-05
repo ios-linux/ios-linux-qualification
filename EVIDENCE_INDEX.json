@@ -4476,6 +4476,42 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462234637/artifacts/15908517873"
       ]
+    },
+    {
+      "name": "macos-27-2-compose-uikit-switch-physical-touch",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47463032817",
+      "requirements": [
+        "CMP-031"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-27-2-compose-uikit-switch-physical-touch.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47463032817/artifacts/15908777865"
+      ]
+    },
+    {
+      "name": "ubuntu-xcross-compose-sheet-lowering-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462567602",
+      "requirements": [
+        "CMP-032"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-xcross-compose-sheet-lowering-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462567602/artifacts/15908633560"
+      ]
+    },
+    {
+      "name": "ubuntu-swiftui-secure-focus-native-masking",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47463425530",
+      "requirements": [
+        "UIA-028"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-swiftui-secure-focus-native-masking.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47463425530/artifacts/15908554494"
+      ]
     }
   ]
 }
