@@ -28,6 +28,38 @@ fail() {
   exit 1
 }
 
+write_build_diagnostics() {
+  # Keep the compiler's error headers and omit commands, source excerpts and SDK contents.
+  python3 - "$work/ios-build.log" "$1" > "$RUNNER_TEMP/xtool-xkit-ios-diagnostics.txt" <<'PY'
+import re
+import sys
+
+log, status = sys.argv[1:]
+print(f"SwiftPM exit status: {status}")
+ansi = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+header = re.compile(
+    r"^(?:(?:/.+?:\d+(?::\d+)?|[\w.+-]+): )?(?:fatal )?error: "
+    r"|^Undefined symbols for architecture "
+)
+absolute_path = re.compile(r"(?<![\w/])/(?:[^\s:/\"'<>]+/)+")
+diagnostics = set()
+with open(log, encoding="utf-8", errors="replace") as stream:
+    for raw in stream:
+        line = ansi.sub("", raw).strip()
+        if not header.match(line):
+            continue
+        line = absolute_path.sub("<path>/", line)[:600]
+        if line in diagnostics:
+            continue
+        print(line)
+        diagnostics.add(line)
+        if len(diagnostics) == 30:
+            break
+if not diagnostics:
+    print("No compiler or linker error header was found.")
+PY
+}
+
 verify_device() {
   local report=$1 file_type=$2
   if ! grep -Fxq 'Format: Mach-O arm64' "$report" ||
@@ -190,14 +222,34 @@ SWIFT
     llvm-readobj-18 --file-headers "$bundle/OpenAppleMacrosServer" > "$work/plugin-headers.log"
     grep -Ex 'Format: elf64-x86-64' "$work/plugin-headers.log"
 
+    # SwiftPM links through swiftc and clang without calling OriginalHostCompiler.
+    swift_resources=$(jq -er --arg triple "$triple" \
+      '.targetTriples[$triple].swiftResourcesPath' "$bundle/swift-sdk.json")
+    clang_resources=
+    clang_root="$bundle/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/clang"
+    for candidate in "$bundle/$swift_resources/clang" "$clang_root"/* "$clang_root"; do
+      if [[ -s "$candidate/lib/darwin/libclang_rt.ios.a" ]]; then
+        clang_resources=$candidate
+        break
+      fi
+    done
+    [[ -n "$clang_resources" ]] || fail "The installed SDK is missing libclang_rt.ios.a."
+
     device_options=(
       "${package_options[@]}" --build-system native --configuration debug
       --swift-sdk "$triple" --swift-sdks-path "$sdks"
     )
     start=$SECONDS
+    # Give the Clang link driver the SDK version metadata and Apple compiler-rt.
     swift build "${device_options[@]}" --jobs 2 --verbose --product XKitLinkWitness \
-      -Xswiftc -Xfrontend -Xswiftc -dump-macro-expansions > "$work/ios-build.log" 2>&1 ||
+      -Xswiftc -Xfrontend -Xswiftc -dump-macro-expansions \
+      -Xswiftc -Xclang-linker -Xswiftc -isysroot \
+      -Xswiftc -Xclang-linker -Xswiftc "$bundle/$sdk_path" \
+      -Xswiftc -Xclang-linker -Xswiftc -resource-dir \
+      -Xswiftc -Xclang-linker -Xswiftc "$clang_resources" > "$work/ios-build.log" 2>&1 || {
+      write_build_diagnostics "$?" || printf '%s\n' 'Could not write SwiftPM diagnostics.' >&2
       fail "SwiftPM XKit iPhoneOS compilation or link failed."
+    }
     build_seconds=$((SECONDS - start))
     grep -Fq '__Key_qualificationXKit' "$work/ios-build.log" ||
       fail "SwiftUI @Entry did not emit the expected macro expansion."

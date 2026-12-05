@@ -76,11 +76,21 @@ jobs:
         run: bash scripts/qualification/xtool-xkit-ios.sh receive
 
       - name: Install the slim SDK and qualify the linked device product
+        id: qualify
         run: bash scripts/qualification/xtool-xkit-ios.sh qualify
 
       - name: Remove SDK inputs, compiler caches and build outputs
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/xtool-xkit-ios-private"
+
+      - name: Upload the XKit build error headers
+        if: failure() && steps.qualify.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: xtool-xkit-ios-diagnostics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/xtool-xkit-ios-diagnostics.txt
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload the metadata-only XKit receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
