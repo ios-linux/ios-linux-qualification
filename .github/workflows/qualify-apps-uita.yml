@@ -91,8 +91,7 @@ env:
 
 jobs:
   acceptance:
-    # Keep the operator-cancelled probe job alive so the always() cleanup step can run.
-    if: github.ref == 'refs/heads/main' && (!cancelled() || inputs.store_cleanup_probe == 'await-cancel')
+    if: github.ref == 'refs/heads/main'
     name: ${{ matrix.app }} / ${{ inputs.build_source }} / ${{ matrix.device }}
     runs-on: ubuntu-24.04
     # Parlor provisions six fresh guests sequentially before running the suite.
