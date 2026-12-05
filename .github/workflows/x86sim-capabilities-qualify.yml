@@ -182,6 +182,9 @@ jobs:
       X86SIM_APP_AOT: '0'
       A64_BOOTWATCH: '0'
     steps:
+      - name: Limit llvmpipe workers for same-host qualification
+        if: matrix.mode == 'same-host'
+        run: echo 'LP_NUM_THREADS=1' >> "$GITHUB_ENV"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false

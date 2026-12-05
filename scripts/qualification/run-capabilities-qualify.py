@@ -125,7 +125,7 @@ class Device:
             evidence=self.out / f"{self.counter:03d}-{label}" if evidence else None,
         )
 
-    def boot(self, *, dedicated_renderer=False):
+    def boot(self, *, dedicated_renderer=False, admission_wait=120):
         self.run("device", "create", "--model", "iPhone 17 Pro", "--ios", BUILD, self.name,
                  phone=False, label="create")
         result = self.run("device", "path", self.name, phone=False, label="path")
@@ -136,7 +136,8 @@ class Device:
             settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
             report(settings_path, settings | {"share_mtlvk": False})
         boot_env = {"X86SIM_MAX_LOAD": "4x"} if self.name == "dev-b" else None
-        self.run("start", self.name, "--wait", "120", phone=False, timeout=300, env=boot_env)
+        self.run("start", self.name, "--wait", admission_wait, phone=False,
+                 timeout=admission_wait + 180, env=boot_env)
         self.run("wait", "home", "600", timeout=630, label="home")
         self.run("install", self.app, timeout=150)
 
@@ -389,7 +390,7 @@ def broker_auth(address, token, service, out):
     raise Failure("Authenticated client did not receive the qualified service")
 
 
-def network_device(name, address, advertise, token, args, stack, extra_env=None, *, dedicated_renderer=False):
+def network_device(name, address, advertise, token, args, stack, extra_env=None, *, dedicated_renderer=False, admission_wait=120):
     settings = {
         "X86SIM_MDNS_BROKER": f"{address[0]}:{address[1]}",
         "X86SIM_MDNS_TOKEN": token, "X86SIM_MDNS_ADVERTISE_IP": advertise,
@@ -397,7 +398,7 @@ def network_device(name, address, advertise, token, args, stack, extra_env=None,
     } | (extra_env or {})
     device = Device(name, args.out, args.app, settings)
     stack.callback(device.stop)
-    device.boot(dedicated_renderer=dedicated_renderer)
+    device.boot(dedicated_renderer=dedicated_renderer, admission_wait=admission_wait)
     return device
 
 
@@ -524,7 +525,9 @@ def same_host(args):
             "X86SIM_MAX_LOAD": "4x",
         }
         a = network_device("dev-a", address, ip, token, args, stack, dual_env)
-        b = network_device("dev-b", address, ip, token, args, stack, dual_env, dedicated_renderer=True)
+        # Keep the second boot queued while the one-minute load from the first boot decays.
+        b = network_device("dev-b", address, ip, token, args, stack, dual_env,
+                           dedicated_renderer=True, admission_wait=300)
         launch_network(a, b.name, run)
         launch_network(b, a.name, run)
         discovery(a, b.name, run, ip, "init")
