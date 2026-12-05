@@ -440,6 +440,8 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 357. The new original Metal fixture compiles a compute shader inside each guest, writes four nonzero 32-bit cells into a shared buffer, checks command completion and verifies the exact readback. Run the paired Ubuntu xtool and macOS ARM64 tests with the same Swift source manifest. The experiment records stage and elapsed time, the device name and a native frame.
 
+358. The [Ubuntu Metal job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707) uses the same fresh private package as the Gradle mirror drag. Remove the ephemeral identity, reference and package once both Ubuntu receipts verify. The Apple reference has a separately dispatchable workflow because the existing reference workflow was already at GitHub Actions’ 25-input limit.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
