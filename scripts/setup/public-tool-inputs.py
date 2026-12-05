@@ -30,7 +30,7 @@ def main(bundle):
             or source.netloc not in ("services.gradle.org", "download.jetbrains.com", "github.com")
             or source.query
             or source.fragment
-            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.\-]*\.(zip|tar\.gz)", name)
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.\-]*\.(zip|tar\.gz)", name)
             or not re.fullmatch(r"[0-9a-f]{64}", digest)
             or name in expected
         ):

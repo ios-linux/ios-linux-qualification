@@ -25,7 +25,7 @@ runs:
         test -s "$manifest"
         digest=$(sha256sum "$manifest" | cut -d' ' -f1)
         printf 'directory=%s/public-tool-inputs/%s\n' "$RUNNER_TEMP" "$BUNDLE" >> "$GITHUB_OUTPUT"
-        printf 'key=public-tool-inputs-v1-%s-%s-%s-%s\n' "$RUNNER_OS" "$RUNNER_ARCH" "$BUNDLE" "$digest" >> "$GITHUB_OUTPUT"
+        printf 'key=public-tool-inputs-v2-%s-%s-%s-%s\n' "$RUNNER_OS" "$RUNNER_ARCH" "$BUNDLE" "$digest" >> "$GITHUB_OUTPUT"
     - name: Restore public download bundle
       id: restore
       uses: actions/cache/restore@v4
