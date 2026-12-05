@@ -497,12 +497,20 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 389. A new Xcode string-catalog fixture builds the original English and French translations into the app bundle. The matched hosted jobs require matching built and installed package hashes, exact Foundation bundle lookup in the guest, and a native screenshot. The Ubuntu job also checks the app-owned native text tree. If the Linux toolchain cannot compile the catalog, the failure will distinguish the build or packaging step from runtime localization.
 
+390. The [guest process recovery run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476349600) verified the signed input from publisher `47476124346`. The temporary identity and reference were removed. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476504934) passed and the package endpoint returned HTTP 404.
+
+391. The [Ubuntu string catalog run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476757151) and [native Xcode run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476526234) build the same original catalog and Swift source. Ubuntu verified its signed input from publisher `47476558842`. The temporary identity and reference were removed. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476829481) passed and the package endpoint returned HTTP 404.
+
+392. The prior [macOS Release build](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357973034/artifacts/15853199572) emitted matching executable and dSYM UUIDs. Its [Ubuntu counterpart](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47357973034/artifacts/15854611160) recorded the executable alone. The new matched Release probe verifies both UUIDs and maps the original no-inline increment function’s address to its Swift source line. The Ubuntu branch records native build-system dSYM generation or the explicit LLVM fallback and verifies the same executable on the guest. OS crash-report capture and symbolication remain separate from this address lookup. [Apple symbols guide](https://developer.apple.com/documentation/xcode/building-your-app-to-include-debugging-information) · [LLVM debug inspection](https://llvm.org/docs/CommandGuide/llvm-dwarfdump.html)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
 | [SwiftUI secure-to-plain fixture-control trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354) | Verify the authenticated secure denial, native plain focus and exact synthetic insertion. |
 | [Authenticated Compose switch toggle with transitive dependency mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639) | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
+| [Hosted guest process recovery](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476349600) | Collect the host PID exit and restart observations, app state hash, recovered native tree and screenshot. |
+| [Ubuntu string catalog](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476757151) and [macOS string catalog](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476526234) | Compare string catalog source, build, installed resources and native rendering. |
 
 ## Scheduled continuation
 

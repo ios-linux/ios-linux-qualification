@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       fixture:
-        description: Verify Interface Builder or the original compiled string catalog
+        description: Select the original resource or release-symbol fixture
         type: choice
-        options: [interface-builder, localization]
+        options: [interface-builder, localization, release-symbols]
         default: interface-builder
 permissions:
   contents: read
@@ -37,6 +37,9 @@ jobs:
       - name: Build, install and read both original catalog translations
         if: inputs.fixture == 'localization'
         run: bash scripts/qualification/macos-localization.sh
+      - name: Verify Release dSYM provenance and native source lookup
+        if: inputs.fixture == 'release-symbols'
+        run: bash scripts/qualification/xcode-release-symbols.sh "$RUNNER_TEMP/release-symbols-evidence"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
