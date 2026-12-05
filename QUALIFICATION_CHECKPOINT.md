@@ -493,6 +493,8 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 387. The expanded-mirror toggle run verified the signed private package from publisher `47475753092`. Its ephemeral identity and reference were deleted. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475963548) passed and the package endpoint returned HTTP 404. The separate secure-to-plain fixture-control and native switch toggle runs remain active.
 
+388. The new `guest-crash-recovery` experiment targets only the hosted qualification device’s own `launchd_sim` process. The runner verifies the process twice through x86Sim, checks its host UID, and pins the identity through a PID file descriptor. It requires the original device and app container, a new launchd process and a native tap after supported stop and start. The [private input publisher](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476124346) prepares the signed simulator handoff.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |

@@ -129,6 +129,10 @@ Dispatch `upstream-packages.yml` with `stable_audit=true` to check release commi
 
 Dispatch the standard Ubuntu runtime workflow with `ui_latency=session-recovery`, `software_vulkan=true` and `boot_experiment=v0.11.0-no-watchdog-software-compositing` after preparing the signed simulator component handoff. The original UIKit fixture advances its native counter before the runner kills the first automation server. The replacement must reclaim the device lease, reject the stale bearer, verify the existing process and counter, and perform a second tap. Retrieve the scoped `session-recovery` folder from the run’s public evidence. [Verified recovery](evidence/results/ubuntu-27-2-ui-test-actions-process-recovery.json)
 
+### Recover after interruption of the guest lifecycle process
+
+Dispatch the Ubuntu runtime with `ui_latency=guest-crash-recovery`, `boot_experiment=v0.11.0-no-watchdog-software-compositing`, and the signed simulator input. The runner sends SIGKILL to its verified guest launchd and uses supported stop and start on the original device. Inspect the two process identities, native counter trees, preserved state hash, timings, and frame in `guest-crash-recovery/`. [x86Sim process schema](https://github.com/x86sim/x86sim/blob/v0.11.0/docs/schema/ps.json)
+
 ### Recover after an intentional UIKit app crash
 
 Dispatch the Ubuntu runtime with `ui_latency=app-crash-recovery` and the signed simulator input. The synthetic fixture commits its ordinary counter state, records its guest PID and deliberately aborts when the test selects the crash button. Compare `before-crash.json`, `last-crash-observation.json`, `after-relaunch.json`, and the native recovery screen in `app-crash-recovery/`. [x86Sim app-state schema](https://github.com/x86sim/x86sim/blob/v0.11.0/docs/schema/app-state.json)
