@@ -96,7 +96,7 @@ jobs:
         if: env.BUILD_PLATFORM == 'ubuntu'
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
         if: env.BUILD_PLATFORM == 'ubuntu'
         with:
