@@ -207,10 +207,24 @@ timeout 70 x86sim --phone "$primary" wait-for 'Qualification count: 0' --timeout
 
 release=$(( $(date +%s) + 100 ))
 sessions=()
+session_timeout=270
+soak_environment=()
+if [[ "${COLOCATED_SOAK:-false}" == true ]]; then
+  test "${#devices[@]}" -eq 3
+  cgroup=$(systemctl --user show x86sim.slice --property ControlGroup --value)
+  [[ "$cgroup" == /user.slice/*/x86sim.slice ]]
+  cgroup="/sys/fs/cgroup$cgroup"
+  test -r "$cgroup/memory.events"
+  cp "$cgroup/memory.events" "$evidence/soak-start-slice-memory-events.txt"
+  soak_start=$((release + 75))
+  session_timeout=2250
+  soak_environment=(UI_TEST_VERIFY_SOAK=true UI_TEST_SOAK_SECONDS=1800
+                    "UI_TEST_SOAK_START_UNIX=$soak_start" "UI_TEST_SOAK_SLICE=$cgroup")
+fi
 for device in "${devices[@]}"; do
   mkdir -p "$evidence/$device"
-  UI_TEST_FOREGROUND_READY=true UI_TEST_FANOUT_START_UNIX="$release" UI_TEST_FANOUT_RECOVER=true \
-    timeout 270 bash integrations/ui-test-actions/x86sim-session.sh "$device" \
+  env "${soak_environment[@]}" UI_TEST_FOREGROUND_READY=true UI_TEST_FANOUT_START_UNIX="$release" UI_TEST_FANOUT_RECOVER=true \
+    timeout "$session_timeout" bash integrations/ui-test-actions/x86sim-session.sh "$device" \
       "$evidence/$device" "$driver" real-ios-guest > "$evidence/$device/session.log" 2>&1 &
   sessions+=("$!")
 done
@@ -223,4 +237,9 @@ for index in "${!sessions[@]}"; do
     result=1
   fi
 done
+if [[ "${COLOCATED_SOAK:-false}" == true ]]; then
+  cp "$cgroup/memory.events" "$evidence/soak-finish-slice-memory-events.txt"
+  python3 scripts/qualification/verify-x86sim-colocated-soak.py "$evidence" "$soak_start" "${devices[@]}" |
+    tee "$evidence/soak-verification.json"
+fi
 exit "$result"

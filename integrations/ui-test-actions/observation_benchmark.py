@@ -8,7 +8,7 @@ import struct
 import subprocess
 import sys
 from statistics import median
-from time import monotonic, perf_counter_ns, sleep
+from time import monotonic, perf_counter_ns, sleep, time
 
 from agent import ClientError
 
@@ -196,14 +196,34 @@ def wait_for_stable_native_state(bundle, evidence, observe):
     raise RuntimeError("Three consecutive native counter observations did not stabilize within 900 seconds")
 
 
-def benchmark_idle_state(ui, bundle, duration, evidence, observe, *, complete_series=False):
+def benchmark_idle_state(ui, bundle, duration, evidence, observe, *, complete_series=False,
+                         start_unix=None, cgroup=None):
     started = monotonic()
+    if start_unix is not None:
+        remaining = start_unix - time()
+        if remaining <= 0:
+            raise RuntimeError("The authenticated guest missed the common idle start")
+        started += remaining
     failed = 0
     meminfo = Path("/proc/meminfo")
     with (evidence / "uita-ios-idle-samples.jsonl").open("w") as samples:
         for scheduled in range(30, duration + 1, 30):
             sleep(max(0, started + scheduled - monotonic()))
             observation_started = monotonic()
+            measurement = {"scheduled_seconds": scheduled}
+            if start_unix is not None:
+                measurement["scheduled_unix"] = start_unix + scheduled
+                measurement["observation_started_unix"] = time()
+            if cgroup is not None:
+                events = dict(line.split() for line in (cgroup / "memory.events").read_text().splitlines())
+                cpu = dict(line.split() for line in (cgroup / "cpu.stat").read_text().splitlines())
+                measurement.update(
+                    device_slice_memory_bytes=int((cgroup / "memory.current").read_text()),
+                    device_slice_peak_bytes=int((cgroup / "memory.peak").read_text()),
+                    device_slice_swap_bytes=int((cgroup / "memory.swap.current").read_text()),
+                    device_slice_oom_kills=int(events["oom_kill"]),
+                    device_slice_cpu_usage_usec=int(cpu["usage_usec"]),
+                )
             try:
                 response = observe()
                 observation = response.get("result") if isinstance(response, dict) else None
@@ -211,7 +231,7 @@ def benchmark_idle_state(ui, bundle, duration, evidence, observe, *, complete_se
                     raise ClientError("Native observation returned no node list", status=200, payload=response)
             except ClientError as error:
                 samples.write(json.dumps({
-                    "scheduled_seconds": scheduled,
+                    **measurement,
                     "elapsed_seconds": round(monotonic() - started, 3),
                     "observation_seconds": round(monotonic() - observation_started, 3),
                     "error_status": error.status,
@@ -232,7 +252,7 @@ def benchmark_idle_state(ui, bundle, duration, evidence, observe, *, complete_se
                     if field in ("MemAvailable", "SwapFree"):
                         memory[field] = int(value.split()[0])
             samples.write(json.dumps({
-                "scheduled_seconds": scheduled,
+                **measurement,
                 "elapsed_seconds": round(monotonic() - started, 3),
                 "observation_seconds": round(monotonic() - observation_started, 3),
                 "backend_total_ms": stages.get("total_ms"),

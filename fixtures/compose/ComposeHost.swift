@@ -40,9 +40,13 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
         }
         #endif
         if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_UIKIT_INTEROP"] == "1" {
-            return ComposeReferenceKt.makeUIKitInteropController(onComposed: onComposed, configureControl: { control in
+            return ComposeReferenceKt.makeUIKitInteropController(onComposed: onComposed, configureControl: { control, events in
                 control.accessibilityIdentifier = "embedded-uikit-switch"
                 control.accessibilityLabel = "Embedded UIKit switch"
+                control.addAction(UIAction { [weak control] _ in
+                    guard let control else { return }
+                    events.onValueChanged(enabled: control.isOn)
+                }, for: .valueChanged)
             })
         }
         if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_APPEARANCE"] == "1" {

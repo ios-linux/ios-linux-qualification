@@ -219,7 +219,11 @@ def verify_idle_state(ui, bundle):
         return checked_action(ui, "tree.snapshot", {"scope": "active"}, 40,
                               evidence / "uita-idle-diagnostics.json")
 
-    benchmark_idle_state(ui, bundle, int(os.environ["UI_TEST_SOAK_SECONDS"]), evidence, observe)
+    start = os.environ.get("UI_TEST_SOAK_START_UNIX")
+    cgroup = os.environ.get("UI_TEST_SOAK_SLICE")
+    benchmark_idle_state(ui, bundle, int(os.environ["UI_TEST_SOAK_SECONDS"]), evidence, observe,
+                         complete_series=start is not None, start_unix=int(start) if start else None,
+                         cgroup=Path(cgroup) if cgroup else None)
 
 
 def verify_takeover_pause(ui):

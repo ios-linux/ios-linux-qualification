@@ -21,7 +21,7 @@ fun makeKeyboardController(onComposed: () -> Unit): UIViewController = ComposeUI
 @OptIn(ExperimentalForeignApi::class)
 fun makeUIKitInteropController(
     onComposed: () -> Unit,
-    configureControl: (UISwitch) -> Unit,
+    configureControl: (UISwitch, UIKitSwitchEvents) -> Unit,
 ): UIViewController = ComposeUIViewController {
     UIKitInteropProbe(configureControl)
     LaunchedEffect(Unit) { onComposed() }

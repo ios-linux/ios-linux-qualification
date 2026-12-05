@@ -4428,6 +4428,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47457364809/artifacts/15906876584"
       ]
+    },
+    {
+      "name": "ubuntu-xcross-compose-uikit-subclass-lowering-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47460178884",
+      "requirements": [
+        "CMP-028"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-xcross-compose-uikit-subclass-lowering-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47460178884/artifacts/15908345481"
+      ]
     }
   ]
 }

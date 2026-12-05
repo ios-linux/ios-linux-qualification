@@ -20,15 +20,16 @@ import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.ObjCAction
 import platform.CoreGraphics.CGRectMake
-import platform.Foundation.NSSelectorFromString
-import platform.UIKit.UIControlEventValueChanged
 import platform.UIKit.UISwitch
+
+class UIKitSwitchEvents internal constructor(private val onChange: (Boolean) -> Unit) {
+    fun onValueChanged(enabled: Boolean) = onChange(enabled)
+}
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalForeignApi::class)
 @Composable
-internal fun UIKitInteropProbe(configureControl: (UISwitch) -> Unit) {
+internal fun UIKitInteropProbe(configureControl: (UISwitch, UIKitSwitchEvents) -> Unit) {
     var enabled by remember { mutableStateOf(false) }
     var changes by remember { mutableStateOf(0) }
     val background = if (enabled) Color(0xFFC5EBC9) else Color(0xFFDFE7FA)
@@ -39,21 +40,13 @@ internal fun UIKitInteropProbe(configureControl: (UISwitch) -> Unit) {
         BasicText("Compose UIKit interoperability")
         UIKitView(
             factory = {
-                val control = object : UISwitch(CGRectMake(0.0, 0.0, 0.0, 0.0)) {
-                    @ObjCAction
-                    fun qualificationSwitchChanged() {
-                        enabled = !enabled
+                UISwitch(CGRectMake(0.0, 0.0, 0.0, 0.0)).apply {
+                    setOn(false, animated = false)
+                    configureControl(this, UIKitSwitchEvents { currentValue ->
+                        enabled = currentValue
                         changes += 1
-                    }
+                    })
                 }
-                control.setOn(false, animated = false)
-                configureControl(control)
-                control.addTarget(
-                    target = control,
-                    action = NSSelectorFromString(control::qualificationSwitchChanged.name),
-                    forControlEvents = UIControlEventValueChanged,
-                )
-                control
             },
             modifier = Modifier.size(width = 56.dp, height = 42.dp),
             properties = UIKitInteropProperties(
