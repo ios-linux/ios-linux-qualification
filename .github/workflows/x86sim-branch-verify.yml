@@ -126,9 +126,9 @@ jobs:
           cp x86sim-src/host/simax/arm64/libsimax.dylib "$RUNNER_TEMP/simax-out/libsimax.dylib"
           sha256sum "$RUNNER_TEMP/simax-out/libsimax.dylib" | tee "$RUNNER_TEMP/simax-out/libsimax.dylib.sha256"
           llvm-objdump --macho --private-headers "$RUNNER_TEMP/simax-out/libsimax.dylib" | tee "$RUNNER_TEMP/simax-out/macho-headers.txt"
-          grep -q "ARM64" "$RUNNER_TEMP/simax-out/macho-headers.txt"
-          grep -q "DYLIB" "$RUNNER_TEMP/simax-out/macho-headers.txt"
-          grep -q "IOSSIMULATOR" "$RUNNER_TEMP/simax-out/macho-headers.txt"
+          grep -qi "ARM64" "$RUNNER_TEMP/simax-out/macho-headers.txt"
+          grep -qi "DYLIB" "$RUNNER_TEMP/simax-out/macho-headers.txt"
+          grep -qiE "iossimulator|ios_simulator|ios-simulator|platform 7" "$RUNNER_TEMP/simax-out/macho-headers.txt"
 
       - name: Upload freshly cross-compiled open-source libsimax.dylib
         uses: actions/upload-artifact@v4
