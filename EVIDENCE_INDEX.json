@@ -4620,6 +4620,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47468860421/artifacts/15910349622"
       ]
+    },
+    {
+      "name": "ubuntu-x86sim-unchanged-cold-action-burst-admission",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47469468628",
+      "requirements": [
+        "SIM-010"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-unchanged-cold-action-burst-admission.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47469468628/artifacts/15911532849"
+      ]
     }
   ]
 }

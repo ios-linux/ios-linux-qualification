@@ -1383,6 +1383,24 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47467936312/artifacts/15910292938"
       ]
+    },
+    {
+      "configuration": "Unchanged cold x86Sim composite on standard Ubuntu",
+      "capability": "Prepare the Apple runtime and saved base in the composite and verify the native UIKit counter in its own ready pool member",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 at fad3d771 and system Darling",
+      "runtime": "iOS 27.2 build 24B8117 on iPhone 17 Pro",
+      "dependencies": "Privately supplied simulator support and direct Apple runtime download",
+      "modifications": "Use documented system Darling and the 8x load and 13 GiB memory settings",
+      "limitations": "One four-vCPU runner. The sampled 22.28 peak stayed below the previous 24.0 limit.",
+      "performance": "645 s composite, 109.47 s from pool start to Home, 822 s runner occupancy",
+      "reliability": "The Action emitted ci-1 ready and the original native counter advanced from zero to one",
+      "security": "Short-lived private input handoff and scoped synthetic logs and frames",
+      "recommendation": "Verified cold proof of concept with the recorded inputs",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47469468628/artifacts/15911532849"
+      ]
     }
   ]
 }
