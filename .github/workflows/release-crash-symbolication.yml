@@ -1,0 +1,75 @@
+name: Symbolicate an original iOS simulator crash on Ubuntu
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  original-crash:
+    runs-on: xcode-27
+    timeout-minutes: 18
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Capture a real crash of the original app and symbolicate with atos
+        run: bash scripts/qualification/macos-release-crash.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: original-release-crash-input
+          path: |
+            ${{ runner.temp }}/release-crash-fixture/Qualification
+            ${{ runner.temp }}/release-crash-fixture/fixture.ips
+            ${{ runner.temp }}/release-crash-fixture/inputs.sha256
+          if-no-files-found: error
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: macos-crash-symbolication-observations
+          path: ${{ runner.temp }}/release-crash-evidence
+          if-no-files-found: warn
+  ubuntu-symbolication:
+    needs: original-crash
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Resolve the reported app frame using x86Sim and reject a mismatched UUID
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          evidence="$RUNNER_TEMP/ubuntu-crash-symbolication"
+          mkdir -p "$evidence" "$RUNNER_TEMP/crash-input"
+          gh run download "$GITHUB_RUN_ID" --name original-release-crash-input --dir "$RUNNER_TEMP/crash-input"
+          cd "$RUNNER_TEMP/crash-input"
+          sha256sum --check inputs.sha256 | tee "$evidence/receipt.txt"
+          asset=x86sim-0.11.0-x86_64.AppImage
+          curl -fsSL --retry 3 --max-time 300 \
+            "https://github.com/x86sim/x86sim/releases/download/v0.11.0/$asset" -o "$asset"
+          sha256sum -c "$GITHUB_WORKSPACE/manifests/x86sim-0.11.0.sha256" | tee "$evidence/x86sim-integrity.txt"
+          chmod +x "$asset"
+          "./$asset" --appimage-extract > /dev/null
+          app="$PWD/squashfs-root/AppRun"
+          "$app" version | tee "$evidence/version.txt"
+          /usr/bin/time -p "$app" dev device symbolicate "$PWD/fixture.ips" --binary "$PWD/Qualification" \
+            2>&1 | tee "$evidence/matching-uuid.txt"
+          grep -E 'qualificationIntentionalCrash.*\[resolved locally\]' "$evidence/matching-uuid.txt"
+          jq -cs '.[0], (.[1] | .usedImages[0].uuid = "00000000-0000-0000-0000-000000000000")' fixture.ips > wrong-uuid.ips
+          "$app" dev device symbolicate "$PWD/wrong-uuid.ips" --binary "$PWD/Qualification" \
+            2>&1 | tee "$evidence/wrong-uuid.txt"
+          grep -F '[no local binary for Qualification 00000000-0000-0000-0000-000000000000]' "$evidence/wrong-uuid.txt"
+          if grep -F '[resolved locally]' "$evidence/wrong-uuid.txt"; then
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: ubuntu-crash-symbolication-observations
+          path: ${{ runner.temp }}/ubuntu-crash-symbolication
+          if-no-files-found: warn

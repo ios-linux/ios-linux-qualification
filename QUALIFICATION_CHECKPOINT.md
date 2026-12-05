@@ -511,14 +511,22 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 396. The [macOS string catalog reference](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476526234/artifacts/15914540765) passed. Xcode compiled the original catalog in a 30.62-second build. Both built and installed table hashes matched. The running iOS 27.2 app resolved the exact English and French strings and displayed both on the 1206 × 2622 native frame. [Durable result and screenshot](evidence/results/macos-ios-27-2-xcode-string-catalog.json)
 
+397. The [guest process recovery run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476349600/artifacts/15913799923) passed. The selected launchd exited in 0.007 seconds. Stop cleanup took 0.368 seconds, start took 64.329 seconds and home readiness took another 60.066 seconds. The new launchd PID was 12582. The app reused its installed data and matched the persisted digest. The same native counter moved from zero to one in the recovered guest. [Durable result and frame](evidence/results/ubuntu-ios-27-2-guest-process-recovery.json)
+
+398. The Ubuntu Release symbols trial verified receipt from publisher `47477143100`. The identity and reference were deleted. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477442314) passed and the package endpoint returned HTTP 404.
+
+399. The [repositioned secure-to-plain test](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477708590) verified receipt from publisher `47477547896`. The identity and reference were deleted. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477834190) passed and the package endpoint returned HTTP 404.
+
+400. The crash-report comparison intentionally crashes the original SwiftUI Release executable on the hosted Apple simulator. Apple `atos` must resolve the faulting app frame to the original Swift code. Only the synthetic app's executable and the allowlisted frame fields go to Ubuntu for `x86sim dev device symbolicate`. The negative control changes the UUID and requires it to remain unresolved. The variant leaves the original normal symbol-lookup fixture intact. [Pinned x86Sim symbolicator](https://github.com/x86sim/x86sim/blob/fad3d771930c05f526d7c92d43740f1eb3d3cb24/tools/launcher/core/src/dev/device/symbolicate.rs) · [Apple crash report fields](https://developer.apple.com/documentation/xcode/examining-the-fields-in-a-crash-report)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
 | [Authenticated Compose switch toggle with transitive dependency mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639) | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
-| [Hosted guest process recovery](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476349600) | Collect the host PID exit and restart observations, app state hash, recovered native tree and screenshot. |
 | [Ubuntu string catalog](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476757151) | Compare string catalog source, build, installed resources and native rendering with the verified Apple reference. |
 | [Ubuntu Release debug symbols](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477314136) | Compare original Swift hashes, collect the dSYM generation path, and verify UUIDs, Linux source lookup and the release executable's native tap. |
+| [Repositioned secure-to-plain test](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477708590) | Inspect the diagnostic PNG and native button bounds, the native focus change, and exact plain insertion. |
 
 ## Scheduled continuation
 

@@ -4837,6 +4837,14 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/macos-ios-27-2-xcode-string-catalog.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476526234/artifacts/15914540765"]
+    },
+    {
+      "name": "ubuntu-ios-27-2-guest-process-recovery",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476349600",
+      "requirements": ["REL-022"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-guest-process-recovery.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476349600/artifacts/15913799923"]
     }
   ]
 }

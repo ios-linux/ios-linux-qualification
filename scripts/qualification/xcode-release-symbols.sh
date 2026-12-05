@@ -7,16 +7,24 @@ mkdir -p "$evidence"
 trap 'rm -rf "$work"' EXIT
 fixture="$work/swiftui"
 cp -R fixtures/swiftui "$fixture"
-python3 - "$fixture/QualificationApp.swift" "$fixture/ReleaseSymbolProbe.swift" <<'PY'
+python3 - "$fixture/QualificationApp.swift" "$fixture/ReleaseSymbolProbe.swift" "${3:-}" <<'PY'
 from pathlib import Path
 import sys
 
-app, function = map(Path, sys.argv[1:])
+app, function = map(Path, sys.argv[1:3])
 source = app.read_text()
 old = 'Button("Increment") { count += 1 }'
 assert source.count(old) == 1
-app.write_text(source.replace(old, 'Button("Increment") { count = qualificationIncrement(count) }')
-               + "\n" + function.read_text())
+source = source.replace(old, 'Button("Increment") { count = qualificationIncrement(count) }')
+if sys.argv[3] == "crash-report":
+    task = "            .task {"
+    assert source.count(task) == 1
+    source = source.replace(task, task + '''
+                if CommandLine.arguments.contains("--qualification-intentional-crash") {
+                    qualificationIntentionalCrash()
+                }''')
+    source += "\n" + function.with_name("ReleaseCrashProbe.swift").read_text()
+app.write_text(source + "\n" + function.read_text())
 PY
 (
   cd "$fixture"
