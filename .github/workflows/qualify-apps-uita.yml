@@ -239,11 +239,16 @@ jobs:
       - name: Check out source-pinned app journeys
         if: matrix.app == 'parlor' || matrix.app == 'nativecmpkit'
         env:
-          SOURCE_REPOSITORY: ${{ matrix.app == 'parlor' && secrets.QUALIFICATION_UITA_PARLOR_REPOSITORY || secrets.QUALIFICATION_UITA_NATIVECMPKIT_REPOSITORY }}
+          PARLOR_REPOSITORY: ${{ secrets.QUALIFICATION_UITA_PARLOR_REPOSITORY }}
+          NATIVECMPKIT_REPOSITORY: ${{ secrets.QUALIFICATION_UITA_NATIVECMPKIT_REPOSITORY }}
           SOURCE_TOKEN: ${{ secrets.QUALIFICATION_UITA_SOURCE_TOKEN }}
           SOURCE_COMMIT: ${{ steps.handoff.outputs.commit }}
         run: |
           umask 077
+          case "$APP" in
+            parlor) SOURCE_REPOSITORY=$PARLOR_REPOSITORY ;;
+            nativecmpkit) SOURCE_REPOSITORY=$NATIVECMPKIT_REPOSITORY ;;
+          esac
           if [[ -z "$SOURCE_REPOSITORY" ]]; then
             SOURCE_REPOSITORY=$(sed -n 's/^SOURCE_REPOSITORY=//p' "integrations/option-a/$APP/pin.env")
           fi
@@ -478,6 +483,7 @@ jobs:
           PRODUCT: ${{ steps.handoff.outputs.product }}
           STRICT_ALL_GATES: ${{ inputs.strict_all_gates }}
           UITA_FIXTURE_SHA256S: ${{ inputs.fixture_sha256s }}
+          QUALIFICATION_UITA_EXPECTED_SHA: ${{ inputs.uita_candidate_sha }}
           DEVICE_MODEL: ${{ matrix.device == 'tablet' && 'iPad mini (A17 Pro)' || 'iPhone 17 Pro' }}
         run: |
           if [[ "$APP" == parlor ]]; then export LP_NUM_THREADS=1; fi

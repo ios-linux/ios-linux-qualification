@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from parlor_transport import during_play
+from parlor_transport import during_play, host_pid
 import threading
 import time
 
@@ -82,6 +82,7 @@ def sessions(group, topology, names, seat_type):
             raise Blocked("Required controller commands unavailable: " + ", ".join(missing))
         ids.add(identity["id"])
         device = seat_type(ui, platform, BUNDLE, f"QA Seat {index}", None)
+        device.simulator_id = device_id
         devices.append((device_id, device))
     if len({device_id for device_id, _ in devices}) != len(devices):
         raise Blocked("Multiple sessions resolve to the same device ID")
@@ -201,6 +202,9 @@ def main():
         def tag(self):
             pids = self.action("app.status", id=self.app_id)["process_ids"]
             return pids[0] if len(pids) == 1 else None
+
+        def linux_pid(self, guest_pid):
+            return host_pid(self.simulator_id, self.app_id, guest_pid)
 
         def ready(self):
             from agent import ClientError

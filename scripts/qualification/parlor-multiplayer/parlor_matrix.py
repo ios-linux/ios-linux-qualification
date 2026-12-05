@@ -48,6 +48,15 @@ def read(path):
     return json.loads(path.read_text())
 
 
+def validate_journey(journey, topology, count, binding, game="all"):
+    expected = set(RANGES) if game == "all" else {game}
+    check(journey["topology"] == topology and journey["devices"] == journey["ready_seats"] == count
+          and journey["source"] == SUITE["SOURCE"] and journey["uita"] == SUITE["UI_ACTIONS_PIN"]
+          and set(journey["games"]) == expected, "Incomplete journey matrix")
+    for name, row in journey["games"].items():
+        validate_game(row, name, topology, count, binding)
+
+
 def validate_cell(root, topology, count, common, sha):
     cell = root / f"{topology}-{count}"
     run = read(cell / "run.json")
@@ -70,11 +79,7 @@ def validate_cell(root, topology, count, common, sha):
             check(report.get("wireguard_control_recovered") is True, "Missing control recovery")
         if role != "peer":
             journey = read(directory / "journeys/report.json")
-    check(journey["topology"] == topology and journey["devices"] == journey["ready_seats"] == count
-          and journey["source"] == SUITE["SOURCE"] and journey["uita"] == SUITE["UI_ACTIONS_PIN"]
-          and set(journey["games"]) == set(RANGES), "Incomplete journey matrix")
-    for game, row in journey["games"].items():
-        validate_game(row, game, topology, count, binding)
+    validate_journey(journey, topology, count, binding)
     return {"status": "passed", "binding": binding, "games": journey["games"]}
 
 

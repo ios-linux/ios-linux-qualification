@@ -11,6 +11,18 @@ on:
         description: Cross-compile host/simax/arm64/libsimax.dylib on standard Ubuntu using encrypted SDK handoff
         type: boolean
         default: false
+      metal2vulkan_repo:
+        description: Optional GitHub fork for external/metal2vulkan (e.g. ios-linux/metal2vulkan)
+        type: string
+        default: ''
+      metal2vulkan_ref:
+        description: Optional branch or full commit SHA for the metal2vulkan fork
+        type: string
+        default: ''
+      run_lavapipe_surface_test:
+        description: Run the ignored mtlvk surface broker test on Mesa lavapipe
+        type: boolean
+        default: false
 
   workflow_call:
     inputs:
@@ -79,7 +91,30 @@ jobs:
           ref: ${{ inputs.x86sim_ref }}
           persist-credentials: false
 
+      - name: Validate the metal2vulkan override
+        if: inputs.metal2vulkan_repo || inputs.metal2vulkan_ref
+        shell: bash
+        env:
+          M2V_REPO: ${{ inputs.metal2vulkan_repo }}
+          M2V_REF: ${{ inputs.metal2vulkan_ref }}
+        run: |
+          if [[ ! "$M2V_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ||
+                ! "$M2V_REF" =~ ^[A-Za-z0-9_./-]{1,128}$ ]]; then
+            echo '::error::Supply both a valid GitHub owner/repository and a metal2vulkan ref.'
+            exit 1
+          fi
+
+      - name: Checkout the metal2vulkan override
+        if: inputs.metal2vulkan_repo && inputs.metal2vulkan_ref
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ${{ inputs.metal2vulkan_repo }}
+          ref: ${{ inputs.metal2vulkan_ref }}
+          path: external/metal2vulkan
+          persist-credentials: false
+
       - name: Initialize metal2vulkan submodule over HTTPS
+        if: ${{ !inputs.metal2vulkan_repo && !inputs.metal2vulkan_ref }}
         run: |
           git config --global url."https://github.com/".insteadOf git@github.com:
           git submodule update --init --depth 1 external/metal2vulkan
@@ -88,6 +123,7 @@ jobs:
         run: rustup toolchain install stable --profile minimal && rustup default stable
 
       - name: Restore mtlvk Cargo cache
+        if: ${{ !inputs.metal2vulkan_repo }}
         uses: actions/cache@v4
         with:
           path: |
@@ -101,6 +137,36 @@ jobs:
         run: |
           cd linux/mtlvk
           cargo test --bin mtlvk -- --nocapture
+
+      - name: Install Mesa lavapipe
+        if: inputs.run_lavapipe_surface_test == true
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
+
+      - name: Run the lavapipe surface broker test
+        if: inputs.run_lavapipe_surface_test == true
+        shell: bash
+        working-directory: linux/mtlvk
+        env:
+          LP_NUM_THREADS: '1'
+        run: |
+          shopt -s nullglob
+          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          if [[ ${#icds[@]} != 1 || ! -r "${icds[0]}" ]]; then
+            echo '::error::Expected one readable Mesa lavapipe ICD manifest.'
+            exit 1
+          fi
+          export VK_DRIVER_FILES="${icds[0]}"
+          export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+
+          test_name=conn::surface::tests::lavapipe_publishes_initialized_direct_and_staged_planes
+          listed=$(cargo test --bin mtlvk -- --ignored --exact --list "$test_name")
+          if ! grep -Fxq "$test_name: test" <<< "$listed"; then
+            echo '::error::The selected x86Sim ref does not contain the ignored surface broker test.'
+            exit 1
+          fi
+          cargo test --bin mtlvk -- --ignored --exact --nocapture "$test_name"
 
   build-simax-linux:
     if: (inputs.build_simax == true || inputs.simax_only == true) && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'

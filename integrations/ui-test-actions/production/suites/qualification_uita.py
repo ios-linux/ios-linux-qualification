@@ -198,7 +198,8 @@ class Device:
                 raise ValueError("Unknown qualification step")
 
 
-UITA_PIN = "bdb80c8cb288f839b4ca06f45271f320b7fff1f4"
+# The workflow verifies an optional candidate against the reviewed repository variable.
+UITA_PIN = os.environ.get("QUALIFICATION_UITA_EXPECTED_SHA") or "bdb80c8cb288f839b4ca06f45271f320b7fff1f4"
 
 
 def data_container(device, app_id):

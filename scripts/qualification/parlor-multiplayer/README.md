@@ -28,18 +28,13 @@ generated-host run ended at launch with a SIGTRAP and had no packaged
 Compose resources. [Observed run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47533233397)
 
 The workflow requires an AppImage whose manifest names
-`5dc3c1ab6b7f2f2e0d0205ce72fd231d876e1dd5`. The default resolves the
-source-tagged image and freezes it by digest for both jobs. Its publication
-was not verified. The branch-specific route test passed in the latest
-recorded launcher run, which failed an independent AOT-prefix assertion.
-Use the existing host-side `x86sim-ci-image.yml` publishing workflow if
-the pinned image is absent. [Launcher run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47541728660/job/145741273188)
+`4b1bf9ca6ea545a7f9f59992b0cc59b938788a8d`. It uses the workflow's pinned
+digest by default and checks the manifest revision before either runner starts.
+Use the existing `x86sim-ci-image.yml` publishing workflow if the pinned image
+is absent.
 
-Four- and six-seat same-runner cells can use the
-`PARLOR_LARGE_UBUNTU_RUNNER` label for an authorized larger Ubuntu runner.
-The default is `ubuntu-24.04`. CPU and memory capacity for six live Parlor
-seats remains to be measured in Actions. Cross-runner placement splits the
-roster evenly or with one extra seat on the host, with seat 2 always remote.
+Both topologies use `ubuntu-24.04`. Cross-runner placement splits the roster
+evenly or with one extra seat on the host, with seat 2 always remote.
 
 ## Coverage
 
@@ -56,7 +51,7 @@ preflight. Together the four rosters cover all six games on either topology.
 
 The per-device controllers install, launch, and interact with the same
 verified Parlor product on native AX. The driver makes named admissions over
-the application's Bonjour and peer TCP path via `mdnsbroker`, then observes
+the application's Bonjour discovery via `mdnsbroker`, then observes
 start state on each device. Each of two rooms checks that the guest process
 terminates, the host sees the peer go away, the peer rejoins using a new PID,
 the host clears its waiting state, and all seats agree on terminal results.
@@ -64,6 +59,10 @@ The repeat verifies a fresh room code. The WireGuard variant also interrupts
 the remote controller TCP path on the WireGuard interface before gameplay and
 verifies recovery with the original controller session IDs. The WireGuard
 preflight and the in-match process disconnect exercise different failures.
+Each match requires bidirectional DTLS application traffic on the host/p2
+socket pair. The two-runner topology also requires a WireGuard handshake
+and increasing transfer counters in both directions. Use
+`parlor-network-summary.yml` to validate all eight standard matrix runs.
 
 Rendezvous artifacts carry the ephemeral public WireGuard identity, a digest,
 and the relay origin. Runner-private files and the encrypted link carry

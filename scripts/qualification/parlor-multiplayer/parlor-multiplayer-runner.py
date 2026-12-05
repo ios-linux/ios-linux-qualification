@@ -268,7 +268,9 @@ def link_recovery(path, remote_lanes, uita):
     confirm_wireguard()
 
 
-def run_suite(private, evidence, manifest, uita, source, connection):
+def run_suite(private, evidence, manifest, uita, source, connection, binding, count):
+    from parlor_matrix import validate_journey
+
     output = evidence / "journeys"
     with (private / "journeys.log").open("wb") as log:
         result = subprocess.run(
@@ -279,8 +281,12 @@ def run_suite(private, evidence, manifest, uita, source, connection):
             pass_fds=(connection.fileno(),) if connection else (),
             env=os.environ | ({"PARLOR_COORDINATOR_FD": str(connection.fileno())} if connection else {}),
         )
-    require((output / "report.json").is_file(), "Journey runner produced no sanitized report")
-    return result.returncode == 0
+    report = output / "report.json"
+    require(report.is_file(), "Journey runner produced no sanitized report")
+    if result.returncode != 0:
+        return False
+    validate_journey(json.loads(report.read_text()), os.environ["TOPOLOGY"], count, binding, os.environ["GAME"])
+    return True
 
 
 def qualify(report, temp, evidence):
@@ -372,16 +378,12 @@ def qualify(report, temp, evidence):
 
         if role == "peer":
             report["phase"] = "remote-hold"
-            from parlor_transport import ports
+            from parlor_transport import host_pid, ports
             while True:
                 command = exchange("command")
                 if "passed" in command:
                     return command["passed"] is True
-                pid = command["p2_pid"]
-                state = json.loads(run(["x86sim", "--phone", devices["p2"], "app-state", BUNDLE, "--json"]))
-                app, = state["apps"]
-                require(app["bundle_id"] == BUNDLE and [p["pid"] for p in app["processes"]] == [pid],
-                        "Remote socket owner does not match p2")
+                pid = host_pid(devices["p2"], BUNDLE, command["p2_pid"])
                 exchange("ports", ports=ports(pid))
 
         passed = False
@@ -393,7 +395,7 @@ def qualify(report, temp, evidence):
                 link_recovery(manifest, remote, uita)
                 report["wireguard_control_recovered"] = True
             report["phase"] = "multiplayer-journeys"
-            passed = run_suite(private, evidence, manifest, uita, source, connection)
+            passed = run_suite(private, evidence, manifest, uita, source, connection, receipt, count)
         finally:
             if exchange:
                 exchange("command", passed=passed)

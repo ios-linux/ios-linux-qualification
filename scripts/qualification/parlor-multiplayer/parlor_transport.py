@@ -11,8 +11,21 @@ import subprocess
 import sys
 
 
+def host_pid(phone, bundle, guest_pid):
+    state = json.loads(subprocess.check_output(
+        ["x86sim", "--phone", phone, "app-state", bundle, "--json"], timeout=20))
+    app, = state["apps"]
+    process, = app["processes"]
+    pid = process["host_pid"]
+    if (state["schema"] != 1 or state["phone"] != phone or app["bundle_id"] != bundle
+            or app["running"] is not True or type(guest_pid) is not int or guest_pid <= 0
+            or process["pid"] != guest_pid or type(pid) is not int or pid <= 0):
+        raise RuntimeError("App state did not identify the Parlor process on this runner")
+    return pid
+
+
 def ports(pid):
-    output = subprocess.check_output(["sudo", "-n", "ss", "-Huanp"], text=True)
+    output = subprocess.check_output(["sudo", "-n", "ss", "-Huanp"], text=True, timeout=20)
     result = set()
     for line in output.splitlines():
         fields = line.split()
@@ -33,7 +46,11 @@ def remote_ports(pid):
                 reply = json.loads(stream.readline(65536))
                 if reply["stage"] != request["stage"]:
                     raise RuntimeError("Unexpected socket ownership response")
-            return reply["ports"]
+            peer_ports = reply["ports"]
+            if (not isinstance(peer_ports, list) or not peer_ports
+                    or any(type(port) is not int or not 1 <= port <= 65535 for port in peer_ports)):
+                raise RuntimeError("Invalid peer UDP port list")
+            return peer_ports
 
 
 def wg():
@@ -89,9 +106,9 @@ def observe(interface, local, peer, remote):
 def during_play(host, peer, topology):
     cross = topology == "cross-runner-wireguard"
     interface = "ui-wg" if cross else "lo"
-    host_pid, peer_pid = host.tag(), peer.tag()
-    local = ports(host_pid)
-    peer_ports = remote_ports(peer_pid) if cross else ports(peer_pid)
+    host_guest_pid, peer_guest_pid = host.tag(), peer.tag()
+    local = ports(host.linux_pid(host_guest_pid))
+    peer_ports = remote_ports(peer_guest_pid) if cross else ports(peer.linux_pid(peer_guest_pid))
     if not cross:
         shared = set(local) & set(peer_ports)
         local = sorted(set(local) - shared)
@@ -112,7 +129,7 @@ def during_play(host, peer, topology):
         if process.returncode:
             raise RuntimeError("DTLS capture failed")
         result.update(json.load(process.stdout))
-    if host.tag() != host_pid or peer.tag() != peer_pid:
+    if host.tag() != host_guest_pid or peer.tag() != peer_guest_pid:
         raise RuntimeError("Parlor process changed during captured gameplay")
     if cross:
         key, rx, tx = wg()
