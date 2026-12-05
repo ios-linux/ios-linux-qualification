@@ -35,7 +35,7 @@ def rendered(key, route, *labels, fixture):
 
 
 case("home-search-miss", None, [
-    ("text", "Search components", "QA_NoComponent_04"),
+    ("text", "#home.search", "QA_NoComponent_04"),
     ("visible", "~No components match"),
 ])
 case("showcase-counter", "Showcase", [
@@ -309,6 +309,70 @@ def tablet_popover(device, view, capture):
     capture("after")
 
 
+def enter_home_search(device, value):
+    # Resolve the native editor from the new focus after the Compose tap,
+    # retrying transient focus-settle HTTP 422/503/504 errors.
+    result = device.text("#home.search", value, verify=True, method="native")
+    require(result.get("verified") is True, "Home search replacement was not verified")
+
+
+def open_home_entry(device, entry, view, *, search_active=False):
+    search_nodes = device.nodes("#home.search")
+    search_box = (search_nodes[0].get("bounds") or {}) if len(search_nodes) == 1 else {}
+    top_margin = (search_box.get("y", 0) + search_box.get("height", 0) + 40) if search_box else 220
+    height = view["height"] if view else device.command("device.info")["viewport"]["height"]
+    top_pct = min(40, max(28, int((top_margin + 12) * 100 / height)))
+    if search_active:
+        scroll_kwargs = {
+            "top_margin": top_margin,
+            "bottom_margin": max(140, int(height * 0.44)),
+            "swipe_start": 54,
+            "swipe_end": top_pct,
+            "max_swipes": 6,
+        }
+    else:
+        scroll_kwargs = {
+            "top_margin": top_margin,
+            "bottom_margin": 140,
+            "swipe_start": 72,
+            "swipe_end": max(36, top_pct),
+            "max_swipes": 14,
+        }
+    for attempt in range(3):
+        if attempt and not device.nodes("#home.search"):
+            return
+        device.scroll(entry, **scroll_kwargs)
+        time.sleep(0.35)
+        try:
+            device.tap(entry)
+        except Exception as error:
+            if getattr(error, "status", None) not in (404, 503, 504) or attempt == 2:
+                raise
+            time.sleep(0.6)
+            continue
+        try:
+            device.wait("#home.search", absent=True, seconds=10 if attempt < 2 else 30)
+            return
+        except RuntimeError:
+            if attempt == 2:
+                raise
+            time.sleep(0.6)
+
+
+def home_entry_selectors(source):
+    screen_file, = (source / "sample/common/src/commonMain/kotlin").glob("*/navigation/Screen.kt")
+    titles = dict(re.findall(r'^    (\w+)\(\s*title = "([^"]+)"', screen_file.read_text(), re.M))
+    entries = {}
+    for screen_name, title in titles.items():
+        if screen_name == "Home":
+            continue
+        selector = "#home.banner.showcase" if screen_name == "Showcase" else f"#home.entry.{screen_name}"
+        entries[title] = selector
+        if screen_name == "Showcase":
+            entries["Showcase"] = selector
+    return entries
+
+
 def tablet_home(device, view, capture):
     button_entry = "#home.entry.Button"
     web_entry = "#home.entry.WebView"
@@ -321,30 +385,12 @@ def tablet_home(device, view, capture):
     require(inside(rect(device, web_entry), **view), "Scrolled Home card is clipped")
     capture("scrolled")
 
-    def enter_query(value):
-        last_error = None
-        for attempt in range(4):
-            try:
-                device.tap(search)
-                time.sleep(0.8)
-                # Resolve the native editor from the new focus after the Compose tap.
-                result = device.command("text.replace", text=value, method="native", verify_text=True)
-                require(result.get("verified") is True, "Home search replacement was not verified")
-                return
-            except Exception as error:
-                if getattr(error, "status", None) not in (422, 503, 504) or attempt == 3:
-                    raise
-                last_error = error
-                time.sleep(0.8)
-        if last_error is not None:
-            raise last_error
-
-    enter_query("UI Components")
+    enter_home_search(device, "UI Components")
     filtered_count = device.wait(count)["label"]
     require(filtered_count != initial_count and not filtered_count.startswith("0 "),
             "Category query did not narrow the component index")
     device.wait(web_entry, absent=True)
-    enter_query("Adaptive Buttons")
+    enter_home_search(device, "Adaptive Buttons")
     device.scroll(button_entry)
     require(inside(rect(device, button_entry), **view), "Filtered Home card is clipped")
     capture("filtered")
@@ -499,7 +545,7 @@ def photos_selection(device, _view, capture):
     # Fresh guest with one imported image. The native picker may localize the
     # rest of the tile label (date/time); never guess a pixel coordinate.
     photo = "~Photo,"
-    device.wait(photo)
+    device.wait(photo, scope="all")
     capture("picker")
     device.click(photo, scope="all")
     device.wait("1 image picked:")
@@ -759,10 +805,12 @@ def main():
     if args.mode != "supplemental":
         report["inventory"] = inventory_rows(args.source, args.platform, window_class)
     defaults = {}
-    routes = {}
+    home_entries = {}
     if ios and args.mode != "functional":
         plan = source_profile(args.source, args.platform)
-        routes = {title: plan["inventory"][keys[0]]["route"] for title, keys in plan["routes"].items()}
+        home_entries = home_entry_selectors(args.source)
+        for title, keys in plan["routes"].items():
+            home_entries.setdefault(title, "#home.entry." + plan["inventory"][keys[0]]["route"])
         defaults = plan["cases"]
         if args.mode == "all":
             dump(args.output / "showcase-profile.json", plan)
@@ -808,10 +856,8 @@ def main():
                     restart_app(ui, args.bundle_id)
                     device.wait("#home.search")
                     if title != "Home":
-                        device.text("#home.search", title)
-                        device.scroll("#home.entry." + route_id)
-                        device.tap("#home.entry." + route_id)
-                        device.wait("#home.search", absent=True)
+                        enter_home_search(device, title)
+                        open_home_entry(device, "#home.entry." + route_id, view, search_active=True)
                         marker = {"ScaffoldDemo": "Favorites", "NavigationBar": "Profile",
                                   "WebView": "#screen.web-view"}.get(route_id, title)
                         device.wait(marker)
@@ -855,12 +901,10 @@ def main():
                 ui.heartbeat()
                 restart_app(ui, args.bundle_id)
                 if route:
-                    entry = recording.get("entry", "Component Showcase" if route == "Showcase" else route)
-                    if route in routes and "entry" not in recording:
-                        entry = "#home.entry." + routes[route]
-                    device.scroll(entry)
-                    device.tap(entry)
-                    device.wait("#home.search", absent=True)
+                    entry = recording.get("entry")
+                    if entry is None:
+                        entry = home_entries.get(route, "#home.banner.showcase" if route == "Showcase" else route)
+                    open_home_entry(device, entry, view)
                 if covers and args.mode == "all":
                     inventory = report["inventory"]
                     if not isinstance(covers, list) or any(

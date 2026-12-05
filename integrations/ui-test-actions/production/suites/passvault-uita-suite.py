@@ -382,7 +382,7 @@ class Suite:
     def keyboard_key(self, label):
         try:
             return self.find(lambda node: node.get("role") == "key" and
-                             node.get("label") == label, timeout=8, app_only=False)
+                             node.get("label") == label, timeout=15, app_only=False)
         except CheckFailed:
             raise Blocked("x86Sim software keyboard key is unavailable through the session") from None
 

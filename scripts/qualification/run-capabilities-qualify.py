@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import plistlib
 import re
 import secrets
 import socket
@@ -671,6 +672,71 @@ def wireguard_channel(host):
         yield exchange
 
 
+def ensure_mc_interface_router(device, interface, local_ip):
+    """Ensure configd_sim's IPMonitor registers `interface` in nwi_state for MCSession ICE.
+
+    Apple's IPMonitor marks any IPv4 service without a `Router` key as ineligible
+    for nwi_state (`kRouteListFlagsHasDefault == 0`), causing MCSession's ICE
+    (`GetLocalInterfaceListWithOptions` via `com.apple.SystemConfiguration.NetworkInformation_sim`)
+    to omit the interface even though Bonjour and TCP invitation succeed on it.
+    Setting `Router` to the interface's own IPv4 address (for a non-/32 mask) uses
+    Apple's documented local-routes convention while preserving PrimaryInterface.
+    """
+    hostnet_path = device.data / "var/run/x86sim-hostnet.plist"
+    require(hostnet_path.is_file(), f"Missing {hostnet_path.name} after simulator boot")
+    hostnet = plistlib.loads(hostnet_path.read_bytes())
+    service_key = None
+    service_dict = None
+    for key, value in hostnet.items():
+        if (key.startswith("State:/Network/Service/") and key.endswith("/IPv4")
+                and isinstance(value, dict) and value.get("InterfaceName") == interface):
+            service_key = key
+            service_dict = dict(value)
+            break
+    require(service_key is not None, f"No IPv4 service found for {interface} in {hostnet_path.name}")
+    if service_dict.get("Router"):
+        report(device.out / "mc-router-update.json", {
+            "interface": interface, "service_key": service_key,
+            "router": service_dict["Router"], "source": "boot-hostnet",
+        })
+        return
+    service_dict["Router"] = local_ip
+    delta_path = device.data / "var/run/x86sim-mc-router.plist"
+    delta_path.write_bytes(plistlib.dumps({service_key: service_dict}, fmt=plistlib.FMT_XML, sort_keys=True))
+    netconfig = Path(os.environ["X86SIM_DATA"]) / "host/netconfig/arm64/netconfig"
+    require(netconfig.is_file(), f"Missing simulator netconfig helper at {netconfig}")
+    guest_delta = f"/Volumes/SystemRoot{delta_path.resolve()}"
+    update_res = command(
+        ["x86sim", "--phone", device.name, "spawn", "--env", "X86SIM_HOST_STORE=1",
+         "--timeout", "35", str(netconfig), guest_delta],
+        timeout=45, label=f"{device.name}/mc-router-set",
+    )
+    stdout = update_res.stdout.decode(errors="replace")
+    require("set 1 keys: ok" in stdout, f"{device.name}: netconfig did not accept {interface} Router update")
+    env = dict(os.environ)
+    for key in ("X86SIM_HOST_STORE", "SIMCTL_CHILD_X86SIM_HOST_STORE"):
+        env.pop(key, None)
+    expected_router = f'Router = "{local_ip}";'
+    mirrored = False
+    for attempt in range(3):
+        dump = command(
+            ["x86sim", "--phone", device.name, "spawn", "--timeout", "35", str(netconfig), "-dump", "1"],
+            env=env, timeout=45, label=f"{device.name}/mc-router-verify-{attempt + 1}",
+        ).stdout.decode(errors="replace")
+        for line in dump.splitlines():
+            if line.startswith(f"{service_key} = ") and expected_router in line:
+                mirrored = True
+                break
+        if mirrored:
+            break
+        time.sleep(1)
+    require(mirrored, f"{device.name}: guest dynamic store did not mirror Router={local_ip} for {interface}")
+    report(device.out / "mc-router-update.json", {
+        "interface": interface, "service_key": service_key,
+        "router": local_ip, "source": "netconfig-delta", "mirrored": True,
+    })
+
+
 def wireguard(args, host):
     local, remote = (WG_HOST, WG_PEER) if host else (WG_PEER, WG_HOST)
     name, other = ("dev-a", "dev-b") if host else ("dev-b", "dev-a")
@@ -698,7 +764,7 @@ def wireguard(args, host):
         command(["sudo", "-n", "ip", "link", "add", link, "type", "gretap",
                  "local", local, "remote", remote, "dev", "ui-wg"])
         stack.callback(diagnostic_command, ["sudo", "-n", "ip", "link", "del", link])
-        command(["sudo", "-n", "ip", "addr", "add", f"{mc_local}/30", "dev", link])
+        command(["sudo", "-n", "ip", "addr", "add", f"{mc_local}/30", "brd", "+", "dev", link])
         command(["sudo", "-n", "ip", "link", "set", "dev", link, "mtu", "1360", "up"])
         route = command(["ip", "-j", "route", "get", mc_remote, "from", mc_local]).stdout
         require(json.loads(route)[0]["dev"] == link, "Multipeer Ethernet route is unavailable")
@@ -707,6 +773,7 @@ def wireguard(args, host):
                 label="Multipeer Ethernet over WireGuard", evidence=args.out / "mc-ethernet-ping")
 
         device = network_device(name, address, mc_local, token, args, stack)
+        ensure_mc_interface_router(device, link, mc_local)
         stack.enter_context(network_diagnostics(args.out, device))
         exchange("both-guests-ready")
         launch_network(device, other, run)

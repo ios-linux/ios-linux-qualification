@@ -108,10 +108,10 @@ class Device:
             "element.find",
         ))["nodes"]
 
-    def wait(self, query, *, seconds=30, absent=False):
+    def wait(self, query, *, seconds=30, absent=False, scope=None):
         deadline = time.monotonic() + seconds
         while True:
-            nodes = self.nodes(query)
+            nodes = self.nodes(query, scope=scope)
             if (absent and not nodes) or (not absent and len(nodes) == 1):
                 return None if absent else nodes[0]
             if time.monotonic() >= deadline:
@@ -156,23 +156,86 @@ class Device:
         self.wait(query)
         self.click(query)
 
-    def scroll(self, query):
-        if len(self.nodes(query)) != 1:
+    def _viewport(self):
+        view = self.command("device.info")["viewport"]
+        if not view.get("width") or not view.get("height"):
             self.ui.screenshot()  # Initializes the native viewport for coordinate fallback.
             view = self.command("device.info")["viewport"]
-            x = view["width"] // 2
-            height = view["height"]
-            for start, end in [(7, 3)] * 6 + [(3, 7)] * 6:
-                self.command("pointer.swipe", x=x, y=height * start // 10, end_x=x,
-                             end_y=height * end // 10, duration_ms=420, settle="off")
-                time.sleep(0.35)
-                if len(self.nodes(query)) == 1:
-                    return
+        return view
+
+    def _safe_bounds(self, node, height, top_margin, bottom_margin):
+        bounds = node.get("bounds") or {}
+        top = bounds.get("y", 0)
+        bottom = top + bounds.get("height", 0)
+        return (bounds.get("width", 0) > 0 and bounds.get("height", 0) > 0
+                and top >= top_margin and bottom <= height - bottom_margin)
+
+    def scroll(self, query, *, top_margin=0, bottom_margin=100, swipe_start=72, swipe_end=36, max_swipes=14):
+        nodes = self.nodes(query)
+        view = self._viewport()
+        width, height = view["width"], view["height"]
+        x = width // 2
+
+        if len(nodes) == 1 and self._safe_bounds(nodes[0], height, top_margin, bottom_margin):
+            return
+
+        if len(nodes) != 1:
+            self.ui.screenshot()  # Ensures native coordinate scaling is initialized.
+            view = self._viewport()
+            width, height = view["width"], view["height"]
+            x = width // 2
+            for start, end in [(swipe_start, swipe_end)] * max_swipes + [(swipe_end, swipe_start)] * max_swipes:
+                self.command("pointer.swipe", x=x, y=height * start // 100, end_x=x,
+                             end_y=height * end // 100, duration_ms=520, settle="off")
+                time.sleep(0.55)
+                nodes = self.nodes(query)
+                if len(nodes) == 1:
+                    break
+
+        if len(nodes) == 1 and not self._safe_bounds(nodes[0], height, top_margin, bottom_margin):
+            self.ui.screenshot()
+            nudge_low = min(swipe_start, 62)
+            nudge_high = max(swipe_end, 40)
+            if nudge_low - nudge_high < 12:
+                nudge_low, nudge_high = swipe_start, max(swipe_end, swipe_start - 18)
+            for _ in range(4):
+                bounds = nodes[0].get("bounds") or {}
+                top = bounds.get("y", 0)
+                bottom = top + bounds.get("height", 0)
+                if top >= top_margin and bottom <= height - bottom_margin:
+                    break
+                start, end = (nudge_low, nudge_high) if bottom > height - bottom_margin else (nudge_high, nudge_low)
+                self.command("pointer.swipe", x=x, y=height * start // 100, end_x=x,
+                             end_y=height * end // 100, duration_ms=550, settle="off")
+                time.sleep(0.55)
+                nodes = self.nodes(query)
+                if len(nodes) != 1:
+                    break
+
         self.wait(query)
 
-    def text(self, query, value):
-        self.tap(query)
-        self.command("text.replace", text=value)
+    def text(self, query, value, *, verify=False, method=None):
+        params = {"text": value}
+        if method:
+            params["method"] = method
+        if verify:
+            params["verify_text"] = True
+        last_error = None
+        for attempt in range(4):
+            try:
+                self.tap(query)
+                time.sleep(0.8)
+                result = self.command("text.replace", **params)
+                if verify and result.get("verified") is not True:
+                    raise RuntimeError("Text replacement was not verified")
+                return result
+            except Exception as error:
+                if getattr(error, "status", None) not in (422, 503, 504) or attempt == 3:
+                    raise
+                last_error = error
+                time.sleep(0.8)
+        if last_error is not None:
+            raise last_error
 
     def capture(self, directory):
         directory.mkdir(parents=True, exist_ok=True)
