@@ -37,7 +37,7 @@ for component in kotlin-native-utils kotlin-compiler-embeddable; do
   artifact=$component-$KOTLIN_VERSION
   mkdir -p "maven/$module"
   for ext in pom jar; do
-    curl -fsSL --retry 3 "https://repo.maven.apache.org/maven2/$module/$artifact.$ext" -o "maven/$module/$artifact.$ext"
+    bash "$base/scripts/fetch-maven.sh" "$module/$artifact.$ext" "maven/$module/$artifact.$ext"
   done
   (cd "maven/$module" && grep -F "  $artifact." "$base/release-maven.sha256" | sha256sum -c -)
   jars+=("maven/$module/$artifact.jar")

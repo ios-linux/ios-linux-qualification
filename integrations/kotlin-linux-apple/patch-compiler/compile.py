@@ -21,8 +21,8 @@ with tempfile.TemporaryDirectory(dir=work) as temp:
         filename = f"{name}-{version}.jar"
         expected = pins[filename]
         path = Path(temp) / filename
-        url = f"https://repo.maven.apache.org/maven2/{group.replace('.', '/')}/{name}/{version}/{filename}"
-        subprocess.run(["curl", "-fsSL", "--retry", "3", url, "-o", path], check=True)
+        artifact = f"{group.replace('.', '/')}/{name}/{version}/{filename}"
+        subprocess.run(["bash", here.parent / "scripts/fetch-maven.sh", artifact, path], check=True)
         with path.open("rb") as data:
             digest = hashlib.sha256()
             for chunk in iter(lambda: data.read(1 << 20), b""):
