@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import stat
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -33,6 +34,12 @@ def merge_plist(info, additions):
         if k in info and info[k] != additions[k]:
             raise ValueError(f"Conflicting app metadata: {k}")
     return {**info, **additions}
+
+
+def require_output(path, *, directory=False):
+    kind, matches = ("directory", stat.S_ISDIR) if directory else ("regular file", stat.S_ISREG)
+    if not matches(os.lstat(path).st_mode):
+        raise ValueError(f"Expected {kind} for compiler output: {path}")
 
 
 def publish(source, dest):
@@ -77,6 +84,7 @@ def compile_resources(app, src, resources, info):
         subprocess.run([os.environ["ACTOOL"], "--platform", platform, *flags, "--app-icon", "AppIcon",
                         "--compile", stage, "--output-partial-info-plist", partial,
                         *accent, *catalogs], check=True)
+        require_output(partial)
         icons = plistlib.loads(partial.read_bytes())
         expected_icons = {}
         for key, names in [("CFBundleIcons", ["AppIcon60x60"]),
@@ -86,12 +94,10 @@ def compile_resources(app, src, resources, info):
         if icons != expected_icons:
             raise ValueError(f"{app}: unexpected icon or accent metadata: {icons}")
         result = merge_plist(info, icons)
-        expected = {"Assets.car", "AppIcon60x60@2x.png", "AppIcon76x76@2x~ipad.png"}
-        if {p.name for p in stage.iterdir()} != expected:
-            raise ValueError(f"{app}: missing or unexpected catalog outputs")
-        with (stage / "Assets.car").open("rb") as f:
-            if f.read(8) != b"BOMStore":
-                raise ValueError("Missing CAR container")
+        catalog_files = {"Assets.car", "AppIcon60x60@2x.png", "AppIcon76x76@2x~ipad.png"}
+        expected = set(catalog_files)
+        require_output(stage, directory=True)
+        story = None
         if app == "passvault":
             name = "PassVaultLaunchScreen"
             if info.get("UILaunchStoryboardName") != name or "UILaunchScreen" in info:
@@ -99,13 +105,28 @@ def compile_resources(app, src, resources, info):
             subprocess.run([os.environ["X86SIM"], "tool", "ibtool", *flags,
                             "--compilation-directory", stage, src / (name + ".storyboard")],
                            env={**os.environ, "X86SIM_IBTOOL_STRICT": "1"}, check=True)
+            require_output(stage, directory=True)
             story = stage / (name + ".storyboardc")
+            expected.add(story.name)
+        if {p.name for p in stage.iterdir()} != expected:
+            raise ValueError(f"{app}: missing or unexpected compiler outputs")
+        for filename in sorted(catalog_files):
+            require_output(stage / filename)
+        with (stage / "Assets.car").open("rb") as f:
+            if f.read(8) != b"BOMStore":
+                raise ValueError("Missing CAR container")
+        if story is not None:
+            require_output(story, directory=True)
+            expected_nibs = {"UIViewController-launch-controller.nib", "launch-controller-view-launch-view.nib"}
+            story_files = expected_nibs | {"Info.plist"}
+            if {p.name for p in story.iterdir()} != story_files:
+                raise ValueError("Unexpected launch scene files")
+            for filename in sorted(story_files):
+                require_output(story / filename)
             manifest = plistlib.loads((story / "Info.plist").read_bytes())
             entry = manifest["UIStoryboardDesignatedEntryPointIdentifier"]
             controller = manifest["UIViewControllerIdentifiersToNibNames"][entry]
-            expected_nibs = {"UIViewController-launch-controller.nib", "launch-controller-view-launch-view.nib"}
-            if controller != "UIViewController-launch-controller" or (
-                    {p.name for p in story.iterdir()} != expected_nibs | {"Info.plist"}):
+            if controller != "UIViewController-launch-controller":
                 raise ValueError("Unexpected launch scene layout")
             for nib in expected_nibs:
                 with (story / nib).open("rb") as f:
