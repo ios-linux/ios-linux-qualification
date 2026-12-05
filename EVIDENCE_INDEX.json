@@ -4632,6 +4632,34 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47469468628/artifacts/15911532849"
       ]
+    },
+    {
+      "name": "ubuntu-xcross-uikit-subclass-aligned-kotlin",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47468298712",
+      "requirements": [
+        "CMP-034",
+        "CMP-038"
+      ],
+      "qualification": "partial",
+      "verified_requirements": [
+        "CMP-038"
+      ],
+      "repository_evidence": "evidence/results/ubuntu-xcross-uikit-subclass-aligned-kotlin.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47468298712/artifacts/15910879768"
+      ]
+    },
+    {
+      "name": "ubuntu-xcross-compose-switch-drag-maven-rate-limit",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470176377",
+      "requirements": [
+        "CMP-037"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-xcross-compose-switch-drag-maven-rate-limit.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470176377/artifacts/15911742569"
+      ]
     }
   ]
 }

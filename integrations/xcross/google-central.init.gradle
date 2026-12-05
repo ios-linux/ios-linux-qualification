@@ -1,0 +1,12 @@
+// Apply before the fixture declares its standard repositories.
+beforeSettings { settings ->
+    [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repositories ->
+        repositories.maven {
+            name = 'GoogleCentralJetBrains'
+            url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            content {
+                includeGroupByRegex('org[.]jetbrains([.].*)?')
+            }
+        }
+    }
+}
