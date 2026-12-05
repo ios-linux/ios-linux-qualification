@@ -47,8 +47,15 @@ class Suite:
         return reply_result(self.ui.action(command, params or {}, timeout=80), command)
 
     def tree(self):
-        return self.action("tree.snapshot", {"scope": "active", "include_hidden": False,
-                                            "limit": 1000, "format": "full"})
+        deadline = monotonic() + 18
+        while True:
+            try:
+                return self.action("tree.snapshot", {"scope": "active", "include_hidden": False,
+                                                    "limit": 1000, "format": "full"})
+            except ClientError as error:
+                if error.status not in (503, 504) or monotonic() >= deadline:
+                    raise
+                sleep(0.5)
 
     def nodes(self, tree, identifier=None, label=None, *, contains=False):
         if tree.get("foreground_app") != self.bundle_id or tree.get("truncated"):
@@ -218,15 +225,17 @@ class Suite:
         self.found("chat.composer.input", "Message Kira")
 
     def keychain_store(self):
-        if self.has_text(LOCKED):
+        snapshot = self.tree()
+        if self.nodes(snapshot, label=LOCKED, contains=True):
             self.tap("chat.error.retry", "Retry")
             try:
                 self.absent(label=LOCKED, contains=True)
             except AssertionError as error:
                 raise AssertionError("Secure-storage Retry did not recover in the simulator") from error
+            snapshot = self.tree()
         for issue in ("couldn't open your encrypted vault", "key for your encrypted vault",
                       "can't open your encrypted data", "unlock your encrypted"):
-            if self.has_text(issue):
+            if self.nodes(snapshot, label=issue, contains=True):
                 raise AssertionError("Encrypted store reports an open or unlock error in the simulator")
         self.store_ready = True
 
@@ -763,10 +772,17 @@ class Suite:
         except Blocked as error:
             self.results[name] = {"status": "blocked", "detail": str(error)}
         except Exception as error:
-            # Backend error strings and payloads can include UI values; keep only exception types.
+            # Backend error strings and payloads can include UI values; keep only exception types and HTTP/error codes.
             status = "failed" if isinstance(error, AssertionError) else "verification-error"
             detail = str(error) if isinstance(error, AssertionError) else type(error).__name__
-            self.results[name] = {"status": status, "detail": detail}
+            entry = {"status": status, "detail": detail}
+            http_status = getattr(error, "status", None)
+            if type(http_status) is int:
+                entry["http_status"] = http_status
+            error_code = getattr(error, "code", None)
+            if isinstance(error_code, str) and error_code:
+                entry["error_code"] = error_code[:64]
+            self.results[name] = entry
         else:
             self.results[name] = {"status": "passed"}
 
