@@ -7,12 +7,12 @@ triple=arm64-apple-ios${IOS_MIN:-17.0}
 if [[ $XTOOL_KONAN_TARGET == ios_simulator_arm64 ]]; then triple+=-simulator; fi
 resource=$("$LLVM_HOME/bin/clang" -print-resource-dir)
 export CLANG_RESOURCE_DIR="$resource"
-flags=(-target "$triple" -isysroot "$SDKROOT" -resource-dir "$resource" -iframework "$SDKROOT/System/Library/Frameworks")
+flags=(-target "$triple" -isysroot "$SDKROOT" -iframework "$SDKROOT/System/Library/Frameworks")
 if [[ -d "$SDKROOT/System/Library/SubFrameworks" ]]; then flags+=(-iframework "$SDKROOT/System/Library/SubFrameworks"); fi
 tool=$1
 shift
 case "$tool" in
- clang) exec "$LLVM_HOME/bin/clang" "${flags[@]}" "$@" ;;
+ clang) exec "$LLVM_HOME/bin/clang" -resource-dir "$resource" "${flags[@]}" "$@" ;;
  cinterop)
    options=()
    for flag in "${flags[@]}"; do options+=(-compiler-option "$flag"); done

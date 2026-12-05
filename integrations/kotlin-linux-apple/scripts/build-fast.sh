@@ -3,6 +3,7 @@ set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true ]]
 base=$(cd "$(dirname "$0")/.." && pwd)
 case "$KOTLIN_VERSION" in
+  2.4.10) commit=5687445832cd835b4509b9fbc264cdf1a8201093 ;;
   2.4.20) commit=890ac1d94fdb80eb85f0eeb5be5e4352df987b2f ;;
   2.4.21) commit=9180ce6a7a7d3627f88b424717583f28ddca052d ;;
   *) exit 2 ;;
