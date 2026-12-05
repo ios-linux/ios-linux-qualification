@@ -4845,6 +4845,14 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/ubuntu-ios-27-2-guest-process-recovery.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476349600/artifacts/15913799923"]
+    },
+    {
+      "name": "ubuntu-compose-native-switch-toggle-missing-after-state",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639",
+      "requirements": ["CMP-040"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-compose-native-switch-toggle-missing-after-state.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639/artifacts/15914667088"]
     }
   ]
 }

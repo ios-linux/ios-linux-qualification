@@ -106,7 +106,46 @@ diff --git a/automation.py b/automation.py
 +            sem = try_semantic_fn(node, current) if callable(try_semantic_fn) else None
          if isinstance(sem, dict) and sem.get("ok"):
              self.snapshot = None
-@@ -1569,3 +1575,4 @@
+@@ -1551,12 +1557,35 @@
+         self.trace.click(node, current["nodes"], x, y)
+         time.sleep(0.15)
+-        after_tree = self.capture_tree()
+-        after_node = next((n for n in after_tree["nodes"] if n.get("id") == node["id"]), None)
+-        if after_node is None and "selector" in params:
++        if native_source:
++            # A verified native drag can rebuild the control and expire its old ref.
++            # Reacquire the app-owned switch from fresh active trees.
++            identity = {key: node[key] for key in ("accessibility_id", "owner_app", "role")}
++            expected = want if want is not None else not before
++            deadline = time.monotonic() + 5
++            after_node = None
++            while True:
++                self.check_live()
++                after_tree = self.capture_tree(scope="active", force_refresh=True)
++                matches = [candidate for candidate in after_tree["nodes"]
++                           if all(candidate.get(key) == value for key, value in identity.items())
++                           and candidate.get("visible") and candidate.get("enabled", True)]
++                if after_tree.get("foreground_app") == identity["owner_app"] and len(matches) == 1:
++                    after_node = matches[0]
++                    if after_node.get("properties", {}).get("checked") is expected:
++                        break
++                else:
++                    after_node = None
++                if time.monotonic() >= deadline:
++                    break
++                time.sleep(0.15)
++        else:
++            after_tree = self.capture_tree()
++            after_node = next((n for n in after_tree["nodes"] if n.get("id") == node["id"]), None)
++        if not native_source and after_node is None and "selector" in params:
+             # Re-find by non-state part of selector
+             base_sel = {k: v for k, v in params["selector"].items() if k != "properties"}
+             if base_sel:
+                 matched, _, _ = self._select_matches(after_tree, base_sel)
+                 if len(matched) == 1:
+                     after_node = matched[0]
+         after = None
+@@ -1569,3 +1598,4 @@
              "node": after_node,
              "snapshot_id": after_tree["snapshot_id"],
 +            **({"source": native_source} if native_source else {}),

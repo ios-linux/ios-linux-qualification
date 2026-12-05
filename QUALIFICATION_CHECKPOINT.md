@@ -519,11 +519,12 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 400. The [hosted crash-report comparison](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47478014403) intentionally crashes the original SwiftUI Release executable on the hosted Apple simulator. Apple `atos` must resolve the faulting app frame to the original Swift code. Only the synthetic app's executable and the allowlisted frame fields go to Ubuntu for `x86sim dev device symbolicate`. The negative control changes the UUID and requires it to remain unresolved. The variant leaves the original normal symbol-lookup fixture intact. [Pinned x86Sim symbolicator](https://github.com/x86sim/x86sim/blob/fad3d771930c05f526d7c92d43740f1eb3d3cb24/tools/launcher/core/src/dev/device/symbolicate.rs) · [Apple crash report fields](https://developer.apple.com/documentation/xcode/examining-the-fields-in-a-crash-report)
 
+401. The [expanded Maven mirror run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639/artifacts/15914667088) built the exact original xcross app in a 679-second step and verified install, launch and the initial native switch and frame. The driver returned `x86sim-switch-drag`, which requires its raw native state check. The outer session still returned `after: null, node: null`. Its retry reacquires the visible switch by app, identifier and role in a forced active-tree refresh. The unchanged fixture still requires the Compose events, frame colors and idempotence. [Durable observations](evidence/results/ubuntu-compose-native-switch-toggle-missing-after-state.json)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
-| [Authenticated Compose switch toggle with transitive dependency mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639) | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
 | [Ubuntu string catalog](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476757151) | Compare string catalog source, build, installed resources and native rendering with the verified Apple reference. |
 | [Ubuntu Release debug symbols](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477314136) | Compare original Swift hashes, collect the dSYM generation path, and verify UUIDs, Linux source lookup and the release executable's native tap. |
 | [Repositioned secure-to-plain test](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477708590) | Inspect the diagnostic PNG and native button bounds, the native focus change, and exact plain insertion. |
