@@ -12,16 +12,19 @@ import plistlib
 import re
 import sqlite3
 import time
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 from PIL import Image, ImageChops, ImageStat
 from ui_sdk import LiveUI
 from qualification_uita import Blocked, data_container, dump, gate_summary, reply_result
+from veyra_observations import SnapshotUnavailable, file_stamp, room_path, room_snapshot
 
 APP = "dev.veyra.app"
 COMMIT = "6d0e26f47befb14a035cfa8bd6e6020369c63808"
 TITLE = "QA Offline Playlist"
 EDIT = " Renamed"
+SOURCE_EXCLUSIONS = ("video-visible-frame-progression",)
+ORIGIN_CONNECTION = build_opener(ProxyHandler({}))
 RESOURCE_ROOT = "compose-resources/composeResources/dev.veyra.generated.resources"
 RESOURCE_FILES = tuple(
     f"font/ibm_plex_sans_arabic_{weight}.ttf" for weight in ("regular", "medium", "semibold")
@@ -29,6 +32,10 @@ RESOURCE_FILES = tuple(
 
 
 class MissingMediaRoute(Blocked):
+    pass
+
+
+class NoIosVideoSurface(Blocked):
     pass
 
 
@@ -94,9 +101,11 @@ class Journey:
         self.ui = ui
         self.commands = self.ui.capabilities()["commands"]
         self.recipe = read_json(args.media_recipe) if args.media_recipe else {}
+        self.db_path = None
         self.results = {}
         self.ready = False
         self.playlist_ready = False
+        self.journal_ready = False
 
     def command(self, name, params=None):
         if name not in self.commands:
@@ -107,13 +116,14 @@ class Journey:
         return self.ui.inspect(scope="active", include_hidden=False, force_refresh=True,
                                limit=500, ref_all=True)["result"]
 
-    def nodes(self, *, owner=APP, label=None, identifier=None, role=None, prefix=None):
+    def nodes(self, *, owner=APP, label=None, identifier=None, role=None, prefix=None, exclude_identifier=None):
         tree = self.tree()
         require(not tree.get("truncated"), "AX snapshot is truncated")
         nodes = [node for node in tree["nodes"]
                  if node.get("owner_app") == owner and node.get("visible", True)
                  and (label is None or node.get("label") == label)
                  and (identifier is None or node.get("accessibility_id") == identifier)
+                 and (exclude_identifier is None or node.get("accessibility_id") != exclude_identifier)
                  and (role is None or node.get("role") == role)
                  and (prefix is None or (node.get("label") or "").startswith(prefix))]
         return tree, nodes
@@ -146,8 +156,14 @@ class Journey:
 
     def launch(self):
         self.command("app.launch", {"id": APP})
-        self.seen(identifier="home-search")
+        self.home()
         require(self.status()["running"], "App lacks a running process")
+
+    def home(self):
+        self.seen(label="Home", role="button")
+        if not self.nodes(identifier="home-search")[1]:
+            self.tap(label="Home", role="button")
+        self.seen(identifier="home-search")
 
     def stop(self):
         previous = self.status()
@@ -201,28 +217,33 @@ class Journey:
         require(self.status()["installed"] and not self.status()["running"], "Expected installed, stopped app")
         self.launch()
         self.screen("original-host-home")
-        if self.args.db is None:
-            try:
-                home = data_container(self.args.device, APP)
-            except Blocked:
-                pass  # Cold-restart UI remains useful and storage-specific checks will report blocked.
-            else:
-                self.args.db = home / "Library/Application Support/Veyra/veyra.db"
-        if self.args.db:
-            until(self.args.db.is_file, description="Room database creation")
-            with closing(self.db()) as db:
-                require(db.execute("PRAGMA user_version").fetchone() == (3,), "Expected Room schema v3")
+        try:
+            self.db_path = room_path(data_container(self.args.device, APP))
+        except (Blocked, OSError, RuntimeError, SnapshotUnavailable):
+            pass  # UI and policy checks can still run on this app.
         self.ready = True
-        return {"install_route": route}
+        return {"evidence": {"install_route": route}}
 
-    def db(self):
-        if self.args.db is None:
-            raise Blocked("A dedicated app-container database path is needed for direct Room evidence")
-        return sqlite3.connect(self.args.db.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    def room_read(self, sql, params=()):
+        if self.db_path is None:
+            raise Blocked("The verified disposable Veyra data container is required for Room evidence")
+        def probe():
+            try:
+                with room_snapshot(self.db_path, self.output) as (conn, _, _):
+                    return (conn.execute(sql, params).fetchall(),)
+            except SnapshotUnavailable as error:
+                if str(error) not in ("snapshot-changed", "database-not-created", "rollback-journal-present"):
+                    raise
+        return until(probe, seconds=15, description="stable Room snapshot")[0]
 
     def row(self, name):
-        with closing(self.db()) as conn:
-            return conn.execute("SELECT id FROM playlists WHERE name = ?", (name,)).fetchall()
+        return self.room_read("SELECT id FROM playlists WHERE name = ?", (name,))
+
+    def empty_playlist(self, identifier):
+        return self.room_read(
+            """SELECT (SELECT count(*) FROM playlist_entries WHERE playlistId = ?),
+                      (SELECT count(*) FROM playlist_members WHERE playlistId = ?)""",
+            (identifier, identifier)) == [(0, 0)]
 
     def submit_playlist_name(self, desired, action):
         selector = {"label": "Playlist name", "role": "textfield"}
@@ -241,33 +262,128 @@ class Journey:
     def playlist(self):
         if not self.ready:
             raise Blocked("Install/launch did not pass")
+        version = self.room_read("PRAGMA user_version")
+        require(version == [(3,)], "Expected Room schema v3")
+        require(not self.row(TITLE) and not self.row(TITLE + EDIT), "Expected unused playlist names")
         self.tap(identifier="home-new-playlist")
         self.submit_playlist_name(TITLE, "Create")
         self.seen(label=TITLE, role="heading")
         self.seen(label="This playlist is empty")
-        identifier = None
-        if self.args.db:
-            [(identifier,)] = until(lambda: self.row(TITLE), description="committed playlist row")
+        [(identifier,)] = until(lambda: self.row(TITLE), description="committed playlist row")
+        require(self.empty_playlist(identifier), "New empty playlist has persisted members")
         self.tap(label="Playlist options")
         self.tap(label="Rename playlist")
         self.submit_playlist_name(TITLE + EDIT, "Rename")
         self.seen(label=TITLE + EDIT, role="heading")
-        if self.args.db:
-            until(lambda: self.row(TITLE + EDIT) == [(identifier,)] and not self.row(TITLE),
-                  description="in-place persisted rename")
+        until(lambda: self.row(TITLE + EDIT) == [(identifier,)] and not self.row(TITLE),
+              description="in-place persisted rename")
         self.restart()
         self.by_name(TITLE + EDIT)
+        require(self.row(TITLE + EDIT) == [(identifier,)] and self.empty_playlist(identifier),
+                "Cold read changed playlist identity or membership")
         self.tap(label="Playlist options")
         self.tap(label="Delete playlist")
         self.tap(label="Delete")
-        self.seen(label="Library", role="button")
+        until(lambda: not self.row(TITLE + EDIT), description="committed playlist deletion")
         self.restart()
         self.tap(label="Library", role="button")
         self.absent(prefix=f"{TITLE + EDIT},", role="button")
-        if not self.args.db:
-            raise Blocked("UI create, rename, delete and cold restart passed; direct SQLite proof needs --db")
         require(not self.row(TITLE + EDIT), "Deleted row survived a cold restart")
         self.playlist_ready = True
+        return {"evidence": {"schema_version": 3, "identity_preserved_on_rename_and_reopen": True,
+                             "absence_confirmed_after_cold_restart": True}}
+
+    def settings_target(self, identifier):
+        self.home()
+        self.tap(label="Settings", role="button")
+        self.seen(identifier="settings-list")
+        viewport = self.command("device.info")["viewport"]
+        require(viewport["width"] > 0 and viewport["height"] > 0, "Settings viewport unavailable")
+        x, height = viewport["width"] // 2, viewport["height"]
+        for attempt in range(12):
+            if self.unique(identifier=identifier):
+                return
+            if attempt < 11:
+                self.command("pointer.swipe", {"x": x, "y": height * 7 // 10, "end_x": x,
+                                               "end_y": height * 3 // 10, "settle": "off"})
+                time.sleep(0.35)
+        raise AssertionError(f"Settings control unavailable: {identifier}")
+
+    def diagnostic_sample(self, name, accept, *, after):
+        def read():
+            if not self.args.native_state.is_file():
+                return None
+            state = read_json(self.args.native_state)
+            if state["schema"] == 1 and state["sample_seq"] > after and accept(state):
+                return state
+        sample = until(read, seconds=45, description=name)
+        (self.output / (name + ".json")).write_text(json.dumps(sample, indent=2) + "\n")
+        return sample
+
+    def journal_lifecycle(self):
+        if not self.ready:
+            raise Blocked("Install/launch did not pass")
+        if not self.args.native_state:
+            raise Blocked("The native-state collector is required for this diagnostic")
+        self.restart()
+        self.settings_target("settings-diagnostics-capture")
+        pid, = self.status()["process_ids"]
+        capture_after = time.monotonic_ns()
+        self.tap(identifier="settings-diagnostics-capture")
+        enabled = self.diagnostic_sample("journal-capture", lambda s: s["pid"] == pid and any(
+            event["operation"] == "CAPTURE" and event.get("phase") == "ENABLED"
+            for event in s["journal"].get("events", ())), after=capture_after)
+        capture = max(event["sequence"] for event in enabled["journal"]["events"]
+                      if event["operation"] == "CAPTURE" and event.get("phase") == "ENABLED")
+        away_after = time.monotonic_ns()
+        self.move(foreground=False, pids={pid})
+        away = self.diagnostic_sample("journal-background", lambda s: s["pid"] == pid
+            and s["lifecycle"] in ("background", "suspended"), after=away_after)
+        return_after = time.monotonic_ns()
+        self.move(foreground=True, pids={pid})
+
+        def lifecycle_recorded(sample):
+            if sample["pid"] != pid or sample["lifecycle"] != "foreground":
+                return False
+            events = sample["journal"].get("events", ())
+            return any(capture < first.get("sequence", 0) < second.get("sequence", 0)
+                       for first in events if first["operation"] == "BACKGROUND"
+                       for second in events if second["operation"] == "FOREGROUND")
+
+        self.diagnostic_sample("journal-foreground", lifecycle_recorded,
+                               after=max(away["sample_seq"], return_after))
+        self.journal_ready = True
+        return {"evidence": {"journal_capture_and_lifecycle": True, "same_guest_pid": True}}
+
+    def offline_policy(self):
+        if not self.playlist_ready:
+            raise Blocked("Need a passing Room CRUD/cold-restart case")
+        offline = "QA Local Library"
+        self.restart()
+        self.tap(identifier="home-new-playlist")
+        self.submit_playlist_name(offline, "Create")
+        self.seen(label=offline, role="heading")
+        row = until(lambda: self.row(offline), description="local library seed")
+        setting = "SELECT offlineOnly FROM settings WHERE id = 0"
+        self.settings_target("settings-offline")
+        require(self.room_read(setting) in ([], [(0,)]), "Expected initial online setting")
+        self.tap(identifier="settings-offline")
+        until(lambda: self.room_read(setting) == [(1,)], description="committed offline setting")
+        self.restart()
+        require(self.room_read(setting) == [(1,)], "Offline setting disappeared on cold launch")
+        self.by_name(offline)
+        self.seen(label="This playlist is empty")
+        require(self.row(offline) == row, "Offline library reopen changed the committed row")
+        self.tap(label="Podcasts", role="button")
+        self.seen(identifier="podcast-offline-notice")
+        _, add = until(lambda: self.unique(label="Add RSS feed", role="button"),
+                       description="offline Add RSS feed control")
+        require(add.get("enabled") is False, "Offline setting allowed feed admission in the UI")
+        self.settings_target("settings-offline")
+        self.tap(identifier="settings-offline")
+        until(lambda: self.room_read(setting) == [(0,)], description="restored online setting")
+        return {"evidence": {"offline_setting_and_local_library_cold_reopen": True,
+                             "offline_feed_control_disabled": True}}
 
     def recovery(self):
         if not self.playlist_ready:
@@ -277,35 +393,82 @@ class Journey:
         self.submit_playlist_name(TITLE, "Create")
         self.seen(label=TITLE, role="heading")
         [(identifier,)] = until(lambda: self.row(TITLE), description="committed recovery seed")
-        self.stop()
-        # Work only in the explicit disposable Veyra data directory on the dedicated CI phone.
-        db = self.args.db.resolve()
-        require(db.name == "veyra.db" and db.parent.name == "Veyra", "Unexpected Veyra database path")
+        previous = self.stop()
+        db = self.db_path
+        require(db.resolve() == db, "Unexpected disposable database path")
         backup = db.with_name("veyra.backup.db")
-        seed = db.with_name("qa-seed.db")
-        require(not seed.exists(), "Recovery test requires an unused fixture slot")
-        with closing(self.db()) as source, closing(sqlite3.connect(seed)) as target:
-            source.backup(target)
-            require(target.execute("PRAGMA integrity_check").fetchone() == ("ok",), "Invalid recovery seed")
-        # Preserve an app-generated backup if present; use a verified CI backup for deterministic recovery.
+        product_backup = "absent"
+        if file_stamp(backup):
+            try:
+                with room_snapshot(backup, self.output) as (existing, _, _):
+                    if (existing.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+                            and existing.execute("PRAGMA foreign_key_check").fetchall() == []):
+                        rows = existing.execute("SELECT id FROM playlists WHERE name = ?", (TITLE,)).fetchall()
+                        product_backup = "integrity-ok-contains-seed" if rows == [(identifier,)] else "integrity-ok-older"
+                    else:
+                        product_backup = "integrity-check-failed"
+            except (OSError, SnapshotUnavailable, sqlite3.Error):
+                product_backup = "unavailable"
         preserved = db.with_name("qa-preserved")
         preserved.mkdir(exist_ok=False)
-        for path in (db, db.with_suffix(".db-wal"), db.with_suffix(".db-shm"), backup):
-            if path.exists():
-                path.replace(preserved / path.name)
+        seed = preserved / "backup-fixture.db"
+        with room_snapshot(db, self.output) as (source, _, _), closing(sqlite3.connect(seed)) as target:
+            source.backup(target, pages=128)
+            require(target.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+                    and target.execute("PRAGMA foreign_key_check").fetchall() == [],
+                    "Invalid recovery seed")
+            require(target.execute("SELECT id FROM playlists WHERE name = ?", (TITLE,)).fetchall() == [(identifier,)],
+                    "Backup fixture lacks the committed seed")
+        seed_digest = digest(seed)
+
+        # A post-backup transaction must disappear. This distinguishes restoration
+        # from reopening the prior live database or resetting to an empty library.
+        self.launch()
+        self.assert_new_process(previous)
+        self.tap(identifier="home-new-playlist")
+        sentinel = "QA After Backup"
+        self.submit_playlist_name(sentinel, "Create")
+        self.seen(label=sentinel, role="heading")
+        until(lambda: self.row(sentinel), description="committed post-backup control")
+        previous = self.stop()
+        originals = tuple(path.with_name(path.name + suffix)
+                          for path in (db, backup) for suffix in ("", "-wal", "-shm", "-journal"))
+        existing = [item for item in originals if file_stamp(item)]
+        require(db in existing and db.resolve() == db, "Unexpected live database before recovery")
+        for item in existing:
+            item.replace(preserved / item.name)
         seed.replace(backup)
-        db.write_bytes(b"Veyra synthetic corrupt database\n")
+        require(digest(backup) == seed_digest, "Backup changed before staging corruption")
+        corrupt = b"Veyra synthetic corrupt database\n"
+        with db.open("xb") as output:
+            output.write(corrupt)
+        quarantined = set(db.parent.glob("veyra.corrupt-*.db"))
         self.command("app.launch", {"id": APP})
-        self.seen(label="Restore last valid backup")
-        self.tap(label="Restore last valid backup")
-        self.seen(prefix="Restore the last valid backup?")
-        self.tap(label="Restore last valid backup", role="button")
-        self.seen(identifier="home-search")
+        self.seen(identifier="recovery-restore")
+        self.assert_new_process(previous)
+        self.tap(identifier="recovery-restore")
+        self.seen(label="Cancel", role="button")
+        self.tap(label="Restore last valid backup", role="button", exclude_identifier="recovery-restore")
+        self.home()
         self.by_name(TITLE)
-        require(self.row(TITLE) == [(identifier,)], "Recovery changed playlist identity")
-        require(any(db.parent.glob("veyra.corrupt-*")), "App failed to preserve damaged data")
+        require(self.row(TITLE) == [(identifier,)] and not self.row(sentinel),
+                "Restore did not reopen the seeded backup generation")
+        new_quarantines = set(db.parent.glob("veyra.corrupt-*.db")) - quarantined
+        require(len(new_quarantines) == 1, "Expected one new quarantine artifact")
+        [damaged] = new_quarantines
+        stamp = file_stamp(damaged)
+        require(stamp and stamp[2] == len(corrupt) and damaged.read_bytes() == corrupt,
+                "App did not retain the synthetic damaged bytes")
         self.restart()
         self.by_name(TITLE)
+        require(self.row(TITLE) == [(identifier,)] and not self.row(sentinel)
+                and self.room_read("PRAGMA quick_check") == [("ok",)]
+                and self.room_read("PRAGMA foreign_key_check") == [],
+                "Recovered database did not remain intact through a cold reopen")
+        return {"evidence": {"backup_source": "sqlite-snapshot-fixture",
+                             "backup_sha256": seed_digest, "product_backup_before_injection": product_backup,
+                             "damaged_bytes_quarantined": True,
+                             "post_backup_control_absent_on_cold_reopen": True}}
 
     def steps(self, steps):
         for step in steps:
@@ -322,26 +485,59 @@ class Journey:
         self.steps(config["open"])
         field = config["url_field"]
         self.seen(**field)
-        baseline = self.fixture("status")["seq"]
-        url = self.args.origin + "/media/tone.mp3"
+        assets = ("admission.xml", "tone.mp3")
+        state = self.fixture("status")
+        require(not state["dropped"] and all(name in state["assets"] for name in assets),
+                "Negative control requires a ready feed and enclosure")
+        url = self.args.origin + "/feeds/admission.xml"
+        with ORIGIN_CONNECTION.open(Request(url, method="HEAD"), timeout=5) as response:
+            require(response.status == 200 and response.headers.get_content_type() == "application/rss+xml",
+                    "Host could not read the synthetic RSS route")
+
+        def head_complete():
+            current = self.fixture("status")
+            if any(event["event"] == "complete" and event["method"] == "HEAD"
+                   and event["name"] == "admission.xml" and event["request_seq"] > state["seq"]
+                   for event in current["events"]):
+                return current
+            return None
+
+        baseline = until(head_complete, seconds=10, description="recorded host HEAD control")["seq"]
         self.command("text.replace", {"text": url, "selector": field | {"owner_app": APP},
                                       "method": "native", "verify_text": True})
         until(lambda: (hit := self.unique(role="textfield")) and hit[1].get("value") == url,
               description="exact feed URL in native field")
+        submit_after = time.monotonic_ns()
         self.tap(label="Add feed", role="button")
         self.seen(prefix="This source is not supported.")
+        if self.journal_ready:
+            pid, = self.status()["process_ids"]
+            self.diagnostic_sample("journal-feed-rejected", lambda sample:
+                sample["pid"] == pid and any(
+                    event["component"] == "NETWORK" and event["operation"] == "FEED"
+                    and event["outcome"] == "FAILED" and event.get("failure_code") == "UNSUPPORTED_SOURCE"
+                    for event in sample["journal"].get("events", ())), after=submit_after)
+            self.observed.append("app-journal-unsupported-source")
         self.tap(label="Cancel", role="button")
         self.absent(**field)
         self.seen(label="Add RSS feed", role="button")
-        events = self.fixture("status")["events"]
-        require(not any(event["seq"] > baseline and event.get("name") == "tone.mp3"
-                        for event in events), "Rejected private feed reached the media origin")
+        state = self.fixture("status")
+        require(not state["dropped"] and (not state["events"] or state["events"][0]["seq"] <= baseline + 1),
+                "Missing contiguous origin observation")
+        require(not any(event["seq"] > baseline and event.get("name") in assets
+                        for event in state["events"]), "Rejected private RSS route reached the origin")
+        return {"evidence": {"source_policy_branch": "https_url_required",
+                             "origin_contacts": 0,
+                             "fixture_sha256": {name: state["assets"][name]["sha256"]
+                                                for name in assets}}}
 
     def media_config(self, key):
         if not self.ready:
             raise Blocked("Install/launch did not pass")
         if key not in self.recipe:
-            raise MissingMediaRoute(f"{key} requires a recorded UITA route for the pinned app and synthetic fixture")
+            if key == "video":
+                raise NoIosVideoSurface("ios-video-surface-absent")
+            raise MissingMediaRoute(f"{key} requires a verified UITA route for the pinned app")
         return self.recipe[key]
 
     def native(self, label, *, after=-1, accept=lambda sample: True, seconds=35):
@@ -509,7 +705,7 @@ class Journey:
             raise Blocked("Missing authenticated runner fixture origin")
         request = Request(f"{self.args.origin}/control/{verb}", method="GET" if verb == "status" else "POST",
                           headers={"Authorization": "Bearer " + os.environ["VEYRA_FIXTURE_TOKEN"]})
-        with urlopen(request, timeout=5) as response:
+        with ORIGIN_CONNECTION.open(request, timeout=5) as response:
             return json.load(response)
 
     def outage(self):
@@ -606,7 +802,8 @@ class Journey:
         journeys = (
             ("original-install-launch", self.install), ("playlist-crud-cold-restart", self.playlist),
             ("playlist-background-foreground", self.playlist_lifecycle),
-            ("private-feed-rejection", self.private_feed_rejection),
+            ("native-journal-lifecycle", self.journal_lifecycle),
+            ("private-feed-rejection", self.private_feed_rejection), ("offline-policy-local-library", self.offline_policy),
             ("audio-seek-pause-resume", self.audio), ("video-visible-frame-progression", self.video),
             ("background-and-foreground", self.background), ("now-playing-and-remote-commands", self.now_playing),
             ("av-audio-session-interruption", self.interruption), ("network-interruption-recovery", self.outage),
@@ -621,6 +818,11 @@ class Journey:
             except Exception as error:
                 self.results[name] = {"status": "blocked" if isinstance(error, Blocked) else "fail",
                                       "type": type(error).__name__, "detail": str(error)}
+                if isinstance(error, NoIosVideoSurface):
+                    self.results[name]["status"] = "not-shipped-at-pinned-commit"
+                if isinstance(error, (MissingMediaRoute, NoIosVideoSurface)):
+                    self.results[name]["reason"] = str(error)
+                    continue
                 try:
                     self.screen(name + "-failure")
                     (self.output / (name + "-AX.json")).write_text(json.dumps(self.tree(), indent=2) + "\n")
@@ -629,7 +831,8 @@ class Journey:
             finally:
                 if self.observed:
                     self.results[name]["observed"] = self.observed
-                summary = gate_summary(self.results, strict_all_gates=self.args.strict_all_gates)
+                summary = gate_summary(self.results, strict_all_gates=self.args.strict_all_gates,
+                                       source_exclusions=SOURCE_EXCLUSIONS)
                 dump(self.output / "results.json",
                      {"status": summary["status"], "cases": self.results, "summary": summary})
         return int(summary["status"] == "failed")
@@ -639,8 +842,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ("connection", "token-file", "app", "receipt", "output"):
         parser.add_argument("--" + flag, type=Path, required=True)
-    for flag in ("db", "media-recipe", "native-state"):
-        parser.add_argument("--" + flag, type=Path)
+    parser.add_argument("--media-recipe", type=Path)
+    parser.add_argument("--native-state", type=Path)
     parser.add_argument("--device", required=True)
     parser.add_argument("--strict-all-gates", action="store_true")
     parser.add_argument("--origin")
@@ -649,8 +852,6 @@ def main():
     args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_OS") != "Linux":
         parser.error("run this acceptance suite only on the Ubuntu GitHub Actions runner")
-    if args.db and (args.db.name != "veyra.db" or args.db.parent.name != "Veyra"):
-        parser.error("--db must name the dedicated CI phone's Veyra/veyra.db")
     with LiveUI.open(args.connection, args.token_file, timeout=80, retries=0) as ui:
         raise SystemExit(Journey(args, ui).run())
 

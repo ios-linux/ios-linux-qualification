@@ -11,25 +11,25 @@ if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_OS:-} != Linux ]]; then
   exit 2
 fi
 
-exec python3 - "$@" <<'PY'
-from contextlib import closing
+exec python3 - "$(dirname "$0")/../suites" "$@" <<'PY'
 import json
 import os
 from pathlib import Path
 import signal
 import sqlite3
-import stat
 import subprocess
 import sys
 import tempfile
 import time
 
+sys.path.insert(0, sys.argv[1])
+from veyra_observations import (ROOM_TABLES, SnapshotUnavailable, file_stamp, guest_pcm,
+                               journal_events, room_path, room_snapshot)
 
-device, bundle, output_name = sys.argv[1:]
+device, bundle, output_name = sys.argv[2:]
 output = Path(output_name).absolute()
 sim = ["x86sim", "--phone", device]
 lifecycle_states = {"foreground", "background", "suspended", "running"}
-max_snapshot_bytes = 64 * 1024 * 1024
 
 
 def query(*args):
@@ -50,96 +50,74 @@ def app_state(identity):
         app, = envelope["apps"]
         installed, running = app["installed"], app["running"]
         processes = app.get("processes", [])
-        pids = [proc["pid"] for proc in processes]
         if (envelope["schema"] != 1 or envelope["phone"] != device
                 or app["bundle_id"] != identity or type(installed) is not bool
-                or type(running) is not bool or running != bool(pids)
-                or any(type(pid) is not int or pid <= 0 for pid in pids)):
+                or type(running) is not bool or running != bool(processes)
+                or any(type(proc[key]) is not int or proc[key] <= 0
+                       for proc in processes for key in ("pid", "host_pid"))):
             raise ValueError
         return {"status": "observed", "installed": installed, "running": running,
                 "processes": [
-                    {"pid": proc["pid"], "state": proc["state"] if proc["state"] in lifecycle_states
-                     else None}
+                    {"pid": proc["pid"], "host_pid": proc["host_pid"],
+                     "state": proc["state"] if proc["state"] in lifecycle_states else None}
                     for proc in processes
                 ]}
     except (ValueError, KeyError, TypeError):
         return {"status": "invalid-app-state"}
 
 
-def fingerprint(path):
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return None
-    if not stat.S_ISREG(info.st_mode):
-        raise ValueError
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-
-
-def room():
+def storage():
     raw = query("get_app_container", bundle, "data")
     if not raw or not Path(raw.strip()).is_absolute():
-        return {"status": "data-container-unavailable"}
+        unavailable = {"status": "data-container-unavailable"}
+        return unavailable, unavailable
     try:
-        root = Path(raw.strip()).resolve(strict=True)
-        database = (root / "Library/Application Support/Veyra/veyra.db").parent.resolve() / "veyra.db"
-        if not database.is_relative_to(root):
-            return {"status": "unexpected-database-path"}
-        wal = database.with_name("veyra.db-wal")
-        journal = database.with_name("veyra.db-journal")
-        # SQLite may open/write coordination sidecars even for a read-only database.
-        # Let it touch only private copies and reject snapshots that changed during copying.
-        files = (database, wal)
-        before = [fingerprint(path) for path in files]
-        if before[0] is None:
-            return {"status": "database-not-created"}
-        if fingerprint(journal) is not None:
-            return {"status": "rollback-journal-present"}
-        if sum(info[2] for info in before if info is not None) > max_snapshot_bytes:
-            return {"status": "snapshot-size-limit"}
-        with tempfile.TemporaryDirectory(prefix=".veyra-room.", dir=output.parent) as work:
-            for path, info in zip(files, before):
-                if info is None:
-                    continue
-                with path.open("rb") as source, (Path(work) / path.name).open("xb") as target:
-                    # Bound the copy to the sampled size even if the WAL keeps growing.
-                    remaining = info[2]
-                    while remaining:
-                        block = source.read(min(remaining, 1024 * 1024))
-                        if not block:
-                            return {"status": "snapshot-changed"}
-                        target.write(block)
-                        remaining -= len(block)
-            if before != [fingerprint(path) for path in files] or fingerprint(journal) is not None:
-                return {"status": "snapshot-changed"}
-            copy = Path(work) / database.name
-            with closing(sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True, timeout=0.5)) as db:
-                db.execute("PRAGMA query_only=ON")
-                db.execute("PRAGMA trusted_schema=OFF")
-                db.execute("BEGIN")
-                tables = {row[0] for row in db.execute("PRAGMA table_list") if row[2] == "table"}
-                counts = {}
-                for table in ("playlists", "playlist_items", "tracks", "room_master_table"):
-                    if table in tables:
-                        counts[table] = db.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]
-                return {"status": "observed",
-                        "user_version": db.execute("PRAGMA user_version").fetchone()[0],
-                        "schema_version": db.execute("PRAGMA schema_version").fetchone()[0],
-                        "database_bytes": before[0][2],
-                        "wal_bytes": before[1][2] if before[1] else 0,
-                        "row_counts": counts}
-    except (OSError, ValueError, sqlite3.Error):
-        return {"status": "database-probe-unavailable"}
+        database = room_path(Path(raw.strip()))
+    except (OSError, RuntimeError, SnapshotUnavailable):
+        unavailable = {"status": "unexpected-database-path"}
+        return unavailable, unavailable
+    try:
+        with room_snapshot(database, output.parent) as (db, db_bytes, wal_bytes):
+            db.execute("BEGIN")
+            tables = {row[0] for row in db.execute("PRAGMA table_list") if row[2] == "table"}
+            counts = {table: db.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]
+                      for table in ROOM_TABLES if table in tables}
+            offline = db.execute("SELECT offlineOnly FROM settings WHERE id = 0").fetchone() if "settings" in tables else None
+            room = {"status": "observed",
+                    "user_version": db.execute("PRAGMA user_version").fetchone()[0],
+                    "schema_version": db.execute("PRAGMA schema_version").fetchone()[0],
+                    "database_bytes": db_bytes, "wal_bytes": wal_bytes, "row_counts": counts,
+                    "offline_only": bool(offline[0]) if offline in ((0,), (1,)) else None}
+    except SnapshotUnavailable as error:
+        room = {"status": str(error)}
+    except (OSError, sqlite3.Error):
+        room = {"status": "database-probe-unavailable"}
+    try:
+        events = journal_events(database.parent / "diagnostics")
+        journal = {"status": "observed" if events else "no-capture-events", "events": events}
+    except (OSError, RuntimeError, SnapshotUnavailable):
+        journal = {"status": "journal-unavailable"}
+    return room, journal
 
 
-def audio():
+def audio(host_pid):
     data = os.environ.get("X86SIM_DATA")
     if not data:
         return {"status": "simulator-data-root-unavailable"}
     runtime = Path(data) / "var" / f"run-a64-{device}"
-    return {"status": "socket-metadata-only",
-            "service_socket_present": (runtime / "simaudio.sock").is_socket(),
-            "device_output_tap_present": (runtime / "simaudio-tap.sock").is_socket()}
+    tap = runtime / "simaudio-tap.sock"
+    result = {"status": "device-tap-unavailable",
+              "service_socket_present": (runtime / "simaudio.sock").is_socket(),
+              "device_output_tap_present": tap.is_socket()}
+    if host_pid:
+        try:
+            result["app_output_stream_open"] = file_stamp(runtime / "simaudio-out" / str(host_pid)) is not None
+        except (SnapshotUnavailable, OSError):
+            result["app_output_stream_open"] = None
+        if result["device_output_tap_present"]:
+            # Tap stream IDs name device output connections, independent of the PID markers.
+            result.update(guest_pcm(tap))
+    return result
 
 
 def publish(state):
@@ -148,7 +126,7 @@ def publish(state):
         with os.fdopen(fd, "w") as stream:
             json.dump(state, stream, allow_nan=False)
             stream.write("\n")
-        os.replace(name, output)  # Same-directory atomic rename, equivalent to mv.
+        os.replace(name, output)
     finally:
         Path(name).unlink(missing_ok=True)
 
@@ -159,17 +137,22 @@ def stop(_signal, _frame):
 
 signal.signal(signal.SIGTERM, stop)
 while True:
-    storage = room()
-    audio_state = audio()
-    media_daemon = app_state("com.apple.mediaremoted")
+    sampled = time.monotonic_ns()
     process = app_state(bundle)
     processes = process.get("processes", [])
     primary = processes[0] if len(processes) == 1 else {}
-    publish({"schema": 1, "sample_seq": time.monotonic_ns(),
+    room, journal = storage() if process.get("installed") else (
+        {"status": "app-not-installed"}, {"status": "app-not-installed"})
+    audio_state = audio(primary.get("host_pid"))
+    media_daemon = app_state("com.apple.mediaremoted")
+    media_daemon = {"status": media_daemon["status"], "running": media_daemon.get("running")}
+    for proc in processes:
+        proc.pop("host_pid")
+    publish({"schema": 1, "sample_seq": sampled,
              "pid": primary.get("pid"), "lifecycle": primary.get("state"),
-             "process": process, "room": storage, "audio": audio_state,
+             "process": process, "room": room, "audio": audio_state, "journal": journal,
              "now_playing": {"status": "metadata-unavailable", "daemon": media_daemon},
              "playback_telemetry": {"status": "unavailable",
-                                    "reason": "No app-scoped player, decoder, or Now Playing telemetry in the pinned x86Sim diagnostic interface"}})
+                                    "reason": "The exact product exposes journal events and the simulator exposes device PCM, without per-item player samples or stream ownership"}})
     time.sleep(1)
 PY

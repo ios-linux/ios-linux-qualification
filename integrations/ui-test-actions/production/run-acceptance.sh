@@ -238,6 +238,7 @@ case "$app" in
     origin="http://$bind:8765"
     export VEYRA_FIXTURE_TOKEN
     VEYRA_FIXTURE_TOKEN=$(python3 -c 'from secrets import token_hex; print(token_hex(32))')
+    echo "::add-mask::$VEYRA_FIXTURE_TOKEN"
     python3 "$suites/media-fixture-server.py" --bind "$bind" --port 8765 \
       --root "$work/media" > "$work/origin.log" 2>&1 &
     children+=("$!")
@@ -259,14 +260,20 @@ case "$app" in
       --build-source "$build_source" --device qualification --origin "$origin" \
       "${strict_gates[@]}" "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
     if [[ -s "$work/veyra/results.json" ]]; then
-      jq '.cases |= map_values({status, type, observed} | with_entries(select(.value != null)))' \
+      jq '.cases |= map_values({status, type, observed, reason, evidence} | with_entries(select(.value != null)))' \
         "$work/veyra/results.json" > "$evidence/veyra.json"
     fi
     if [[ -s "$work/native-state.json" ]]; then
       jq '{
-        schema, sample_seq, pid, lifecycle, room, audio, now_playing, playback_telemetry
+        schema, sample_seq, pid, lifecycle, room, audio, journal, now_playing, playback_telemetry
       } | with_entries(select(.value != null))' "$work/native-state.json" > "$evidence/veyra-native-state.json"
     fi
+    for checkpoint in capture background foreground feed-rejected; do
+      sample="$work/veyra/journal-$checkpoint.json"
+      if [[ -s "$sample" ]]; then
+        cp "$sample" "$evidence/veyra-journal-$checkpoint.json"
+      fi
+    done
     ;;
   parlor)
     python3 - "$work" "${devices[@]}" <<'PY'

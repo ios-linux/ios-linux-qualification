@@ -80,6 +80,7 @@ jobs:
             tests::draw::on_device::every_device_records_blend_constants_only_for_pipelines_that_use_them
             tests::draw::on_device::every_device_batches_adjacent_vertex_bindings
             tests::draw::on_device::every_device_records_only_changed_triangle_facing
+            tests::draw::on_device::every_device_records_depth_bias_only_when_needed
           )
           # Earlier refs contain only the tests introduced up to that point.
           listed=$(cargo test -p metal2vulkan-runtime --lib -- --list --exact "${tests[@]}")

@@ -6,6 +6,7 @@ from collections import deque
 from hashlib import file_digest
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address
 import json
 import os
 from pathlib import Path
@@ -18,11 +19,14 @@ from urllib.parse import urlsplit
 
 FIXTURES = {"tone.mp3": "audio/mpeg", "tone.m4a": "audio/mp4",
             "offline-tone.m4a": "audio/mp4", "motion.mp4": "video/mp4"}
+FEED = "admission.xml"
+ROUTES = {f"/media/{name}": (name, content_type) for name, content_type in FIXTURES.items()}
+ROUTES["/feeds/" + FEED] = (FEED, "application/rss+xml; charset=utf-8")
 DURATION = 120
 CHUNK = 8192
 
 
-def generate(root):
+def generate(root, origin):
     root.mkdir(parents=True, exist_ok=True)
     tone = f"sine=frequency=440:sample_rate=48000:duration={DURATION}"
     common = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
@@ -47,9 +51,22 @@ def generate(root):
         staged = root / f"generating-{name}"
         subprocess.run([*common, *options, str(staged)], check=True)
         staged.replace(root / name)
-        with (root / name).open("rb") as generated:
+    # Known-good RSS shape for the policy negative. Enclosure metadata stays inert at this pin.
+    (root / FEED).write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+<title>Veyra QA Admission Feed</title><link>{origin}/</link>
+<description>Disposable synthetic qualification feed.</description>
+<item><title>Veyra QA 440 Hz</title><guid isPermaLink="false">veyra-qa-440</guid>
+<enclosure url="{origin}/media/tone.mp3" length="{(root / 'tone.mp3').stat().st_size}" type="audio/mpeg"/>
+</item></channel></rss>
+""", encoding="utf-8")
+    for name in (*FIXTURES, FEED):
+        item = root / name
+        with item.open("rb") as generated:
             digest = file_digest(generated, "sha256").hexdigest()
-        manifest[name] = {"sha256": digest, "bytes": (root / name).stat().st_size, "duration_s": DURATION}
+        manifest[name] = {"sha256": digest, "bytes": item.stat().st_size}
+        if name in FIXTURES:
+            manifest[name]["duration_s"] = DURATION
     (root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
@@ -156,10 +173,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def media(self, path, send_body):
         self.close_connection = True
-        name = path.removeprefix("/media/")
-        if not path.startswith("/media/") or name not in FIXTURES:
+        route = ROUTES.get(path)
+        if route is None:
             self.send_error(404)
             return
+        name, content_type = route
         method = "GET" if send_body else "HEAD"
         with self.server.lock:
             if self.server.dropped:
@@ -187,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
             length = end - start + 1
             expected = length if send_body else 0
             self.send_response(code)
-            self.send_header("Content-Type", FIXTURES[name])
+            self.send_header("Content-Type", content_type)
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(length))
@@ -231,7 +249,9 @@ def main():
     token = os.environ.get("VEYRA_FIXTURE_TOKEN", "").encode()
     if len(token) < 24 or args.bytes_per_second < 0:
         parser.error("set VEYRA_FIXTURE_TOKEN to at least 24 bytes and use a nonnegative transfer rate")
-    generate(args.root)
+    # Use the actual runner listener address in the enclosure; never trust a Host header.
+    bind = str(IPv4Address(args.bind))
+    generate(args.root, f"http://{bind}:{args.port}")
     with FixtureServer((args.bind, args.port), args.root, token, args.bytes_per_second) as server:
         print(f"Veyra fixture ready on {args.bind}:{args.port}", flush=True)
         server.serve_forever()
