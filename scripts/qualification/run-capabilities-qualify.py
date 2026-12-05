@@ -481,6 +481,7 @@ def wireguard(args, host):
             address = remote, details["port"]
         device = network_device(name, address, local, token, args, stack)
         launch_network(device, other, run)
+        exchange("both-published-init")
         discovery(device, other, run, remote, "init")
         exchange("both-observed-init")
         update(device)

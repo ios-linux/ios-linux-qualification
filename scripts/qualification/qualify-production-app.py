@@ -82,11 +82,14 @@ class Target:
         if self.enabled is not None and element.get("enabled", True) is not self.enabled:
             return 0
         if self.identifier and element.get("id") == self.identifier:
-            return len(self.labels) + 1
-        fields = (element.get("label"), element.get("value"))
+            return (len(self.labels) + 1) * 2
+        fields = [normalized(v) for v in (element.get("label"), element.get("value")) if isinstance(v, str)]
         for index, label in enumerate(self.labels):
-            if normalized(label) in map(normalized, fields):
-                return len(self.labels) - index
+            want = normalized(label)
+            if want in fields:
+                return (len(self.labels) - index) * 2
+            if any(want in [seg.strip() for seg in f.split(",")] for f in fields):
+                return (len(self.labels) - index) * 2 - 1
         return 0
 
 
@@ -325,12 +328,27 @@ class Journey:
             matcher = target.match if isinstance(target, Target) else target
             node, _ = self.find(label, matcher, scroll=scroll)
             self.command(label + "-tap", "tap", "@" + node["ref"], "--after", "none")
+            sleep(0.8)
 
     def type_into(self, label, target, text, *, scroll=False):
         with self.timed(label):
-            node, _ = self.find(label, target.match, scroll=scroll)
             after = ("--after", "none") if self.canary_pattern else ()
-            self.command(label + "-type", "type", "--into", "@" + node["ref"], "--clear", *after, text)
+            for attempt in range(3):
+                node, _ = self.find(label, target.match, scroll=scroll)
+                try:
+                    self.command(label + "-type", "type", "--into", "@" + node["ref"], "--clear", *after, text)
+                    return
+                except QualificationError as error:
+                    stderr_files = sorted(self.evidence.glob(f"*-{label}-type.stderr.txt"))
+                    stderr_text = stderr_files[-1].read_text(encoding="utf-8", errors="replace") if stderr_files else ""
+                    if "ComposeTextInputView" in stderr_text or "the text would land there" in stderr_text:
+                        # Compose Multiplatform moves iOS focus to a hidden 0x0 ComposeTextInputView on tap.
+                        self.command(label + "-type-focused", "type", "--clear", *after, text)
+                        return
+                    if "no element @" in stderr_text and attempt < 2:
+                        sleep(0.8)
+                        continue
+                    raise error
 
     def app_state(self, label):
         path = self.command(label, "app-state", self.bundle, "--json", timeout=20, extension="json")
@@ -667,11 +685,17 @@ class Journey:
         def playlist_row(node):
             return 2 if (node.get("id") or "").startswith("playlist-row-") else row.match(node)
 
+        def body_playlist_heading(node):
+            if node.get("role") not in ("heading", "text") or normalized(node.get("label")) != normalized(playlist):
+                return 0
+            frame = node.get("frame") or [0, 0, 0, 0]
+            return 2 if frame[1] >= 100 else 1
+
         # Create playlist from Home's Compose card (which reports a valid on-screen AX frame).
         self.tap("new-playlist", control("New playlist", identifier="home-new-playlist"), scroll=True)
         self.type_into("playlist-name", field("Playlist name", identifier="playlist-name"), playlist)
         self.tap("save-playlist", control("Create", "Save", identifier="playlist-save"))
-        self.check("playlist-detail", Target((playlist,), roles=("heading", "text")))
+        self.check("playlist-detail", body_playlist_heading)
         self.check("playlist-empty", Target(("This playlist is empty",)), scroll=True)
         self.tap("return-from-playlist", control("Back", identifier="header-back"))
 
@@ -681,7 +705,7 @@ class Journey:
         self.tap("open-library", library)
         self.check("library-screen", Target(("Library",), roles=("heading",)))
         self.tap("reopen-playlist-row", playlist_row, scroll=True)
-        self.check("reopened-playlist-detail", Target((playlist,), roles=("heading", "text")))
+        self.check("reopened-playlist-detail", body_playlist_heading)
         self.check("reopened-playlist-empty", Target(("This playlist is empty",)), scroll=True)
 
     def kira(self):
