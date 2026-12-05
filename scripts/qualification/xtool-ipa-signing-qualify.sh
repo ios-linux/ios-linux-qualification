@@ -130,6 +130,7 @@ YAML
         "$xtool" dev build --configuration "$configuration" --triple arm64-apple-ios \
           --receipt "$configuration.json" > "$stage/native-$configuration.log" 2>&1 || {
           echo "::error::xtool native $configuration build failed"
+          tail -n 60 "$stage/native-$configuration.log" | sed -E 's|/mnt/[^ ]+|<redacted-sdk-path>|g; s|/home/runner/work/_temp/[^ ]+|<redacted-temp>|g' || true
           exit 1
         }
         LD_LIBRARY_PATH="$host_library_path" python3 "$scripts/verify-xtool-ipa.py" "native-$configuration" "$project" "$evidence"

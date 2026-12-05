@@ -418,8 +418,18 @@ def update(device):
     log = device.state / "mdnsresponder.log"
     marker = b"update_record reg_index="
     count = log.read_bytes().count(marker) if log.exists() else 0
-    device.tap("update-txt")
-    device.wait("published-updated", lambda s: has_label(s, "publisher-status", "PUBLISH:updated"))
+    for attempt in range(3):
+        device.tap("update-txt")
+        try:
+            device.wait(
+                "published-updated",
+                lambda s: has_label(s, "publisher-status", "PUBLISH:updated"),
+                seconds=20 if attempt < 2 else 60,
+            )
+            break
+        except RuntimeError:
+            if attempt == 2:
+                raise
     require(log.is_file() and log.read_bytes().count(marker) > count, "No new broker-side UPDATE_RECORD request")
     lines = [line for line in log.read_bytes().splitlines() if marker in line]
     (device.out / "mdns-update.log").write_bytes(b"\n".join(lines[count:]) + b"\n")

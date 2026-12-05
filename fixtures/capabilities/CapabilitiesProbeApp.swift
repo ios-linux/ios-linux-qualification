@@ -99,11 +99,11 @@ private struct NetworkScreen: View {
 
     var body: some View {
         VStack(spacing: 12) {
+            Button("Update TXT") { probe.updateTXT() }.accessibilityIdentifier("update-txt")
+            Button("Start Multipeer") { probe.startMultipeer() }.accessibilityIdentifier("start-mc")
             Text(probe.publisherStatus).accessibilityIdentifier("publisher-status")
             Text(probe.bonjourStatus).accessibilityIdentifier("bonjour-status")
             Text(probe.mcStatus).accessibilityIdentifier("mc-status")
-            Button("Update TXT") { probe.updateTXT() }.accessibilityIdentifier("update-txt")
-            Button("Start Multipeer") { probe.startMultipeer() }.accessibilityIdentifier("start-mc")
         }
         .buttonStyle(.bordered)
         .onAppear { probe.startBonjour() }
