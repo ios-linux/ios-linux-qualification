@@ -11,7 +11,7 @@ on:
       build_source:
         description: Producer of the simulator app artifact
         type: choice
-        options: [ubuntu-option-a, ubuntu-xcross-transitional, macos-reference]
+        options: [ubuntu-option-a, macos-reference]
         default: ubuntu-option-a
       app_run_id:
         description: Option A app-phase producer run ID (optional when using the configured handoff)
@@ -223,11 +223,8 @@ jobs:
                   if (receipt.get("build_host") != "ubuntu-24.04" or receipt.get("build_source") != source
                           or receipt.get("appArchiveSHA256") != match[1]):
                       raise ValueError
-              elif source == "ubuntu-xcross-transitional":
-                  if (receipt.get("build_host") != "ubuntu-24.04" or receipt.get("xcross") != "2.1.3"
-                          or receipt.get("sdk_xcode_build") != "27B52"):
-                      raise ValueError
-              elif receipt.get("xcode_build") != "27B52" or receipt.get("build_host", "").startswith("ubuntu"):
+              elif (source != "macos-reference" or receipt.get("xcode_build") != "27B52"
+                    or receipt.get("build_host", "").startswith("ubuntu")):
                   raise ValueError
               with tarfile.open(archive, "r:") as app:
                   def app_member(member, destination):

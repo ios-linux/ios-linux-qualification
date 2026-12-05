@@ -98,7 +98,7 @@ jobs:
         if: env.BUILD_PLATFORM == 'ubuntu'
         run: |
           bash scripts/setup/swift-linux.sh
-          bash scripts/setup/xcross-llvm.sh
+          bash scripts/setup/darwin-llvm.sh
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends zstd unzip squashfs-tools python3-yaml
       - name: Provision pinned Option A xtool
         if: env.BUILD_PLATFORM == 'ubuntu'

@@ -60,9 +60,9 @@ on:
         type: boolean
         default: false
       compose_app_jit:
-        description: Skip the Compose AOT-cache update, with optional interaction or a two-runner hybrid test
+        description: Select a hybrid Compose guest mode or the macOS resources reference
         type: choice
-        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, uikit-interop-drag, uikit-interop-selector, uikit-interop-toggle, uikit-subclass-matched-kotlin, sheet, benchmark, graphics, graphics-swiftui, graphics-uikit, graphics-input, graphics-orientation, hybrid-two-runners]
+        options: ['false', 'true', interaction, resources, graphics, graphics-swiftui, graphics-uikit, graphics-input, graphics-orientation, hybrid-two-runners]
         default: 'false'
       compose_fixture_run:
         description: Reuse the prior run's synthetic Compose app, Kotlin framework, or framework fixture video
@@ -86,15 +86,6 @@ on:
         type: choice
         options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, frameworks-audio, frameworks-video, frameworks-metal, frameworks-metal-beta, frameworks-cgtext, network, network-before-boot, network-websocket, network-udp]
         default: 'false'
-      xcross_app:
-        description: Build the xcross iPhone or direct simulator app, with optional local C interop
-        type: choice
-        options: ['false', 'true', simulator, simulator-cinterop, simulator-objcinterop, simulator-xxhash-interop]
-        default: 'false'
-      xcross_swift_host:
-        description: Use xcross's SwiftUI host discovery for the original Kotlin and Compose fixture
-        type: boolean
-        default: false
       warm_restart:
         description: Time three warm restarts and verify the app container persists
         type: boolean
@@ -116,7 +107,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ startsWith(inputs.compose_app_jit, 'graphics') && inputs.compose_fixture_run || 'self' }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.xcross_app }}-${{ inputs.xcross_swift_host }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ startsWith(inputs.compose_app_jit, 'graphics') && inputs.compose_fixture_run || 'self' }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
   cancel-in-progress: false
 jobs:
   macos-overlay-peer:
@@ -287,7 +278,7 @@ jobs:
         if: env.BUILD_PLATFORM == 'ubuntu'
         run: |
           bash scripts/setup/swift-linux.sh
-          bash scripts/setup/xcross-llvm.sh
+          bash scripts/setup/darwin-llvm.sh
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends zstd unzip squashfs-tools python3-yaml
       - name: Provision pinned Option A xtool
         if: env.BUILD_PLATFORM == 'ubuntu'
@@ -336,8 +327,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.ui_latency == '6-preinstalled-colocated' || inputs.ui_latency == '3-soak-colocated') && 90 || (inputs.swiftpm_tests != 'false' || startsWith(inputs.ui_latency, '5-')) && 75 || 60 }}
     env:
-      COMPOSE_RESOURCE_TEST: ${{ startsWith(inputs.compose_app_jit, 'resources') }}
-      COMPOSE_SHEET_TEST: ${{ inputs.compose_app_jit == 'sheet' }}
       X86SIM_RELEASE: ${{ startsWith(inputs.boot_experiment, 'v0.11.0-') && 'v0.11.0' || 'v0.10.2' }}
       QUALIFICATION_IOS_BUILD: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' && '24A434' || '24B8117' }}
       QUALIFICATION_IOS_RUNTIME_DIR: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' && 'ios-27.0-24A434-arm64' || 'ios-27.2-24B8117-arm64' }}
@@ -388,7 +377,7 @@ jobs:
           PACKAGE_AGE_IDENTITY: ${{ inputs.component_package == 'registry' && secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY || '' }}
           GH_TOKEN: ${{ inputs.component_package == 'registry' && github.token || '' }}
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
-          STAGE_SDK: ${{ inputs.xtool_app != 'false' || inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.xcross_app != 'false' || inputs.swiftpm_tests != 'false' }}
+          STAGE_SDK: ${{ inputs.xtool_app != 'false' || inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.swiftpm_tests != 'false' }}
         run: |
           umask 077
           mkdir -p "$RUNNER_TEMP/simulator-input"
@@ -668,105 +657,6 @@ jobs:
           if [[ "$QUALIFICATION_IOS_BUILD" == 24A434 ]]; then
             x86sim device runtimes > "$evidence/installed-runtimes.txt"
           fi
-      - name: Select Linux Swift and LLVM for the combined xcross workflow
-        if: inputs.xcross_app != 'false'
-        shell: bash
-        run: |
-          bash scripts/setup/swift-linux.sh
-          bash scripts/setup/xcross-llvm.sh
-      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: startsWith(inputs.xcross_app, 'simulator')
-        with:
-          repository: arxdeus/xcross
-          ref: d618293e1ac349a82a0002ad67f31392f2980817
-          path: .deps/xcross
-          persist-credentials: false
-      - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
-        if: startsWith(inputs.xcross_app, 'simulator')
-        with:
-          sdk: '3.14.2'
-      - name: Build the pinned xcross source for simulator app linking
-        if: startsWith(inputs.xcross_app, 'simulator')
-        env:
-          USE_STOCK_KLIB_COMPILER: 'true'
-          USE_SIMULATOR_OVERLAY: 'true'
-          USE_SIMULATOR_LINKER_SIGNING: 'true'
-        run: bash scripts/qualification/build-patched-xcross.sh "$RUNNER_TEMP/runtime-evidence"
-      - name: Check out the original UIKit subclass fixture
-        if: inputs.xcross_app == 'simulator' && inputs.compose_app_jit == 'uikit-subclass-matched-kotlin'
-        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        with:
-          ref: 74b5f548227a48a040ec6065edafb303bc39e0c4
-          path: .deps/original-uikit-subclass
-          sparse-checkout: fixtures/compose
-          persist-credentials: false
-      - name: Build the original Compose app using xcross on Ubuntu
-        if: inputs.xcross_app != 'false'
-        id: xcross-build
-        shell: bash
-        env:
-          TOOL: xcross
-          XCROSS_TARGET: ${{ startsWith(inputs.xcross_app, 'simulator') && 'simulator' || 'iphone' }}
-          XCROSS_PRODUCT: app
-          COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'benchmark' }}
-          COMPOSE_UIKIT_INTEROP_TEST: ${{ startsWith(inputs.compose_app_jit, 'uikit-') }}
-          MATCH_UIKIT_SUBCLASS_KOTLIN: ${{ inputs.compose_app_jit == 'uikit-subclass-matched-kotlin' }}
-          MATCH_COMPOSE_SWITCH_SOURCE: ${{ inputs.compose_app_jit == 'uikit-interop-drag' || inputs.compose_app_jit == 'uikit-interop-selector' || inputs.compose_app_jit == 'uikit-interop-toggle' }}
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
-          XCROSS_SIMULATOR_LINKER_SIGNING: ${{ startsWith(inputs.xcross_app, 'simulator') && '1' || '0' }}
-          XCROSS_LOCAL_SIMULATOR_CINTEROP: ${{ endsWith(inputs.xcross_app, 'interop') }}
-          XCROSS_LOCAL_SIMULATOR_INTEROP_LANGUAGE: ${{ inputs.xcross_app == 'simulator-xxhash-interop' && 'xxhash' || inputs.xcross_app == 'simulator-objcinterop' && 'objc' || 'c' }}
-        run: |
-          if [[ "$MATCH_UIKIT_SUBCLASS_KOTLIN" == true ]]; then
-            test "$XCROSS_TARGET" = simulator
-            old_fixture="$PWD/.deps/original-uikit-subclass"
-            (cd "$old_fixture" && git ls-files -z fixtures/compose | xargs -0 sha256sum) \
-              > "$RUNNER_TEMP/runtime-evidence/original-uikit-subclass-source.sha256"
-            printf '40f9fa5726fb1da65ea7c68b23041bbfd19c00849d1bdbcb413e8f5315097f19  %s\n' \
-              "$RUNNER_TEMP/runtime-evidence/original-uikit-subclass-source.sha256" | sha256sum -c
-            mv fixtures/compose "$(mktemp -d "$RUNNER_TEMP/current-compose.XXXXXX")/"
-            cp -R "$old_fixture/fixtures/compose" fixtures/
-            gradle_file=fixtures/compose/shared/build.gradle.kts
-            test "$(grep -Fc 'version "2.2.21"' "$gradle_file")" = 2
-            sed -i 's/version "2\.2\.21"/version "2.2.20"/g' "$gradle_file"
-            test "$(grep -Fc 'version "2.2.20"' "$gradle_file")" = 2
-            diff -u --label original --label matched-kotlin "$old_fixture/$gradle_file" "$gradle_file" \
-              > "$RUNNER_TEMP/runtime-evidence/original-uikit-subclass-kotlin.diff" || test "$?" = 1
-          fi
-          if [[ "$COMPOSE_PIPELINE_BENCHMARK" == true ]]; then
-            git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-pipeline-source.sha256"
-          fi
-          if [[ "$COMPOSE_UIKIT_INTEROP_TEST" == true ]]; then
-            fixture_index="$PWD"
-            if [[ "$MATCH_UIKIT_SUBCLASS_KOTLIN" == true ]]; then
-              fixture_index="$old_fixture"
-            fi
-            git -C "$fixture_index" ls-files -z fixtures/compose |
-              xargs -0 sha256sum > "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop-source.sha256"
-          fi
-          if [[ "$COMPOSE_SHEET_TEST" == true ]]; then
-            git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-sheet-source.sha256"
-          fi
-          if [[ "$MATCH_COMPOSE_SWITCH_SOURCE" == true ]]; then
-            printf '%s  %s\n' '07ef8a168eb3caf6c09536b30852b520639cd1a3d2ef2af678a69be9856d572e' \
-              "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop-source.sha256" | sha256sum -c
-            gradle_init="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
-            install -D -m 644 integrations/xcross/google-central.init.gradle \
-              "$gradle_init/qualification-google-central.init.gradle"
-            sha256sum integrations/xcross/google-central.init.gradle \
-              > "$RUNNER_TEMP/runtime-evidence/xcross-gradle-mirror.sha256"
-          fi
-          bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
-            tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
-          if [[ "$XCROSS_TARGET" == simulator ]]; then
-            cp "$RUNNER_TEMP/build-products.txt" "$RUNNER_TEMP/runtime-evidence/xcross-simulator-macho.txt"
-            cp "$RUNNER_TEMP/xcross-simulator-load-commands.txt" "$RUNNER_TEMP/runtime-evidence/"
-          else
-            cp "$RUNNER_TEMP/build-products.txt" "$RUNNER_TEMP/runtime-evidence/xcross-device-macho.txt"
-          fi
-          if [[ "$COMPOSE_RESOURCE_TEST" == true ]]; then
-            cp "$RUNNER_TEMP/compose-resource-hashes.txt" "$RUNNER_TEMP/runtime-evidence/"
-          fi
       - name: Install the Ubuntu Mesa software Vulkan driver
         if: inputs.software_vulkan
         shell: bash
@@ -904,9 +794,7 @@ jobs:
           UI_SECURE_FIELD: ${{ inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') }}
           X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') || inputs.swiftpm_tests == 'cancellation' || startsWith(inputs.swiftpm_tests, 'xcuitest-') || inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' || startsWith(inputs.compose_app_jit, 'graphics') }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
-          COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
-          COMPOSE_UIKIT_INTEROP_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'uikit-') }}
-          COMPOSE_PIPELINE_BENCHMARK: ${{ (inputs.xcross_app != 'false' && inputs.compose_app_jit == 'benchmark') || inputs.compose_app_jit == 'hybrid-two-runners' }}
+          COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'hybrid-two-runners' }}
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           QUALIFICATION_PEER_WORKLOAD: ${{ inputs.peer_network == 'android' || inputs.peer_network == 'concurrent' || startsWith(inputs.peer_network, 'overlay') }}
@@ -936,7 +824,6 @@ jobs:
           x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
           if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true ||
                 "$QUALIFICATION_MIXED_SOURCE" == true || "$FRESH_DISTRIBUTED" == true || "$WARM_DISTRIBUTED" == true ||
-                "$COMPOSE_KEYBOARD_TEST" == true || "$COMPOSE_UIKIT_INTEROP_TEST" == true || "$COMPOSE_SHEET_TEST" == true ||
                 "$QUALIFICATION_FRAMEWORKS_SOURCE" == true ||
                 "$QUALIFICATION_NETWORK_SOURCE" == true || "$QUALIFICATION_PEER_WORKLOAD" == true || "$UI_PERFORMANCE_ONLY" == true ||
                 "$QUALIFICATION_LOCATION" == true || "$QUALIFICATION_NOTIFICATIONS" == true ||
@@ -951,7 +838,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.ui_latency, 'secure-') && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && !startsWith(inputs.swiftpm_tests, 'xcuitest-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && inputs.compose_app_jit != 'hybrid-two-runners' && !startsWith(inputs.compose_app_jit, 'graphics') && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || startsWith(inputs.compose_app_jit, 'uikit-') || inputs.compose_app_jit == 'benchmark' || inputs.compose_app_jit == 'sheet'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.ui_latency, 'secure-') && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && !startsWith(inputs.swiftpm_tests, 'xcuitest-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && inputs.compose_app_jit != 'hybrid-two-runners' && !startsWith(inputs.compose_app_jit, 'graphics')"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -1048,7 +935,7 @@ jobs:
           XCODE_LOCALIZATION: ${{ inputs.swiftpm_tests == 'xcode-localization' }}
         run: bash scripts/qualification/x86sim-project-runtime.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/x86sim-project"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.compose_app_jit == 'hybrid-two-runners' || (inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || startsWith(inputs.compose_app_jit, 'uikit-') || inputs.compose_app_jit == 'benchmark' || inputs.compose_app_jit == 'sheet'))) && steps.sim.outcome == 'success'))"
+        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.compose_app_jit == 'hybrid-two-runners') && steps.sim.outcome == 'success'))"
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
@@ -1246,62 +1133,6 @@ jobs:
           unset GH_TOKEN
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" "$evidence" \
             "$(command -v x86sim)" compose-counter
-      - name: Install the xcross app with x86Sim and verify Compose interaction
-        id: xcross-runtime
-        if: "!cancelled() && steps.xcross-build.outcome == 'success' && steps.sim.outcome == 'success'"
-        timeout-minutes: 12
-        env:
-          DEVICE: ${{ steps.sim.outputs.device }}
-          COMPOSE_APP_JIT: ${{ inputs.compose_app_jit != 'false' }}
-          COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
-          COMPOSE_KEYBOARD_TEST: ${{ startsWith(inputs.compose_app_jit, 'keyboard') }}
-          COMPOSE_APPEARANCE_TEST: ${{ inputs.compose_app_jit == 'appearance' }}
-          COMPOSE_UIKIT_INTEROP_TEST: ${{ startsWith(inputs.compose_app_jit, 'uikit-') }}
-          COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'benchmark' }}
-          XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
-          XCROSS_OUTPUT: ${{ startsWith(inputs.xcross_app, 'simulator') && 'xcross-ios-simulator' || 'xcross-ios' }}
-          COMPOSE_CINTEROP: ${{ inputs.xcross_app == 'simulator-cinterop' }}
-          COMPOSE_OBJC_INTEROP: ${{ inputs.xcross_app == 'simulator-objcinterop' }}
-          COMPOSE_XXHASH_INTEROP: ${{ inputs.xcross_app == 'simulator-xxhash-interop' }}
-        run: |
-          bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
-            "$PWD/fixtures/compose/build/$XCROSS_OUTPUT/ComposeQualification.app"
-      - name: Verify the embedded UIKit switch through the patched native client
-        if: "!cancelled() && startsWith(inputs.compose_app_jit, 'uikit-') && steps.xcross-runtime.outcome == 'success'"
-        timeout-minutes: 8
-        env:
-          DEVICE: ${{ steps.sim.outputs.device }}
-          UI_TEST_COMPOSE_SWITCH_ACTION: ${{ inputs.compose_app_jit == 'uikit-interop-drag' && 'pointer.drag' || inputs.compose_app_jit == 'uikit-interop-selector' && 'element.click' || inputs.compose_app_jit == 'uikit-interop-toggle' && 'element.toggle' || 'pointer.long_press' }}
-          UI_TEST_IOS_X86SIM_SWITCH_DRAG: ${{ inputs.compose_app_jit == 'uikit-interop-toggle' && '1' || '0' }}
-        run: |
-          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
-            "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop" "$(command -v x86sim)" compose-uikit-interop
-      - name: Open, apply and dismiss the Compose Material 3 sheet through the patched native client
-        if: "!cancelled() && inputs.compose_app_jit == 'sheet' && steps.xcross-runtime.outcome == 'success'"
-        timeout-minutes: 8
-        env:
-          DEVICE: ${{ steps.sim.outputs.device }}
-        run: |
-          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
-            "$RUNNER_TEMP/runtime-evidence/compose-sheet" "$(command -v x86sim)" compose-sheet
-      - name: Verify the matched Compose native tap, frames and timing samples
-        if: "!cancelled() && inputs.compose_app_jit == 'benchmark' && steps.xcross-runtime.outcome == 'success'"
-        timeout-minutes: 8
-        env:
-          DEVICE: ${{ steps.sim.outputs.device }}
-        run: |
-          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-pipeline" \
-            "$(command -v x86sim)" compose-counter
-      - name: Exercise the Compose text field through the patched native client
-        if: "!cancelled() && startsWith(inputs.compose_app_jit, 'keyboard') && steps.xcross-runtime.outcome == 'success'"
-        timeout-minutes: 8
-        env:
-          DEVICE: ${{ steps.sim.outputs.device }}
-          UI_TEST_IOS_X86SIM_TEXT_MODE: ${{ (inputs.compose_app_jit == 'keyboard-targeted' || inputs.compose_app_jit == 'keyboard-unicode') && 'software-targeted' || inputs.compose_app_jit == 'keyboard-software' && 'software' || 'hardware' }}
-          UI_TEST_KEYBOARD_UNICODE: ${{ inputs.compose_app_jit == 'keyboard-unicode' }}
-        run: |
-          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
-            "$RUNNER_TEMP/runtime-evidence/xcross-keyboard" "$(command -v x86sim)" compose-keyboard
       - name: Supply the LLVM tools x86Sim uses to thin XCTest support
         if: "!cancelled() && (inputs.hybrid_xcuitest || steps.xcuitest-development-build.outcome == 'success' || inputs.swiftpm_tests == 'true' || inputs.swiftpm_tests == 'failure-modes' || inputs.swiftpm_tests == 'guarded-selection' || inputs.swiftpm_tests == 'parallel-coverage' || inputs.swiftpm_tests == 'cancellation') && steps.sim.outcome == 'success'"
         id: xctest-llvm
@@ -1667,7 +1498,7 @@ jobs:
             "$HOME"/.swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
             "$config"/swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
             "$HOME"/.config/swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
-            "$config"/{xtool,xcross} "$HOME/.config"/{xtool,xcross} \
+            "$config"/xtool "$HOME/.config/xtool" \
             "${XDG_CACHE_HOME:-$HOME/.cache}/xtool" "$HOME/.cache/xtool" \
             "$RUNNER_TEMP/simulator-input" "$RUNNER_TEMP/xctest-input" "$RUNNER_TEMP/xcuitest-development" \
             "$RUNNER_TEMP/runtime-sdk-tmp" /mnt/x86sim/Xcode.xip /mnt/x86sim/xip-sdk-tmp

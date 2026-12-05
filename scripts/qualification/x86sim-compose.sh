@@ -105,7 +105,7 @@ install_for_benchmark() {
       printf 'framework_producer_run=%s\n' "$COMPOSE_FRAMEWORK_PRODUCER_RUN"
     fi
     inspect_installed_app=true
-    expect_marker=${COMPOSE_REQUIRE_STARTUP_MARKER:-${XCROSS_SWIFT_HOST:-false}}
+    expect_marker=${COMPOSE_REQUIRE_STARTUP_MARKER:-false}
   fi
   executable=$(python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["CFBundleExecutable"])' \
     "$app/Info.plist")
@@ -133,7 +133,7 @@ install_for_benchmark() {
   if [[ "$inspect_installed_app" == true ]]; then
     installed=$(x86sim --phone "$device" get_app_container "$bundle" app)
     llvm-readobj-18 --macho-version-min "$installed/$executable" |
-      tee "$evidence/${INSTALLED_MACHO_FILE:-xcross-installed-macho.txt}"
+      tee "$evidence/${INSTALLED_MACHO_FILE:-compose-installed-macho.txt}"
   fi
   /usr/bin/time -p x86sim --phone "$device" launch --oslog "$bundle"
   x86sim --phone "$device" app-state "$bundle" | tee "$evidence/compose-launch-state.txt"

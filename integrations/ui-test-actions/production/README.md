@@ -1,6 +1,6 @@
 # Production UI Test Actions acceptance
 
-Place `qualify-apps-uita.yml` in `.github/workflows/`. Place `run-acceptance.sh` and `suites/` in `integrations/ui-test-actions/production/` alongside the existing x86Sim integration. Dispatch on `main`. The defaults run the five Ubuntu acceptance jobs in parallel against Option A producer artifacts. Select a single app or one of the other producer lanes at dispatch. The macOS reference lane uses a macOS-built application artifact on the same Ubuntu guest and adapter.
+Place `qualify-apps-uita.yml` in `.github/workflows/`. Place `run-acceptance.sh` and `suites/` in `integrations/ui-test-actions/production/` alongside the existing x86Sim integration. Dispatch on `main`. The defaults run the five Ubuntu acceptance jobs in parallel against Option A producer artifacts. Select a single app or the macOS reference producer at dispatch. The macOS reference lane uses a macOS-built application artifact on the same Ubuntu guest and adapter.
 
 ## Producer artifacts
 
@@ -16,7 +16,7 @@ For a configured handoff, set the Actions variable `QUALIFICATION_UITA_HANDOFFS`
 }
 ```
 
-The artifact contains `simulator-app.tar`, `app.sha256`, and `build-receipt.json`. Its archive has the single expected app bundle at the root. All receipts identify the pinned app source commit, product, bundle ID, arm64 architecture, and iOS Simulator platform. Option A also declares `build_source: ubuntu-option-a` and `build_host: ubuntu-24.04`. The transitional lane requires Ubuntu 24.04, xcross 2.1.3, and SDK Xcode build 27B52. The macOS reference uses the existing Xcode 27B52 receipt. The Veyra Ubuntu lanes also check the original Swift host, source plist, executable and plist digests, shared framework identity, and Compose resource digests.
+The artifact contains `simulator-app.tar`, `app.sha256`, and `build-receipt.json`. Its archive has the single expected app bundle at the root. All receipts identify the pinned app source commit, product, bundle ID, arm64 architecture, and iOS Simulator platform. Option A also declares `build_source: ubuntu-option-a` and `build_host: ubuntu-24.04`. Earlier xcross receipts record Ubuntu 24.04, xcross 2.1.3, and SDK Xcode build 27B52. They are retained as historical evidence. The macOS reference uses the existing Xcode 27B52 receipt. The Veyra Option A lane also checks the original Swift host, source plist, executable and plist digests, shared framework identity, and Compose resource digests.
 
 The workflow reuses `QUALIFICATION_COMPONENT_REGISTRY_REF` and `QUALIFICATION_COMPONENT_AGE_IDENTITY` for the encrypted component store. Parlor and NativeCmpKit use their original pinned source journeys. Supply their checkout coordinates as `QUALIFICATION_UITA_PARLOR_REPOSITORY` and `QUALIFICATION_UITA_NATIVECMPKIT_REPOSITORY` secrets, with a read-only `QUALIFICATION_UITA_SOURCE_TOKEN`. Repository coordinates, Apple inputs, session credentials, database bytes, raw logs, screenshots, and AX trees stay on the runner.
 

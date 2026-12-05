@@ -1,4 +1,4 @@
-name: Ubuntu xtool and xcross Apple SDK builds
+name: Ubuntu xtool Apple SDK build
 on:
   workflow_dispatch:
 permissions:
@@ -6,14 +6,8 @@ permissions:
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
-    strategy:
-      fail-fast: false
-      matrix:
-        tool: [xtool, xcross]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      TOOL: ${{ matrix.tool }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -54,7 +48,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: apple-build-evidence-${{ matrix.tool }}
+          name: apple-build-evidence-xtool
           path: ${{ runner.temp }}/apple-build-evidence
           if-no-files-found: error
           retention-days: 14

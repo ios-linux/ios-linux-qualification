@@ -32,7 +32,7 @@ jobs:
       - name: Prepare Linux compilers
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-          bash scripts/setup/xcross-llvm.sh
+          bash scripts/setup/darwin-llvm.sh
           sudo apt-get install -y --no-install-recommends squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd
           bash scripts/setup/swift-linux.sh
       - name: Provision cached native tools

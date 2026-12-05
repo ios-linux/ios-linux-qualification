@@ -1,4 +1,6 @@
-# xcross simulator builds on hosted Ubuntu
+# Historical xcross simulator builds on hosted Ubuntu
+
+The dispatch options below describe the retired build and runtime lanes at repository revision `f7cb4c65012f20b9755622693cf3d3a4a8444fc5`. The downstream patch files and Gradle init script preserve the old build inputs. Option A is the current Ubuntu app producer.
 
 The qualification workflows check out xcross v2.1.3 at `d618293e1ac349a82a0002ad67f31392f2980817`. They build it with Dart 3.14.2, use the privately prepared Xcode 27.2 inputs, and record the applied patch digests with their observations.
 

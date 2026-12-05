@@ -642,8 +642,8 @@ def main():
         parser.add_argument("--" + flag, type=Path)
     parser.add_argument("--device", required=True)
     parser.add_argument("--origin")
-    parser.add_argument("--build-source", choices=("ubuntu-option-a", "ubuntu-xcross-transitional",
-                                                    "macos-reference"), default="ubuntu-option-a")
+    parser.add_argument("--build-source", choices=("ubuntu-option-a", "macos-reference"),
+                        default="ubuntu-option-a")
     args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_OS") != "Linux":
         parser.error("run this acceptance suite only on the Ubuntu GitHub Actions runner")

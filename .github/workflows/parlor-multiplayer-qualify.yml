@@ -23,12 +23,11 @@ on:
         type: string
         required: true
       build_source:
-        description: Expected Parlor producer lane (ubuntu-option-a, ubuntu-xcross-transitional, or macos-reference)
+        description: Expected Parlor producer lane (ubuntu-option-a or macos-reference)
         type: choice
         default: ubuntu-option-a
         options:
           - ubuntu-option-a
-          - ubuntu-xcross-transitional
           - macos-reference
       image_ref:
         description: Optional exact GHCR digest for the pinned route-ifindex build
@@ -82,10 +81,6 @@ jobs:
           case "$BUILD_SOURCE" in
             ubuntu-option-a)
               expected_wf=".github/workflows/qualify-option-a-apps.yml"
-              artifact_name="parlor-ubuntu-sim-app"
-              ;;
-            ubuntu-xcross-transitional)
-              expected_wf=".github/workflows/qualify-production-apps.yml"
               artifact_name="parlor-ubuntu-sim-app"
               ;;
             macos-reference)
@@ -250,10 +245,9 @@ jobs:
             .architecture == "arm64" and
             (if $lane == "ubuntu-option-a" then
                .build_source == "ubuntu-option-a" and .build_host == "ubuntu-24.04"
-             elif $lane == "ubuntu-xcross-transitional" then
-               .build_host == "ubuntu-24.04" and .sdk_xcode_build == "27B52"
-             else
+             elif $lane == "macos-reference" then
                .xcode_build == "27B52"
+             else false
              end)' build-receipt.json >/dev/null
           read -r hash archive < app.sha256
           [[ "$hash" =~ ^[0-9a-f]{64}$ && "$archive" == simulator-app.tar ]]

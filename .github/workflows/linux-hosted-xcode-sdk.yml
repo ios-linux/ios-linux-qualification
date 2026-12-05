@@ -6,27 +6,9 @@ on:
         description: Tool to exercise with the staged SDK
         type: choice
         default: all
-        options: [all, xtool, xtool-arm64, xtool-beta, xcross, x86sim-dev, uikit-benchmark]
+        options: [all, xtool, xtool-arm64, xtool-beta, x86sim-dev, uikit-benchmark]
       xtool_network:
         description: Build the original HTTPS fixture with xtool before any simulator is started
-        type: boolean
-        default: false
-      xcross_target:
-        description: iOS target for the xcross Compose fixture
-        type: choice
-        default: simulator
-        options: [simulator, iphone]
-      xcross_product:
-        description: Produce the framework, iPhone app, or test a simulator framework with the source patch
-        type: choice
-        default: framework
-        options: [framework, app, simulator-framework-source, simulator-framework-stock-klib, simulator-framework-overlay, simulator-framework-local-cinterop]
-      xcross_cinterop:
-        description: Build the original Compose framework with a local C header and exported Kotlin call
-        type: boolean
-        default: false
-      xcross_prebuilt_cinterop:
-        description: Prebuild the synthetic arm64 iPhone C interop KLIB on Ubuntu (xcross iPhone framework only)
         type: boolean
         default: false
       x86sim_project:
@@ -49,22 +31,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: ${{ fromJSON(inputs.tool == 'all' && '["xtool","xcross","x86sim-dev"]' || format('["{0}"]', inputs.tool)) }}
+        tool: ${{ fromJSON(inputs.tool == 'all' && '["xtool","x86sim-dev"]' || format('["{0}"]', inputs.tool)) }}
     env:
       TOOL: ${{ matrix.tool == 'xtool-arm64' && 'xtool' || matrix.tool }}
-      XCROSS_TARGET: ${{ startsWith(inputs.xcross_product, 'simulator-framework-') && 'simulator' || inputs.xcross_target }}
-      XCROSS_PRODUCT: ${{ startsWith(inputs.xcross_product, 'simulator-framework-') && 'framework' || inputs.xcross_product }}
-      XCROSS_CINTEROP: ${{ inputs.xcross_product != 'simulator-framework-local-cinterop' && (inputs.xcross_cinterop || inputs.xcross_prebuilt_cinterop) }}
-      XCROSS_LOCAL_IPHONE_CINTEROP: ${{ matrix.tool == 'xcross' && inputs.xcross_prebuilt_cinterop }}
-      XCROSS_LOCAL_SIMULATOR_CINTEROP: ${{ inputs.xcross_product == 'simulator-framework-local-cinterop' }}
     steps:
-      - name: Validate the iPhone cinterop producer selection
-        if: env.XCROSS_LOCAL_IPHONE_CINTEROP == 'true'
-        run: |
-          if [[ "$XCROSS_TARGET" != iphone || "$XCROSS_PRODUCT" != framework || "$XCROSS_LOCAL_SIMULATOR_CINTEROP" == true ]]; then
-            echo '::error::xcross_prebuilt_cinterop requires an arm64 iPhone framework.'
-            exit 2
-          fi
       - name: Fetch and verify the short-lived SDK handoff
         shell: bash
         env:
@@ -98,39 +68,13 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends llvm-18 squashfs-tools
           fi
-      - name: Install the Ubuntu LLVM tools used by xcross
-        if: matrix.tool == 'xcross'
-        shell: bash
-        run: bash scripts/setup/xcross-llvm.sh
-      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: matrix.tool == 'xcross' && (inputs.xcross_prebuilt_cinterop || startsWith(inputs.xcross_product, 'simulator-framework-'))
-        with:
-          repository: arxdeus/xcross
-          ref: d618293e1ac349a82a0002ad67f31392f2980817
-          path: .deps/xcross
-          persist-credentials: false
-      - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
-        if: matrix.tool == 'xcross' && (inputs.xcross_prebuilt_cinterop || startsWith(inputs.xcross_product, 'simulator-framework-'))
-        with:
-          sdk: '3.14.2'
-      - name: Build xcross with deferred application signing
-        if: matrix.tool == 'xcross' && (inputs.xcross_prebuilt_cinterop || startsWith(inputs.xcross_product, 'simulator-framework-'))
-        shell: bash
-        env:
-          USE_STOCK_KLIB_COMPILER: ${{ inputs.xcross_product != 'simulator-framework-source' }}
-          USE_SIMULATOR_OVERLAY: ${{ inputs.xcross_prebuilt_cinterop || inputs.xcross_product == 'simulator-framework-overlay' || inputs.xcross_product == 'simulator-framework-local-cinterop' }}
-        run: bash scripts/qualification/build-patched-xcross.sh "$RUNNER_TEMP/xcross-simulator-evidence"
       - name: Import the installed Xcode SDK and build the selected fixture
-        if: matrix.tool == 'xtool' || matrix.tool == 'xtool-arm64' || matrix.tool == 'xcross'
+        if: matrix.tool == 'xtool' || matrix.tool == 'xtool-arm64'
         shell: bash
         env:
           QUALIFICATION_NETWORK_SOURCE: ${{ inputs.xtool_network && matrix.tool == 'xtool' }}
         run: |
-          if [[ -n "${XCROSS_SOURCE_BINARY:-}" ]]; then
-            evidence="$RUNNER_TEMP/xcross-simulator-evidence"
-            bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 | tee "$evidence/framework-build.log"
-            cp "$RUNNER_TEMP/build-products.txt" "$evidence/framework-macho.txt"
-          elif [[ "$QUALIFICATION_NETWORK_SOURCE" == true ]]; then
+          if [[ "$QUALIFICATION_NETWORK_SOURCE" == true ]]; then
             evidence="$RUNNER_TEMP/xtool-https-build"
             mkdir -p "$evidence"
             sha256sum fixtures/xtool-probe/{Package.swift,Sources/QualificationProbe/NetworkQualification.swift} \
@@ -146,12 +90,6 @@ jobs:
         with:
           name: xtool-ubuntu-https-build-evidence
           path: ${{ runner.temp }}/xtool-https-build
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && matrix.tool == 'xcross' && startsWith(inputs.xcross_product, 'simulator-framework-')
-        with:
-          name: xcross-ubuntu-simulator-framework-observations
-          path: ${{ runner.temp }}/xcross-simulator-evidence
           if-no-files-found: warn
       - name: Verify the ARM64 host and archive the simulator executable metadata
         if: matrix.tool == 'xtool-arm64'
@@ -281,7 +219,7 @@ jobs:
             "$HOME"/.swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
             "$config"/swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
             "$HOME"/.config/swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
-            "$config"/{xtool,xcross} "$HOME/.config"/{xtool,xcross} \
+            "$config"/xtool "$HOME/.config/xtool" \
             "${XDG_CACHE_HOME:-$HOME/.cache}/xtool" "$HOME/.cache/xtool" "$RUNNER_TEMP"/sdk-input.* "$RUNNER_TEMP"/xtool-beta.*
   macos-workspace-reference:
     if: github.ref == 'refs/heads/main' && inputs.tool == 'x86sim-dev' && inputs.x86sim_project == 'workspace'

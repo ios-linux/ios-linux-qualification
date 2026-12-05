@@ -128,32 +128,6 @@ jobs:
             --source-digest "$release_commit" --source-ref "refs/tags/$release" \
             --deny-self-hosted-runners --format json > "$EVIDENCE/attestation.json"
           jq -e 'type == "array" and length > 0' "$EVIDENCE/attestation.json"
-      - name: Run the attested xcross CLI version check
-        if: matrix.tool == 'xcross' && !inputs.stable_audit
-        run: |
-          mkdir -p "$WORK/xcross" "$WORK/home"
-          python3 -m tarfile --extract "$asset" "$WORK/xcross" --filter data
-          env -i PATH=/usr/bin:/bin HOME="$WORK/home" \
-            timeout 30 "$WORK/xcross/bin/xcross" --version | tee "$EVIDENCE/version.txt"
-          grep -F "${release#v}" "$EVIDENCE/version.txt"
-      - name: Exercise xcross framework build entry point with original KMP source and no SDK
-        if: matrix.tool == 'xcross' && inputs.architecture == 'x64' && !inputs.stable_audit
-        run: |
-          bash scripts/setup/xtool-linker.sh "$WORK/xtool-tools"
-          tool_path="$JAVA_HOME_21_X64/bin:$WORK/xtool-tools/bin:$PATH"
-          cd fixtures/compose
-          set +e
-          sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
-            env -i PATH="$tool_path" JAVA_HOME="$JAVA_HOME_21_X64" HOME="$WORK/home" timeout 60 \
-            "$WORK/xcross/bin/xcross" compose build --framework 2>&1 | tee "$EVIDENCE/compose-build.txt"
-          status=${PIPESTATUS[0]}
-          set -e
-          printf 'xcross_exit=%s\n' "$status" | tee -a "$EVIDENCE/compose-build.txt"
-          if [[ "$status" -eq 0 ]]; then
-            find . -path '*.framework/*' -type f -print | tee "$EVIDENCE/framework-files.txt"
-          else
-            grep -F 'Missing Darwin SDK' "$EVIDENCE/compose-build.txt"
-          fi
       - name: Run AppImage CLI help without invoking the AppImage wrapper or setup
         if: (matrix.tool == 'xtool' || matrix.tool == 'x86Sim') && !inputs.stable_audit
         run: |
