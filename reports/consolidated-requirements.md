@@ -1,6 +1,6 @@
 # Original brief and complete requirement trace
 
-The 41 headings are from the original brief. The scope notes use the persisted checklist and later authorization. The row table is a snapshot of every current ledger entry. Historical failed attempts are retained even when a separate retry passed.
+The 41 headings are from the original brief. The scope notes use the persisted checklist and later authorization. The row table preserves the 320-entry pre-graphics snapshot. The [live ledger](../REQUIREMENTS_TRACEABILITY.csv) includes later requirements and outcomes. Historical failed attempts are retained even when a separate retry passed.
 
 | Original section | Current closure and scope |
 | --- | --- |

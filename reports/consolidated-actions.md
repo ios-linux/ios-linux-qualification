@@ -16,6 +16,12 @@ Snapshot from Actions REST, through the latest included dispatch `2026-12-05T04:
 
 The Linux subtotal is the sum of both Ubuntu categories. The macOS figure includes the standard Mac handoff jobs dispatched in this public repository. Do not add the old standalone private billing sample to the public corpus. These are occupancy estimates from job timestamps, not an invoice.
 
+## Handoff census increment
+
+The 06:58 UTC Actions API snapshot adds 68 dispatches after the prior 04:36:59 UTC cutoff. It contains 48 successes, 13 failures, three cancellations and four active runs. Its 65 completed assigned job windows occupied 289.20 Ubuntu x86-64 minutes and 138.57 macOS ARM64 minutes. The median dispatch to the first completed assigned job start was 3 seconds, with a p95 of 4 seconds across 61 runs. Active job occupancy will appear after completion. [Incremental run and job dataset](../evidence/results/qualification-actions-handoff-increment.json)
+
+Across both snapshots, the public repository had 1,053 dispatches, including 741 successes, 291 failures and 17 cancellations at the cut. There were zero native reruns. New manual dispatches after a failure have separate run IDs. The summed completed occupancy was 7,845.10 minutes on Ubuntu x86-64, 8.83 on Ubuntu ARM64 and 1,769.67 on macOS. The later storage inventory listed 813 live artifacts and 1,577,575,531 compressed bytes. The cache API still showed zero active entries and zero bytes. Download traffic and lifetime storage remain **NOT MEASURED**.
+
 ## All workflow definitions in the census
 
 | Workflow | Success | Failure | Cancelled | Other | Total |
