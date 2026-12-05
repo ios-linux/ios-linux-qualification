@@ -53,5 +53,6 @@ int main(int argc, char **argv) {
     }
     puts("{\"engine\":\"SQLite3MultipleCiphers\",\"cipher\":\"sqlcipher\",\"legacy\":4,"
          "\"fts5_match\":true,\"correct_key_reads_canary\":true,\"wrong_key_denied\":true,\"no_key_denied\":true}");
+    fflush(stdout);
     return 0;
 }

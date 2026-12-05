@@ -54,6 +54,9 @@ cleanup() {
   for device in "${devices[@]}"; do
     timeout 60 x86sim stop "$device" >/dev/null 2>&1 || true
   done
+  if [[ "$app" == parlor ]]; then
+    timeout 60 x86sim saved delete parlor-base >/dev/null 2>&1 || true
+  fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -130,7 +133,7 @@ record_parlor_boot() {
      slice_memory_max_bytes: (.usage.slice.memory_max | numbers // null),
      device_swap: (.limits.device_swap | booleans)}
   ') || resources=null
-  if [[ "$phase" == home ]]; then
+  if [[ "$phase" == home || "$phase" == template-home ]]; then
     home=$(jq -Rnc '
       [inputs | split("; input ")[0] | fromjson? | objects |
        {seq: (.seq | numbers), dark: (.dark | numbers),
@@ -172,30 +175,68 @@ boot_step() {
   fi
 }
 
-for device in "${devices[@]}"; do
-  mkdir -m 700 "$work/$device"
-  create_timeout=65
-  admission_wait=120
-  home_wait=600
-  home_margin=20
-  seat_env=("${broker_env[@]}")
-  if [[ "$app" == parlor ]]; then
-    create_timeout=180
-    home_wait=900
-    # The Home check may spend at least 30 additional seconds on input readiness.
-    home_margin=45
-    seat_env+=("X86SIM_MDNS_NODE=$device")
-    if [[ "$device" != host ]]; then admission_wait=300; fi
+if [[ "$app" == parlor ]]; then
+  # Boot one primary seat to Home, save a home-reached template, and restore the other
+  # seats from it (matching x86sim-compose-qualification.sh) so six concurrent seats do not
+  # run six cold first-boot initialization storms on a 4-vCPU / 16 GiB runner.
+  parlor_base=parlor-base
+  mkdir -m 700 "$work/host"
+  boot_step host create 180 \
+    x86sim device create --model "$device_model" --ios "$QUALIFICATION_IOS_BUILD" host
+  boot_step host fidelity 30 x86sim fidelity host fast
+  boot_step host template-start 300 \
+    "${broker_env[@]}" X86SIM_MDNS_NODE=host x86sim start host --wait 120
+  boot_step host template-home 945 x86sim --phone host wait home 900
+  boot_step host template-stop 120 x86sim stop host
+  saved_ok=0
+  for attempt in {1..9}; do
+    if output=$(timeout 180 x86sim saved save host "$parlor_base" 2>&1); then
+      printf '%s\n' "$output" >> "$work/host/saved-template.log"
+      saved_ok=1
+      break
+    fi
+    printf '%s\n' "$output" >> "$work/host/saved-template.log"
+    case "$output" in
+      *"is running: stop it first"*) ;;
+      *"is running, starting or stopping"*)
+        device_path=$(x86sim device path host)
+        /usr/bin/python3 scripts/qualification/release-x86sim-orphan-sleeper.py "$device_path" \
+          >> "$work/host/saved-template.log" 2>&1 || true
+        ;;
+      *) break ;;
+    esac
+    (( attempt < 9 )) || break
+    sleep 5
+  done
+  if (( saved_ok != 1 )) || ! x86sim saved list --json | jq -e --arg base "$parlor_base" \
+      'any(.saved[]; .id == $base and .home_reached == true)' >/dev/null; then
+    echo "::error::x86Sim host could not produce a home-reached saved template for Parlor"
+    exit 1
   fi
-  boot_step "$device" create "$create_timeout" \
-    x86sim device create --model "$device_model" --ios "$QUALIFICATION_IOS_BUILD" "$device"
-  # Use the default renderer in fast fidelity, as in the Compose soak and Parlor runner.
-  boot_step "$device" fidelity 30 x86sim fidelity "$device" fast
-  boot_step "$device" start "$((admission_wait + 180))" \
-    "${seat_env[@]}" x86sim start "$device" --wait "$admission_wait"
-  boot_step "$device" home "$((home_wait + home_margin))" \
-    x86sim --phone "$device" wait home "$home_wait"
-done
+  for device in "${devices[@]:1}"; do
+    mkdir -m 700 "$work/$device"
+    boot_step "$device" restore 180 x86sim saved restore "$parlor_base" "$device"
+    boot_step "$device" fidelity 30 x86sim fidelity "$device" fast
+  done
+  for device in "${devices[@]}"; do
+    admission_wait=120
+    if [[ "$device" != host ]]; then admission_wait=300; fi
+    seat_env=("${broker_env[@]}" "X86SIM_MDNS_NODE=$device")
+    boot_step "$device" start "$((admission_wait + 180))" \
+      "${seat_env[@]}" x86sim start "$device" --wait "$admission_wait"
+    boot_step "$device" home 945 x86sim --phone "$device" wait home 900
+  done
+else
+  for device in "${devices[@]}"; do
+    mkdir -m 700 "$work/$device"
+    boot_step "$device" create 65 \
+      x86sim device create --model "$device_model" --ios "$QUALIFICATION_IOS_BUILD" "$device"
+    # Use the default renderer in fast fidelity, as in the Compose soak and Parlor runner.
+    boot_step "$device" fidelity 30 x86sim fidelity "$device" fast
+    boot_step "$device" start 300 "${broker_env[@]}" x86sim start "$device" --wait 120
+    boot_step "$device" home 620 x86sim --phone "$device" wait home 600
+  done
+fi
 
 # Start the controller leases after guest boot and load admission have finished.
 for device in "${devices[@]}"; do

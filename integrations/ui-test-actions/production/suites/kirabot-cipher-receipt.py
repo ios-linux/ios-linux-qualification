@@ -8,7 +8,39 @@ import sys
 from qualification_uita import dump
 
 raw, output, app_sha, probe, link = sys.argv[1:]
-payload = json.loads(Path(raw).read_text())
+text = Path(raw).read_text()
+
+
+def parse_probe_payload(raw_text):
+    stripped = raw_text.strip()
+    if not stripped:
+        raise SystemExit("SQLite3MC guest diagnostic produced empty output")
+    try:
+        return json.loads(stripped)
+    except json.JSONDecodeError:
+        pass
+    # x86Sim's `spawn` merges guest stderr into stdout via dup2(1, 2), so arm64host/simshim
+    # translator lines can surround the single JSON receipt line. Require exactly one JSON
+    # object line and reject any non-diagnostic extra lines.
+    allowed_prefixes = ("arm64host:", "simshim:")
+    parsed = []
+    for line in raw_text.splitlines():
+        item = line.strip()
+        if not item:
+            continue
+        if item.startswith("{"):
+            try:
+                parsed.append(json.loads(item))
+            except json.JSONDecodeError as exc:
+                raise SystemExit("Malformed SQLite3MC guest JSON line") from exc
+        elif not item.startswith(allowed_prefixes):
+            raise SystemExit("Unexpected non-diagnostic line in SQLite3MC guest output")
+    if len(parsed) != 1:
+        raise SystemExit("Expected exactly one SQLite3MC guest JSON receipt line")
+    return parsed[0]
+
+
+payload = parse_probe_payload(text)
 expected = {
     "engine": "SQLite3MultipleCiphers",
     "cipher": "sqlcipher",

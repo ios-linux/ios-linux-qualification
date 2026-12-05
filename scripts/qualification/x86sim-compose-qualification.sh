@@ -104,7 +104,7 @@ cleanup() {
     if (( rc != 0 && ! captured )); then
       echo 'No live renderer at cleanup' >> "$evidence/startup.stack"
     fi
-    find "$X86SIM_CACHE" "$X86SIM_DATA" -newer "$MESA_PAIR_MARKER" -name 'mtlvk*.log' \
+    find "$X86SIM_CACHE" "$X86SIM_DATA" -name '*.workdir' -prune -o -newer "$MESA_PAIR_MARKER" -name 'mtlvk*.log' \
       -exec grep -hEx 'mtlvk progress: commits=[0-9]+ completions=[0-9]+ last_retired=[0-9]+' {} + \
       > "$evidence/queue.txt" || true
   fi
@@ -633,7 +633,8 @@ def qualify():
         (0, seconds // 3), (seconds // 3, 2 * seconds // 3), (2 * seconds // 3, seconds))
     try:
         with ThreadPoolExecutor(max_workers=len(devices) + 1) as pool:
-            warmup_deadline = time.monotonic() + (90 if len(devices) == 1 else 180)
+            single_warmup_s = 180 if os.environ.get("MESA_PAIR_CAPTURE") == "1" else 90
+            warmup_deadline = time.monotonic() + (single_warmup_s if len(devices) == 1 else 180)
             launches = {d: pool.submit(app_launch, d) for d in devices}
             launch_errors = []
             for device, task in launches.items():

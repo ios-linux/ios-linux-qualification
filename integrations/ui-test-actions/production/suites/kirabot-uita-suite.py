@@ -42,6 +42,12 @@ class Suite:
         self.theme_action = None
         self.provider_ready = False
         self.store_ready = False
+        self.needs_shell_reset = False
+
+    @staticmethod
+    def _is_retryable_click_error(error):
+        return ((error.status == 409 and error.code == "stale_snapshot")
+                or error.status in (503, 504))
 
     def action(self, command, params=None):
         return reply_result(self.ui.action(command, params or {}, timeout=80), command)
@@ -100,8 +106,8 @@ class Suite:
         return self.until(read, f"Expected one visible app element for {identifier or label}", timeout)
 
     def tap(self, identifier=None, label=None, *, contains=False, hold_ms=0):
-        tree, node = self.found(identifier, label, contains=contains, enabled=True)
         if hold_ms:
+            _, node = self.found(identifier, label, contains=contains, enabled=True)
             self.ui.screenshot()  # Initializes the adapter viewport for coordinate input.
             box = node["bounds"]
             if box["width"] <= 0 or box["height"] <= 0:
@@ -110,9 +116,17 @@ class Suite:
                 "x": box["x"] + box["width"] // 2, "y": box["y"] + box["height"] // 2,
                 "duration_ms": hold_ms, "settle": "off",
             })
-        else:
-            reply_result(self.ui.click(id=node["id"], snapshot_id=tree["snapshot_id"],
-                                       settle="off"), "element.click")
+            return
+        for attempt in range(3):
+            tree, node = self.found(identifier, label, contains=contains, enabled=True)
+            try:
+                reply_result(self.ui.click(id=node["id"], snapshot_id=tree["snapshot_id"],
+                                           settle="off"), "element.click")
+                return
+            except ClientError as error:
+                if attempt == 2 or not self._is_retryable_click_error(error):
+                    raise
+                sleep(0.3)
 
     def text(self, identifier, label, value, *, append=False):
         _, field = self.found(identifier, label)
@@ -241,13 +255,21 @@ class Suite:
 
     def theme_menu(self, phase, expected=None, previous_bounds=None):
         evidence = self.menu_transitions.setdefault(phase, {})
-        tree, anchor = self.found("shell.more", "More options", enabled=True)
-        evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
-        bounds = anchor["bounds"]
-        if previous_bounds is not None:
-            evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
-        reply_result(self.ui.click(id=anchor["id"], snapshot_id=tree["snapshot_id"],
-                                   settle="off"), "element.click")
+        bounds = None
+        for attempt in range(3):
+            tree, anchor = self.found("shell.more", "More options", enabled=True)
+            evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
+            bounds = anchor["bounds"]
+            if previous_bounds is not None:
+                evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
+            try:
+                reply_result(self.ui.click(id=anchor["id"], snapshot_id=tree["snapshot_id"],
+                                           settle="off"), "element.click")
+                break
+            except ClientError as error:
+                if attempt == 2 or not self._is_retryable_click_error(error):
+                    raise
+                sleep(0.3)
         evidence["anchor_click_dispatched"] = True
 
         def observe():
@@ -271,17 +293,29 @@ class Suite:
         _, composer = self.found("chat.composer.input", "Message Kira")
         box = composer["bounds"]
         action, bounds, _, _ = self.theme_menu("initial")
-        # A normal outside tap on the underlying composer dismisses the native popup.
+        # Dismiss the native UIMenu popup by tapping a non-interactive empty-canvas area strictly
+        # above chat.composer.input (tapping chat.composer.input focuses the composer and raises the
+        # iOS keyboard, which intentionally hides Kira's topBar/shell.more and bottom UITabBar).
+        margin_y = max(24, box["height"] // 2)
+        dismiss_x = max(12, box["x"] + box["height"] // 2)
+        dismiss_y = max(bounds["y"] + bounds["height"] + margin_y, box["y"] - margin_y)
         self.ui.screenshot()
-        self.action("pointer.click", {"x": box["x"] + box["width"] // 2,
-                                      "y": box["y"] + box["height"] // 2, "settle": "off"})
+        self.action("pointer.click", {"x": dismiss_x, "y": dismiss_y, "settle": "off"})
         self.absent(label="New chat")
         action, bounds, tree, row = self.theme_menu("dismiss_reopen", action, bounds)
         for index in range(2):
             expected = "Dark mode" if action == "Light mode" else "Light mode"
             phase = "dark_to_light" if action == "Light mode" else "light_to_dark"
-            reply_result(self.ui.click(id=row["id"], snapshot_id=tree["snapshot_id"],
-                                       settle="off"), "element.click")
+            for attempt in range(3):
+                try:
+                    reply_result(self.ui.click(id=row["id"], snapshot_id=tree["snapshot_id"],
+                                               settle="off"), "element.click")
+                    break
+                except ClientError as error:
+                    if attempt == 2 or not self._is_retryable_click_error(error):
+                        raise
+                    sleep(0.3)
+                    tree, row = self.found(label=action, enabled=True)
             self.menu_transitions[phase] = {"theme_click_dispatched": True}
             self.absent(label="New chat")
             action, bounds, tree, row = self.theme_menu(phase, expected, bounds)
@@ -766,12 +800,23 @@ class Suite:
         self.found("voice.setup", "Settings")
         self.tap("voice.close", "Back")
 
+    def reset_shell(self):
+        if self.action("app.status", {"id": self.bundle_id})["running"]:
+            self.stop()
+        self.launch()
+
     def run(self, name, method):
+        non_ui = {"startup", "keychain_store", "disk_cipher", "sqlite3mc_linkage"}
         try:
+            if name not in non_ui and self.needs_shell_reset:
+                self.reset_shell()
+                self.needs_shell_reset = False
             method()
         except Blocked as error:
             self.results[name] = {"status": "blocked", "detail": str(error)}
         except Exception as error:
+            if name not in {"startup", "disk_cipher", "sqlite3mc_linkage"}:
+                self.needs_shell_reset = True
             # Backend error strings and payloads can include UI values; keep only exception types and HTTP/error codes.
             status = "failed" if isinstance(error, AssertionError) else "verification-error"
             detail = str(error) if isinstance(error, AssertionError) else type(error).__name__

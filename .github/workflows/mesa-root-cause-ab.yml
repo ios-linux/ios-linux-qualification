@@ -126,6 +126,13 @@ jobs:
         run: |
           bash scripts/qualification/x86sim-compose-qualification.sh install \
             "$RUNNER_TEMP/compose-evidence" .deps/x86sim/ci/x86sim-ci.sh
+          # Fail fast if the pulled AppImage predates feat/mtlvk-diagnostics (MTLVK_DIAGNOSTICS telemetry).
+          mapfile -t mtlvk_bins < <(find "$X86SIM_CI_DIR/appimage" -type f -name mtlvk -perm -111)
+          if [[ ${#mtlvk_bins[@]} -ne 1 ]] || ! grep -qFa 'mtlvk diag:' "${mtlvk_bins[0]}" ||
+              ! grep -qFa 'mtlvk progress:' "${mtlvk_bins[0]}"; then
+            echo '::error::The installed x86Sim AppImage lacks MTLVK_DIAGNOSTICS telemetry (a6146af); pass a renderer_ref built from feat/mtlvk-diagnostics or a branch containing it.'
+            exit 1
+          fi
       - name: Verify and extract persistent encrypted simulator component store
         env:
           PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}

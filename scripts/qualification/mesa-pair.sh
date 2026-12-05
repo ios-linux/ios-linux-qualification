@@ -116,7 +116,7 @@ for driver in "${order[@]}"; do
     cp "$RUNNER_TEMP/compose-evidence/x86sim-build.json" "$leg/x86sim-build.json"
     marker=$(mktemp "$leg/.renderer-marker.XXXXXX")
     MESA_PAIR_MARKER="$marker" MESA_PAIR_CAPTURE=1 bash scripts/qualification/x86sim-compose-qualification.sh run "$leg" "$RUNNER_TEMP/compose-app" 1 "$QUALIFICATION_SECONDS" || failed=1
-    find "$X86SIM_CACHE" "$X86SIM_DATA" -newer "$marker" -name 'mtlvk*.log' -exec grep -hE '^mtlvk (diag|progress):' {} + > "$leg/renderer.raw" || true
+    find "$X86SIM_CACHE" "$X86SIM_DATA" -name '*.workdir' -prune -o -newer "$marker" -name 'mtlvk*.log' -exec grep -hE '^mtlvk (diag|progress):' {} + > "$leg/renderer.raw" || true
     rm -f -- "$marker"
     expected_threads=None
     [[ "$THREADS" == unset ]] || expected_threads="Some(\"$THREADS\")"
@@ -168,6 +168,13 @@ for driver in "${order[@]}"; do
       fi
     done
     stacks=("$leg"/*.stack); (( ${#stacks[@]} == 0 )) || failed=1
+    # Reclaim per-leg cache/prefix dirs (including root-owned Darling overlay workdirs) so
+    # 10-leg matrix runs do not exhaust runner disk space.
+    sudo rm -rf --one-file-system -- "$X86SIM_CACHE"
+    if [[ "$label" != seed && "${MESA_PAIR_ORDER:-cold-warm}" != cold-warm ]]; then
+      rm -rf -- "$stage"
+    fi
   done
+  rm -rf -- "$RUNNER_TEMP/mesa-stage-$driver-seed" "$RUNNER_TEMP/mesa-stage-$driver-cold"
 done
 exit "$failed"
