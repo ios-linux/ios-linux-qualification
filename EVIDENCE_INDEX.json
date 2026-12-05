@@ -4330,6 +4330,30 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47451704946/artifacts/15903206605"
       ]
+    },
+    {
+      "name": "macos-27-2-xcuitest-plan-native-retry",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47453588460",
+      "requirements": [
+        "TST-024"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-27-2-xcuitest-plan-native-retry.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47453588460/artifacts/15903178371"
+      ]
+    },
+    {
+      "name": "ubuntu-kotlin-native-and-compose-source-tests",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47450946749",
+      "requirements": [
+        "TST-020"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-kotlin-native-and-compose-source-tests.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47450946749/artifacts/15903053950"
+      ]
     }
   ]
 }
