@@ -92,7 +92,9 @@ class X86Sim:
                 diagnostic = error.stderr or ""
                 if "no focused text field" in diagnostic or "no text field took the focus" in diagnostic:
                     details["backend_reason"] = "no_text_responder"
-                elif "the text would land there" in diagnostic or "the focus moved from" in diagnostic:
+                elif ("the text would land there" in diagnostic
+                      or "the focus moved from" in diagnostic
+                      or "but the focus moved to" in diagnostic):
                     details["backend_reason"] = "wrong_text_responder"
             raise CommandError("backend_failed", f"x86Sim {args[0]} failed ({failure}).", 503,
                                details=details) from None

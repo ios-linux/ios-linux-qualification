@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import secrets
 import shutil
 import subprocess
 from time import monotonic, sleep
@@ -18,6 +19,16 @@ from time import monotonic, sleep
 BUNDLES = {
     "parlor": "me.parlor.ios.debug",
     "nativecmpkit": "io.github.apdelrahman1911.nativecmpkit.sample",
+    "passvault": "com.passvault.ios.debug",
+    "veyra": "dev.veyra.app",
+    "kira": "dev.kira.app",
+}
+LAUNCH_MARKERS = {
+    "parlor": "parlor-home-brand",
+    "nativecmpkit": "home.search",
+    "passvault": "onboard.next",
+    "veyra": "home-search",
+    "kira": "onboarding.root",
 }
 SYNTHETIC_PLAYER = "Test Avery"
 SECOND_PAGE = "NativeCmpKit Second Page · Second deterministic page"
@@ -38,6 +49,10 @@ RENDERER_FAULT = re.compile(
 
 class QualificationError(RuntimeError):
     """A command or a required observation failed."""
+
+
+class PlaintextCanaryError(QualificationError):
+    """A raw PassVault snapshot exposed a synthetic secret."""
 
 
 def write_json(path, document):
@@ -83,6 +98,10 @@ def field(*labels, identifier=""):
     return Target(labels, identifier, ("textfield", "textview", "searchfield"), True)
 
 
+def password_field(*labels, identifier):
+    return Target(labels, identifier, ("textfield", "securefield", "textview"), True)
+
+
 class Journey:
     def __init__(self, args):
         self.app = args.app
@@ -94,11 +113,23 @@ class Journey:
         self.env = {**os.environ, "X86SIM_OCR": "0"}
         self.sequence = 0
         self.initial_state = None
+        self.relaunch_state = None
+        self.expected_last_exit = None
         self.boot_attempted = False
         self.launch_attempted = False
         self.executable = args.app_bundle.stem
         self.kernel_before = None
         self.started = monotonic()
+        self.canaries = ()
+        self.canary_pattern = None
+        if self.app == "passvault":
+            self.canaries = (f"QaPassVault!{secrets.token_hex(12)}#", f"QaCredSecret!{secrets.token_hex(12)}")
+            # Snapshot strings may encode ASCII characters as JSON Unicode escapes.
+            alternatives = (
+                "".join(rf"(?:{re.escape(char)}|\\u(?i:{ord(char):04x}))" for char in canary)
+                for canary in self.canaries
+            )
+            self.canary_pattern = re.compile("|".join(alternatives))
         self.summary = {
             "schema": 1,
             "app": self.app,
@@ -121,20 +152,39 @@ class Journey:
         self.sequence += 1
         return self.evidence / f"{self.sequence:04d}-{label}.{extension}"
 
+    def redact(self, text):
+        return self.canary_pattern.sub("[REDACTED]", text) if self.canary_pattern else text
+
     def command(self, label, *args, timeout=25, device=True, extension="txt"):
         command = [self.cli, "--phone", self.phone] if device else [self.cli]
         output = self.path(label, extension)
         errors = output.with_suffix(".stderr.txt")
         try:
-            with output.open("wb") as stdout, errors.open("wb") as stderr:
+            if self.canary_pattern:
+                # Keep raw outputs in memory, even if the command fails or times out.
                 result = subprocess.run(
-                    [*command, *args], stdout=stdout, stderr=stderr,
-                    timeout=timeout, env=self.env, check=False,
+                    [*command, *args], capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=timeout, env=self.env, check=False,
                 )
+                raw = result.stdout
+                occurrences = len(self.canary_pattern.findall(raw)) if args[0] == "snapshot" else 0
+                output.write_text(self.redact(raw), encoding="utf-8")
+                if result.stderr:
+                    errors.write_text(self.redact(result.stderr), encoding="utf-8")
+                if occurrences:
+                    raise PlaintextCanaryError(f"{label}: raw AX snapshot exposed {occurrences} plaintext canary occurrence(s)")
+            else:
+                with output.open("wb") as stdout, errors.open("wb") as stderr:
+                    result = subprocess.run(
+                        [*command, *args], stdout=stdout, stderr=stderr,
+                        timeout=timeout, env=self.env, check=False,
+                    )
+                if errors.stat().st_size == 0:
+                    errors.unlink()
         except (OSError, subprocess.TimeoutExpired) as error:
+            if self.canary_pattern:
+                raise QualificationError(f"{label}: x86Sim command could not finish ({type(error).__name__})") from None
             raise QualificationError(f"{label}: {error} (see {output.name})") from error
-        if errors.stat().st_size == 0:
-            errors.unlink()
         if result.returncode:
             raise QualificationError(f"{label}: x86Sim exited {result.returncode} (see {output.name})")
         return output
@@ -170,6 +220,8 @@ class Journey:
         while monotonic() < deadline:
             try:
                 path, tree = self.snapshot(label)
+            except PlaintextCanaryError:
+                raise
             except QualificationError as error:
                 last_error = error
                 sleep(0.7)
@@ -234,24 +286,30 @@ class Journey:
             node, ax = self.find(label, matcher, scroll=scroll)
             if launch_started is not None:
                 self.summary["timings_seconds"]["launch_to_ax"] = elapsed(launch_started)
-            png = self.screenshot(label)
-            self.summary["checkpoints"].append({
-                "name": label, "ax": ax.name, "png": png.name,
+            # A pixel capture cannot be scrubbed reliably if a secure field regresses.
+            png = self.screenshot(label) if not self.canary_pattern else None
+            checkpoint = {
+                "name": label, "ax": ax.name, "png": png.name if png else None,
                 "ref": node["ref"], "id": node.get("id"), "label": node.get("label"),
                 "value": node.get("value"), "enabled": node.get("enabled", True),
-            })
+            }
+            if self.canary_pattern:
+                checkpoint.update(focused=node.get("focused", False), plaintext_canary_occurrences=0)
+            self.summary["checkpoints"].append(checkpoint)
         self.save()
         return node
 
     def tap(self, label, target, *, scroll=False):
         with self.timed(label):
-            node, _ = self.find(label, target.match, scroll=scroll)
+            matcher = target.match if isinstance(target, Target) else target
+            node, _ = self.find(label, matcher, scroll=scroll)
             self.command(label + "-tap", "tap", "@" + node["ref"], "--after", "none")
 
-    def type_into(self, label, target, text):
+    def type_into(self, label, target, text, *, scroll=False):
         with self.timed(label):
-            node, _ = self.find(label, target.match)
-            self.command(label + "-type", "type", "--into", "@" + node["ref"], "--clear", text)
+            node, _ = self.find(label, target.match, scroll=scroll)
+            after = ("--after", "none") if self.canary_pattern else ()
+            self.command(label + "-type", "type", "--into", "@" + node["ref"], "--clear", *after, text)
 
     def app_state(self, label):
         path = self.command(label, "app-state", self.bundle, "--json", timeout=20, extension="json")
@@ -286,6 +344,10 @@ class Journey:
             )
         return state
 
+    @staticmethod
+    def pids(state):
+        return {(process["pid"], process["host_pid"]) for process in state["processes"]}
+
     def read_kernel(self, name):
         output = self.evidence / name
         try:
@@ -294,10 +356,10 @@ class Journey:
                 encoding="utf-8", errors="replace", timeout=10,
             )
         except (OSError, subprocess.SubprocessError) as error:
-            output.write_text(str(error) + "\n", encoding="utf-8")
+            output.write_text(self.redact(str(error)) + "\n", encoding="utf-8")
             return None
         matches = [line for line in result.stdout.splitlines() if KERNEL_FAULT.search(line)]
-        output.write_text("".join(line + "\n" for line in matches), encoding="utf-8")
+        output.write_text(self.redact("".join(line + "\n" for line in matches)), encoding="utf-8")
         return matches
 
     def collect_diagnostics(self):
@@ -329,20 +391,26 @@ class Journey:
             output = self.path("renderer", "log")
             with log.open("rb") as source:
                 source.seek(max(0, log.stat().st_size - (4 << 20)))
-                output.write_bytes(source.read(4 << 20))
+                data = source.read(4 << 20)
+            text = data.decode("utf-8", errors="replace")
+            if self.canary_pattern:
+                output.write_text(self.redact(text), encoding="utf-8")
+            else:
+                output.write_bytes(data)
             copied_logs.append(output.name)
-            text = output.read_text(encoding="utf-8", errors="replace")
             renderer_faults.extend(f"{output.name}: {line}" for line in text.splitlines() if RENDERER_FAULT.search(line))
         check["renderer_logs"] = copied_logs
         check["renderer_log_available"] = bool(copied_logs)
         check["renderer_fault_lines"] = len(renderer_faults)
         (self.evidence / "renderer-and-kernel-faults.txt").write_text(
-            "".join(line + "\n" for line in faults + renderer_faults), encoding="utf-8",
+            self.redact("".join(line + "\n" for line in faults + renderer_faults)), encoding="utf-8",
         )
 
+        reports = [report for report in sorted(device_reports) if report.is_file()]
+        check["crash_report_count"] = len(reports)
         check["crash_reports"] = []
-        for report in sorted(device_reports):
-            if report.is_file():
+        if not self.canary_pattern:
+            for report in reports:
                 output = self.path("app-crash", report.suffix.lstrip("."))
                 shutil.copyfile(report, output)
                 check["crash_reports"].append(output.name)
@@ -355,16 +423,16 @@ class Journey:
                 final_state = self.app_state("app-state-final")
                 check["app_running"] = final_state["running"]
                 check["app_last_exit"] = final_state.get("last_exit")
-                if self.initial_state:
-                    initial_pids = {(p["pid"], p["host_pid"]) for p in self.initial_state["processes"]}
-                    final_pids = {(p["pid"], p["host_pid"]) for p in final_state.get("processes", [])}
-                    check["app_process_unchanged"] = initial_pids == final_pids
-                if not final_state["running"] or final_state.get("last_exit") or check["app_process_unchanged"] is False:
+                reference = self.relaunch_state or self.initial_state
+                if reference:
+                    check["app_process_unchanged"] = self.pids(reference) == self.pids(final_state)
+                unexpected_exit = final_state.get("last_exit") not in (None, self.expected_last_exit)
+                if not final_state["running"] or unexpected_exit or check["app_process_unchanged"] is False:
                     failure = "the app exited or changed process during the journey"
             except (QualificationError, OSError, ValueError, KeyError, TypeError) as error:
                 failure = f"final app state unavailable: {error}"
 
-        if renderer_faults or check["new_kernel_fault_lines"] or check["crash_reports"]:
+        if renderer_faults or check["new_kernel_fault_lines"] or reports:
             failure = "app crash or simulator renderer/kernel fault observed"
         if failure:
             check["status"] = "failed"
@@ -405,38 +473,36 @@ class Journey:
             self.launch_attempted = True
             with self.timed("launch_command"):
                 self.command("launch", "launch", self.bundle, timeout=40)
-            marker = Target(identifier="parlor-home-brand") if self.app == "parlor" else field(
-                "Search components", identifier="home.search",
-            )
-            self.check("launch-ready", marker, launch_started=launch_started)
+            marker = Target(identifier=LAUNCH_MARKERS[self.app])
+            if self.app == "nativecmpkit":
+                marker = field("Search components", identifier="home.search")
+            launch_label = {"veyra": "home", "kira": "onboarding-root"}.get(self.app, "launch-ready")
+            self.check(launch_label, marker, launch_started=launch_started)
             self.initial_state = self.app_state("app-state-ready")
             if not self.initial_state["running"]:
                 raise QualificationError("The app exited after producing its initial AX tree")
 
             with self.timed("interactions"):
-                if self.app == "parlor":
-                    self.parlor()
-                else:
-                    self.nativecmpkit()
+                getattr(self, self.app)()
             self.summary["status"] = "passed"
         except (QualificationError, OSError, ValueError, KeyError, TypeError, ImportError) as error:
             self.summary["status"] = "failed"
-            self.summary["error"] = str(error)
+            self.summary["error"] = self.redact(str(error))
         finally:
             if self.summary["status"] != "passed" and (self.boot_attempted or self.launch_attempted):
-                for capture in (
-                    lambda: self.snapshot("failure"),
-                    lambda: self.screenshot("failure", require_nonblank=False),
-                ):
+                captures = [lambda: self.snapshot("failure")]
+                if not self.canary_pattern:
+                    captures.append(lambda: self.screenshot("failure", require_nonblank=False))
+                for capture in captures:
                     try:
                         capture()
                     except (QualificationError, OSError, ValueError, ImportError) as error:
-                        self.summary.setdefault("evidence_errors", []).append(str(error))
+                        self.summary.setdefault("evidence_errors", []).append(self.redact(str(error)))
             try:
                 self.collect_diagnostics()
             except (QualificationError, OSError, ValueError, KeyError, TypeError) as error:
                 self.summary["status"] = "failed"
-                self.summary["diagnostics_error"] = str(error)
+                self.summary["diagnostics_error"] = self.redact(str(error))
             self.summary["timings_seconds"]["total"] = elapsed(self.started)
             self.save()
         if self.summary["status"] != "passed":
@@ -509,6 +575,130 @@ class Journey:
         self.check("javascript-title-and-visible-heading", Target((
             f"JS: {SECOND_PAGE}", f'JS: "{SECOND_PAGE}"', SECOND_PAGE,
         )))
+
+    def check_masked_input(self, label, target, secret):
+        self.type_into(label, target, secret, scroll=True)
+        self.check(label + "-focused", lambda node: target.match(node) if node.get("focused") is True else 0)
+        self.tap(label + "-dismiss-keyboard", control("Done", identifier="nav.dismissKeyboard"))
+        self.check(label + "-blurred", lambda node: target.match(node) if not node.get("focused") else 0)
+
+    def passvault(self):
+        master, password = self.canaries
+        title = "QA Login"
+        username = "qa@example.invalid"
+        back = control("Back", "Go back", identifier="nav.back")
+        row = Target((title,), roles=("button", "cell"))
+
+        def credential_row(node):
+            return 2 if (node.get("id") or "").startswith("vault.row.") else row.match(node)
+
+        def check_detail(prefix):
+            self.check(prefix + "-title", Target((title,), roles=("heading", "text")))
+            self.check(prefix + "-username", Target((username,)), scroll=True)
+            self.check(prefix + "-masked-password", Target(("Password is hidden",)), scroll=True)
+
+        self.tap("get-started", control("Get Started", identifier="onboard.next"))
+        self.check_masked_input("master-passphrase", password_field("Master password", identifier="onboard.password"), master)
+        self.tap("continue-to-confirmation", control("Continue", identifier="onboard.next"), scroll=True)
+        self.check_masked_input(
+            "confirm-master-passphrase",
+            password_field("Confirm master password", identifier="onboard.confirmPassword"),
+            master,
+        )
+        self.tap("create-encrypted-vault", control("Create Encrypted Vault", identifier="onboard.next"), scroll=True)
+        self.tap("continue-to-vault", control("Continue", identifier="onboard.finish"), scroll=True)
+
+        add = control("Add Credential", identifier="vault.create")
+        # The empty state and the dock can expose the same action. Use the upper button.
+        self.tap("add-credential", lambda node: 1 / (1 + max(0, node["frame"][1])) if add.match(node) else 0)
+        self.type_into("credential-title", field("Title", identifier="credential.title"), title, scroll=True)
+        self.type_into("credential-username", field("Username", identifier="credential.username"), username, scroll=True)
+        self.check_masked_input(
+            "credential-password", password_field("Password", identifier="credential.password"), password,
+        )
+        self.tap("save-credential", control("Save", identifier="credential.save"))
+        self.find("credential-saved", Target(("Edit credential", "Edit"), identifier="credential.edit").match)
+        self.tap("return-to-vault-after-save", back)
+        self.tap("open-credential-row", credential_row, scroll=True)
+        check_detail("saved-credential")
+
+        self.tap("back-to-vault", back)
+        self.tap("lock-vault", control("Lock Vault", "Lock", identifier="nav.lock"))
+        self.check_masked_input("unlock-passphrase", password_field("Master password", identifier="unlock.password"), master)
+        self.tap("unlock-vault", control("Unlock Vault", "Unlock", identifier="unlock.submit"))
+        self.tap("reopen-credential-row", credential_row, scroll=True)
+        check_detail("unlocked-credential")
+
+    def veyra(self):
+        playlist = "QA Offline Playlist"
+        library = Target(("Library",), "nav-LIBRARY", ("button", "tab"), True)
+        row = Target((playlist,), roles=("button", "cell"))
+
+        def playlist_row(node):
+            return 2 if (node.get("id") or "").startswith("playlist-row-") else row.match(node)
+
+        self.tap("open-search", control("Search", identifier="home-search"))
+        self.tap("open-podcasts-from-search", control("Podcasts", identifier="search-explore-podcasts"), scroll=True)
+        self.check("podcasts", Target(("Find Podcasts", "Add RSS Feed"), "podcasts-screen"))
+        self.tap("open-library", library)
+        self.tap("new-playlist", control("New Playlist", identifier="new-playlist"), scroll=True)
+        self.type_into("playlist-name", field("Playlist name", identifier="playlist-name"), playlist)
+        self.tap("save-playlist", control("Create", "Save", identifier="playlist-save"))
+        self.check("playlist-detail", Target((playlist,), roles=("heading", "text")))
+        self.check("playlist-empty", Target(("This playlist is empty",)), scroll=True)
+        self.tap("return-to-library", control("Back", identifier="header-back"))
+        self.tap("reopen-playlist-row", playlist_row, scroll=True)
+        self.check("reopened-playlist-detail", Target((playlist,), roles=("heading", "text")))
+        self.check("reopened-playlist-empty", Target(("This playlist is empty",)), scroll=True)
+
+    def kira(self):
+        next_page = control("Continue", identifier="onboarding.next")
+        self.tap("onboarding-continue-from-welcome", next_page, scroll=True)
+        self.check("onboarding-privacy", Target(("Private by default",)))
+        self.tap("onboarding-continue-from-privacy", next_page, scroll=True)
+        self.check("onboarding-models", Target(("Bring your models",)))
+        self.tap("skip-model-setup", control("Skip for now", "Skip", identifier="onboarding.skip"), scroll=True)
+
+        for tab in ("Chat", "Memory", "Machines", "Inbox"):
+            self.check("shell-" + tab.lower(), Target((tab,), "nav." + tab.lower()))
+
+        more = control("More Options", identifier="shell.more")
+        actions = Target(("Light Mode", "Dark Mode"), "shell.theme")
+        self.tap("open-theme-menu", more)
+        current = self.check("theme-action-before-toggle", actions)
+        light_mode = Target(("Light Mode",))
+        dark_mode = Target(("Dark Mode",))
+        if light_mode.match(current):
+            action, reverse = light_mode, dark_mode
+        elif dark_mode.match(current):
+            action, reverse = dark_mode, light_mode
+        else:
+            raise QualificationError("Theme menu did not identify the active theme")
+        self.tap("toggle-theme", action)
+        self.tap("reopen-theme-menu", more)
+        self.check("theme-action-reversed", reverse)
+
+        before = self.app_state("app-state-before-terminate")
+        if not before["running"] or before.get("last_exit") or self.pids(before) != self.pids(self.initial_state):
+            raise QualificationError("Kira exited or changed process before the planned relaunch")
+        self.command("terminate", "terminate", self.bundle, timeout=55)
+        deadline = monotonic() + 20
+        while True:
+            stopped = self.app_state("app-state-terminated")
+            if not stopped["running"]:
+                break
+            if monotonic() >= deadline:
+                raise QualificationError("Kira was still running after termination")
+            sleep(0.7)
+        self.expected_last_exit = stopped.get("last_exit")
+
+        self.command("relaunch", "launch", self.bundle, timeout=40)
+        self.check("skip-persisted-after-relaunch", more)
+        self.relaunch_state = self.app_state("app-state-relaunched")
+        if not self.relaunch_state["running"] or self.pids(before) == self.pids(self.relaunch_state):
+            raise QualificationError("Kira did not start a new process after termination")
+        self.tap("open-theme-menu-after-relaunch", more)
+        self.check("theme-persisted-after-relaunch", reverse)
 
 
 def main():
