@@ -10,7 +10,7 @@ import sys
 from threading import Event, Thread
 from time import monotonic_ns, sleep
 
-from runpy import run_path
+from graphics_metrics import sample_ring
 host, device, root = sys.argv[1:]
 root = Path(root)
 sim = ["x86sim", "--phone", device] if host == "ubuntu" else ["xcrun", "simctl"]
@@ -138,12 +138,11 @@ if __name__ == "__main__":
     stop = Event()
     observer = None
     if host == "ubuntu":
-        metrics = run_path(str(Path(__file__).with_name("run-graphics-workload.py")))
         ring = Path(os.environ["SIMFB_RING_LINUX"])
         with ring.open("rb") as header:
             if struct.unpack("<4sI", header.read(8)) != (b"SFBR", 3):
                 sys.exit("Expected the pinned x86Sim SIMFB v3 header for readiness sampling")
-        observer = Thread(target=metrics["sample_ring"], args=(ring, root / "input-live-ring.csv", stop), daemon=True)
+        observer = Thread(target=sample_ring, args=(ring, root / "input-live-ring.csv", stop), daemon=True)
         observer.start()
     try:
         for scene in ("compose", "swiftui", "uikit"):

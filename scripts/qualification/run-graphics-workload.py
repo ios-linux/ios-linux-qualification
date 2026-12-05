@@ -4,7 +4,6 @@ import argparse
 import csv
 import ctypes
 import json
-import mmap
 import os
 from pathlib import Path
 import re
@@ -16,7 +15,7 @@ import subprocess
 import threading
 import time
 
-from graphics_metrics import read_series, summary
+from graphics_metrics import read_series, sample_ring, summary
 
 BUNDLE = "org.ioslinuxqualification.compose"
 MODES = ("compose", "swiftui", "uikit")
@@ -29,30 +28,6 @@ def call(command, **kwargs):
 def stamp(log, event, **fields):
     log.write(json.dumps({"event": event, "host_monotonic_ns": time.monotonic_ns(), **fields}) + "\n")
     log.flush()
-
-
-def sample_ring(path, dest, stop):
-    """Observe the pinned SIMFB v3 header in both recording conditions."""
-    with path.open("r+b") as f, mmap.mmap(f.fileno(), 4096) as header, dest.open("w") as out:
-        slots = struct.unpack_from("<I", header, 8)[0]
-        w = csv.writer(out)
-        w.writerow(["host_monotonic_ns", "sequence", "publish_realtime_ns", "age_us",
-                    "submits", "superseded", "watchdog_copies", "copied"])
-        previous = -1
-        next_stamp = 0
-        while not stop.is_set():
-            now = time.monotonic_ns()
-            if now >= next_stamp:
-                struct.pack_into("<Q", header, 48, time.time_ns() + 3_000_000_000)
-                next_stamp = now + 1_000_000_000
-            seq, slot = struct.unpack_from("<QI", header, 32)
-            if seq and seq != previous and slot < slots:
-                slot_seq, published, _, _, _, age = struct.unpack_from("<QQIIII", header, 64 + 32 * slot)
-                counters = struct.unpack_from("<4Q", header, 192)
-                if slot_seq == seq and struct.unpack_from("<Q", header, 32)[0] == seq:
-                    w.writerow([now, seq, published, age, *counters])
-                    previous = seq
-            stop.wait(.003)
 
 
 def host_cpu_clock():
