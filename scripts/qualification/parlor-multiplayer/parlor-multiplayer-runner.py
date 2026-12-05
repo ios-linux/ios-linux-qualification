@@ -17,6 +17,8 @@ from threading import Event, Thread
 import time
 from urllib.parse import urlsplit
 
+from parlor_transport import MC_ADDRESSES, MC_INTERFACE, WG_INTERFACE, wireguard_snapshot
+
 BUNDLE = "me.parlor.ios.debug"
 WG = {"host": "10.204.0.1", "peer": "10.204.0.2"}
 RENDEZVOUS_PORT = 15354
@@ -163,7 +165,7 @@ def rendezvous(role):
     local = WG[role]
     remote = WG["peer" if role == "host" else "host"]
     route = json.loads(run(["ip", "-j", "-4", "route", "get", remote, "from", local]))
-    require(route[0]["dev"] == "ui-wg", "Runner peer route does not use WireGuard")
+    require(route[0]["dev"] == WG_INTERFACE, "Runner peer route does not use WireGuard")
     if role == "host":
         with socket.create_server((local, RENDEZVOUS_PORT)) as server:
             server.settimeout(25 * 60)
@@ -224,12 +226,26 @@ def create_device_map(private, lanes, settings, role):
     return manifest
 
 
-def confirm_wireguard():
-    handshakes = run(["sudo", "wg", "show", "ui-wg", "latest-handshakes"]).decode().split()
-    transfers = run(["sudo", "wg", "show", "ui-wg", "transfer"]).decode().split()
-    require(len(handshakes) == 2 and len(transfers) == 3 and handshakes[0] == transfers[0]
-            and min(int(handshakes[1]), int(transfers[1]), int(transfers[2])) > 0,
-            "WireGuard lacks a handshake and bidirectional witness")
+def configure_mc_ethernet(stack, role, exchange):
+    # Give MCSession an Ethernet ICE candidate before x86Sim snapshots the interfaces.
+    peer_role = "peer" if role == "host" else "host"
+    local, remote = MC_ADDRESSES[role], MC_ADDRESSES[peer_role]
+    ip = ["sudo", "-n", "ip"]
+    firewall = ["sudo", "-n", "iptables", "-w", "5"]
+    # Linux can match a GRE tunnel even when the ingress device differs from its bound link.
+    rule = ["INPUT", "!", "-i", WG_INTERFACE, "-p", "gre", "-d", WG[role],
+            "-m", "comment", "--comment", "parlor-qualification-gretap", "-j", "DROP"]
+    run([*firewall, "-I", *rule])
+    stack.callback(run, [*firewall, "-D", *rule], timeout=10)
+    run([*ip, "link", "add", MC_INTERFACE, "type", "gretap",
+         "local", WG[role], "remote", WG[peer_role], "dev", WG_INTERFACE])
+    stack.callback(run, [*ip, "link", "del", MC_INTERFACE], timeout=10)
+    run([*ip, "addr", "add", f"{local}/30", "dev", MC_INTERFACE])
+    run([*ip, "link", "set", "dev", MC_INTERFACE, "mtu", "1360", "up"])
+    route = json.loads(run(["ip", "-j", "-4", "route", "get", remote, "from", local]))
+    require(route[0]["dev"] == MC_INTERFACE, "Multipeer Ethernet route is unavailable")
+    exchange("mc-ethernet-ready")
+    run(["ping", "-n", "-I", MC_INTERFACE, "-c", "2", "-w", "10", remote], timeout=12)
 
 
 def link_recovery(path, remote_lanes, uita):
@@ -251,7 +267,7 @@ def link_recovery(path, remote_lanes, uita):
 
     identities = {lane: identify(lane) for lane in remote_lanes}
     ports = ",".join(str(CONTROLLER_PORT_BASE + seat) for seat in remote_lanes.values())
-    rule = ["OUTPUT", "-o", "ui-wg", "-d", WG["peer"], "-p", "tcp", "-m", "multiport", "--dports", ports,
+    rule = ["OUTPUT", "-o", WG_INTERFACE, "-d", WG["peer"], "-p", "tcp", "-m", "multiport", "--dports", ports,
             "-m", "comment", "--comment", "parlor-qualification-control-fault", "-j", "DROP"]
     run(["sudo", "iptables", "-I", *rule])
     try:
@@ -265,7 +281,7 @@ def link_recovery(path, remote_lanes, uita):
         run(["sudo", "iptables", "-D", *rule])
     require({lane: identify(lane) for lane in remote_lanes} == identities,
             "Remote controllers did not resume with their original session IDs")
-    confirm_wireguard()
+    wireguard_snapshot()
 
 
 def run_suite(private, evidence, manifest, uita, source, connection, binding, count):
@@ -333,6 +349,7 @@ def qualify(report, temp, evidence):
             require(re.fullmatch(r"[a-f0-9]{64}", remote_boot_id) and remote_boot_id != boot_id
                     and other == receipt, "Runner or artifact provenance mismatch")
             report["separate_runner_verified"] = True
+            configure_mc_ethernet(stack, role, exchange)
         if role != "peer":
             broker_token = secrets.token_hex(32)
             broker_address = stack.enter_context(capabilities.broker(address or "127.0.0.1", broker_token, private))

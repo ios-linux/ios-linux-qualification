@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import runpy
 
+from parlor_transport import MC_INTERFACE, WG_INTERFACE
+
 SUITE = runpy.run_path(str(Path(__file__).with_name("parlor-uita-suite.py")))
 RANGES = SUITE["RANGES"]
 TOPOLOGIES = ("same-runner", "cross-runner-wireguard")
@@ -37,10 +39,11 @@ def validate_game(row, game, topology, count, binding):
         check(i == 1 or record.get("fresh_room_verified") is True, "Missing fresh second room")
         transport = record["transport"]
         cross = topology == TOPOLOGIES[1]
-        check(transport["interface"] == ("ui-wg" if cross else "lo"), "Incorrect capture interface")
+        check(transport["interface"] == (MC_INTERFACE if cross else "lo"), "Incorrect capture interface")
         fields = ["dtls_rx", "dtls_tx"]
         if cross:
-            fields.extend(["wg_rx_bytes", "wg_tx_bytes"])
+            check(transport.get("wg_interface") == WG_INTERFACE, "Incorrect WireGuard interface")
+            fields.extend(["wg_handshake", "wg_rx_bytes", "wg_tx_bytes"])
         check(all(positive(transport.get(key)) for key in fields), "Missing encrypted peer traffic")
 
 

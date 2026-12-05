@@ -347,8 +347,15 @@ jobs:
             done < <(cat "$RUNNER_TEMP/parlor-devices" 2>/dev/null || true)
             rm -rf -- "$X86SIM_ROOT"
           fi
-          if [[ "$ROLE" != solo && -f .deps/ui-test-actions/verification/transports/cross-host.sh ]]; then
-            (cd .deps/ui-test-actions && bash verification/transports/cross-host.sh cleanup "$ROLE") || true
+          if [[ "$ROLE" != solo ]]; then
+            sudo -n ip link del ui-mc 2>/dev/null || true
+            wg_local=10.204.0.2
+            [[ "$ROLE" != host ]] || wg_local=10.204.0.1
+            sudo -n iptables -w 5 -D INPUT '!' -i ui-wg -p gre -d "$wg_local" \
+              -m comment --comment parlor-qualification-gretap -j DROP 2>/dev/null || true
+            if [[ -f .deps/ui-test-actions/verification/transports/cross-host.sh ]]; then
+              (cd .deps/ui-test-actions && bash verification/transports/cross-host.sh cleanup "$ROLE") || true
+            fi
           fi
           if [[ "${X86SIM_RESTORE_USERNS:-}" == 1 ]]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 > /dev/null

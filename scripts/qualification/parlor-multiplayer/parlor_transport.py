@@ -10,6 +10,10 @@ import socket
 import subprocess
 import sys
 
+WG_INTERFACE = "ui-wg"
+MC_INTERFACE = "ui-mc"
+MC_ADDRESSES = {"host": "10.204.1.1", "peer": "10.204.1.2"}
+
 
 def host_pid(phone, bundle, guest_pid):
     state = json.loads(subprocess.check_output(
@@ -53,18 +57,29 @@ def remote_ports(pid):
             return peer_ports
 
 
-def wg():
+def wireguard_snapshot():
+    command = ["sudo", "-n", "wg", "show", WG_INTERFACE]
+    handshake_key, handshake = subprocess.check_output(
+        [*command, "latest-handshakes"], text=True, timeout=20).split()
     key, rx, tx = subprocess.check_output(
-        ["sudo", "-n", "wg", "show", "ui-wg", "transfer"], text=True).split()
-    return key, int(rx), int(tx)
+        [*command, "transfer"], text=True, timeout=20).split()
+    handshake, rx, tx = int(handshake), int(rx), int(tx)
+    if key != handshake_key or min(handshake, rx, tx) <= 0:
+        raise RuntimeError("WireGuard lacks a handshake and bidirectional witness")
+    return key, handshake, rx, tx
 
 
 def endpoint_pair(ip):
-    if len(ip) < 41 or ip[0] >> 4 != 4 or ip[9] != 17 or int.from_bytes(ip[6:8], "big") & 0x3fff:
+    if len(ip) < 42 or ip[0] >> 4 != 4 or ip[9] != 17 or int.from_bytes(ip[6:8], "big") & 0x3fff:
         return
     offset = (ip[0] & 15) * 4
-    udp = ip[offset:int.from_bytes(ip[2:4], "big")]
-    record = udp[8:int.from_bytes(udp[4:6], "big")]
+    total = int.from_bytes(ip[2:4], "big")
+    if not 20 <= offset <= total - 22 or total > len(ip):
+        return
+    udp = ip[offset:total]
+    if int.from_bytes(udp[4:6], "big") != len(udp):
+        return
+    record = udp[8:]
     while len(record) >= 13:
         size = int.from_bytes(record[11:13], "big")
         if size == 0 or size + 13 > len(record):
@@ -76,8 +91,9 @@ def endpoint_pair(ip):
         record = record[13 + size:]
 
 
-def observe(interface, local, peer, remote):
+def observe(interface, local, peer, addresses):
     counts = Counter()
+    endpoints = tuple(addresses)
     with socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x0003)) as capture:
         capture.bind((interface, 0x0003))
         print("ready", flush=True)
@@ -89,15 +105,20 @@ def observe(interface, local, peer, remote):
             if address[1] != 0x0800:
                 continue
             pair = endpoint_pair(frame)
-            if not pair or address[2] == socket.PACKET_OUTGOING and interface == "lo":
+            if not pair:
                 continue
             src, dst = pair
-            for a, b in ((src, dst), (dst, src)):
-                if a[1] in local and b[1] in peer and (not remote or b[0] == remote):
-                    counts[src, dst] += 1
-                    break
+            outgoing = address[2] == socket.PACKET_OUTGOING
+            if endpoints:
+                if (src[0], dst[0]) != (endpoints if outgoing else endpoints[::-1]):
+                    continue
+            elif outgoing:
+                continue  # Loopback exposes each logical packet twice.
+            if ((src[1] in local and dst[1] in peer) or (dst[1] in local and src[1] in peer)):
+                counts[src, dst] += 1
     for (a, b), tx in counts.items():
-        if a != b and a[1] in local and b[1] in peer and (not remote or b[0] == remote) and counts[b, a]:
+        if (a != b and a[1] in local and b[1] in peer and counts[b, a]
+                and (not endpoints or (a[0], b[0]) == endpoints)):
             return {"dtls_tx": tx, "dtls_rx": counts[b, a]}
     raise RuntimeError("Missing bidirectional Parlor DTLS application data")
 
@@ -105,7 +126,7 @@ def observe(interface, local, peer, remote):
 @contextmanager
 def during_play(host, peer, topology):
     cross = topology == "cross-runner-wireguard"
-    interface = "ui-wg" if cross else "lo"
+    interface = MC_INTERFACE if cross else "lo"
     host_guest_pid, peer_guest_pid = host.tag(), peer.tag()
     local = ports(host.linux_pid(host_guest_pid))
     peer_ports = remote_ports(peer_guest_pid) if cross else ports(peer.linux_pid(peer_guest_pid))
@@ -113,8 +134,9 @@ def during_play(host, peer, topology):
         shared = set(local) & set(peer_ports)
         local = sorted(set(local) - shared)
         peer_ports = sorted(set(peer_ports) - shared)
-    before = wg() if cross else None
-    args = [interface, local, peer_ports, "10.204.0.2" if cross else None]
+    before = wireguard_snapshot() if cross else None
+    addresses = [MC_ADDRESSES["host"], MC_ADDRESSES["peer"]] if cross else []
+    args = [interface, local, peer_ports, addresses]
     with subprocess.Popen(["sudo", "-n", sys.executable, "-B", str(Path(__file__).resolve()),
                            json.dumps(args)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as process:
@@ -129,13 +151,17 @@ def during_play(host, peer, topology):
         if process.returncode:
             raise RuntimeError("DTLS capture failed")
         result.update(json.load(process.stdout))
+    if cross:
+        before_key, before_handshake, before_rx, before_tx = before
+        key, handshake, rx, tx = wireguard_snapshot()
+        if key != before_key or handshake < before_handshake:
+            raise RuntimeError("WireGuard peer or handshake changed unexpectedly")
+        if rx <= before_rx or tx <= before_tx:
+            raise RuntimeError("WireGuard peer did not transfer in both directions")
+        result.update(wg_interface=WG_INTERFACE, wg_handshake=handshake,
+                      wg_rx_bytes=rx - before_rx, wg_tx_bytes=tx - before_tx)
     if host.tag() != host_guest_pid or peer.tag() != peer_guest_pid:
         raise RuntimeError("Parlor process changed during captured gameplay")
-    if cross:
-        key, rx, tx = wg()
-        if key != before[0] or rx <= before[1] or tx <= before[2]:
-            raise RuntimeError("WireGuard peer did not transfer in both directions")
-        result.update(wg_rx_bytes=rx - before[1], wg_tx_bytes=tx - before[2])
 
 
 if __name__ == "__main__":
