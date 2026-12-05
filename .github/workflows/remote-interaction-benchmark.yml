@@ -319,7 +319,7 @@ jobs:
           (cd .deps/ui-test-actions && bash verification/transports/cross-host.sh link peer)
           download_until_ready "private-ios-connection-$GITHUB_RUN_ATTEMPT" "$work/connection" 240 3
           test -s "$work/connection/connection.json"
-          ping -n -c 2 -w 15 10.204.0.1
+          ping -n -c 2 -w 45 10.204.0.1
 
           evidence="$RUNNER_TEMP/private-x86sim-observations"
           PYTHONPATH="$PWD/.deps/ui-test-actions" python3 integrations/ui-test-actions/private-x86sim-client.py \
