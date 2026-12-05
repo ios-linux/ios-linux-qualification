@@ -1,9 +1,11 @@
 """Cadence calculations shared by the hosted runner and its evidence report."""
 
 import csv
+import json
 import mmap
 import statistics
 import struct
+import subprocess
 import time
 
 
@@ -61,3 +63,30 @@ def sample_ring(path, dest, stop):
                     w.writerow([now, seq, published, age, *counters])
                     previous = seq
             stop.wait(.003)
+
+
+def assess_video(video, evidence):
+    """Read encoded presentation timestamps and check sampled visual variation."""
+    probe = ["ffprobe", "-v", "error", "-select_streams", "v:0"]
+    stream_command = probe + ["-show_entries", "stream=codec_name,width,height,avg_frame_rate,duration,nb_frames",
+                              "-of", "json", str(video)]
+    stream, = json.loads(subprocess.check_output(stream_command, text=True, timeout=40))["streams"]
+    evidence.mkdir(parents=True, exist_ok=True)
+    (evidence / "video-stream.json").write_text(json.dumps(stream, indent=2) + "\n")
+    if float(stream["duration"]) < 150:
+        raise RuntimeError(f"Video did not span the full workload: {stream}")
+    # One packet per encoded frame in these H.264 streams. Sorting restores presentation
+    # order when the encoder writes packets with B-frame reordering.
+    pts_command = probe + ["-show_entries", "packet=pts_time", "-of", "csv=p=0", str(video)]
+    raw = subprocess.check_output(pts_command, text=True, timeout=100)
+    timestamps = sorted(float(line.split(",")[0]) for line in raw.splitlines()
+                        if line and line.split(",")[0] != "N/A")
+    (evidence / "video-pts.csv").write_text("video_pts_s\n" + "\n".join(map(str, timestamps)) + "\n")
+    digests = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", str(video), "-vf", "fps=1,scale=96:-2", "-f", "framemd5", "-"
+    ], text=True, timeout=240)
+    unique = {line.rsplit(",", 1)[-1].strip() for line in digests.splitlines() if line and not line.startswith("#")}
+    (evidence / "video-sampled-digests.txt").write_text(digests + "\n")
+    if len(unique) < 20:
+        raise RuntimeError("Recording shows fewer than twenty distinct one-Hz sampled images")
+    return {"encoded_stream": stream, "distinct_one_hz_samples": len(unique), "video_pts": summary(timestamps)}

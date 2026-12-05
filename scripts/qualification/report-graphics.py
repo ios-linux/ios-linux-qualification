@@ -9,7 +9,7 @@ import statistics
 import subprocess
 import sys
 
-from graphics_metrics import read_series, summary
+from graphics_metrics import assess_video, read_series, summary
 
 
 def gh(*args):
@@ -91,9 +91,16 @@ def read_artifacts(records, work, out):
                     trial.setdefault("canvas_animation_durations_ms", {})[str(requested)] = {
                         "median": statistics.median(values), "min": min(values), "max": max(values), "n": len(values)}
             video = folder / "usage.mp4"
+            if trial["recorded"] and "video" not in trial and video.is_file() and video.stat().st_size:
+                capture = out / f"{config}-{mode}-{condition}"
+                try:
+                    trial["video"] = assess_video(video, capture)
+                    trial["video_verified_by_hosted_analysis"] = True
+                except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
+                    trial["video_recovery_error"] = str(error)
             if "video" in trial and video.is_file():
                 # Decode the actual hosted movie at scheduled visual review points.
-                still = out / f"{config}-{trial['mode']}-contact.png"
+                still = out / f"{config}-{mode}-{condition}-contact.png"
                 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
                                 "-vf", "fps=1/15,scale=200:-2,tile=5x2", "-frames:v", "1", str(still)],
                                check=True, timeout=150)

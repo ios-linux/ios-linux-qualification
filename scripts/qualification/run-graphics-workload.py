@@ -15,7 +15,7 @@ import subprocess
 import threading
 import time
 
-from graphics_metrics import read_series, sample_ring, summary
+from graphics_metrics import assess_video, read_series, sample_ring, summary
 
 BUNDLE = "org.ioslinuxqualification.compose"
 MODES = ("compose", "swiftui", "uikit")
@@ -65,9 +65,12 @@ def sample_resources(dest, stop):
         cpu = host_cpu_clock()
         previous = cpu()
         while not stop.is_set():
-            entries = call(["ps", "-A", "-o", "pcpu=,rss=,comm="], timeout=10)
+            try:
+                entries = call(["ps", "-A", "-o", "pcpu=,rss=,comm="], timeout=8)
+            except subprocess.TimeoutExpired:
+                entries = None
             processes = []
-            for line in entries.splitlines():
+            for line in (entries or "").splitlines():
                 fields = line.split(None, 2)
                 if len(fields) == 3 and re.search(r"Qualification|backboardd|mtlvk|ffmpeg|simctl|darling|Simulator", fields[2]):
                     try:
@@ -79,32 +82,10 @@ def sample_resources(dest, stop):
             idle = current[1] - previous[1]
             host_busy = 100 * (1 - idle / total) if total > 0 and 0 <= idle <= total else ""
             previous = current
-            w.writerow([time.monotonic_ns(), os.getloadavg()[0], sum(p[0] for p in processes),
-                        sum(p[1] for p in processes), len(processes), host_busy])
+            process_values = (sum(p[0] for p in processes), sum(p[1] for p in processes), len(processes)) if entries is not None else ("", "", "")
+            w.writerow([time.monotonic_ns(), os.getloadavg()[0], *process_values, host_busy])
             out.flush()
             stop.wait(2)
-
-
-def assess_video(trial):
-    video = trial / "usage.mp4"
-    result = json.loads(call(["ffprobe", "-v", "error", "-select_streams", "v:0",
-                              "-show_entries", "stream=codec_name,width,height,avg_frame_rate,duration,nb_frames",
-                              "-of", "json", str(video)]))
-    stream, = result["streams"]
-    (trial / "video-stream.json").write_text(json.dumps(stream, indent=2) + "\n")
-    if float(stream["duration"]) < 150:
-        raise RuntimeError(f"Video did not span the full workload: {stream}")
-    pts = call(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                "frame=best_effort_timestamp_time", "-of", "csv=p=0", str(video)])
-    timestamps = [row.split(",")[0] for row in pts.splitlines() if re.match(r"^\d", row)]
-    (trial / "video-pts.csv").write_text("video_pts_s\n" + "\n".join(timestamps) + "\n")
-    digests = call(["ffmpeg", "-v", "error", "-i", str(video), "-vf", "fps=1,scale=96:-2",
-                    "-f", "framemd5", "-"], timeout=90)
-    unique = {line.rsplit(",", 1)[-1].strip() for line in digests.splitlines() if line and not line.startswith("#")}
-    (trial / "video-sampled-digests.txt").write_text(digests + "\n")
-    if len(unique) < 20:
-        raise RuntimeError("Recording shows fewer than twenty distinct one-Hz sampled images")
-    return {"encoded_stream": stream, "distinct_one_hz_samples": len(unique), "video_pts": summary(list(map(float, timestamps)))}
 
 
 def trial(args, mode, recorded, encode_rate=60):
@@ -213,7 +194,7 @@ def trial(args, mode, recorded, encode_rate=60):
     destination = folder / "summary.json"
     if recorded:
         try:
-            measurements["video"] = assess_video(folder)
+            measurements["video"] = assess_video(folder / "usage.mp4", folder)
         except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
             measurements["video_error"] = str(error)
             destination.write_text(json.dumps(measurements, indent=2) + "\n")
