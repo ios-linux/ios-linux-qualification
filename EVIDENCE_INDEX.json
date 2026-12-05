@@ -4404,6 +4404,18 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47455132333/artifacts/15905159851",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47455132333/artifacts/15905062382"
       ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-runtime-download-recovery",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47458370374",
+      "requirements": [
+        "REL-017"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-runtime-download-recovery.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47458370374/artifacts/15905848406"
+      ]
     }
   ]
 }
