@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+base=$RUNNER_TEMP/mesa-results
+mkdir -p "$base"
+ulimit -c unlimited
+sudo install -m 755 scripts/qualification/mesa-capture.sh /usr/local/bin/mesa-capture
+sudo install -d -m 700 /mnt/mesa-faults
+old=$(cat /proc/sys/kernel/core_pattern)
+limit=$(cat /proc/sys/kernel/core_pipe_limit)
+trap 'sudo sysctl -qw "kernel.core_pattern=$old" "kernel.core_pipe_limit=$limit"' EXIT
+sudo sysctl -qw 'kernel.core_pattern=|/usr/local/bin/mesa-capture %P' kernel.core_pipe_limit=8
+shopt -s nullglob
+sys=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+mapfile -t bundled < <(find "$X86SIM_CI_DIR/appimage" -path '*/lavapipe/lvp_icd.json')
+[[ ${#sys[@]} == 1 && ${#bundled[@]} == 1 ]]
+order=(system bundled)
+(( REP % 2 )) || order=(bundled system)
+if [[ -n "$MESA_VER" ]]; then
+  [[ "$MESA_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$MESA_SHA" =~ ^[0-9a-f]{64}$ ]]
+  sudo apt-get install -y meson ninja-build bison flex glslang-tools llvm-20-dev libpolly-20-dev python3-mako python3-yaml python3-packaging patchelf libdrm-dev libzstd-dev zlib1g-dev
+  PATH=/usr/bin:$PATH LLVM_CONFIG=llvm-config-20 bash .deps/x86sim/build/lavapipe.sh "$RUNNER_TEMP/custom-lvp"
+  order+=(custom)
+fi
+unset VK_ICD_FILENAMES VK_ADD_DRIVER_FILES MESA_SHADER_CACHE_DISABLE LP_NUM_THREADS
+[[ "$THREADS" == unset ]] || export LP_NUM_THREADS="$THREADS"
+export MTLVK_DIAGNOSTICS=1
+failed=0
+for driver in "${order[@]}"; do
+  case "$driver" in
+    system) export VK_DRIVER_FILES=${sys[0]}; ver=25.2.8; dso=$(dpkg -L mesa-vulkan-drivers:amd64 | awk '/\/libvulkan_lvp.so$/{print}');;
+    bundled) export VK_DRIVER_FILES=${bundled[0]}; ver=26.2.5; dso=$(dirname "$VK_DRIVER_FILES")/libvulkan_lvp.so;;
+    custom) export VK_DRIVER_FILES=$RUNNER_TEMP/custom-lvp/lvp_icd.json; ver=$MESA_VER; dso=$RUNNER_TEMP/custom-lvp/libvulkan_lvp.so;;
+  esac
+  id=$(readelf -n "$dso" | awk '/Build ID:/{print $NF}')
+  [[ -n "$id" ]]
+  export MESA_SHADER_CACHE_DIR=$RUNNER_TEMP/shaders-$driver MTLVK_PIPELINE_CACHE=$RUNNER_TEMP/pipelines-$driver
+  mkdir "$MESA_SHADER_CACHE_DIR" "$MTLVK_PIPELINE_CACHE"
+  for phase in cold warm; do
+    leg=$base/$driver-$phase
+    mkdir "$leg"
+    export X86SIM_CACHE=$RUNNER_TEMP/cache-$driver-$phase
+    mkdir "$X86SIM_CACHE"
+    if [[ "$phase" == warm ]] && ! find "$MTLVK_PIPELINE_CACHE" -type f -size +0c | grep . >/dev/null; then
+      echo "missing populated pipeline cache" > "$leg/invalid.txt"; failed=1; continue
+    fi
+    if pgrep -x mtlvk >/dev/null; then echo "previous renderer still active"; exit 1; fi
+    marker=$(mktemp)
+    bash scripts/qualification/x86sim-compose-qualification.sh run "$leg" "$RUNNER_TEMP/compose-app" 1 "$QUALIFICATION_SECONDS" || failed=1
+    find "$X86SIM_CACHE" "$X86SIM_DATA" -newer "$marker" -name 'mtlvk*.log' -exec grep -hE '^mtlvk (diag|progress):' {} + > "$leg/renderer.txt" || true
+    expected_threads=None
+    [[ "$THREADS" == unset ]] || expected_threads="Some(\"$THREADS\")"
+    grep -F "mapped=$(realpath "$dso") build_id=$id" "$leg/renderer.txt" >/dev/null &&
+      grep -F "manifest=Some(\"$VK_DRIVER_FILES\")" "$leg/renderer.txt" | grep -F "threads=$expected_threads" | grep -F "$ver" >/dev/null || failed=1
+    # Only one device exists on this disposable runner.
+    timeout 120 x86sim device delete compose-1 --stop
+    sudo find /mnt/mesa-faults -name '*.stack' -exec mv -t "$leg" {} +
+    sudo chown -R "$(id -u):$(id -g)" "$leg"
+    stacks=("$leg"/*.stack); (( ${#stacks[@]} == 0 )) || failed=1
+  done
+done
+exit "$failed"

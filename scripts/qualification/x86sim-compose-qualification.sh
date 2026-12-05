@@ -627,11 +627,11 @@ def qualify():
                     launch_errors.append(f"{device}: {exc}")
             if launch_errors:
                 raise RuntimeError("; ".join(launch_errors))
-            ax_ready = set() if len(devices) > 1 else set(devices)
+            ax_ready = set()
             while True:
                 csv_ready = [d for d, data in documents.items() if all(
                     len(read(data / f"{name}.partial").splitlines()) > 1 for name in csv_names)]
-                for d in csv_ready:
+                for d in devices:
                     if d in ax_ready:
                         continue
                     try:
@@ -648,6 +648,11 @@ def qualify():
                 if time.monotonic() >= warmup_deadline:
                     missing_csv = sorted(set(devices) - set(csv_ready))
                     missing_ax = sorted(set(devices) - ax_ready)
+                    with (root / "warmup.stack").open("w") as out:
+                        for pid in subprocess.run(["pgrep", "-x", "mtlvk"], capture_output=True, text=True).stdout.split():
+                            subprocess.run(["sudo", "timeout", "30", "gdb", "-nx", "-batch", "-iex", "set auto-load off", "-p", pid,
+                                            "-ex", "set print frame-arguments none", "-ex", "info sharedlibrary", "-ex", "thread apply all bt 24"],
+                                           stdout=out, stderr=subprocess.STDOUT)
                     raise RuntimeError(f"warmup incomplete (csv missing={missing_csv}, ax missing={missing_ax})")
                 time.sleep(2)
             zero = time.monotonic()
