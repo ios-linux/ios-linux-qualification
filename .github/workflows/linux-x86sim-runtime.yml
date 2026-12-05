@@ -438,12 +438,8 @@ jobs:
           fi
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup toolchain --mode full \
             2>&1 | tee "$RUNNER_TEMP/runtime-evidence/swiftpm-toolchain.log"
-      - name: Build the original XCUITest suite on Ubuntu with x86Sim Swift Build
-        if: startsWith(inputs.swiftpm_tests, 'xcuitest-') && steps.swiftpm-toolchain.outcome == 'success'
-        id: xcuitest-development-build
-        timeout-minutes: 18
-        env:
-          XCUI_PLAN_TEST: ${{ inputs.swiftpm_tests == 'xcuitest-plan' }}
+      - name: Verify the runner user namespace for Swift Build
+        if: (startsWith(inputs.swiftpm_tests, 'xcuitest-') || inputs.swiftpm_tests == 'xcode-workspace') && steps.swiftpm-toolchain.outcome == 'success'
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           {
@@ -455,8 +451,14 @@ jobs:
             bwrap --version
             bwrap --unshare-user --ro-bind / / -- /usr/bin/true
             echo 'bubblewrap_user_namespace=verified'
-          } 2>&1 | tee "$evidence/xcuitest-build-userns.txt"
-          bash scripts/qualification/x86sim-xcuitest-build.sh "$evidence"
+          } 2>&1 | tee "$evidence/swift-build-userns.txt"
+      - name: Build the original XCUITest suite on Ubuntu with x86Sim Swift Build
+        if: startsWith(inputs.swiftpm_tests, 'xcuitest-') && steps.swiftpm-toolchain.outcome == 'success'
+        id: xcuitest-development-build
+        timeout-minutes: 18
+        env:
+          XCUI_PLAN_TEST: ${{ inputs.swiftpm_tests == 'xcuitest-plan' }}
+        run: bash scripts/qualification/x86sim-xcuitest-build.sh "$RUNNER_TEMP/runtime-evidence"
       - name: Build the selected Xcode container with the x86Sim development toolchain
         if: startsWith(inputs.swiftpm_tests, 'xcode-') && steps.swiftpm-toolchain.outcome == 'success'
         id: x86sim-project-build
