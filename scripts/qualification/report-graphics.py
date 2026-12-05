@@ -98,12 +98,16 @@ def read_artifacts(records, work, out):
                     trial["video_verified_by_hosted_analysis"] = True
                 except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
                     trial["video_recovery_error"] = str(error)
-            if "video" in trial and video.is_file():
+            if video.is_file() and video.stat().st_size:
                 # Decode the actual hosted movie at scheduled visual review points.
-                still = out / f"{config}-{mode}-{condition}-contact.png"
-                subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
-                                "-vf", "fps=1/15,scale=200:-2,tile=5x2", "-frames:v", "1", str(still)],
-                               check=True, timeout=150)
+                label = "contact" if "video" in trial else "diagnostic-contact"
+                still = out / f"{config}-{mode}-{condition}-{label}.png"
+                try:
+                    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
+                                    "-vf", "fps=1/15,scale=200:-2,tile=5x2", "-frames:v", "1", str(still)],
+                                   check=True, timeout=180)
+                except (OSError, subprocess.SubprocessError) as error:
+                    trial["contact_sheet_error"] = str(error)
             all_trials.append(trial)
     return manifest, all_trials
 
