@@ -451,13 +451,15 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 363. The [Apple Metal compute reference](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847/artifacts/15912731047) compiled the original shader and verified all four exact output words in 1.968 seconds. Its native framebuffer shows the success state. Source manifest SHA-256 is `638c6a21f023a5c0743450dfce64ef548737f17fd42060e1e37c5bf8367b33e3`. The Ubuntu comparison is in progress. [Scoped evidence](evidence/results/macos-arm64-ios-27-2-metal-compute.json)
 
+364. The [focused secure-field retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470694947/artifacts/15912716335) classified and redacted the focused synthetic password without an identifier override. It rejected text insertion with HTTP 422, then timed out waiting for the plain sibling after a point click. The next version records the preserved plain value before changing focus, selects the sibling by native accessibility ID, and records native focus and a screenshot if the transition times out. [Partial result](evidence/results/ubuntu-swiftui-secure-focus-plain-sibling-timeout.json)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
 | [Ubuntu UIKit switch drag with Maven Central mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642) | Preserve the matched manifest, complete the build and verify whether dragging changes the native switch value, Compose event count and frame colors. |
 | [Ubuntu UIKit switch by native element](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018) | Require native routing, two Compose events and three frame states. |
-| [Ubuntu focused secure-field classification retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470694947) | Require the denied text entry and the unredacted plain sibling after the first redacted tree. |
+| Ubuntu focused secure-field classification with a native sibling action | Verify secure redaction and denied text entry, preserved visible plain sibling, then use its native element route and confirm plain focus. |
 | [Matched Metal compute](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847) | Compare the [Ubuntu result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707) to the Apple source manifest, four exact readback words, runtime timing and screenshots. |
 
 ## Scheduled continuation

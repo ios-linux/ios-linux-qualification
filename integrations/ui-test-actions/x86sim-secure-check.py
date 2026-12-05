@@ -107,8 +107,29 @@ def verify_authenticated_classification(ui, active, pid):
     else:
         raise RuntimeError("The authenticated text action accepted the focused secure field")
 
-    plain, = [node for node in nodes if node.get("accessibility_id") == "reference-plain"]
-    started = tap_field(ui, plain)
+    plain_id = "reference-plain"
+    plain, = [node for node in nodes if node.get("accessibility_id") == plain_id]
+    if not plain.get("visible") or plain.get("password") or plain.get("value") != "fixture-visible-text":
+        raise RuntimeError("The authenticated tree did not preserve the visible plain-text sibling")
+    result = {
+        "identifier_override": False,
+        "secure_authenticated_password_nodes": len(passwords),
+        "secure_authenticated_label_value_and_identifier_redacted": redacted,
+        "secure_text_insertion_exit_status": 422,
+        "plain_synthetic_text_preserved": True,
+        "plain_focus_verified": False,
+        "synthetic_secure_value_exposed": False,
+    }
+    classification = evidence / "secure-focus-classification.json"
+    classification.write_text(json.dumps(result, indent=2) + "\n")
+    started = monotonic()
+    action = ui.action("element.click", {
+        "selector": {"accessibility_id": plain_id, "owner_app": app["id"]}, "settle": "off",
+    })["result"]
+    result["plain_action_used_native_element"] = action.get("source") == "x86sim-native-element"
+    classification.write_text(json.dumps(result, indent=2) + "\n")
+    if not result["plain_action_used_native_element"]:
+        raise RuntimeError("The plain-text sibling did not use the native element route")
     while monotonic() - started < 40:
         try:
             snapshot = ui.action("tree.snapshot", {"scope": "active"})["result"]
@@ -126,17 +147,19 @@ def verify_authenticated_classification(ui, active, pid):
                     raise RuntimeError("The driver redacted or lost the plain-text control")
                 if native_focus(pid).get("kind") != "textfield":
                     raise RuntimeError("The sibling field did not become a native plain-text responder")
-                (evidence / "secure-focus-classification.json").write_text(json.dumps({
-                    "identifier_override": False,
-                    "secure_authenticated_password_nodes": len(passwords),
-                    "secure_authenticated_label_value_and_identifier_redacted": redacted,
-                    "secure_text_insertion_exit_status": 422,
-                    "plain_native_kind": "textfield",
-                    "plain_synthetic_text_preserved": True,
-                    "synthetic_secure_value_exposed": False,
-                }, indent=2) + "\n")
+                result.update(plain_native_kind="textfield", plain_focus_verified=True)
+                classification.write_text(json.dumps(result, indent=2) + "\n")
+                (evidence / "secure-field.png").write_bytes(ui.screenshot())
                 return
         sleep(0.5)
+    try:
+        final_kind = native_focus(pid).get("kind")
+        result["plain_timeout_native_kind"] = final_kind if final_kind in ("securefield", "textfield") else "other"
+        (evidence / "secure-plain-focus-timeout.png").write_bytes(ui.screenshot())
+    except (ClientError, OSError, RuntimeError, ValueError):
+        pass
+    finally:
+        classification.write_text(json.dumps(result, indent=2) + "\n")
     raise TimeoutError("The original plain-text control did not obtain authenticated focus")
 
 

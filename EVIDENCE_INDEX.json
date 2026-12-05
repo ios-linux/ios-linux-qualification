@@ -4684,6 +4684,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847/artifacts/15912731047"
       ]
+    },
+    {
+      "name": "ubuntu-swiftui-secure-focus-plain-sibling-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470694947",
+      "requirements": [
+        "UIA-030"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-swiftui-secure-focus-plain-sibling-timeout.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470694947/artifacts/15912716335"
+      ]
     }
   ]
 }
