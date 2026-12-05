@@ -315,7 +315,9 @@ jobs:
 
       - name: Remove decrypted SDK material
         if: always()
-        run: rm -rf "$RUNNER_TEMP/simulator-input" /mnt/qualification
+        run: |
+          rm -rf "$RUNNER_TEMP/simulator-input"
+          sudo rm -rf /mnt/qualification
 
       - name: Preserve the Linux trial evidence
         if: always()
@@ -453,7 +455,7 @@ jobs:
       - name: Extract the Apple simulator components and fetch iOS 27.2
         run: |
           evidence="$RUNNER_TEMP/production-evidence"
-          x86sim version > "$evidence/x86sim-version.txt"
+          x86sim --version > "$evidence/x86sim-version.txt"
           trap 'rm -rf "$RUNNER_TEMP/simulator-input"' EXIT
           /usr/bin/time -p x86sim ctl xip applesim "$RUNNER_TEMP/simulator-input/XcodeSystemResources.pkg" \
             --out "$X86SIM_APPLESIM" 2>&1 | tee "$evidence/package-extraction.txt"
@@ -550,7 +552,7 @@ jobs:
       APP: nativecmpkit
       SOURCE_REPOSITORY: NativeCmpKit/NativeCmpKit
       SOURCE_COMMIT: 8e12f50ca9902290c211dd0908575dfc9bb5ac34
-      JAVA_MAJOR: '17'
+      JAVA_MAJOR: '21'
       ANDROID_PACKAGES: 'cmdline-tools;23.0 platforms;android-37.0'
       KOTLIN_VERSION: '2.4.20'
       KOTLIN_MODULE: ':sample:common'
