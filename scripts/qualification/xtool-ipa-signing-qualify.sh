@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+work="$RUNNER_TEMP/xtool-device-contracts"
+evidence="$RUNNER_TEMP/xtool-qualification-evidence"
+source="$GITHUB_WORKSPACE/.deps/xtool"
+scripts="$GITHUB_WORKSPACE/scripts/qualification"
+
+case "$1" in
+  build)
+    stage=$(mktemp -d "$work/sdk-stage.XXXXXX")
+    export XDG_CONFIG_HOME="$work/device-build-config"
+    trap 'rm -rf "$stage" "$XDG_CONFIG_HOME" "$work/project"' EXIT
+    mkdir -m 700 "$XDG_CONFIG_HOME" "$stage/Xcode.app"
+    (
+      bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$stage" >/dev/null 2>&1
+    ) || { echo "::error::Encrypted SDK store retrieval failed"; exit 1; }
+    unset PACKAGE_AGE_IDENTITY PACKAGE_REGISTRY_REF GH_TOKEN
+    (
+      cd "$stage"
+      unzip -q artifact.zip xcode-sdk-input.tar.zst sdk.sha256
+      sha256sum --check --status sdk.sha256
+      tar --warning=no-unknown-keyword --zstd -xf xcode-sdk-input.tar.zst -C Xcode.app
+      rm -f artifact.zip xcode-sdk-input.tar.zst
+    )
+
+    export LD_LIBRARY_PATH="$work/tool/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    xtool="$work/tool/usr/bin/xtool"
+    jq -er '.annotations["org.opencontainers.image.revision"]' "$work/appimage-manifest.json" |
+      cmp - <(git -C "$source" rev-parse HEAD)
+    "$xtool" --version > "$work/xtool-version.txt"
+    "$xtool" sdk install --slim "$stage/Xcode.app" > "$stage/sdk-install.log" 2>&1 ||
+      { echo "::error::xtool device SDK install failed"; exit 1; }
+
+    project="$work/project"
+    mkdir -p "$project/Sources/DeviceReleaseProbe"
+    cat > "$project/Package.swift" <<'SWIFT'
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "DeviceReleaseProbe",
+    platforms: [.iOS(.v17)],
+    products: [.library(name: "DeviceReleaseProbe", targets: ["DeviceReleaseProbe"])],
+    targets: [.target(name: "DeviceReleaseProbe", linkerSettings: [.linkedFramework("UIKit")])]
+)
+SWIFT
+    cat > "$project/Sources/DeviceReleaseProbe/Main.swift" <<'SWIFT'
+import UIKit
+
+#if DEBUG
+#error("This fixture must be compiled in Release.")
+#endif
+#if !os(iOS) || targetEnvironment(simulator) || !arch(arm64)
+#error("This fixture must be compiled for ARM64 iPhoneOS.")
+#endif
+
+@main
+final class ProbeDelegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
+    ) -> Bool {
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        self.window = window
+        return true
+    }
+}
+SWIFT
+    cat > "$project/xtool.yml" <<'YAML'
+version: 1
+bundleID: org.example.qualification.device-release
+product: DeviceReleaseProbe
+skipLSP: true
+YAML
+    (
+      cd "$project"
+      "$xtool" dev build --configuration release --triple arm64-apple-ios
+    ) > "$stage/device-app.log" 2>&1 || { echo "::error::xtool Release device app build failed"; exit 1; }
+
+    app="$work/DeviceReleaseProbe.app"
+    cp -a "$project/xtool/DeviceReleaseProbe.app" "$app"
+    (
+      cd "$project"
+      "$xtool" dev build --configuration release --triple arm64-apple-ios --ipa
+    ) > "$stage/cli-ipa.log" 2>&1 || { echo "::error::xtool CLI IPA build failed"; exit 1; }
+    mv "$project/xtool/DeviceReleaseProbe.ipa" "$work/cli-device.ipa"
+    python3 "$scripts/verify-xtool-ipa.py" cli "$work" "$evidence"
+
+    # An independent native framework fixture isolates nested bundle signing from SwiftPM packaging.
+    sdk="$stage/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS27.2.sdk"
+    test -d "$sdk"
+    framework="$app/Frameworks/SealProbe.framework"
+    mkdir -p "$framework"
+    printf '%s\n' 'int qualification_seal_probe(void) { return 42; }' > "$stage/SealProbe.c"
+    bash "$GITHUB_WORKSPACE/scripts/setup/xtool-linker.sh" "$stage/linker" > "$stage/linker.log" 2>&1 ||
+      { echo "::error::Framework linker provisioning failed"; exit 1; }
+    (
+      clang-18 -target arm64-apple-ios17.0 -O2 -c "$stage/SealProbe.c" -o "$stage/SealProbe.o"
+      "$stage/linker/bin/ld64.lld" -arch arm64 -dylib -platform_version ios 17.0 27.2 \
+        -syslibroot "$sdk" -lSystem -install_name @rpath/SealProbe.framework/SealProbe \
+        -o "$framework/SealProbe" "$stage/SealProbe.o"
+    ) > "$stage/framework.log" 2>&1 || { echo "::error::ARM64 device framework build failed"; exit 1; }
+    python3 "$scripts/verify-xtool-ipa.py" prepare "$work" "$evidence"
+    ;;
+  verify)
+    export XTOOL_SYNTHETIC_WORK="$work"
+    issue_cert() {
+      local stem=$1 common_name=$2 usage=$3
+      openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 2 \
+        -subj "/CN=$common_name/OU=SYNTH00001" -addext 'basicConstraints=critical,CA:FALSE' \
+        -addext 'keyUsage=critical,digitalSignature' -addext "extendedKeyUsage=$usage" \
+        -keyout "$work/$stem.key" -out "$work/$stem.pem" 2>/dev/null
+    }
+    issue_cert code-cert "Synthetic Qualification Code Signing" codeSigning
+    issue_cert profile-cert "Synthetic Qualification Profile Signing" emailProtection
+    openssl x509 -in "$work/code-cert.pem" -outform DER -out "$work/code-cert.der"
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$work/asc-synthetic.key"
+    python3 "$scripts/verify-xtool-ipa.py" profile "$work" "$evidence"
+    openssl cms -sign -binary -nodetach -in "$work/profile.plist" -outform DER \
+      -signer "$work/profile-cert.pem" -inkey "$work/profile-cert.key" \
+      -out "$work/synthetic.mobileprovision"
+
+    cp "$scripts/SyntheticIPAContracts.swift" "$source/Tests/XToolTests/"
+    (
+      cd "$source"
+      swift test --only-use-versions-from-resolved-file --jobs 4 --filter SyntheticIPAContracts
+    ) > "$work/xkit.log" 2>&1 || {
+      echo "::error::XKit synthetic profile, signer, archive or JWT contract failed"
+      # Keep Testing expression diagnostics and fixture key material on the runner.
+      exit 1
+    }
+    test -s "$work/xkit-contracts-passed"
+    test -s "$work/synthetic-jwt-passed"
+    python3 "$scripts/verify-xtool-ipa.py" signed "$work" "$evidence"
+    jq -r '"Synthetic device IPA passed. Parent seal: \(.parent_seal)."' "$evidence/signed-ipa-contracts.json" \
+      >> "$GITHUB_STEP_SUMMARY"
+    ;;
+  *) exit 2 ;;
+esac

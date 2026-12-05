@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true ]]
+base=$(cd "$(dirname "$0")/.." && pwd)
+case "$KOTLIN_VERSION" in
+  2.4.20) rev=890ac1d94fdb80eb85f0eeb5be5e4352df987b2f ;;
+  2.4.21) rev=9180ce6a7a7d3627f88b424717583f28ddca052d ;;
+  *) exit 2 ;;
+esac
+mkdir -p "$XTOOL_WORK"
+cd "$XTOOL_WORK"
+git init -q kotlin
+git -C kotlin fetch --depth 1 https://github.com/JetBrains/kotlin "$rev"
+git -C kotlin checkout --detach FETCH_HEAD
+cd kotlin
+[[ $(git rev-parse HEAD) == "$rev" ]]
+git apply "$base/kotlin-$KOTLIN_VERSION.patch"
+./gradlew --no-daemon -I "$base/scripts/export.init.gradle" :native:kotlin-native-utils:exportXtoolUtils

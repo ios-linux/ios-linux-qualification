@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true ]]
+base=$(cd "$(dirname "$0")/.." && pwd)
+tool="$base/scripts/native-tool"
+cd "$XTOOL_WORK"
+cp -r "$base/fixture" .
+src=$PWD/fixture/native-lib/src/nativeInterop/cinterop
+out=$PWD/$XTOOL_KONAN_TARGET
+mkdir -p "$out" modules standalone
+export CLANG_RESOURCE_DIR
+CLANG_RESOURCE_DIR=$("$LLVM_HOME/bin/clang" -print-resource-dir)
+case "$XTOOL_KONAN_TARGET" in
+  ios_arm64) suffix=IosArm64; platform=2; opposite=ios_simulator_arm64 ;;
+  ios_simulator_arm64) suffix=IosSimulatorArm64; platform=7; opposite=ios_arm64 ;;
+  *) exit 2 ;;
+esac
+if python3 "$base/scripts/sdk.py" "$SDKROOT" "$opposite" 2> mismatch.log; then exit 1; fi
+grep -q 'SDK/target mismatch' mismatch.log
+for binding in pair apple; do
+  flags=()
+  extension=c
+  if [[ $binding == apple ]]; then
+    extension=m
+    flags=(-fobjc-arc -fblocks -fmodules "-fmodules-cache-path=$PWD/modules")
+  fi
+  "$tool" clang "${flags[@]}" -c "$src/$binding.$extension" -o "$out/$binding.o"
+  python3 "$base/scripts/macho.py" "$out/$binding.o" "$platform"
+  "$LLVM_HOME/bin/llvm-ar" rcs "$out/lib$binding.a" "$out/$binding.o"
+  options=()
+  for flag in "${flags[@]}"; do options+=(-compiler-option "$flag"); done
+  "$tool" cinterop -def "$src/$binding.def" -compiler-option "-I$src" "${options[@]}" \
+    -libraryPath "$out" -o "standalone/$binding"
+  unzip -p "standalone/$binding.klib" default/manifest > "standalone/$binding.manifest"
+  grep -Fxq "native_targets=$XTOOL_KONAN_TARGET" "standalone/$binding.manifest"
+  unzip -Z1 "standalone/$binding.klib" > "standalone/$binding.entries"
+  grep -Fq "/lib$binding.a" "standalone/$binding.entries"
+done
+# Compile and execute the same Kotlin assertions against standalone bindings too.
+cat > standalone/Main.kt <<'KOTLIN'
+import fixture.binding.exercise
+fun main() {
+    check(exercise() == 27)
+    println("XTOOL_STANDALONE=27")
+}
+KOTLIN
+"$PWD/kn/bin/konanc" -target "$XTOOL_KONAN_TARGET" -produce program -o standalone/check \
+  -library standalone/pair.klib -library standalone/apple.klib \
+  fixture/native-lib/src/iosMain/kotlin/Binding.kt standalone/Main.kt
+python3 "$base/scripts/macho.py" standalone/check.kexe "$platform"
+gradle=("$tool" gradle "${GRADLE_BIN:-gradle}" -p "$PWD/fixture" --console=plain --no-build-cache)
+"${gradle[@]}" ":app-shared:linkDebugFramework$suffix" ":app-shared:linkDynamicDebugFramework$suffix" >gradle.log 2>&1 || { tail -100 gradle.log; exit 1; }
+for task in ":native-lib:cinteropPair" ":native-lib:cinteropApple" ":native-lib:compileKotlin" ":app-shared:compileKotlin"; do
+  grep -Fx "> Task $task$suffix" gradle.log
+done
+framework="$PWD/fixture/app-shared/build/bin/${suffix,}/debugFramework"
+test -s "$framework/Probe.framework/Probe"
+dynamic="$(dirname "$framework")/dynamicDebugFramework/ProbeDynamic.framework/ProbeDynamic"
+python3 "$base/scripts/macho.py" "$dynamic" "$platform" 6
+"$tool" clang -fuse-ld="$APPLE_TOOLCHAIN/bin/ld" -fobjc-arc -F"$framework" fixture/host.m \
+  -framework Probe -framework Foundation -framework UIKit -lc++ -lobjc -lz -liconv \
+  -Wl,-map,"$out/link.map" -o "$out/host"
+python3 "$base/scripts/macho.py" "$out/host" "$platform"
+if [[ $platform == 7 ]]; then
+  for exe in standalone/check.kexe "$out/host"; do
+    marker=XTOOL_PROBE=27
+    if [[ $exe == standalone/* ]]; then marker=XTOOL_STANDALONE=27; fi
+    timeout 150 x86sim --phone "${X86SIM_DEVICE:?booted phone identifier required}" spawn --timeout 120 "$PWD/${exe#"$PWD/"}" | tee "$out/$marker.log"
+    grep -Fx "$marker" "$out/$marker.log"
+  done
+fi
+# Remove the declaration while retaining the compiled implementation and unmodified Kotlin consumer.
+sed -i '/^int64_t probe_sum(ProbePair pair);$/d' "$src/pair.h"
+if "${gradle[@]}" --rerun-tasks ":native-lib:compileKotlin$suffix" >missing.log 2>&1; then exit 1; fi
+grep -Ei 'unresolved reference.*probe_sum' missing.log
+# Both inputs are arm64. Only the LC_BUILD_VERSION platform differs.
+otherTriple=arm64-apple-ios17.0
+if [[ $platform == 2 ]]; then otherTriple+=-simulator; fi
+echo 'int wrong_slice(void) { return 1; }' | "$LLVM_HOME/bin/clang" -target "$otherTriple" -x c -c - -o "$out/opposite.o"
+"$LLVM_HOME/bin/llvm-ar" rcs "$out/opposite.a" "$out/opposite.o"
+echo 'int wrong_slice(void); int main(void) { return wrong_slice(); }' > "$out/needs.c"
+if "$tool" clang -fuse-ld="$APPLE_TOOLCHAIN/bin/ld" "$out/needs.c" "$out/opposite.a" -Wl,-fatal_warnings -o "$out/rejected" >slice.log 2>&1; then exit 1; fi
+grep -Ei 'built for|incompatible.*platform|platform.*mismatch' slice.log
+# A receipt is emitted only after all applicable controls have passed.
+python3 - "$platform" "$framework" "$out" "$dynamic" <<'PY'
+import hashlib, json, os, sys
+from pathlib import Path
+platform, framework, out, dynamic = sys.argv[1:]
+def digest(path):
+    return hashlib.file_digest(open(path, "rb"), "sha256").hexdigest()
+paths = [Path(dynamic), Path(framework)/"Probe.framework/Probe", Path(out)/"host", Path("standalone/check.kexe"),
+         Path("standalone/pair.klib"), Path("standalone/apple.klib"), Path("patched-utils.jar")]
+receipt = {"version": os.environ["KOTLIN_VERSION"], "target": os.environ["XTOOL_KONAN_TARGET"],
+           "platform": int(platform), "sdk": "27.2", "minimumOS": "17.0",
+           "sha256": {p.name:digest(p) for p in paths},
+           "negativeControls": ["SDK/target mismatch", "missing binding", "opposite arm64 archive"],
+           "runtime": "standalone and Gradle framework returned 27" if platform == "7" else "physical device pending"}
+Path("receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
+PY

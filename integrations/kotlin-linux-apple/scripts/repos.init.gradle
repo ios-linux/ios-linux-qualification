@@ -1,0 +1,58 @@
+// Scope the release-coordinate override to two release modules and one runner-local repository.
+def addOverlay = { repos ->
+    def repo = repos.maven {
+        name = 'xtoolPatchedNativeUtils'
+        url = new File(System.getenv('XTOOL_WORK'), 'maven').toURI()
+        metadataSources { mavenPom(); ignoreGradleMetadataRedirection() }
+        content {
+            ['kotlin-native-utils','kotlin-compiler-embeddable'].each {
+                includeVersion('org.jetbrains.kotlin', it, System.getenv('KOTLIN_VERSION'))
+            }
+        }
+    }
+    repos.remove(repo)
+    repos.addFirst(repo)
+}
+beforeSettings { s ->
+    addOverlay(s.pluginManagement.repositories)
+    s.pluginManagement.repositories.gradlePluginPortal()
+    addOverlay(s.buildscript.repositories)
+    addOverlay(s.dependencyResolutionManagement.repositories)
+}
+def useProjectRepos = false
+gradle.settingsEvaluated { s ->
+    useProjectRepos = s.dependencyResolutionManagement.repositoriesMode.get().name() == 'PREFER_PROJECT'
+}
+gradle.beforeProject { p ->
+    addOverlay(p.buildscript.repositories)
+    if (useProjectRepos) {
+        // Adding a project repository to an empty container would suppress settings repositories.
+        p.repositories.whenObjectAdded { repo ->
+            if (repo.name != 'xtoolPatchedNativeUtils' && !p.repositories.findByName('xtoolPatchedNativeUtils')) {
+                addOverlay(p.repositories)
+            }
+        }
+    }
+    p.plugins.withId('org.jetbrains.kotlin.multiplatform') { plugin ->
+        def selected = System.getenv('XTOOL_KONAN_TARGET')
+        def sdk = new File(System.getenv('SDKROOT'))
+        def resource = System.getenv('CLANG_RESOURCE_DIR')
+        def flags = ['-resource-dir', resource, '-iframework', new File(sdk,'System/Library/Frameworks').path]
+        def sub = new File(sdk,'System/Library/SubFrameworks')
+        if (sub.isDirectory()) flags.addAll(['-iframework', sub.path])
+        p.extensions.getByName('kotlin').targets.configureEach { t ->
+            if (t.hasProperty('konanTarget') && t.konanTarget.name == selected) {
+                t.compilations.configureEach { c ->
+                    c.cinterops.configureEach { it.compilerOpts(flags) }
+                }
+            }
+        }
+        def loader = plugin.class.classLoader
+        def managerType = loader.loadClass('org.jetbrains.kotlin.konan.target.HostManager')
+        def manager = managerType.getDeclaredConstructor().newInstance()
+        def target = manager.targetByName(System.getenv('XTOOL_KONAN_TARGET'))
+        if (!manager.isEnabled(target)) {
+            throw new GradleException("KGP resolved an unpatched HostManager in " + p.path)
+        }
+    }
+}
