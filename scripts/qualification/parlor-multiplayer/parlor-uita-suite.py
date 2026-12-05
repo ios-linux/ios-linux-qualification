@@ -236,7 +236,7 @@ def main():
     sys.path.insert(0, str(args.source / "scripts/verification/installed-suite"))
     import lobbies
     import scenarios
-    from ui_driver import Device
+    from ui_driver import Device, actionable, matching
 
     class Seat(Device):
         # The x86Sim backend exposes an explicit PID list and independent status,
@@ -278,6 +278,54 @@ def main():
             if not after or before == after:
                 raise RuntimeError("App restart did not change process identity")
             return before, after
+
+        def _dismiss_ios_keyboard(self):
+            # Device._dismiss_ios_keyboard scans format="full" (which carries no
+            # pinned_ref); scan compact scope="all" so actionable keyboard keys
+            # can be tapped safely without falling back to HID Escape.
+            try:
+                cutoff = int(self._viewport()["height"] * 0.45)
+            except Exception:
+                cutoff = 0
+            dismiss_keys = r"Done|Hide keyboard|Dismiss|Return|Go|تم|إخفاء لوحة المفاتيح"
+            for node in matching(self.tree("compact", scope="all")["nodes"], dismiss_keys):
+                bounds = self._node_bounds(node)
+                if actionable(node) and bounds and bounds.get("y", 0) >= cutoff:
+                    self.click_node(node)
+                    return
+
+        def field(self, pattern, text, *, clear=False, scroll=4, dismiss=True):
+            # Target the located plain field by pinned_ref so ios_x86sim.replace_text
+            # focuses it, polls for native SIMAX focus, clears/replaces text, and
+            # verifies both AX and SIMAX values without a post-click focus race.
+            for attempt in range(2):
+                node = self.wait(pattern, enabled=True, scroll=scroll)
+                try:
+                    result = super().action(
+                        "text.replace",
+                        ref=node["pinned_ref"],
+                        text=text,
+                        method="native",
+                        verify_text=True,
+                        settle=self._settle(),
+                    )
+                    if not result.get("verified"):
+                        raise RuntimeError("Text replacement was not verified")
+                    break
+                except Exception as error:
+                    if (attempt == 0 and type(error).__name__ == "ClientError"
+                            and getattr(error, "code", None) == "element_not_actionable"):
+                        if scroll > 0:
+                            self.scroll("down")
+                        time.sleep(0.35)
+                        continue
+                    raise
+            time.sleep(0.35)
+            if not self.maybe("Allow Paste"):
+                time.sleep(0.35)
+                self.maybe("Allow Paste")
+            if dismiss:
+                self._dismiss_ios_keyboard()
 
         def action(self, name, **params):
             # Parlor uses text.insert for complete names and room codes. Its

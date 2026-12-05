@@ -324,9 +324,9 @@ def tablet_home(device, view, capture):
     def enter_query(value):
         last_error = None
         for attempt in range(4):
-            device.tap(search)
-            time.sleep(0.8)
             try:
+                device.tap(search)
+                time.sleep(0.8)
                 # Resolve the native editor from the new focus after the Compose tap.
                 result = device.command("text.replace", text=value, method="native", verify_text=True)
                 require(result.get("verified") is True, "Home search replacement was not verified")

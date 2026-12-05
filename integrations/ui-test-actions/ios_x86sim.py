@@ -257,8 +257,26 @@ class X86Sim:
                 "owner_app": application,
                 "accessibility_id": "" if secure else element.get("id", ""),
             }
+            properties = {}
             if not secure and role == "switch" and node["value"] in ("0", "1"):
-                node["properties"] = {"checked": node["value"] == "1"}
+                properties["checked"] = node["value"] == "1"
+            # Keep role="textfield" for existing x86Sim callers while marking
+            # interactive non-canonical roles via properties so snapshot_engine
+            # assigns compact @eN / pinned_ref handles (e.g. Parlor Name/Code fields).
+            if role in (*TEXT_ROLES, "securefield"):
+                properties["editable"] = True
+            elif role == "adjustable":
+                properties["adjustable"] = True
+            elif role == "key":
+                properties["clickable"] = True
+            if node["focused"]:
+                properties["focused"] = True
+            if node["selected"]:
+                properties["selected"] = True
+            if secure:
+                properties["password"] = True
+            if properties:
+                node["properties"] = properties
             if self.native_details and application in self.app_ids and not secure:
                 metadata = _native_metadata(element)
                 if metadata:

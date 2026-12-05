@@ -92,9 +92,21 @@ class Device:
             raise Blocked(f"Session lacks {name}")
         return reply_result(self.ui.action(name, params, timeout=80), name)
 
+    def _retry_read(self, fn, *, deadline_s=12.0):
+        deadline = time.monotonic() + deadline_s
+        while True:
+            try:
+                return fn()
+            except Exception as error:
+                if getattr(error, "status", None) not in (503, 504) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.4)
+
     def nodes(self, query, *, scope=None):
-        return reply_result(self.ui.find(selector(query), scope=scope, include_hidden=False),
-                      "element.find")["nodes"]
+        return self._retry_read(lambda: reply_result(
+            self.ui.find(selector(query), scope=scope, include_hidden=False),
+            "element.find",
+        ))["nodes"]
 
     def wait(self, query, *, seconds=30, absent=False):
         deadline = time.monotonic() + seconds
@@ -107,25 +119,36 @@ class Device:
             time.sleep(0.25)
 
     def click(self, query, *, scope=None):
-        observation = reply_result(
-            self.ui.find(selector(query), scope=scope, include_hidden=False), "element.find")
-        nodes = observation["nodes"]
-        if len(nodes) != 1:
-            raise RuntimeError("Expected a unique visible control")
-        if scope:
-            node = nodes[0]
-            bounds = node.get("bounds") or {}
-            if not node.get("enabled") or min(bounds.get("width", 0), bounds.get("height", 0)) <= 0:
-                raise Blocked("Scoped target has no visible, enabled touch bounds")
-            self.ui.screenshot()
-            reply = self.ui.action("pointer.click", {
-                "x": bounds["x"] + bounds["width"] // 2,
-                "y": bounds["y"] + bounds["height"] // 2,
-                "settle": "off",
-            })
-        else:
-            reply = self.ui.click(selector(query), settle="off")
-        reply_result(reply, "element.click")
+        for attempt in range(4):
+            observation = self._retry_read(lambda: reply_result(
+                self.ui.find(selector(query), scope=scope, include_hidden=False), "element.find"))
+            nodes = observation["nodes"]
+            if len(nodes) != 1:
+                raise RuntimeError("Expected a unique visible control")
+            try:
+                if scope:
+                    node = nodes[0]
+                    bounds = node.get("bounds") or {}
+                    if not node.get("enabled") or min(bounds.get("width", 0), bounds.get("height", 0)) <= 0:
+                        raise Blocked("Scoped target has no visible, enabled touch bounds")
+                    self.ui.screenshot()
+                    reply = self.ui.action("pointer.click", {
+                        "x": bounds["x"] + bounds["width"] // 2,
+                        "y": bounds["y"] + bounds["height"] // 2,
+                        "settle": "off",
+                    })
+                else:
+                    reply = self.ui.click(selector(query), settle="off")
+                reply_result(reply, "element.click")
+                break
+            except Exception as error:
+                retryable = (
+                    getattr(error, "status", None) in (503, 504)
+                    or (getattr(error, "status", None) == 409 and getattr(error, "code", None) == "stale_snapshot")
+                )
+                if not retryable or attempt == 3:
+                    raise
+                time.sleep(0.4)
         # Wait for the outgoing Compose iOS AX elements to detach.
         time.sleep(0.58)
 
@@ -162,8 +185,10 @@ class Device:
         except Exception as error:
             errors.append(type(error).__name__ + " capturing screenshot")
         try:
-            tree = reply_result(self.ui.inspect(limit=650, scope="all", force_refresh=True),
-                                "tree.snapshot")
+            tree = self._retry_read(lambda: reply_result(
+                self.ui.inspect(limit=650, scope="all", force_refresh=True),
+                "tree.snapshot",
+            ))
             if not tree.get("nodes"):
                 raise ValueError("Empty accessibility tree")
             dump(directory / "tree.json", tree)
@@ -217,7 +242,13 @@ def data_container(device, app_id, *, timeout=25):
 def wait_app(ui, app_id, *, seconds=60):
     deadline = time.monotonic() + seconds
     while True:
-        tree = reply_result(ui.inspect(scope="active", force_refresh=True), "tree.snapshot")
+        try:
+            tree = reply_result(ui.inspect(scope="active", force_refresh=True), "tree.snapshot")
+        except Exception as error:
+            if getattr(error, "status", None) not in (503, 504) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.4)
+            continue
         if tree.get("foreground_app") == app_id and any(
             node.get("owner_app") == app_id and node.get("visible") for node in tree["nodes"]
         ):
