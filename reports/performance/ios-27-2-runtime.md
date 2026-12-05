@@ -213,6 +213,8 @@ The revised Ubuntu job built on its first attempt and passed the original worklo
 
 Job occupancy includes each Ubuntu runtime download and excludes the earlier private component preparation. The 467-second Maven failure is retained separately. [Complete measurements](../../evidence/results/ios-27-2-repeat-matched-compose-pipeline.json) · [Timing chart](repeat-native-compose-pipeline.html)
 
+The UIKit switch interoperability trial used a byte-identical source manifest on Ubuntu and macOS ARM64. Ubuntu took 580.16 seconds for the xcross build command, 12.19 seconds to install and 2.56 seconds for the launch command. It then observed the initial Compose state and native switch. The point tap failed to change either state during the observation window. On Apple, 110 ms touches reached the expected native and Compose state in 4.521 and 3.727 seconds. The Ubuntu timed-touch replay will provide the equivalent interaction measurement if both transitions pass. [Ubuntu run, initial frame and tap failure](../../evidence/results/ubuntu-xcross-compose-uikit-switch-ordinary-tap.json) · [Apple timings and frames](../../evidence/results/macos-27-2-compose-uikit-switch-physical-touch.json)
+
 ## Matched SwiftUI XCUITest pipeline
 
 | Measurement | Ubuntu x86-64, x86Sim with Apple-built tests | macOS ARM64, Xcode |
