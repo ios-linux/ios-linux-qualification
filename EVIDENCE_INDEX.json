@@ -4279,6 +4279,19 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447192819/artifacts/15902186689"
       ]
+    },
+    {
+      "name": "ios-27-2-xcuitest-failure-attachment",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47448114086",
+      "requirements": [
+        "TST-021"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-xcuitest-failure-attachment.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47448114086/artifacts/15902424396",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447862892/artifacts/15901835906"
+      ]
     }
   ]
 }
