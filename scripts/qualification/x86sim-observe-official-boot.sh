@@ -11,6 +11,8 @@ shopt -s nullglob
 
 while [[ ! -e "$stop_file" ]] && (( SECONDS < deadline )); do
   observed_at=$(date -u +%FT%TZ)
+  read -r load_1m _ < /proc/loadavg
+  printf '%s\t%s\n' "$observed_at" "$load_1m" >> "$evidence/host-load.tsv"
   for launcher in "$X86SIM_CACHE"/launcher-boot-device-a64-{ci-prep-*,qualification-ci-base,ci-1}.log; do
     device=${launcher##*/launcher-boot-device-a64-}
     device=${device%.log}

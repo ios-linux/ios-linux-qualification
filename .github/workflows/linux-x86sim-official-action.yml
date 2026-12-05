@@ -14,6 +14,10 @@ on:
         description: Qualify a cold composite with a bounded wait between its internal preparation and pool boot
         type: boolean
         default: false
+      cold_burst_admission:
+        description: Run the unchanged cold composite with system Darling, an 8x load limit and one guest
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,6 +67,21 @@ jobs:
             ci
             build/sdk
           persist-credentials: false
+      - name: Verify the cold burst trial keeps the upstream source and a cold build
+        if: inputs.cold_burst_admission
+        env:
+          SYSTEM_DARLING: ${{ inputs.system_darling }}
+          PREPARE_BEFORE_ACTION: ${{ inputs.prepare_before_action }}
+          COLD_POOL_WAIT: ${{ inputs.cold_pool_wait }}
+        run: |
+          test "$SYSTEM_DARLING" = true
+          test "$PREPARE_BEFORE_ACTION" = false
+          test "$COLD_POOL_WAIT" = false
+          git -C .deps/x86sim diff --exit-code -- action.yml ci
+          evidence="$RUNNER_TEMP/official-action-evidence"
+          mkdir -p "$evidence"
+          git -C .deps/x86sim rev-parse HEAD > "$evidence/unchanged-action-revision.txt"
+          printf 'max_load=8x\nmax_memory=13G\nrequested_guests=1\n' > "$evidence/cold-burst-limits.txt"
       - name: Apply the pinned cold pool admission patch
         if: inputs.cold_pool_wait
         env:
@@ -168,7 +187,7 @@ jobs:
         uses: ./.deps/x86sim
         env:
           A64_BOOTWATCH: '0'
-          X86SIM_MAX_LOAD: ${{ ((inputs.system_darling || inputs.cold_pool_wait) && !inputs.prepare_before_action) && '6x' || '2x' }}
+          X86SIM_MAX_LOAD: ${{ inputs.cold_burst_admission && '8x' || ((inputs.system_darling || inputs.cold_pool_wait) && !inputs.prepare_before_action) && '6x' || '2x' }}
           X86SIM_TOTAL_MEM_MAX: ${{ (inputs.system_darling || inputs.prepare_before_action || inputs.cold_pool_wait) && '13G' || '' }}
         with:
           version: ${{ steps.prepare.outputs.appimage }}
