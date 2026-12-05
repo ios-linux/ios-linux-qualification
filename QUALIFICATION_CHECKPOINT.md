@@ -531,11 +531,15 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 406. The [Apple crash report trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47478014403/artifacts/15914906666) captured the original fixture's report and matched its process ID and expected exception. The app source frame did not resolve, so the Ubuntu symbolicator job was skipped. The diagnostic changes record the app-image UUID and frame evidence for the next run. [Durable observations](evidence/results/macos-ios-27-2-crash-report-frame-lookup-failure.json)
 
+407. The [refreshed active-tree Compose switch retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47479397683/artifacts/15916557182) reached the native UIKit interoperability workload and returned HTTP 422 `element_not_actionable`. Retain the passing original fixture drag evidence and the prior null after-state record. Check the new run's first failed action and fresh native tree before making another backend change.
+
+408. The [consolidated qualification report](reports/consolidated-qualification.md) records the whole technical scope, original brief, exact public Actions census and practical verdicts. The missing high-value evidence is sustained matched graphical interaction, stage-correlated remote latency, broader native discovery and project-specific production validation. The next independent hosted trial is the original Ubuntu localization fixture with the Swift Build namespace and standalone catalog compiler fallback.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
-| [Refreshed active-tree Compose switch retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47479397683) | Require both native state changes, the two Compose callbacks, three frames and a no-op when setting the existing state again. |
+| [Localization retry private publisher](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47484048354) | On successful publication, dispatch `swiftpm_tests=xcode-localization` with the signed registry reference, software Vulkan, early frame capture and `v0.11.0-no-watchdog`. Delete private input and credentials after receipt. |
 
 ## Scheduled continuation
 
