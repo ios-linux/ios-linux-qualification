@@ -31,11 +31,11 @@ jobs:
       - name: Install Rust toolchain from rust-toolchain.toml
         run: rustup toolchain install
 
-      - name: Install Vulkan loader and Mesa lavapipe
+      - name: Install lavapipe, Vulkan validation, and shader tools
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-            libvulkan1 mesa-vulkan-drivers spirv-tools
+            libvulkan1 mesa-vulkan-drivers vulkan-validationlayers spirv-tools llvm-20
 
       - name: Cache Cargo registry and target
         uses: actions/cache@v4
@@ -55,3 +55,36 @@ jobs:
 
       - name: Run API signature test
         run: cargo test -p metal2vulkan --test api_signatures
+
+      - name: Run deterministic draw and command-count tests on lavapipe
+        shell: bash
+        env:
+          RUSTFLAGS: -Dwarnings --cfg m2v_cpu_icd
+          LP_NUM_THREADS: '1'
+          METAL2VULKAN_LLVM_AS: /usr/bin/llvm-as-20
+        run: |
+          shopt -s nullglob
+          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          if [[ ${#icds[@]} != 1 || ! -r "${icds[0]}" ]]; then
+            echo '::error::Expected one readable Mesa lavapipe ICD manifest.'
+            exit 1
+          fi
+          export VK_DRIVER_FILES="${icds[0]}"
+          export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+          "$METAL2VULKAN_LLVM_AS" --version
+
+          tests=(
+            tests::draw::on_device::every_device_draws_triangles_where_metal_puts_them
+            tests::draw::on_device::every_device_binds_only_changed_indices_within_an_encoder
+            tests::draw::on_device::every_device_records_only_changed_stencil_references
+            tests::draw::on_device::every_device_records_blend_constants_only_for_pipelines_that_use_them
+          )
+          # Earlier refs contain only the tests introduced up to that point.
+          listed=$(cargo test -p metal2vulkan-runtime --lib -- --list --exact "${tests[@]}")
+          printf '%s\n' "$listed"
+          if ! grep -q ': test$' <<< "$listed"; then
+            echo '::error::No deterministic draw tests matched in the CPU ICD build.'
+            exit 1
+          fi
+          cargo test -p metal2vulkan-runtime --lib -- \
+            --exact --test-threads=1 --nocapture "${tests[@]}"
