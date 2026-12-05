@@ -583,13 +583,15 @@ def main():
     if not opts.keyed_build:
         gaps["live_voice"] = LIVE_VOICE_GAP
     if lane == "local-provider":
+        gaps["keychain_provider"] = "The hosted lane supplied no dedicated keyed-provider restart run."
+        gaps["agent_pairing_and_thread"] = "The runner supplied no evidence of successful agent pairing and thread persistence."
         if not opts.cipher_receipt:
             gaps["disk_cipher"] = "The runner supplied no correct-key, wrong-key and no-key SQLite3MC receipt."
         if opts.microphone == "unavailable":
             gaps["voice_message"] = "The job supplied no deterministic guest microphone source and permission."
         if not opts.playback_receipt:
             gaps["voice_playback"] = "The runner supplied no host PCM capture receipt."
-    cases = {name: {"status": "external-prerequisite-blocked", "detail": reason}
+    cases = {name: {"status": "simulator-prerequisite-missing", "detail": reason}
              for name, reason in gaps.items()}
     for name in ("startup", "keychain_store", *journeys):
         cases.setdefault(name, {"status": "blocked", "detail": "An upstream journey or session did not run."})

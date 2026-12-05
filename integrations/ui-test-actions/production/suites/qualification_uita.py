@@ -11,19 +11,32 @@ class Blocked(RuntimeError):
     pass
 
 
-def gate_summary(cases, *, strict_all_gates):
-    """Only explicitly documented gaps are non-fatal in the default lane."""
+def gate_summary(cases, *, strict_all_gates, physical_device=(), source_exclusions=()):
+    """Summarize evidence. Exemptions must come from the suite or its pinned inventory."""
     result = {
+        "passed_required_sim": [],
+        "failed_required_sim": [],
+        "physical_device_external": [],
+        "source_inapplicable": [],
         "observed_regressions": [],
         "documented_gaps": [],
         "verification_errors": [],
         "blocked_checks": [],
     }
     for name, case in cases.items():
-        status = case["status"]
+        status = case.get("status")
         if status in ("pass", "passed"):
+            result["passed_required_sim"].append(name)
             continue
-        if status in ("not-shipped-at-pinned-commit", "external-prerequisite-blocked"):
+        if status == "physical-device-external" and name in physical_device:
+            result["physical_device_external"].append(name)
+            result["documented_gaps"].append(name)
+            continue
+        if status == "not-shipped-at-pinned-commit" and name in source_exclusions:
+            result["source_inapplicable"].append(name)
+            continue
+        result["failed_required_sim"].append(name)
+        if status == "simulator-prerequisite-missing":
             result["documented_gaps"].append(name)
         elif status in ("fail", "failed"):
             result["observed_regressions"].append(name)
@@ -31,8 +44,9 @@ def gate_summary(cases, *, strict_all_gates):
             result["blocked_checks"].append(name)
         else:
             result["verification_errors"].append(name)
-    failed = (not cases or result["observed_regressions"] or result["verification_errors"]
-              or result["blocked_checks"] or (strict_all_gates and result["documented_gaps"]))
+    failed = (not result["passed_required_sim"] or result["observed_regressions"]
+              or result["verification_errors"] or result["blocked_checks"]
+              or (strict_all_gates and result["failed_required_sim"]))
     result["status"] = "failed" if failed else (
         "passed-with-documented-gaps" if result["documented_gaps"] else "passed"
     )
@@ -141,12 +155,18 @@ class Device:
         directory.mkdir(parents=True, exist_ok=True)
         errors = []
         try:
-            (directory / "screen.png").write_bytes(self.ui.screenshot())
+            screenshot = self.ui.screenshot()
+            if not screenshot:
+                raise ValueError("Empty screenshot")
+            (directory / "screen.png").write_bytes(screenshot)
         except Exception as error:
             errors.append(type(error).__name__ + " capturing screenshot")
         try:
-            dump(directory / "tree.json", reply_result(
-                self.ui.inspect(limit=650, scope="all", force_refresh=True), "tree.snapshot"))
+            tree = reply_result(self.ui.inspect(limit=650, scope="all", force_refresh=True),
+                                "tree.snapshot")
+            if not tree.get("nodes"):
+                raise ValueError("Empty accessibility tree")
+            dump(directory / "tree.json", tree)
         except Exception as error:
             errors.append(type(error).__name__ + " capturing AX tree")
         return errors

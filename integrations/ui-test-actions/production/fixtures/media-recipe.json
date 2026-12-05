@@ -1,4 +1,12 @@
 {
+  "_uita": {
+    "schema": "uita-fixture/v1",
+    "suite": "veyra",
+    "platform": "iOS Simulator",
+    "runtime": "24B8117",
+    "source_commit": "6d0e26f47befb14a035cfa8bd6e6020369c63808",
+    "scope": "source-baseline"
+  },
   "private_feed_rejection": {
     "open": [{"tap": {"label": "Podcasts", "role": "button"}}, {"tap": {"label": "Add RSS feed", "role": "button"}}],
     "url_field": {"role": "textfield", "label": "https://example.org/podcast.xml"}

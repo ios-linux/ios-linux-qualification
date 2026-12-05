@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from qualification_uita import Blocked, Device, UITA_PIN, ci_only, dump, restart_app
+from qualification_uita import Blocked, Device, UITA_PIN, ci_only, dump, gate_summary, restart_app
 
 APP = "io.github.apdelrahman1911.nativecmpkit.sample"
 SOURCE = "8e12f50ca9902290c211dd0908575dfc9bb5ac34"
@@ -137,7 +137,7 @@ rendered("files-save", "File Saver", "Choose Photo", "File name",
 rendered("photos-picker", "Image Picker", "Pick Image",
          fixture="Seed Photos; single/multi, selection cap, cancel and thumbnails")
 rendered("camera", "Camera Picker", "Open Camera",
-         fixture="Physical capture, permission deny/grant or explicit simulator unavailable")
+         fixture="Assert permission behavior or the explicit simulator camera-unavailable result")
 for kind in ("Text", "URL", "File", "Multiple Files"):
     rendered("share-" + kind.lower().replace(" ", "-"), "Content Sharing", "Share " + kind,
              fixture="Use synthetic payload and system target, verify result or cancel")
@@ -171,16 +171,23 @@ for permission in (
              fixture="Drive platform-supported status transitions or assert explicit unsupported status")
 rendered("permission-multiple", "Permissions", "Request permissions",
          fixture="Camera plus microphone grant/deny and individual cancellation")
+PHYSICAL_CASES = {}
 for key, title, fixture in (
+    ("camera-capture", "Camera Picker", "Actual device camera capture with permission granted"),
     ("wifi", "Physical Wi-Fi & Local Network", "Two devices and controlled Bonjour on same LAN"),
     ("bluetooth", "Physical Bluetooth Verification", "Real BLE hardware and reset consent"),
     ("apns", "Physical APNs Verification", "Entitled/unentitled device builds and sanitized callbacks"),
     ("wk-camera", "Physical WebView Camera Verification", "Owned trusted HTTPS fixture and an actual camera"),
 ):
-    rendered("physical-" + key, title, fixture=fixture)
-for key, title in (("map", "Adaptive Map"), ("fab", "Adaptive Expandable FAB"),
-                   ("media", "standalone Media"), ("notifications", "standalone Notifications"),
-                   ("swiftui-preview", "Hello World SwiftUI preview")):
+    name = "physical-" + key
+    PHYSICAL_CASES[name] = fixture
+    rendered(name, title, fixture=fixture)
+
+SOURCE_EXCLUSIONS = {
+    "map": "Adaptive Map", "fab": "Adaptive Expandable FAB", "media": "standalone Media",
+    "notifications": "standalone Notifications", "swiftui-preview": "Hello World SwiftUI preview",
+}
+for key, title in SOURCE_EXCLUSIONS.items():
     case(key, title, [], "out-of-scope")
 
 
@@ -266,7 +273,8 @@ def functional(args, report):
         evidence = [{"id": flow["id"], "status": flow["status"],
                      "before": evidence_path(flow.get("before")), "after": evidence_path(flow.get("after"))}
                     for flow in outcomes if key in mapping.get(flow["id"], [])]
-        passed = any(flow["status"] == "passed" and flow["before"] and flow["after"] for flow in evidence)
+        passed = any(flow["status"] == "passed" and flow["before"] and flow["after"]
+                     and flow["before"] != flow["after"] for flow in evidence)
         report["inventory"][key] = {"component": row["component"], "variant": row["variant"],
                                     "support": support, "windowClass": row["windowClass"],
                                     "status": "unsupported" if support == "unsupported" else
@@ -292,6 +300,20 @@ def check_inventory(report):
     return report["inventory_summary"]["complete"]
 
 
+def behavioral_recording(steps):
+    actions = {"tap", "scope-tap", "text"}
+    commands = {"element.click", "pointer.click", "pointer.swipe", "text.replace"}
+    lifecycle = {"app.background", "app.foreground", "app.launch", "app.terminate"}
+    if any(step[0] == "evidence" and step[1] in {"before", "after"} for step in steps):
+        raise ValueError("Recording uses a reserved coverage evidence name")
+    for index, step in enumerate(steps):
+        action = (step[0] in actions or (step[0] == "command" and step[1] in commands)
+                  or (step[0] == "lifecycle" and step[1] in lifecycle))
+        if action and any(check[0] in {"visible", "gone"} for check in steps[index + 1:]):
+            return True
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["functional", "supplemental", "all"], default="functional")
@@ -308,14 +330,20 @@ def main():
     parser.add_argument("--bundle-id", default=APP)
     parser.add_argument("--profile", type=Path, help="Source-pinned UI fixture/selector recordings")
     parser.add_argument("--case", action="append", choices=CASES)
+    parser.add_argument("--strict-all-gates", action="store_true")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     ci_only()
+    if args.strict_all_gates and (args.mode != "all" or args.flows or args.case):
+        parser.error("Strict simulator acceptance requires the unfiltered suite")
     if revision(args.source) != SOURCE or revision(args.client_dir) != UITA_PIN:
         parser.error("NativeCmpKit source and x86Sim session client must match their pinned revisions")
     profile = json.loads(args.profile.read_text()) if args.profile else {}
-    if profile and profile.get("source") != SOURCE:
-        parser.error("Profile must match the source revision")
+    if args.profile and (profile.get("source") != SOURCE
+                         or not profile.get("cases") or set(profile["cases"]) - CASES.keys()
+                         or set(profile["cases"]) & SOURCE_EXCLUSIONS.keys()
+                         or (args.platform == "ios" and set(profile["cases"]) & PHYSICAL_CASES.keys())):
+        parser.error("Profile must match the source revision and name applicable supplemental cases")
     args.output.mkdir(parents=True, exist_ok=False)
     report = {"source": SOURCE, "uita": revision(args.client_dir), "bundle": args.bundle_id, "cases": {}}
     defaults = {}
@@ -365,7 +393,6 @@ def main():
                     result["status"] = "observed"
                 except Exception as error:
                     result.update(status="failed", error_type=type(error).__name__)
-                    status = 1
                 dump(args.output / "report.json", report)
         for name in args.case or CASES:
             route, steps, fixture = CASES[name]
@@ -374,13 +401,14 @@ def main():
             row = {"status": "running", "route": route}
             report["cases"][name] = row
             if fixture == "out-of-scope":
-                row["status"] = "not-shipped-in-showcase"
+                row["status"] = "not-shipped-at-pinned-commit"
+                continue
+            if name in PHYSICAL_CASES and args.platform == "ios":
+                row.update(status="physical-device-external", reason=PHYSICAL_CASES[name])
                 continue
             directory = args.output / name
             directory.mkdir()
             try:
-                if name.startswith("physical-") and (args.platform == "ios" or not recording.get("steps")):
-                    raise Blocked(fixture)
                 ui.heartbeat()
                 restart_app(ui, args.bundle_id)
                 if route:
@@ -393,16 +421,13 @@ def main():
                         row.setdefault("checkpoint_errors", {})[label] = errors
 
                 active_steps = recording.get("steps", steps)
+                if name in profile.get("cases", {}) or covers:
+                    if not behavioral_recording(active_steps):
+                        raise ValueError("Recorded behavior needs an action followed by an assertion")
                 if covers and args.mode == "all":
                     if (not isinstance(covers, list)
-                            or any(not isinstance(key, str) or key not in report["inventory"] for key in covers)
-                            or not recording.get("steps")):
-                        raise ValueError("Coverage attribution must reference pinned inventory rows and recorded steps")
-                    actions = tuple(step[0] for step in active_steps if step)
-                    if not any(action in {"tap", "scope-tap", "text", "command", "lifecycle"}
-                               and any(check in {"visible", "gone"} for check in actions[index + 1:])
-                               for index, action in enumerate(actions)):
-                        raise ValueError("Coverage attribution needs a recorded action followed by an assertion")
+                            or any(not isinstance(key, str) or key not in report["inventory"] for key in covers)):
+                        raise ValueError("Coverage attribution must reference pinned inventory rows")
                     checkpoint("before")
                 if recording.get("steps") and not any(
                     isinstance(step, (list, tuple)) and step and step[0] in {"visible", "gone"}
@@ -415,8 +440,6 @@ def main():
                 row["status"] = "passed"
             except Blocked as error:
                 row.update(status="blocked", reason=str(error))
-                if name.startswith("physical-"):
-                    row["prerequisite"] = "physical-device"
             except Exception as error:
                 row.update(status="failed", error_type=type(error).__name__)
             finally:
@@ -431,10 +454,28 @@ def main():
                             covered.setdefault("supplemental_cases", []).append(name)
                 dump(args.output / "report.json", report)
     full = args.mode == "all" and not args.flows and not args.case
-    incomplete = full and not check_inventory(report)
+    cases = dict(report["cases"])
+    source_exclusions = list(SOURCE_EXCLUSIONS)
+    if full:
+        check_inventory(report)
+        if not report["inventory_summary"]["required"]:
+            cases["showcase-inventory"] = {"status": "blocked"}
+        for key, row in report.get("inventory", {}).items():
+            name = "inventory:" + key
+            if row["status"] == "unsupported":
+                source_exclusions.append(name)
+                cases[name] = {"status": "not-shipped-at-pinned-commit"}
+            else:
+                cases[name] = row
+    if args.mode == "all":
+        cases["upstream-functional"] = {"status": "failed" if status else "passed"}
+        cases.update({f"route:{key}": row for key, row in report.get("routes", {}).items()
+                      if row["status"] != "observed"})
+    report["summary"] = gate_summary(cases, strict_all_gates=args.strict_all_gates,
+                                     physical_device=PHYSICAL_CASES, source_exclusions=source_exclusions)
+    report["status"] = report["summary"]["status"]
     dump(args.output / "report.json", report)
-    return status or int(incomplete or any(r["status"] in {"failed", "blocked"}
-                                          for r in report["cases"].values()))
+    return int(report["status"] == "failed")
 
 
 if __name__ == "__main__":

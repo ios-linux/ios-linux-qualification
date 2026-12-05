@@ -40,6 +40,8 @@ cleanup() {
 trap cleanup EXIT
 
 cd "$GITHUB_WORKSPACE"
+inputs="$work/fixtures"
+python3 -B "$suites/verify-fixtures.py" "$handoff" "$inputs" "$evidence/provenance.json"
 git -C "$client" apply "$GITHUB_WORKSPACE/integrations/ui-test-actions/x86sim-session.patch"
 cp "$GITHUB_WORKSPACE/integrations/ui-test-actions/ios_x86sim.py" "$client/"
 export PYTHONPATH="$client:$suites"
@@ -189,7 +191,6 @@ wait_fixture() {
 }
 
 single=(--connection "$work/qualification/connection.json" --token-file "$work/qualification/token")
-inputs="$handoff/fixtures"
 strict_gates=()
 if [[ "${STRICT_ALL_GATES:-false}" == true ]]; then
   strict_gates+=(--strict-all-gates)
@@ -239,12 +240,10 @@ case "$app" in
     children+=("$!")
     wait_fixture "$origin" "${children[-1]}"
     options=()
-    recipe="$root/fixtures/media-recipe.json"
     if [[ -f "$inputs/media-recipe.json" ]]; then
-      recipe="$inputs/media-recipe.json"
+      sed "s|{fixture_origin}|$origin|g" "$inputs/media-recipe.json" > "$work/media-recipe.json"
+      options+=(--media-recipe "$work/media-recipe.json")
     fi
-    sed "s|{fixture_origin}|$origin|g" "$recipe" > "$work/media-recipe.json"
-    options+=(--media-recipe "$work/media-recipe.json")
     collector="$root/fixtures/veyra-native-state.sh"
     if [[ -x "$collector" ]]; then
       # The collector writes sanitized, read-only diagnostics even without an active media recipe.
@@ -255,9 +254,9 @@ case "$app" in
     python3 "$suites/veyra-uita-suite.py" "${single[@]}" --app "$handoff/$product" \
       --receipt "$handoff/build-receipt.json" --output "$work/veyra" \
       --build-source "$build_source" --device qualification --origin "$origin" \
-      "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
+      "${strict_gates[@]}" "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
     if [[ -s "$work/veyra/results.json" ]]; then
-      jq 'map_values({status, type, observed} | with_entries(select(.value != null)))' \
+      jq '.cases |= map_values({status, type, observed} | with_entries(select(.value != null)))' \
         "$work/veyra/results.json" > "$evidence/veyra.json"
     fi
     if [[ -s "$work/native-state.json" ]]; then
@@ -279,7 +278,7 @@ work = Path(sys.argv[1])
 }))
 PY
     timeout 90m python3 "$suites/parlor-uita-suite.py" --devices "$work/devices.json" --topology same-runner --verify-qr \
-      --source "$RUNNER_TEMP/uita-source" --client-dir "$client" --output "$work/parlor" \
+      --source "$RUNNER_TEMP/uita-source" --client-dir "$client" --output "$work/parlor" "${strict_gates[@]}" \
       > "$work/suite.log" 2>&1 || status=$?
     if [[ -s "$work/parlor/report.json" ]]; then
       cp "$work/parlor/report.json" "$evidence/parlor.json"
@@ -292,7 +291,7 @@ PY
     fi
     python3 "$suites/nativecmpkit-uita-suite.py" "${single[@]}" --mode all \
       --source "$RUNNER_TEMP/uita-source" --client-dir "$client" --output "$work/nativecmpkit" \
-      "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
+      "${strict_gates[@]}" "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
     if [[ -s "$work/nativecmpkit/showcase-profile.json" ]]; then
       cp "$work/nativecmpkit/showcase-profile.json" "$evidence/showcase-profile.json"
     fi

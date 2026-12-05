@@ -73,8 +73,8 @@ def named(tag, *labels):
     )
 
 
-def external_gap(reason):
-    return {"status": "external-prerequisite-blocked", "reason": reason}
+def simulator_gap(reason):
+    return {"status": "simulator-prerequisite-missing", "reason": reason}
 
 
 def installed_app(device):
@@ -802,26 +802,28 @@ def main():
     if bool(args.upgrade_connection) != bool(args.upgrade_token_file):
         parser.error("Both upgrade session arguments are required together")
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    physical_case = "physical-device-biometry-and-keychain"
     cases = {
-        "physical-device-biometry-and-keychain": external_gap(
-            "This job uses x86Sim. Real Face ID or Touch ID hardware and device-backed Keychain "
-            "access control require a physical iOS device."
-        ),
+        physical_case: {
+            "status": "physical-device-external",
+            "reason": "Hardware Face ID or Touch ID and Secure Enclave-backed Keychain "
+                      "access control require a physical iOS device.",
+        },
     }
     if not args.upgrade_app and not args.upgrade_connection:
-        cases["same-container-upgrade"] = external_gap(
+        cases["same-container-upgrade"] = simulator_gap(
             "The runner supplied neither a newer app nor a second allowlisted session for the same guest."
         )
     if args.biometric == "unknown":
-        cases["biometric-simulator"] = external_gap("The job supplied no explicit x86Sim enrollment profile.")
+        cases["biometric-simulator"] = simulator_gap("The job supplied no explicit x86Sim enrollment profile.")
     elif args.biometric == "unavailable":
-        cases["biometric-simulator"] = external_gap(
+        cases["biometric-simulator"] = simulator_gap(
             "The supplied profile declares biometry unavailable. Enrollment, match and reject need an enrolled profile."
         )
     if args.biometric != "enrolled":
-        cases["keychain"] = external_gap("The job supplied no enrolled biometric profile for the protected SecItem probe.")
+        cases["keychain"] = simulator_gap("The job supplied no enrolled biometric profile for the protected SecItem probe.")
     if not args.picker_profile:
-        cases["export-import-and-restore"] = external_gap("The runner supplied no verified English Files picker profile.")
+        cases["export-import-and-restore"] = simulator_gap("The runner supplied no verified English Files picker profile.")
     expected = ("sqlcipher", "launch", "onboarding-and-vault-creation", "credential-create-read-edit",
                 "master-focused", "master-keyboard-dismiss", "master-unfocused", "confirmation-focused",
                 "confirmation-keyboard-dismiss", "confirmation-unfocused", "credential-focused",
@@ -831,6 +833,10 @@ def main():
                 "keychain", "export-import-and-restore", "credential-delete", "canary-log-scan")
     if args.biometric == "unavailable":
         expected += ("biometric-unavailable-fallback",)
+    else:
+        cases["biometric-unavailable-fallback"] = simulator_gap(
+            "The runner supplied no separate simulator unavailable-biometry control."
+        )
     suite = None
     try:
         args.picker = json.loads(args.picker_profile.read_text()) if args.picker_profile else {}
@@ -846,7 +852,8 @@ def main():
         cases["session"] = {"status": "verification-error", "reason": type(error).__name__}
     for name in expected:
         cases.setdefault(name, {"status": "blocked", "reason": "Required upstream state or capability was not established."})
-    summary = gate_summary(cases, strict_all_gates=args.strict_all_gates)
+    summary = gate_summary(cases, strict_all_gates=args.strict_all_gates,
+                           physical_device=(physical_case,), source_exclusions=("sqlcipher",))
     report = {"bundle_id": BUNDLE, "simulator_only": True, "status": summary["status"],
               "canary_detected": "canary-leak" in cases, "ocr_frames_checked": suite.frames_checked if suite else 0,
               "cases": cases, "summary": summary}

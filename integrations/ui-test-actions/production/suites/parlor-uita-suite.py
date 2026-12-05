@@ -11,7 +11,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from qualification_uita import Blocked, UITA_PIN, ci_only, dump, reply_result, restart_app, wait_app
+from qualification_uita import Blocked, UITA_PIN, ci_only, dump, gate_summary, reply_result, restart_app, wait_app
 
 SOURCE = "719926cb872267b2f7be3c07d2da12114bef465f"
 APPS = {"ios": "me.parlor.ios.debug", "android": "me.parlor.android.debug"}
@@ -148,9 +148,12 @@ def main():
     parser.add_argument("--topology", required=True, choices=["same-runner", "distributed"])
     parser.add_argument("--game", choices=[*RANGES, "all"], default="all")
     parser.add_argument("--verify-qr", action="store_true")
+    parser.add_argument("--strict-all-gates", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     ci_only()
+    if args.strict_all_gates and (args.game != "all" or not args.verify_qr):
+        parser.error("Strict simulator acceptance requires all games and QR verification")
     if subprocess.check_output(["git", "-C", str(args.source), "rev-parse", "HEAD"], text=True).strip() != SOURCE:
         parser.error("Parlor source does not match the pinned journey revision")
     controller_rev = subprocess.check_output(
@@ -261,9 +264,16 @@ def main():
         heartbeat.join(timeout=2)
         for client in group.clients.values():
             client.close()
+        cases = {
+            name: row if row["status"] != "unsupported-roster" else {"status": "simulator-prerequisite-missing"}
+            for name, row in report["games"].items()
+        }
+        if "blocked" in report:
+            cases["session"] = {"status": "blocked"}
+        report["summary"] = gate_summary(cases, strict_all_gates=args.strict_all_gates)
+        report["status"] = report["summary"]["status"]
         dump(args.output / "report.json", report)
-    return int(not any(r["status"] == "passed" for r in report["games"].values())
-               or any(r["status"] in {"failed", "blocked", "unrun"} for r in report["games"].values()))
+    return int(report["status"] == "failed")
 
 
 if __name__ == "__main__":

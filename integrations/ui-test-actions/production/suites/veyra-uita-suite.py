@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 from PIL import Image, ImageChops, ImageStat
 from ui_sdk import LiveUI
-from qualification_uita import Blocked, data_container, reply_result
+from qualification_uita import Blocked, data_container, dump, gate_summary, reply_result
 
 APP = "dev.veyra.app"
 COMMIT = "6d0e26f47befb14a035cfa8bd6e6020369c63808"
@@ -317,10 +317,7 @@ class Journey:
     def private_feed_rejection(self):
         if not self.ready:
             raise Blocked("Install/launch did not pass")
-        # Keep the baseline navigation available with older, media-only handoff recipes.
-        config = self.recipe.get("private_feed_rejection")
-        if config is None:
-            config = read_json(Path(__file__).resolve().parents[1] / "fixtures/media-recipe.json")["private_feed_rejection"]
+        config = self.media_config("private_feed_rejection")
         self.restart()
         self.steps(config["open"])
         field = config["url_field"]
@@ -606,7 +603,7 @@ class Journey:
             self.fixture("restore")
 
     def run(self):
-        for name, case in (
+        journeys = (
             ("original-install-launch", self.install), ("playlist-crud-cold-restart", self.playlist),
             ("playlist-background-foreground", self.playlist_lifecycle),
             ("private-feed-rejection", self.private_feed_rejection),
@@ -614,7 +611,9 @@ class Journey:
             ("background-and-foreground", self.background), ("now-playing-and-remote-commands", self.now_playing),
             ("av-audio-session-interruption", self.interruption), ("network-interruption-recovery", self.outage),
             ("download-offline-cold-restart", self.download), ("room-recovery", self.recovery),
-        ):
+        )
+        self.results = {name: {"status": "unrun"} for name, _ in journeys}
+        for name, case in journeys:
             self.observed = []
             try:
                 details = case() or {}
@@ -630,8 +629,10 @@ class Journey:
             finally:
                 if self.observed:
                     self.results[name]["observed"] = self.observed
-                (self.output / "results.json").write_text(json.dumps(self.results, indent=2) + "\n")
-        return int(any(item["status"] != "pass" for item in self.results.values()))
+                summary = gate_summary(self.results, strict_all_gates=self.args.strict_all_gates)
+                dump(self.output / "results.json",
+                     {"status": summary["status"], "cases": self.results, "summary": summary})
+        return int(summary["status"] == "failed")
 
 
 def main():
@@ -641,6 +642,7 @@ def main():
     for flag in ("db", "media-recipe", "native-state"):
         parser.add_argument("--" + flag, type=Path)
     parser.add_argument("--device", required=True)
+    parser.add_argument("--strict-all-gates", action="store_true")
     parser.add_argument("--origin")
     parser.add_argument("--build-source", choices=("ubuntu-option-a", "macos-reference"),
                         default="ubuntu-option-a")

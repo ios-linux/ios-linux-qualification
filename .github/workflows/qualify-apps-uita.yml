@@ -17,8 +17,12 @@ on:
         description: Option A app-phase producer run ID (optional when using the configured handoff)
         type: string
         required: false
+      fixture_sha256s:
+        description: Optional JSON map from app name to independently pinned handoff fixture SHA-256
+        type: string
+        required: false
       strict_all_gates:
-        description: Require documented gaps to fail KiraBot and PassVault
+        description: Require passing evidence for every simulator-applicable gate
         type: boolean
         default: false
 
@@ -350,6 +354,7 @@ jobs:
           BUNDLE: ${{ steps.handoff.outputs.bundle }}
           PRODUCT: ${{ steps.handoff.outputs.product }}
           STRICT_ALL_GATES: ${{ inputs.strict_all_gates }}
+          UITA_FIXTURE_SHA256S: ${{ inputs.fixture_sha256s }}
         run: |
           if [[ "$APP" == parlor ]]; then export LP_NUM_THREADS=1; fi
           bash integrations/ui-test-actions/production/run-acceptance.sh \
@@ -370,12 +375,31 @@ jobs:
         if: always()
         env:
           SUITE_OUTCOME: ${{ steps.suite.outcome }}
+          STRICT_ALL_GATES: ${{ inputs.strict_all_gates }}
         run: |
           reports="$RUNNER_TEMP/uita-reports"
           mkdir -p "$reports"
-          if [[ ! -s "$reports/$APP.json" ]]; then
-            jq -n --arg app "$APP" --arg source "$BUILD_SOURCE" --arg outcome "$SUITE_OUTCOME" \
-              '{app:$app,build_source:$source,status:"failed",suite_outcome:$outcome}' > "$reports/$APP.json"
+          report="$reports/$APP.json"
+          if [[ ! -s "$report" ]]; then
+            echo '{}' > "$report"
+          fi
+          if ! jq -e '.summary | type == "object"' "$report" > /dev/null; then
+            jq -s --arg app "$APP" --arg source "$BUILD_SOURCE" --arg outcome "$SUITE_OUTCOME" \
+              --argjson strict "$STRICT_ALL_GATES" '
+              .[0] + {app:$app,build_source:$source,status:"failed",suite_outcome:$outcome,
+                summary:{status:"failed",strict_all_gates:$strict,passed_required_sim:[],
+                  failed_required_sim:["acceptance-execution"],physical_device_external:[],source_inapplicable:[]}}
+              ' "$report" > "$report.final"
+            mv "$report.final" "$report"
+            exit 1
+          fi
+          if [[ "$STRICT_ALL_GATES" == true ]]; then
+            jq -e '.summary | .strict_all_gates == true
+              and (.status == "passed" or .status == "passed-with-documented-gaps")
+              and (.passed_required_sim | length > 0)
+              and .failed_required_sim == []
+              and (.physical_device_external | type == "array")
+              and (.source_inapplicable | type == "array")' "$report" > /dev/null
           fi
 
       - name: Upload sanitized acceptance results
