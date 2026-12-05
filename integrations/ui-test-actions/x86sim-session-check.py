@@ -311,6 +311,12 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
         verify_compose_counter(ui, "org.ioslinuxqualification.compose", evidence)
         ui.close_session()
         sys.exit(0)
+    if mode == "compose-uikit-interop":
+        from compose_uikit_interop import verify_uikit_interop
+
+        verify_uikit_interop(ui, evidence)
+        ui.close_session()
+        sys.exit(0)
     if mode == "compose-keyboard":
         (evidence / "keyboard-initial-tree.json").write_text(json.dumps(tree, indent=2) + "\n")
         exercise_keyboard(ui, "org.ioslinuxqualification.compose")

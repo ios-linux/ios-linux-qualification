@@ -17,6 +17,8 @@ if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
 elif [[ "${COMPOSE_KEYBOARD_TEST:-false}" == true ]]; then
   export SIMCTL_CHILD_QUALIFICATION_COMPOSE_KEYBOARD=1
   initial_frame=keyboard
+elif [[ "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
+  export SIMCTL_CHILD_QUALIFICATION_COMPOSE_UIKIT_INTEROP=1
 elif [[ "${COMPOSE_APPEARANCE_TEST:-false}" == true ]]; then
   export SIMCTL_CHILD_QUALIFICATION_COMPOSE_APPEARANCE=1
 elif [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
@@ -133,9 +135,13 @@ install_for_benchmark() {
   fi
   /usr/bin/time -p x86sim --phone "$device" launch --oslog "$bundle"
   x86sim --phone "$device" app-state "$bundle" | tee "$evidence/compose-launch-state.txt"
-  if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true ]]; then
+  if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true || "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
     data_root=$(timeout 25 x86sim --phone "$device" get_app_container "$bundle" data)
-    timeout 100 x86sim --phone "$device" wait-for 'Compose reference 42' --timeout 90
+    if [[ "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
+      check_interaction 'Compose switch state off, UIKit events 0' native-ready 90
+    else
+      timeout 100 x86sim --phone "$device" wait-for 'Compose reference 42' --timeout 90
+    fi
     grep -Fx compose-effect-executed "$data_root/Documents/qualification.txt" |
       tee "$evidence/compose-startup-marker.txt"
     exit 0

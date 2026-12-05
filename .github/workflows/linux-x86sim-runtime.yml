@@ -61,7 +61,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction or a two-runner hybrid test
         type: choice
-        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, benchmark, hybrid-two-runners]
+        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, benchmark, hybrid-two-runners]
         default: 'false'
       compose_fixture_run:
         description: Reuse the prior run's synthetic Compose app, Kotlin framework, or framework fixture video
@@ -597,6 +597,7 @@ jobs:
           XCROSS_TARGET: ${{ startsWith(inputs.xcross_app, 'simulator') && 'simulator' || 'iphone' }}
           XCROSS_PRODUCT: app
           COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'benchmark' }}
+          COMPOSE_UIKIT_INTEROP_TEST: ${{ inputs.compose_app_jit == 'uikit-interop' }}
           XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
           XCROSS_SIMULATOR_LINKER_SIGNING: ${{ startsWith(inputs.xcross_app, 'simulator') && '1' || '0' }}
           XCROSS_LOCAL_SIMULATOR_CINTEROP: ${{ endsWith(inputs.xcross_app, 'interop') }}
@@ -604,6 +605,9 @@ jobs:
         run: |
           if [[ "$COMPOSE_PIPELINE_BENCHMARK" == true ]]; then
             git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-pipeline-source.sha256"
+          fi
+          if [[ "$COMPOSE_UIKIT_INTEROP_TEST" == true ]]; then
+            git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop-source.sha256"
           fi
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
@@ -1066,6 +1070,7 @@ jobs:
           COMPOSE_INTERACTION: ${{ inputs.compose_app_jit == 'interaction' }}
           COMPOSE_KEYBOARD_TEST: ${{ startsWith(inputs.compose_app_jit, 'keyboard') }}
           COMPOSE_APPEARANCE_TEST: ${{ inputs.compose_app_jit == 'appearance' }}
+          COMPOSE_UIKIT_INTEROP_TEST: ${{ inputs.compose_app_jit == 'uikit-interop' }}
           COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'benchmark' }}
           XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
           XCROSS_OUTPUT: ${{ startsWith(inputs.xcross_app, 'simulator') && 'xcross-ios-simulator' || 'xcross-ios' }}
@@ -1075,6 +1080,14 @@ jobs:
         run: |
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/xcross-runtime" \
             "$PWD/fixtures/compose/build/$XCROSS_OUTPUT/ComposeQualification.app"
+      - name: Verify the embedded UIKit switch through the patched native client
+        if: "!cancelled() && inputs.compose_app_jit == 'uikit-interop' && steps.xcross-runtime.outcome == 'success'"
+        timeout-minutes: 8
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: |
+          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
+            "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop" "$(command -v x86sim)" compose-uikit-interop
       - name: Verify the matched Compose native tap, frames and timing samples
         if: "!cancelled() && inputs.compose_app_jit == 'benchmark' && steps.xcross-runtime.outcome == 'success'"
         timeout-minutes: 8

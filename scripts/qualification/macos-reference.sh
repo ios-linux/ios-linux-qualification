@@ -297,6 +297,8 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
   start=$SECONDS
   if [[ "${COMPOSE_KEYBOARD_TEST:-false}" == true ]]; then
     SIMCTL_CHILD_QUALIFICATION_COMPOSE_KEYBOARD=1 xcrun simctl launch "$device" "$bundle_id"
+  elif [[ "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
+    SIMCTL_CHILD_QUALIFICATION_COMPOSE_UIKIT_INTEROP=1 xcrun simctl launch "$device" "$bundle_id"
   elif [[ "${COMPOSE_APPEARANCE_TEST:-false}" == true ]]; then
     SIMCTL_CHILD_QUALIFICATION_COMPOSE_APPEARANCE=1 xcrun simctl launch "$device" "$bundle_id"
   elif [[ "${REFERENCE_ASSET_CATALOG:-false}" == true ]]; then
@@ -378,7 +380,7 @@ if [[ "${REFERENCE_WARM_RESTART:-false}" == true ]]; then
   } | tee "$evidence/warm-restart.log"
 fi
 
-if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true ]]; then
+if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true || "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
   bash integrations/ui-test-actions/loopback.sh "$device" "$bundle_id" "$evidence"
   exit 0
 fi

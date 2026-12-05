@@ -13,6 +13,7 @@ if [[ "${COMPOSE_RESOURCE_TEST:-false}" == true ]]; then
   export REFERENCE_RESOURCE_PYTHON="$tool_dir/images/bin/python"
   "$REFERENCE_RESOURCE_PYTHON" -m pip --disable-pip-version-check install Pillow==12.1.1
 elif [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" != true &&
+        "${COMPOSE_UIKIT_INTEROP_TEST:-false}" != true &&
         "${REFERENCE_IOS_X64:-false}" != true &&
         -z "${REFERENCE_EXPORT_DIR:-}" && -z "${REFERENCE_CINTEROP_DIR:-}" && -z "${REFERENCE_KMP_TEST_DIR:-}" &&
         -z "${REFERENCE_FRAMEWORK_EXPORT_DIR:-}" ]]; then
@@ -38,6 +39,9 @@ digest=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531
 } 2>&1 | tee "$evidence/toolchain.txt"
 if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true ]]; then
   git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$evidence/compose-pipeline-source.sha256"
+fi
+if [[ "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
+  git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$evidence/compose-uikit-interop-source.sha256"
 fi
 if [[ -n "${REFERENCE_FRAMEWORK_EXPORT_DIR:-}" && "${ORG_GRADLE_PROJECT_qualificationDynamicFramework:-false}" == true ]]; then
   # xcross reads a literal in the tracked Gradle file. Only this Mac producer changes it.

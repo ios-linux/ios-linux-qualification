@@ -62,7 +62,7 @@ test -x "$axe"
 
 python3 -m venv "$work/venv"
 venv_python="$work/venv/bin/python"
-if [[ "${UI_TEST_FIXTURE:-}" == compose-counter ]]; then
+if [[ "${UI_TEST_FIXTURE:-}" == compose-counter || "${UI_TEST_FIXTURE:-}" == compose-uikit-interop ]]; then
   "$venv_python" -m pip --disable-pip-version-check install Pillow==12.1.1
 fi
 export UI_TEST_TOKEN_SHA256
