@@ -109,10 +109,14 @@ jobs:
               ;;
           esac
 
+          derived="$RUNNER_TEMP/derived"
+          if [[ "$APP" == veyra ]]; then
+            derived="$GITHUB_WORKSPACE/app-source/build/derived"
+          fi
           /usr/bin/time -p -o "$evidence/build.time" xcodebuild \
             -project "$XCODE_PROJECT" -scheme "$XCODE_SCHEME" \
             -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 EXCLUDED_ARCHS=x86_64 \
+            -derivedDataPath "$derived" ARCHS=arm64 EXCLUDED_ARCHS=x86_64 \
             ONLY_ACTIVE_ARCH=NO "${build_settings[@]}" build 2>&1 | tee "$evidence/xcodebuild.log"
 
       - name: Preserve SQLite3MultipleCiphers Gradle task logs
@@ -129,7 +133,11 @@ jobs:
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/build-evidence"
-          products="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator"
+          derived="$RUNNER_TEMP/derived"
+          if [[ "$APP" == veyra ]]; then
+            derived="$GITHUB_WORKSPACE/app-source/build/derived"
+          fi
+          products="$derived/Build/Products/Debug-iphonesimulator"
           app="$products/$APP_PRODUCT"
           plist="$app/Info.plist"
           test -s "$plist"
@@ -321,6 +329,9 @@ jobs:
         env: *xcross-paths
         working-directory: app-source
         run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cp "$GITHUB_WORKSPACE/integrations/xcross/google-central.init.gradle" \
+            "$HOME/.gradle/init.d/google-central.init.gradle"
           /usr/bin/time -p timeout 1500 "$XCROSS_SOURCE_BINARY" compose build \
             --target-platform simulator --app-name "${APP_PRODUCT%.app}" \
             --bundle-id "$APP_BUNDLE_ID" --verbose 2>&1 | tee "$RUNNER_TEMP/trial-evidence/xcross-compose-build.log"
@@ -545,7 +556,7 @@ jobs:
       - name: Extract the Apple simulator components and fetch iOS 27.2
         run: |
           evidence="$RUNNER_TEMP/production-evidence"
-          x86sim --version > "$evidence/x86sim-version.txt"
+          (x86sim help 2>&1 || true) | head -n 5 > "$evidence/x86sim-version.txt"
           trap 'rm -rf "$RUNNER_TEMP/simulator-input"' EXIT
           /usr/bin/time -p x86sim ctl xip applesim "$RUNNER_TEMP/simulator-input/XcodeSystemResources.pkg" \
             --out "$X86SIM_APPLESIM" 2>&1 | tee "$evidence/package-extraction.txt"
