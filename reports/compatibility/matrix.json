@@ -1328,6 +1328,61 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47456578384/artifacts/15906466009"
       ]
+    },
+    {
+      "configuration": "Matched Ubuntu x86-64 and macOS ARM64 Compose Material 3 sheet",
+      "capability": "Open twice, apply a selection, dismiss outside and verify five native and framebuffer states",
+      "qualification": "verified",
+      "toolchain": "xcross v2.1.3 and x86Sim v0.11.0 on Ubuntu, with Xcode 27.2 and AXe 2.1.1 on Apple",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Signed Apple SDK and simulator component handoff to Ubuntu; native reference uses the hosted Xcode image",
+      "modifications": "Use the revised Swift event bridge and authenticated native sessions",
+      "limitations": "One successful paired run. The earlier Kotlin UIKit subclass failed Ubuntu lowering.",
+      "performance": "Ubuntu xcross build took 540.72 s. Job occupancy was 1,440 s on Ubuntu and 1,028 s on Apple.",
+      "reliability": "Identical fixture source digest and verified open, apply and dismiss sequences",
+      "security": "Original synthetic app, compact native evidence and screenshots",
+      "recommendation": "Scoped Compose proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47465305601/artifacts/15909189533",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47464984305/artifacts/15909621620"
+      ]
+    },
+    {
+      "configuration": "Three co-resident iOS guests on standard Ubuntu x86-64",
+      "capability": "Sustain isolated authenticated UIKit state across 180 native observations over 30 minutes",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 software compositor and patched ui-test-actions",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Private simulator support, Apple runtime download and standard four-vCPU Ubuntu",
+      "modifications": "Use a 13 GiB device slice and one authenticated session per guest",
+      "limitations": "Idle native observation after initial taps on three guests",
+      "performance": "87.5 to 93.5 ms median per guest, 12.64 GiB peak slice memory and 55m 12s runner occupancy",
+      "reliability": "Three separate data containers and final PNGs, zero missed observations, zero sampled swap use and zero OOM kills",
+      "security": "Loopback sessions, original synthetic data and ephemeral device state",
+      "recommendation": "Scoped multi-device endurance proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462675733/artifacts/15910536535"
+      ]
+    },
+    {
+      "configuration": "Standard macOS ARM64 UIKit notifications",
+      "capability": "Request provisional notification authorization before querying settings and verify local and simulated push delivery",
+      "qualification": "failed",
+      "toolchain": "Xcode 27.2 build 27B52 and the signed original UIKit fixture",
+      "runtime": "iOS 27.2 (24B8117)",
+      "dependencies": "Hosted Xcode simulator and native UserNotifications services",
+      "modifications": "Request provisional authorization directly from the original app",
+      "limitations": "Authorization callback timed out after 90 seconds with the app running and notification daemons present",
+      "performance": "Boot 246 s, install 81 s and runner occupancy 499 s",
+      "reliability": "Signed launch and request marker verified. Local and simulated push delivery were untested in this run.",
+      "security": "App and diagnostics used the synthetic fixture on an ephemeral runner",
+      "recommendation": "Retain as a scoped Apple reference failure",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47467936312/artifacts/15910292938"
+      ]
     }
   ]
 }
