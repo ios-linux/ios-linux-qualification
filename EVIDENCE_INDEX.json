@@ -4981,6 +4981,14 @@
       "qualification": "partial",
       "repository_evidence": "evidence/results/ubuntu-27-2-graphics-coordinate-input.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489873751/artifacts/15920690518"]
+    },
+    {
+      "name": "source-matched-compose-recording-resource-measurements",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47491483663",
+      "requirements": ["PERF-026"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ios-27-2-compose-recording-resources.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47491483663/artifacts/15920955586"]
     }
   ]
 }

@@ -111,6 +111,19 @@ One native Apple UIKit coordinate tap verified the app witness and green pixel c
 
 The Apple UIKit landscape PNG was 2622 × 1206. All three Ubuntu images displayed landscape layouts within the fixed 804 × 1748 raw framebuffer. The width-versus-height check caused the original Ubuntu workflow to fail even though the screenshot content rotated. The dedicated recording follow-up checks the rotated witness instead. [Apple landscape](../../evidence/screenshots/macos-27-2-graphics-uikit-landscape.png) · [Ubuntu Compose raw rotation](../../evidence/screenshots/ubuntu-27-2-graphics-compose-rotated.png) · [Ubuntu SwiftUI raw rotation](../../evidence/screenshots/ubuntu-27-2-graphics-swiftui-rotated.png) · [Ubuntu UIKit raw rotation](../../evidence/screenshots/ubuntu-27-2-graphics-uikit-rotated.png)
 
+## Recording resource cost
+
+The Compose resource replay uses the same app archive and a fresh guest on each host. Its Ubuntu setting is system Mesa with one rendering thread. The host CPU counter includes the whole runner. Matching process RSS excludes unrelated process names and can count shared pages more than once. The x86Sim slice is a separate cgroup reading. Apple's counter reported 100% in this Compose pair, so the sample cannot establish comparable host headroom. [Raw host samples and clips](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489870095/artifacts/15920745748) · [Apple counterpart](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489656916/artifacts/15919944362) · [Hosted summary](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47491483663/artifacts/15920955586) · [CPU and RSS chart](compose-recording-resources.html)
+
+| Compose condition | CPU samples | Median host CPU | Median matching process RSS | x86Sim slice memory median / max |
+| --- | ---: | ---: | ---: | ---: |
+| Ubuntu one thread, control | 79 | 75.2% | 1.50 GiB | 7.01 / 9.17 GiB |
+| Ubuntu one thread, recorded | 81 | 84.9% | 1.62 GiB | 8.57 / 8.72 GiB |
+| Apple ARM64, control | 42 | 100% | 24.19 GiB | — |
+| Apple ARM64, recorded | 45 | 100% | 22.99 GiB | — |
+
+The repeat Ubuntu Compose clock fell from 21.24 to 14.90 Hz when recording. The recorded movie lasted 161.750 seconds. OS-level GPU utilization and matched hardware cost per frame remain **NOT MEASURED**. [Durable resource and timing data](../../evidence/results/ios-27-2-compose-recording-resources.json)
+
 ## Acceptance and remaining instrumentation
 
 A qualifying video executes the app workload, covers at least 150 encoded seconds and contains at least 20 distinct one-Hz sampled images. Validate the visuals and record any unavailable stage. Encoder throughput and duplicate video output are reported separately from app callbacks and SIMFB. Interpret a Metal-disabled blank frame or absent Compose clock as a possible renderer-limited result and inspect the guest/app logs before assigning a cause.
