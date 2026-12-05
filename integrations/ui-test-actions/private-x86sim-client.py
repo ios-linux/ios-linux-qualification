@@ -111,6 +111,7 @@ with LiveUI.open(connection, token_file, timeout=40, retries=0) as ui:
                 round(last_verify_ms - backend_total_ms, 2) if backend_total_ms is not None else None
             ),
         })
+        (evidence / "remote-click-traces-partial.json").write_text(json.dumps(click_traces, indent=2) + "\n")
 
     warm_inspects = []
     for i in range(1, repeat_inspects + 1):

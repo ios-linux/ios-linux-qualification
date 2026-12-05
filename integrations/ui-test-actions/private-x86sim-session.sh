@@ -22,7 +22,7 @@ case "$mode" in
       UI_TEST_ORIGIN_PORT=8787 UI_TEST_DURATION=5 UI_TEST_STARTUP_TIMEOUT=120 UI_TEST_DEVICE="$DEVICE" \
       UI_TEST_DEVICE_ISOLATION=1 UI_TEST_APP_IDS="$bundle" UI_TEST_IOS_X86SIM="$(command -v x86sim)" \
       UI_TEST_IOS_X86SIM_OCR="${UI_TEST_IOS_X86SIM_OCR:-0}" \
-      UI_TEST_IOS_X86SIM_DIRECT_TAP="${UI_TEST_IOS_X86SIM_DIRECT_TAP:-1}" \
+      UI_TEST_IOS_X86SIM_DIRECT_TAP="${UI_TEST_IOS_X86SIM_DIRECT_TAP:-0}" \
       UI_TEST_TOKEN_SHA256="$token_digest" \
       "$python" -u "$upstream/session.py" "$control" > "$control/server.log" 2>&1 &
     server=$!

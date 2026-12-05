@@ -1,0 +1,586 @@
+name: Production app qualification on x86Sim
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: App to qualify
+        type: choice
+        options: [parlor, nativecmpkit, both]
+        default: parlor
+      run_linux_xcross_trial:
+        description: Run independent Ubuntu source-build feasibility trials
+        type: boolean
+        default: true
+      x86sim_source:
+        description: x86Sim AppImage source
+        type: choice
+        options: [release-v0.11.0, ci-run]
+        default: release-v0.11.0
+      x86sim_ci_run:
+        description: Successful main-branch ios-linux/x86sim ci.yml run ID
+        type: string
+        default: ""
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  QUALIFICATION_IOS_BUILD: '24B8117'
+  X86SIM_OCR: '0'
+
+jobs:
+  parlor-build-macos:
+    if: github.ref == 'refs/heads/main' && (inputs.app == 'parlor' || inputs.app == 'both')
+    runs-on: xcode-27
+    timeout-minutes: 70
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      APP: parlor
+      SOURCE_REPOSITORY: parlor-game/parlor
+      SOURCE_COMMIT: 719926cb872267b2f7be3c07d2da12114bef465f
+      JAVA_MAJOR: '21'
+      ANDROID_PACKAGES: 'cmdline-tools;latest platforms;android-36 build-tools;36.0.0'
+      XCODE_PROJECT: iosApp/iosApp.xcodeproj
+      XCODE_SCHEME: iosApp
+      APP_PRODUCT: Parlor.app
+      APP_BUNDLE_ID: me.parlor.ios.debug
+    steps: &macos-build
+      - name: Check out the pinned app source
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ${{ env.SOURCE_REPOSITORY }}
+          ref: ${{ env.SOURCE_COMMIT }}
+          path: app-source
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_MAJOR }}
+
+      - name: Install Android SDK packages needed by Gradle configuration
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: ${{ env.ANDROID_PACKAGES }}
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Verify toolchain and build Debug for arm64 iOS Simulator
+        shell: bash
+        working-directory: app-source
+        run: |
+          evidence="$RUNNER_TEMP/build-evidence"
+          mkdir -p "$evidence"
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          xcodebuild -version | tee "$evidence/xcode-version.txt"
+          grep -Fx 'Xcode 27.2' "$evidence/xcode-version.txt"
+          grep -Fx 'Build version 27B52' "$evidence/xcode-version.txt"
+          java -XshowSettings:properties -version 2>&1 | tee "$evidence/java-version.txt"
+          grep -E "^[[:space:]]*java.specification.version = ${JAVA_MAJOR}$" "$evidence/java-version.txt"
+          /usr/bin/time -p -o "$evidence/build.time" xcodebuild \
+            -project "$XCODE_PROJECT" -scheme "$XCODE_SCHEME" \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 EXCLUDED_ARCHS=x86_64 \
+            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$evidence/xcodebuild.log"
+
+      - name: Verify the app product and write its SHA-256 receipt
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/build-evidence"
+          products="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator"
+          app="$products/$APP_PRODUCT"
+          plist="$app/Info.plist"
+          test -s "$plist"
+          plutil -lint "$plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = "$APP_BUNDLE_ID"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
+
+          verify_simulator_macho() {
+            test -s "$1"
+            test "$(xcrun lipo -archs "$1")" = arm64
+            xcrun vtool -arch arm64 -show-build "$1" | tee "$evidence/$2-platform.txt"
+            grep -Eq '^[[:space:]]*platform[[:space:]]+IOSSIMULATOR[[:space:]]*$' "$evidence/$2-platform.txt"
+          }
+          verify_simulator_macho "$app/$executable" app
+          if [[ -f "$app/$executable.debug.dylib" ]]; then
+            verify_simulator_macho "$app/$executable.debug.dylib" app-debug-dylib
+          fi
+          if [[ "$APP" == parlor ]]; then
+            test -s "$app/Frameworks/ComposeApp.framework/Info.plist"
+            verify_simulator_macho "$app/Frameworks/ComposeApp.framework/ComposeApp" compose-framework
+          fi
+
+          handoff="$RUNNER_TEMP/app-handoff"
+          mkdir -p "$handoff"
+          COPYFILE_DISABLE=1 tar -C "$products" -cf "$handoff/simulator-app.tar" "$APP_PRODUCT"
+          build_seconds=$(awk '$1 == "real" { print $2 }' "$evidence/build.time")
+          cd "$handoff"
+          shasum -a 256 simulator-app.tar > app.sha256
+          jq -n --arg repository "$SOURCE_REPOSITORY" --arg commit "$SOURCE_COMMIT" \
+            --arg bundle_id "$APP_BUNDLE_ID" --arg product "$APP_PRODUCT" \
+            --argjson build_seconds "$build_seconds" \
+            '{repository:$repository,commit:$commit,bundle_id:$bundle_id,product:$product,
+              build_seconds:$build_seconds,xcode_build:"27B52",architecture:"arm64",platform:"iOS Simulator"}' \
+            > build-receipt.json
+
+      - name: Upload the simulator app and receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.APP }}-sim-app
+          path: ${{ runner.temp }}/app-handoff
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+      - name: Preserve the build log and product metadata
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.APP }}-macos-build-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/build-evidence
+          if-no-files-found: warn
+          retention-days: 14
+
+  parlor-linux-trial:
+    if: github.ref == 'refs/heads/main' && inputs.run_linux_xcross_trial && (inputs.app == 'parlor' || inputs.app == 'both')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions: &package-permissions
+      contents: read
+      packages: read
+    env:
+      APP: parlor
+      SOURCE_REPOSITORY: parlor-game/parlor
+      SOURCE_COMMIT: 719926cb872267b2f7be3c07d2da12114bef465f
+      JAVA_MAJOR: '21'
+      ANDROID_PACKAGES: 'cmdline-tools;latest platforms;android-36 build-tools;36.0.0'
+      KOTLIN_VERSION: '2.4.10'
+      KOTLIN_MODULE: ':composeApp'
+      APP_PRODUCT: Parlor.app
+      APP_BUNDLE_ID: me.parlor.ios.debug
+    steps: &linux-trial
+      - name: Initialize source-build trial evidence
+        run: mkdir -p "$RUNNER_TEMP/trial-evidence"
+
+      - id: qualification_source
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+
+      - id: app_source
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ${{ env.SOURCE_REPOSITORY }}
+          ref: ${{ env.SOURCE_COMMIT }}
+          path: app-source
+          persist-credentials: false
+
+      - id: java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_MAJOR }}
+
+      - id: android_sdk
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: ${{ env.ANDROID_PACKAGES }}
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - id: oras
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+
+      - name: Fetch, verify, and stage the private Xcode simulator SDK
+        id: sdk_handoff
+        shell: bash
+        env: &registry-env
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/simulator-input"
+          cd "$RUNNER_TEMP/simulator-input"
+          trap 'rm -rf "$RUNNER_TEMP/simulator-input"' EXIT
+          bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
+          unset PACKAGE_AGE_IDENTITY GH_TOKEN
+          unzip -q artifact.zip xcode-sdk-input.tar.zst sdk.sha256
+          sha256sum --check sdk.sha256 | tee "$RUNNER_TEMP/trial-evidence/sdk.sha256.txt"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /mnt/qualification
+          mkdir -m 700 /mnt/qualification/Xcode.app
+          tar --warning=no-unknown-keyword --zstd -xf xcode-sdk-input.tar.zst -C /mnt/qualification/Xcode.app
+          test -d /mnt/qualification/Xcode.app/Contents/Developer
+
+      - name: Select the Linux Swift and LLVM toolchains
+        id: linux_toolchains
+        run: |
+          bash scripts/setup/swift-linux.sh
+          bash scripts/setup/xcross-llvm.sh
+
+      - id: xcross_source
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: arxdeus/xcross
+          ref: d618293e1ac349a82a0002ad67f31392f2980817
+          path: .deps/xcross
+          persist-credentials: false
+
+      - id: dart
+        uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
+        with:
+          sdk: '3.14.2'
+
+      - name: Build the repo's patched xcross v2.1.3
+        id: xcross_binary
+        env:
+          USE_STOCK_KLIB_COMPILER: 'true'
+          USE_SIMULATOR_OVERLAY: 'true'
+          USE_SIMULATOR_LINKER_SIGNING: 'true'
+        run: bash scripts/qualification/build-patched-xcross.sh "$RUNNER_TEMP/trial-evidence"
+
+      - name: Install the SDK into xcross
+        id: xcross_sdk
+        run: |
+          "$XCROSS_SOURCE_BINARY" --version | tee "$RUNNER_TEMP/trial-evidence/xcross-version.txt"
+          grep -F '2.1.3' "$RUNNER_TEMP/trial-evidence/xcross-version.txt"
+          /usr/bin/time -p timeout 300 "$XCROSS_SOURCE_BINARY" sdk install /mnt/qualification/Xcode.app \
+            2>&1 | tee "$RUNNER_TEMP/trial-evidence/xcross-sdk.log"
+
+      - name: Prepare the xcross Kotlin/Native overlay
+        id: xcross_compose_setup
+        working-directory: app-source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          grep -Fx "kotlin = \"$KOTLIN_VERSION\"" gradle/libs.versions.toml
+          /usr/bin/time -p timeout 600 "$XCROSS_SOURCE_BINARY" compose setup --verbose \
+            2>&1 | tee "$RUNNER_TEMP/trial-evidence/xcross-compose-setup.log"
+
+      - name: Attempt the production simulator app build with xcross
+        id: xcross_build
+        working-directory: app-source
+        run: |
+          /usr/bin/time -p timeout 1500 "$XCROSS_SOURCE_BINARY" compose build \
+            --target-platform simulator --app-name "${APP_PRODUCT%.app}" \
+            --bundle-id "$APP_BUNDLE_ID" --verbose 2>&1 | tee "$RUNNER_TEMP/trial-evidence/xcross-compose-build.log"
+
+      - name: Verify the trial produced an arm64 simulator app
+        id: xcross_product
+        working-directory: app-source
+        run: |
+          product=$(find . -type d -name "$APP_PRODUCT" -print -quit)
+          test -n "$product"
+          executable=$(python3 -c 'import plistlib,sys
+          with open(sys.argv[1], "rb") as stream:
+              info = plistlib.load(stream)
+          if info["CFBundleIdentifier"] != sys.argv[2]:
+              raise SystemExit("unexpected trial bundle ID")
+          print(info["CFBundleExecutable"])' "$product/Info.plist" "$APP_BUNDLE_ID")
+          llvm-readobj --file-headers --macho-version-min "$product/$executable" \
+            | tee "$RUNNER_TEMP/trial-evidence/xcross-product.txt"
+          grep -Eq 'Arch: aarch64|CpuType: Arm64' "$RUNNER_TEMP/trial-evidence/xcross-product.txt"
+          grep -Ei 'Platform:.*(iossimulator|ios simulator|0x0*7|[[:space:]]7$)' \
+            "$RUNNER_TEMP/trial-evidence/xcross-product.txt"
+
+      - name: Record all trial stage outcomes
+        if: always()
+        env:
+          STAGES: >-
+            ${{ format('qualification_source={0} app_source={1} java={2} android_sdk={3} oras={4} sdk_handoff={5} linux_toolchains={6} xcross_source={7} dart={8} xcross_binary={9} xcross_sdk={10} xcross_compose_setup={11} xcross_build={12} xcross_product={13}',
+            steps.qualification_source.outcome, steps.app_source.outcome, steps.java.outcome, steps.android_sdk.outcome,
+            steps.oras.outcome, steps.sdk_handoff.outcome, steps.linux_toolchains.outcome, steps.xcross_source.outcome,
+            steps.dart.outcome, steps.xcross_binary.outcome, steps.xcross_sdk.outcome, steps.xcross_compose_setup.outcome,
+            steps.xcross_build.outcome, steps.xcross_product.outcome) }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/trial-evidence"
+          jq -n --arg app "$APP" --arg commit "$SOURCE_COMMIT" --arg kotlin "$KOTLIN_VERSION" \
+            --arg module "$KOTLIN_MODULE" --arg stages "$STAGES" '
+            ($stages | split(" ") | map(split("=") | {stage:.[0], outcome:.[1]})) as $steps |
+            {app:$app, commit:$commit, kotlin_source_version:$kotlin, gradle_module:$module, xcross:"2.1.3",
+             status:(if all($steps[]; .outcome == "success") then "passed" else "failed" end),
+             first_incomplete_stage:([$steps[] | select(.outcome != "success")][0]),
+             stages:$steps}' | tee "$RUNNER_TEMP/trial-evidence/summary.json"
+          jq -r '"Linux xcross trial (" + .app + "): " + .status +
+            (if .first_incomplete_stage then " at " + .first_incomplete_stage.stage else "" end)' \
+            "$RUNNER_TEMP/trial-evidence/summary.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove decrypted SDK material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/simulator-input" /mnt/qualification
+
+      - name: Preserve the Linux trial evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.APP }}-linux-xcross-trial-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/trial-evidence
+          if-no-files-found: error
+          retention-days: 14
+
+  parlor-qualify-ubuntu:
+    if: github.ref == 'refs/heads/main' && inputs.x86sim_source == 'release-v0.11.0' && (inputs.app == 'parlor' || inputs.app == 'both')
+    needs: [parlor-build-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions: *package-permissions
+    env: &parlor-runtime
+      APP: parlor
+      SOURCE_REPOSITORY: parlor-game/parlor
+      SOURCE_COMMIT: 719926cb872267b2f7be3c07d2da12114bef465f
+      APP_PRODUCT: Parlor.app
+      APP_BUNDLE_ID: me.parlor.ios.debug
+      DEVICE: qualification
+      X86SIM_NO_AUTO_AOT: '1'
+      X86SIM_APP_AOT: '0'
+      A64_BOOTWATCH: '0'
+    steps: &guest-qualification
+      - name: Initialize guest evidence
+        run: mkdir -p "$RUNNER_TEMP/production-evidence"
+
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+
+      - name: Download the matching macOS simulator app
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ env.APP }}-sim-app
+          path: ${{ runner.temp }}/app-handoff
+
+      - name: Verify the bundle handoff
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/app-handoff"
+          sha256sum --check app.sha256
+          jq -e --arg repo "$SOURCE_REPOSITORY" --arg commit "$SOURCE_COMMIT" \
+            --arg bundle "$APP_BUNDLE_ID" --arg product "$APP_PRODUCT" '
+            .repository == $repo and .commit == $commit and .bundle_id == $bundle and .product == $product
+            and .xcode_build == "27B52" and .architecture == "arm64" and .platform == "iOS Simulator"
+            and (.build_seconds | type == "number" and . >= 0)' build-receipt.json >/dev/null
+          tar -xf simulator-app.tar
+          test -s "$APP_PRODUCT/Info.plist"
+          cp app.sha256 build-receipt.json "$RUNNER_TEMP/production-evidence/"
+
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+
+      - name: Fetch and verify the private Apple simulator components
+        shell: bash
+        env: *registry-env
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/simulator-input"
+          cd "$RUNNER_TEMP/simulator-input"
+          trap 'rm -f artifact.zip inputs.zip.age identity.txt registry.json' EXIT
+          bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
+          unset PACKAGE_AGE_IDENTITY GH_TOKEN
+          unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
+          sha256sum --check package.sha256 | tee "$RUNNER_TEMP/production-evidence/package.sha256.txt"
+
+      - name: Configure the ephemeral x86Sim paths and Ubuntu dependencies
+        run: |
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/x86sim
+          {
+            echo "X86SIM_DATA=/mnt/x86sim/data"
+            echo "X86SIM_CACHE=/mnt/x86sim/cache"
+            echo "X86SIM_CI_DIR=$RUNNER_TEMP/x86sim-ci"
+            echo "X86SIM_APPLESIM=/mnt/x86sim/data/applesim"
+          } >> "$GITHUB_ENV"
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends mesa-vulkan-drivers python3-pil
+
+      - name: Check out the pinned x86Sim CI installer helper
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: x86sim/x86sim
+          ref: fad3d771930c05f526d7c92d43740f1eb3d3cb24
+          path: .deps/x86sim
+          sparse-checkout: ci
+          persist-credentials: false
+
+      - name: Install the checksum-pinned x86Sim release
+        if: inputs.x86sim_source == 'release-v0.11.0'
+        run: |
+          asset=x86sim-0.11.0-x86_64.AppImage
+          curl -fsSL --retry 3 --max-time 300 \
+            "https://github.com/x86sim/x86sim/releases/download/v0.11.0/$asset" -o "$RUNNER_TEMP/$asset"
+          (cd "$RUNNER_TEMP" && sha256sum -c "$GITHUB_WORKSPACE/manifests/x86sim-0.11.0.sha256") \
+            | tee "$RUNNER_TEMP/production-evidence/x86sim-appimage.sha256.txt"
+          .deps/x86sim/ci/x86sim-ci.sh install "$RUNNER_TEMP/$asset"
+          rm -f "$RUNNER_TEMP/$asset"
+
+      - name: Install the AppImage from the selected upstream CI run
+        if: inputs.x86sim_source == 'ci-run'
+        env:
+          X86SIM_CI_RUN: ${{ inputs.x86sim_ci_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$X86SIM_CI_RUN" =~ ^[0-9]+$ ]]
+          evidence="$RUNNER_TEMP/production-evidence"
+          gh api "repos/ios-linux/x86sim/actions/runs/$X86SIM_CI_RUN" \
+            --jq '{id,conclusion,path,event,head_branch,head_sha,head_repository:.head_repository.full_name,html_url}' \
+            > "$evidence/x86sim-ci-run.json"
+          jq -e '.conclusion == "success" and .path == ".github/workflows/ci.yml" and .head_branch == "main"
+            and (.head_repository | ascii_downcase) == "ios-linux/x86sim"
+            and (.event == "push" or .event == "workflow_dispatch")
+            and (.head_sha | test("^[0-9a-f]{40}$"))' "$evidence/x86sim-ci-run.json" >/dev/null
+          dl=$(mktemp -d "$RUNNER_TEMP/x86sim-ci-artifact.XXXXXX")
+          trap 'rm -rf "$dl"' EXIT
+          gh run download "$X86SIM_CI_RUN" --repo ios-linux/x86sim --name x86sim-appimage --dir "$dl"
+          shopt -s nullglob
+          images=("$dl"/*.AppImage)
+          test "${#images[@]}" = 1
+          asset=${images[0]##*/}
+          (
+            cd "$dl"
+            awk -v asset="$asset" '$2 == asset || $2 == "*" asset {print; count++}
+              END {if (count != 1) exit 1}' SHA256SUMS > appimage.sha256
+            sha256sum -c appimage.sha256
+          ) | tee "$evidence/x86sim-appimage.sha256.txt"
+          unset GH_TOKEN
+          .deps/x86sim/ci/x86sim-ci.sh install "${images[0]}"
+
+      - name: Extract the Apple simulator components and fetch iOS 27.2
+        run: |
+          evidence="$RUNNER_TEMP/production-evidence"
+          x86sim version > "$evidence/x86sim-version.txt"
+          trap 'rm -rf "$RUNNER_TEMP/simulator-input"' EXIT
+          /usr/bin/time -p x86sim ctl xip applesim "$RUNNER_TEMP/simulator-input/XcodeSystemResources.pkg" \
+            --out "$X86SIM_APPLESIM" 2>&1 | tee "$evidence/package-extraction.txt"
+          bash scripts/qualification/x86sim-fetch-runtime.sh "$evidence" "$QUALIFICATION_IOS_BUILD"
+
+      - name: Boot a fresh iPhone 17 Pro and run the native AX journey
+        id: journey
+        timeout-minutes: 30
+        run: |
+          bash scripts/setup/x86sim-userns.sh
+          /usr/bin/python3 scripts/qualification/qualify-production-app.py "$APP" \
+            --phone "$DEVICE" --fresh-boot --app-bundle "$RUNNER_TEMP/app-handoff/$APP_PRODUCT" \
+            --evidence "$RUNNER_TEMP/production-evidence"
+
+      - name: Preserve a status record if the journey could not finish
+        if: always() && steps.journey.outcome != 'success'
+        env:
+          JOURNEY_OUTCOME: ${{ steps.journey.outcome }}
+        run: |
+          evidence="$RUNNER_TEMP/production-evidence"
+          mkdir -p "$evidence"
+          if [[ -s "$evidence/summary.json" ]]; then
+            jq --arg outcome "$JOURNEY_OUTCOME" '
+              if .status == "running" then .status = "failed" |
+                .error = ("Guest qualification step " + $outcome + " before the driver finalized its evidence")
+              else . end' "$evidence/summary.json" > "$evidence/summary-fallback.json"
+            mv "$evidence/summary-fallback.json" "$evidence/summary.json"
+          else
+            jq -n --arg app "$APP" --arg bundle "$APP_BUNDLE_ID" --arg phone "$DEVICE" \
+              --arg outcome "$JOURNEY_OUTCOME" '{schema:1,app:$app,bundle_id:$bundle,phone:$phone,
+                status:"failed",error:("Guest qualification step " + $outcome + " before the driver wrote a summary"),
+                timings_seconds:{},checkpoints:[],screenshots:[],crash_fault_check:{status:"incomplete"}}' \
+              > "$evidence/summary.json"
+          fi
+
+      - name: Stop the simulator and remove ephemeral state
+        if: always()
+        run: |
+          if command -v x86sim >/dev/null; then
+            timeout 60 x86sim stop "$DEVICE" || true
+          fi
+          if [[ "${X86SIM_RESTORE_USERNS:-0}" == 1 ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          fi
+          rm -rf "$RUNNER_TEMP/simulator-input" "$RUNNER_TEMP/app-handoff"
+
+      - name: Preserve guest evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.APP }}-ubuntu-qualification-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/production-evidence
+          if-no-files-found: error
+          retention-days: 14
+
+  # Static job permissions require a separate variant for the cross-run artifact source.
+  parlor-qualify-ubuntu-ci:
+    if: github.ref == 'refs/heads/main' && inputs.x86sim_source == 'ci-run' && (inputs.app == 'parlor' || inputs.app == 'both')
+    needs: [parlor-build-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions: &ci-permissions
+      contents: read
+      packages: read
+      actions: read
+    env: *parlor-runtime
+    steps: *guest-qualification
+
+  nativecmpkit-build-macos:
+    if: github.ref == 'refs/heads/main' && (inputs.app == 'nativecmpkit' || inputs.app == 'both')
+    runs-on: xcode-27
+    timeout-minutes: 70
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      APP: nativecmpkit
+      SOURCE_REPOSITORY: NativeCmpKit/NativeCmpKit
+      SOURCE_COMMIT: 8e12f50ca9902290c211dd0908575dfc9bb5ac34
+      JAVA_MAJOR: '17'
+      ANDROID_PACKAGES: 'cmdline-tools;23.0 platforms;android-37.0'
+      XCODE_PROJECT: sample/ios/NativeCmpKit.xcodeproj
+      XCODE_SCHEME: NativeCmpKit
+      APP_PRODUCT: NativeCmpKit.app
+      APP_BUNDLE_ID: io.github.apdelrahman1911.nativecmpkit.sample
+    steps: *macos-build
+
+  nativecmpkit-linux-trial:
+    if: github.ref == 'refs/heads/main' && inputs.run_linux_xcross_trial && (inputs.app == 'nativecmpkit' || inputs.app == 'both')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions: *package-permissions
+    env:
+      APP: nativecmpkit
+      SOURCE_REPOSITORY: NativeCmpKit/NativeCmpKit
+      SOURCE_COMMIT: 8e12f50ca9902290c211dd0908575dfc9bb5ac34
+      JAVA_MAJOR: '17'
+      ANDROID_PACKAGES: 'cmdline-tools;23.0 platforms;android-37.0'
+      KOTLIN_VERSION: '2.4.20'
+      KOTLIN_MODULE: ':sample:common'
+      APP_PRODUCT: NativeCmpKit.app
+      APP_BUNDLE_ID: io.github.apdelrahman1911.nativecmpkit.sample
+    steps: *linux-trial
+
+  nativecmpkit-qualify-ubuntu:
+    if: github.ref == 'refs/heads/main' && inputs.x86sim_source == 'release-v0.11.0' && (inputs.app == 'nativecmpkit' || inputs.app == 'both')
+    needs: [nativecmpkit-build-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions: *package-permissions
+    env: &nativecmpkit-runtime
+      APP: nativecmpkit
+      SOURCE_REPOSITORY: NativeCmpKit/NativeCmpKit
+      SOURCE_COMMIT: 8e12f50ca9902290c211dd0908575dfc9bb5ac34
+      APP_PRODUCT: NativeCmpKit.app
+      APP_BUNDLE_ID: io.github.apdelrahman1911.nativecmpkit.sample
+      DEVICE: qualification
+      X86SIM_NO_AUTO_AOT: '1'
+      X86SIM_APP_AOT: '0'
+      A64_BOOTWATCH: '0'
+    steps: *guest-qualification
+
+  nativecmpkit-qualify-ubuntu-ci:
+    if: github.ref == 'refs/heads/main' && inputs.x86sim_source == 'ci-run' && (inputs.app == 'nativecmpkit' || inputs.app == 'both')
+    needs: [nativecmpkit-build-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions: *ci-permissions
+    env: *nativecmpkit-runtime
+    steps: *guest-qualification

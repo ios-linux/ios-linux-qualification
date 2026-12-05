@@ -405,7 +405,9 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     if mode == "cli-fixture" or os.environ.get("UI_TEST_VERIFY_NATIVE_TAP") == "true":
         assert source == "x86sim-native-element", feedback
     (evidence / "uita-ios-tap.json").write_text(json.dumps({
-        "source": source, "ok": feedback["ok"],
+        "source": source,
+        "ok": feedback["ok"],
+        "dispatch_ms": feedback.get("dispatch_ms"),
     }, indent=2) + "\n")
     tap_response_seconds = round(time.monotonic() - start, 4)
     after = wait_for_count(ui, 1)
