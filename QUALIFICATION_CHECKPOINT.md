@@ -485,11 +485,12 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 383. The [UIKit app crash recovery run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474310150/artifacts/15914295680) observed a fresh native SIGABRT from guest PID 4504. The committed state and original container remained. Guest PID 4695 relaunched the same app and passed the native tap from zero to one in 5.909 seconds from the relaunch request. [Scoped result and frame](evidence/results/ubuntu-27-2-uikit-app-crash-recovery.json)
 
+384. The [xtool beta Metal replay](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463/artifacts/15914311042) built the exact stable fixture and emitted the corrected iOS Simulator SDK 27.2 field. x86Sim installed and launched it and verified the exact four Metal words. The app probe took 7.772 seconds. Linux compilation of build-time .metal resources via the beta requires a separate Metal Developer Tools for Windows installer with Wine. [Runtime result and frame](evidence/results/ubuntu-ios-27-2-xtool-beta-metal-compute.json) · [Pinned installer interface](https://github.com/xtool-org/xtool/blob/2.0.0-beta.2/Sources/XToolSupport/MetalToolchain.swift)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
-| [xtool beta Metal guest run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463) | Verify the exact stable source, SDK 27.2 Mach-O metadata, and completed native Metal readback. |
 | [SwiftUI secure-to-plain fixture-control trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354) | Verify the authenticated secure denial, native plain focus and exact synthetic insertion. |
 | [Authenticated Compose switch toggle](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349) | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
 

@@ -4788,6 +4788,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474310150/artifacts/15914295680"
       ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-xtool-beta-metal-compute",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463",
+      "requirements": [
+        "XTL-011"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-xtool-beta-metal-compute.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463/artifacts/15914311042"
+      ]
     }
   ]
 }

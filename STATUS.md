@@ -14,6 +14,8 @@ The original Metal compute app returned the same four exact words on iOS 27.2 on
 
 The original Core Graphics and Core Text fixture matched both sampled colors, the five Helvetica glyphs and 447 ink pixels on Ubuntu and macOS ARM64. In-app drawing took 35.319 ms and 87.751 ms respectively in the first pair. [Ubuntu frame and measurements](evidence/results/ubuntu-ios-27-2-core-graphics-text.json) · [Apple frame and measurements](evidence/results/macos-arm64-ios-27-2-core-graphics-text.json)
 
+The xtool 2.0.0-beta.2 runtime replay emitted the corrected SDK 27.2 Mach-O field and ran the exact stable Swift Metal fixture in x86Sim. It verified all four shader readback words. [Beta binary checks and screenshot](evidence/results/ubuntu-ios-27-2-xtool-beta-metal-compute.json)
+
 Three guests on one standard four-vCPU Ubuntu runner completed a 30-minute soak after independent authenticated UIKit taps. All 180 native observations and three final screenshots passed. The device slice peaked at 12.64 GiB under a 13 GiB cap with zero OOM kills. [Three-guest soak results and final screenshot](evidence/results/ubuntu-27-2-three-guest-native-soak.json)
 
 On standard Ubuntu, killing the patched automation server left the original UIKit app running. Its replacement reclaimed the device, rejected the stale token with HTTP 401 and recovered the unchanged app process and native state in 1.477 seconds. A second native tap advanced the counter from one to two. [Recovery evidence](evidence/results/ubuntu-27-2-ui-test-actions-process-recovery.json) · [Framebuffer](evidence/screenshots/ubuntu-27-2-ui-test-actions-after-process-recovery.png)
