@@ -335,10 +335,14 @@ jobs:
         run: |
           simax="$RUNNER_TEMP/simax-out"
           test "$(cat "$simax/source-revision.txt")" = "$(git rev-parse HEAD)"
-          (cd "$simax" && sha256sum --check libsimax.dylib.sha256)
+          (cd "$simax" && sha256sum --check libsimax.dylib.sha256 && sha256sum --check iosurfaced.sha256 && sha256sum --check SimFramebuffer.sha256)
           test -s "$simax/libsimax.dylib"
-          git ls-files --error-unmatch -- host/simax/arm64/libsimax.dylib
+          test -s "$simax/iosurfaced"
+          test -s "$simax/SimFramebuffer"
+          git ls-files --error-unmatch -- host/simax/arm64/libsimax.dylib host/iosurfaced/arm64/iosurfaced host/simfb/arm64/SimFramebuffer.framework/SimFramebuffer
           install -m 644 "$simax/libsimax.dylib" host/simax/arm64/libsimax.dylib
+          install -m 755 "$simax/iosurfaced" host/iosurfaced/arm64/iosurfaced
+          install -m 755 "$simax/SimFramebuffer" host/simfb/arm64/SimFramebuffer.framework/SimFramebuffer
           rm -rf build/release/out/dbuild/src
           V=$(git describe --tags --always)
           VERSION="$V" build/release/appimage.sh
@@ -347,6 +351,12 @@ jobs:
           unsquashfs -no-progress -offset "$offset" -cat "$OUT/$name" \
             usr/share/x86sim/payload/host/simax/arm64/libsimax.dylib |
             cmp "$simax/libsimax.dylib" -
+          unsquashfs -no-progress -offset "$offset" -cat "$OUT/$name" \
+            usr/share/x86sim/payload/host/iosurfaced/arm64/iosurfaced |
+            cmp "$simax/iosurfaced" -
+          unsquashfs -no-progress -offset "$offset" -cat "$OUT/$name" \
+            usr/share/x86sim/payload/host/simfb/arm64/SimFramebuffer.framework/SimFramebuffer |
+            cmp "$simax/SimFramebuffer" -
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - name: Publish open-source CI AppImage to repo-owned GHCR package

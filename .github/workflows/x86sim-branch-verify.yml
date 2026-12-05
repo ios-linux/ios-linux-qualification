@@ -174,33 +174,51 @@ jobs:
           mkdir -p "$sdk_mac"
           x86sim_sha=$(git -C x86sim-src rev-parse HEAD)
 
-          rm -f x86sim-src/host/simax/arm64/libsimax.dylib
+          rm -f x86sim-src/host/simax/arm64/libsimax.dylib \
+            x86sim-src/host/iosurfaced/arm64/iosurfaced \
+            x86sim-src/host/simfb/arm64/SimFramebuffer.framework/SimFramebuffer
           (
             cd x86sim-src
             X86SIM_PLATFORM=ios SDK_IOS="$sdk_ios" SDK_MAC="$sdk_mac" \
               X86SIM_SCRATCH="$scratch_dir" X86SIM_STATE="$scratch_dir/state" \
-              bash build/mac-build-arm64-shims.sh simax
+              bash build/mac-build-arm64-shims.sh simax iosurfaced simfb
           )
           test -s x86sim-src/host/simax/arm64/libsimax.dylib
+          test -x x86sim-src/host/iosurfaced/arm64/iosurfaced
+          test -s x86sim-src/host/simfb/arm64/SimFramebuffer.framework/SimFramebuffer
           mkdir -p "$RUNNER_TEMP/simax-out"
           cp x86sim-src/host/simax/arm64/libsimax.dylib "$RUNNER_TEMP/simax-out/libsimax.dylib"
-          (cd "$RUNNER_TEMP/simax-out" && sha256sum libsimax.dylib > libsimax.dylib.sha256)
-          cat "$RUNNER_TEMP/simax-out/libsimax.dylib.sha256"
+          cp x86sim-src/host/iosurfaced/arm64/iosurfaced "$RUNNER_TEMP/simax-out/iosurfaced"
+          cp x86sim-src/host/simfb/arm64/SimFramebuffer.framework/SimFramebuffer "$RUNNER_TEMP/simax-out/SimFramebuffer"
+          (cd "$RUNNER_TEMP/simax-out" && sha256sum libsimax.dylib > libsimax.dylib.sha256 && sha256sum iosurfaced > iosurfaced.sha256 && sha256sum SimFramebuffer > SimFramebuffer.sha256)
+          cat "$RUNNER_TEMP/simax-out/libsimax.dylib.sha256" "$RUNNER_TEMP/simax-out/iosurfaced.sha256" "$RUNNER_TEMP/simax-out/SimFramebuffer.sha256"
           printf '%s\n' "$x86sim_sha" > "$RUNNER_TEMP/simax-out/source-revision.txt"
           printf 'x86sim_sha=%s\n' "$x86sim_sha" >> "$GITHUB_OUTPUT"
           llvm-objdump --macho --private-headers "$RUNNER_TEMP/simax-out/libsimax.dylib" | tee "$RUNNER_TEMP/simax-out/macho-headers.txt"
           grep -qi "ARM64" "$RUNNER_TEMP/simax-out/macho-headers.txt"
           grep -qi "DYLIB" "$RUNNER_TEMP/simax-out/macho-headers.txt"
           grep -qiE "iossimulator|ios_simulator|ios-simulator|platform 7" "$RUNNER_TEMP/simax-out/macho-headers.txt"
+          for bin in iosurfaced SimFramebuffer; do
+            hdr="$RUNNER_TEMP/simax-out/${bin}-macho-headers.txt"
+            llvm-objdump --macho --private-headers "$RUNNER_TEMP/simax-out/$bin" > "$hdr"
+            grep -qi "ARM64" "$hdr"
+            grep -qiE "iossimulator|ios_simulator|ios-simulator|platform 7" "$hdr"
+          done
 
-      - name: Upload freshly cross-compiled open-source libsimax.dylib
+      - name: Upload freshly cross-compiled open-source arm64 iOS shims
         uses: actions/upload-artifact@v4
         with:
           name: libsimax-arm64-linux-built
           path: |
             ${{ runner.temp }}/simax-out/libsimax.dylib
             ${{ runner.temp }}/simax-out/libsimax.dylib.sha256
+            ${{ runner.temp }}/simax-out/iosurfaced
+            ${{ runner.temp }}/simax-out/iosurfaced.sha256
+            ${{ runner.temp }}/simax-out/SimFramebuffer
+            ${{ runner.temp }}/simax-out/SimFramebuffer.sha256
             ${{ runner.temp }}/simax-out/macho-headers.txt
+            ${{ runner.temp }}/simax-out/iosurfaced-macho-headers.txt
+            ${{ runner.temp }}/simax-out/SimFramebuffer-macho-headers.txt
             ${{ runner.temp }}/simax-out/source-revision.txt
           if-no-files-found: error
           retention-days: 14
