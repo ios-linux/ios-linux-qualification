@@ -84,7 +84,7 @@ if (( count > 1 )); then
   export X86SIM_TOTAL_MEM_MAX=13G X86SIM_MIN_FREE_MEM=5G X86SIM_MAX_LOAD=4x
 fi
 
-base=compose-qualification-base
+base=compose-base
 primary=compose-1
 devices=("$primary")
 for ((i=2; i<=count; i++)); do
