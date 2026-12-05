@@ -328,6 +328,10 @@ jobs:
             exit 1
           fi
 
+      - name: Prepare bounded compressed swap for multiple guests
+        if: matrix.role == 'solo' || fromJSON(inputs.device_count) > 2
+        run: bash scripts/qualification/x86sim-runner-zram.sh prepare "$RUNNER_TEMP/parlor-zram"
+
       - name: Qualify room discovery, reconnect, and two fresh matches per game
         timeout-minutes: 245
         run: |
@@ -362,6 +366,11 @@ jobs:
           fi
           rm -rf "$RUNNER_TEMP"/{parlor-private,parlor-app,parlor-install,transport-proof}
           rm -f "$RUNNER_TEMP/parlor-wireguard.log"
+      - name: Release compressed swap
+        if: always() && (matrix.role == 'solo' || fromJSON(inputs.device_count) > 2)
+        run: |
+          bash scripts/qualification/x86sim-runner-zram.sh cleanup "$RUNNER_TEMP/parlor-zram"
+          rm -rf -- "$RUNNER_TEMP/parlor-zram"
       - name: Publish sanitized results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

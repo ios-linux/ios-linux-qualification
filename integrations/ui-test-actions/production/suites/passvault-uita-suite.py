@@ -39,6 +39,17 @@ TITLE = "Qualification Login"
 USER = "pv-qa@example.invalid"
 EDITED = USER + ".updated"
 RECOVERY = "PassVault cannot recover or reset the master password."
+TEXT_ROLES = ("textbox", "textfield", "textview")
+MASK_GLYPHS = frozenset("\u2022\u25cf")
+# Pinned testTags of the masked Compose editors. With UI_TEST_IOS_SECURE_FIELD_IDS empty, x86Sim
+# classifies a Compose masked editor as a secure field only while it holds native first-responder
+# focus. Once focus is cleared it reports a plain text field with its testTag and no value. The
+# tag is a fixed, non-secret anchor for that unfocused state. It never selects focused redaction.
+MASKED_EDITORS = {
+    "master": "onboard.password", "confirmation": "onboard.confirmPassword",
+    "credential": "credential.password", "unlock": "unlock.password",
+    "export-passphrase": "backup.password",
+}
 
 
 class CheckFailed(Exception):
@@ -119,6 +130,33 @@ def named(tag, *labels):
     return lambda node: node.get("accessibility_id") == tag or (
         node.get("label", "").casefold() in {label.casefold() for label in labels}
     )
+
+
+def labelled(tag, *labels):
+    # Outgoing onboarding screens keep their shared onboard.next tag during a transition.
+    # Require the tag and the destination label together for these controls.
+    return lambda node: (node.get("accessibility_id") == tag and
+                         node.get("label", "").casefold() in {label.casefold() for label in labels})
+
+
+def masked_editor(tag):
+    """Match a masked editor whether focused (native secure field) or unfocused (tagged text field)."""
+    return lambda node: password(node) or (
+        node.get("accessibility_id") == tag and node.get("role") in TEXT_ROLES
+    )
+
+
+def value_withheld(node):
+    value = node.get("value")
+    return value in ("", None) or (isinstance(value, str) and set(value) <= MASK_GLYPHS)
+
+
+def editor_classification(editors):
+    # Fixed labels only. Never copy a label, identifier or value into the report.
+    if len(editors) != 1:
+        return "unresolved" if not editors else "ambiguous"
+    state = "focused" if focused(editors[0]) else "unfocused"
+    return ("secure-" if password(editors[0]) else "native-text-") + state
 
 
 def simulator_gap(reason):
@@ -210,6 +248,8 @@ class Suite:
         self.canaries = [self.master, self.login, self.wrong, self.backup]
         self.results = results
         self.keyboard_transitions = {}
+        # A fixed, code-defined step label for failed stages. It never carries UI text.
+        self.step = None
         self.frames_checked = 0
         self.capture_ready = False
         self.device = self.call("device.info")
@@ -289,8 +329,8 @@ class Suite:
         self.call("pointer.swipe", {"x": x, "y": height * 7 // 10, "end_x": x,
                                     "end_y": height * 3 // 10, "settle": "off"})
 
-    def button(self, tag, *labels, first=False, scroll=False):
-        predicate = named(tag, *labels)
+    def button(self, tag, *labels, first=False, scroll=False, exact=False):
+        predicate = labelled(tag, *labels) if exact else named(tag, *labels)
         for attempt in range(4 if scroll else 1):
             try:
                 node = self.find(lambda node: predicate(node) and node.get("enabled", True),
@@ -325,6 +365,19 @@ class Suite:
         return self.find(lambda node: password(node) and
                          (wanted is None or focused(node) is wanted), timeout=22)
 
+    def unfocused_editor(self, tag):
+        # Wait for the tagged editor to settle unfocused, with no secure editor still focused.
+        until = monotonic() + 22
+        while True:
+            nodes = [node for node in self.tree() if node.get("visible", True)]
+            editors = [node for node in nodes if masked_editor(tag)(node)]
+            if (len(editors) == 1 and not focused(editors[0]) and
+                    not any(focused(node) and password(node) for node in nodes)):
+                return editors[0]
+            if monotonic() >= until:
+                raise CheckFailed("Expected accessibility target did not resolve uniquely")
+            sleep(0.4)
+
     def keyboard_key(self, label):
         try:
             return self.find(lambda node: node.get("role") == "key" and
@@ -332,9 +385,11 @@ class Suite:
         except CheckFailed:
             raise Blocked("x86Sim software keyboard key is unavailable through the session") from None
 
-    def enter_secret(self, secret, *, erase=0):
-        node = self.secure_node()
-        if not focused(node) or not self.keyboard_present(self.tree(app_only=False)):
+    def enter_secret(self, secret, tag, *, erase=0):
+        # An unfocused masked editor is a tagged text field; a focused one must be a native secure field.
+        node = self.find(masked_editor(tag), timeout=22)
+        if (not focused(node) or not password(node) or
+                not self.keyboard_present(self.tree(app_only=False))):
             self.tap(node)
         self.secure_node(True)
         # Secure entry uses native keyboard taps. A full canary never enters a command payload.
@@ -360,13 +415,22 @@ class Suite:
                 "Screenshot has no readable PassVault positive control")
         self.frames_checked += 1
 
-    def redaction(self, name, *, focus):
+    def redaction(self, name, tag, *, focus):
         def verify():
-            node = self.secure_node(focus)
-            require(node.get("value") in ("", None), "Secure node returned a value")
-            require(node.get("label") in ("", "Secure field", None),
-                    "Secure node label was not redacted")
-            require(not node.get("accessibility_id"), "Secure node identifier was not redacted")
+            node = self.secure_node(True) if focus else self.unfocused_editor(tag)
+            require(node.get("value") in ("", None) if focus else value_withheld(node),
+                    "Secure node returned a value")
+            if password(node):
+                # A natively classified secure editor, focused or not, must be fully redacted.
+                require(node.get("label") in ("", "Secure field", None),
+                        "Secure node label was not redacted")
+                require(not node.get("accessibility_id"), "Secure node identifier was not redacted")
+            if not focus:
+                # Native-only classification does not cover an unfocused Compose editor (see the
+                # MASKED_EDITORS note). It must still expose no value, hold no focus and show no
+                # canary in the session tree, OCR frame or logs.
+                self.keyboard_transitions.setdefault(name.rsplit("-", 1)[0], {})[
+                    "unfocused_classification"] = editor_classification([node])
             self.assert_frame(name)
         self.stage(name, verify)
 
@@ -409,43 +473,66 @@ class Suite:
             if monotonic() >= until:
                 raise CheckFailed("Focused field, live keyboard and app Done were not jointly observable")
             sleep(0.4)
+        tag = MASKED_EDITORS[name]
         until = monotonic() + 22
         while monotonic() < until:
             nodes = self.tree(app_only=False, require_foreground=True)
-            secure = [node for node in nodes if node.get("owner_app") == BUNDLE and
-                      password(node) and node.get("visible")]
+            app = [node for node in nodes if node.get("owner_app") == BUNDLE and node.get("visible")]
+            # x86Sim drops the secure classification together with native focus, so follow the
+            # same editor by its fixed tag once it is unfocused.
+            editors = [node for node in app if masked_editor(tag)(node)]
+            editing = [node for node in app if focused(node) and
+                       (password(node) or node.get("role") in TEXT_ROLES)]
             after = {
-                "editor_focus_cleared": len(secure) == 1 and secure[0].get("focused") is False,
+                "editor_focus_cleared": len(editors) == 1 and not focused(editors[0]) and
+                                        not editing and value_withheld(editors[0]),
                 "ime_dismissed": bool(nodes) and not self.keyboard_present(nodes),
             }
             evidence["after_tap"] = after
+            # Counts and fixed labels only, so a failure is diagnosable without UI text.
+            evidence["after_tap_observation"] = {
+                "editor": editor_classification(editors),
+                "focused_editors": len(editing),
+            }
             if all(after.values()):
                 return
             sleep(0.4)
         raise CheckFailed("Done did not remove both keyboard and secure-field focus")
 
     def secure(self, name, secret, *, erase=0, check_blur=True):
-        self.enter_secret(secret, erase=erase)
-        self.redaction(name + "-focused", focus=True)
+        tag = MASKED_EDITORS[name]
+        self.enter_secret(secret, tag, erase=erase)
+        self.redaction(name + "-focused", tag, focus=True)
         if check_blur:
             self.stage(name + "-keyboard-dismiss", lambda: self.blur(name))
-            self.redaction(name + "-unfocused", focus=False)
+            self.redaction(name + "-unfocused", tag, focus=False)
 
     def onboarding(self):
+        self.step = "welcome-continue"
         self.button("onboard.next", "Get started")
+        self.step = "master-entry"
         self.secure("master", self.master)
-        self.button("onboard.next", "Continue", scroll=True)
+        self.step = "master-continue"
+        self.button("onboard.next", "Continue", scroll=True, exact=True)
         # Deliberate mismatch, then replace it with the original passphrase.
-        self.enter_secret(self.wrong)
+        self.step = "confirmation-mismatch-entry"
+        self.enter_secret(self.wrong, MASKED_EDITORS["confirmation"])
+        self.step = "confirmation-mismatch-indicator"
         self.find(named("onboard.mismatch", "Passwords do not match"), visible=False)
         self.keyboard_transitions["master"]["confirmation_reached"] = True
-        self.find(lambda node: named("onboard.next", "Create encrypted vault")(node) and
+        self.step = "confirmation-create-disabled"
+        self.find(lambda node: labelled("onboard.next", "Create encrypted vault")(node) and
                   not node.get("enabled", True), visible=False)
+        self.step = "confirmation-entry"
         self.secure("confirmation", self.master, erase=len(self.wrong))
-        self.button("onboard.next", "Create encrypted vault", scroll=True)
+        self.step = "confirmation-create"
+        self.button("onboard.next", "Create encrypted vault", scroll=True, exact=True)
+        self.step = "security-finish"
         self.button("onboard.finish", "Continue", scroll=True)
+        self.step = "vault-empty"
         self.find(named("vault.empty", "Add credential"))
         self.keyboard_transitions["confirmation"]["vault_reached"] = True
+        self.step = None
 
     def row(self, *, timeout=35):
         return self.find(lambda node: node.get("accessibility_id", "").startswith("vault.row.")
@@ -485,7 +572,7 @@ class Suite:
         if evidence:
             self.secure("unlock", self.master)
         else:
-            self.enter_secret(self.wrong if wrong else self.master)
+            self.enter_secret(self.wrong if wrong else self.master, MASKED_EDITORS["unlock"])
         self.button("unlock.submit", "Unlock vault", "Unlock", scroll=True)
         if wrong:
             self.find(named("unlock.error", "Incorrect master password. Check it and try again."))
@@ -668,7 +755,7 @@ class Suite:
         self.settings_backup("import")
         self.button("backup.pickSource", "Choose encrypted backup")
         self.pick("import")
-        self.enter_secret(self.wrong)
+        self.enter_secret(self.wrong, MASKED_EDITORS["export-passphrase"])
         self.dismiss_if_present()
         if any(named("backup.validate")(node) and node.get("enabled", True)
                for node in self.tree()):
@@ -683,7 +770,7 @@ class Suite:
         self.settings_backup("import")
         self.button("backup.pickSource", "Choose encrypted backup")
         self.pick("import")
-        self.enter_secret(self.backup)
+        self.enter_secret(self.backup, MASKED_EDITORS["export-passphrase"])
         self.dismiss_if_present()
         if any(named("backup.validate")(node) and node.get("enabled", True)
                for node in self.tree()):
@@ -808,6 +895,16 @@ class Suite:
                 "Protected Keychain add/read/delete receipt incomplete")
 
     def stage(self, name, callback):
+        outer, self.step = self.step, None
+        try:
+            self.run_stage(name, callback)
+            if self.results[name]["status"] != "pass" and self.step:
+                self.results[name]["step"] = self.step
+        finally:
+            self.step = outer
+        return self.results[name]["status"] == "pass"
+
+    def run_stage(self, name, callback):
         try:
             callback()
         except Blocked as error:
@@ -821,7 +918,6 @@ class Suite:
             self.results[name] = {"status": "verification-error", "reason": type(error).__name__}
         else:
             self.results.setdefault(name, {"status": "pass"})
-        return self.results[name]["status"] == "pass"
 
     def finalized_logs(self):
         if not self.args.logs_ready:

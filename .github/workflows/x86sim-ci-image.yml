@@ -106,7 +106,25 @@ jobs:
           build/release/ci.sh keys | tee "$RUNNER_TEMP/raw-keys.txt"
           mtlvk_key=$(sed -n 's/^mtlvk=//p' "$RUNNER_TEMP/raw-keys.txt")
           if [[ -n "$M2V_REPO" ]]; then
-            override=$(printf '%s@%s' "$M2V_REPO" "$M2V_REF" | sha256sum | cut -c1-24)
+            # Key the override by the commit it resolves to. A branch name alone would keep
+            # restoring an mtlvk built before new commits landed on that branch.
+            [[ "$M2V_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && -n "$M2V_REF" ]]
+            if [[ "$M2V_REF" =~ ^[0-9a-f]{40}$ ]]; then
+              m2v_rev=$M2V_REF
+            else
+              m2v_rev=$(git ls-remote "https://github.com/${M2V_REPO}.git" \
+                "refs/heads/$M2V_REF" "refs/tags/$M2V_REF^{}" "refs/tags/$M2V_REF" |
+                awk 'NR == 1 {print $1}')
+              if [[ -z "$m2v_rev" && "$M2V_REF" =~ ^[0-9a-f]{7,39}$ ]]; then
+                m2v_rev=$M2V_REF
+              fi
+            fi
+            if [[ ! "$m2v_rev" =~ ^[0-9a-f]{7,40}$ ]]; then
+              echo '::error::metal2vulkan_ref did not resolve to a commit'
+              exit 1
+            fi
+            echo "m2v_rev=$m2v_rev" >> "$GITHUB_OUTPUT"
+            override=$(printf '%s@%s' "$M2V_REPO" "$m2v_rev" | sha256sum | cut -c1-24)
             if [[ "$ENABLE_SURFACE_DIAG" == true ]]; then
               mtlvk_key="$mtlvk_key-override-$override"
             else
@@ -196,7 +214,7 @@ jobs:
           B_ARM64JIT: ${{ steps.plan.outputs.arm64jit }}
           B_MTLVK: ${{ steps.plan.outputs.mtlvk }}
           M2V_REPO: ${{ inputs.metal2vulkan_repo }}
-          M2V_REF: ${{ inputs.metal2vulkan_ref }}
+          M2V_REF: ${{ steps.keys.outputs.m2v_rev || inputs.metal2vulkan_ref }}
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git config --global url."https://github.com/".insteadOf "ssh://git@github.com/" --add
@@ -273,6 +291,14 @@ jobs:
         working-directory: linux/mtlvk
         run: |
           CARGO_TARGET_DIR="$OUT/cargo-mtlvk" cargo build --release --locked -q --features surface-diag
+          # The capabilities and over events come from metal2vulkan-runtime's own surface-diag
+          # feature. Refuse to publish a surface-diag image whose renderer cannot emit them.
+          for event in mtlvk_surface_capabilities mtlvk_surface_over mtlvk_surface_bridge; do
+            if ! grep -aFq -- "\"$event\"" "$OUT/cargo-mtlvk/release/mtlvk"; then
+              echo "::error::mtlvk was built without the $event surface diagnostics event"
+              exit 1
+            fi
+          done
           ../../build/release/ci.sh collect mtlvk
 
       - name: Build remaining components

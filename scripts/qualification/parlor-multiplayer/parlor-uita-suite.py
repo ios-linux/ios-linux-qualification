@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from parlor_transport import during_play, host_pid
@@ -121,18 +122,60 @@ def leave(devices, game):
     parallel(devices, lambda device: device.restart())
 
 
+def open_host_room(host, game, record, lobbies):
+    # The steps of lobbies.open_host at the pinned SOURCE, then code_on. Each step gets a
+    # fixed label so a failure report names the step without the journey's UI text.
+    record["subphase"] = "catalog"
+    lobbies.catalog(host, game)
+    record["subphase"] = "host-choice"
+    host.press(rf"{lobbies.folded_label('Host a room')}|Open a room and show a code your friends can join\.", scroll=4)
+    record["subphase"] = "network-and-name"
+    lobbies.permission_and_name(host, True)
+    if game.id == "whodunit":
+        record["subphase"] = "story-choice"
+        host.press(r"Continue with this story|Continue with .+\.", scroll=5)
+        host.press(lobbies.CLASSIC_VOTE, scroll=3)
+    record["subphase"] = "room-open"
+    lobbies.wait_network(host, lobbies.opened(game), timeout=50)
+    record["subphase"] = "room-code"
+    return lobbies.code_on(host)
+
+
+def host_room_state(host, game, lobbies):
+    # Booleans and a capped count only. Labels, names and room codes stay private.
+    try:
+        everything = host.tree("full", scope="all")["nodes"]
+        nodes = [node for node in everything
+                 if node.get("owner_app") == host.app_id and node.get("visible") is not False]
+        codes = {label for node in nodes for label in lobbies.labels(node)
+                 if re.fullmatch(lobbies.ROOM_CODE, label)}
+        return {
+            "lobby_visible": bool(lobbies.matching(nodes, lobbies.opened(game))),
+            "opening_visible": bool(lobbies.matching(nodes, r"Opening room(?:\u2026|\.\.\.)")),
+            "open_error_visible": bool(lobbies.matching(nodes, "Could not open room")),
+            "name_form_visible": bool(lobbies.matching(nodes, "Your name")),
+            "network_rationale_visible": bool(lobbies.matching(nodes, lobbies.NETWORK_CONTINUE)),
+            "permission_prompt_visible": bool(lobbies.matching(everything, lobbies.NATIVE_ALLOW)),
+            "app_nodes": min(len(nodes), 500),
+            "code_candidates": min(len(codes), 2),
+        }
+    except Exception:
+        return "unavailable"
+
+
 def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     host = devices[0]
     record["phase"] = "host-code"
-    lobbies.open_host(host, game)
-    code = lobbies.code_on(host)
+    code = open_host_room(host, game, record, lobbies)
     if prior_code is not None and code == prior_code:
         # Room codes are short and random. A collision here is inconclusive.
         raise Blocked("Fresh-room check needs another room code")
     if prior_code is not None:
         record["fresh_room_verified"] = True
     if args.verify_qr:
+        record["subphase"] = "invitation"
         lobbies.invitation(host, code, game)
+    record.pop("subphase", None)
     record["phase"] = "admission"
     for peer in devices[1:]:
         lobbies.join(host, peer, game, code)
@@ -326,6 +369,11 @@ def main():
                 # in exceptions. Publish only type, phase and per-lane lifecycle.
                 row.update(status="failed", error_type=type(error).__name__)
                 record["status"] = "failed"
+                status = getattr(error, "status", None)
+                if type(status) is int:
+                    record["error_status"] = status
+                if record.get("phase") == "host-code":
+                    record["host_room"] = host_room_state(devices[0], lobbies.BY_ID[game], lobbies)
                 for index, device in enumerate(devices, 1):
                     try:
                         state = device.action("app.status", id=device.app_id)

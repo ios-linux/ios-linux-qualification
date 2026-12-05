@@ -23,6 +23,15 @@ BUNDLE = "me.parlor.ios.debug"
 WG = {"host": "10.204.0.1", "peer": "10.204.0.2"}
 RENDEZVOUS_PORT = 15354
 CONTROLLER_PORT_BASE = 18780
+# The six-guest Compose boot budget from run-acceptance.sh: a later seat boots while the
+# earlier guests idle at home, and its first home screen can take longer than ten minutes.
+CREATE_TIMEOUT = 180
+FIDELITY_TIMEOUT = 30
+START_MARGIN = 180
+HOME_WAIT = 900
+HOME_MARGIN = 45
+RENDERER_ENV_DROP = ("SIMFB_RING", "SIMFB_RING_LINUX")
+LIMIT_KEY = re.compile(r"[a-z][a-z0-9_]{0,47}")
 
 
 class QualificationError(RuntimeError):
@@ -80,26 +89,62 @@ def stop_guest(device):
         pass
 
 
-def boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, limits, *, admission_wait):
+def host_limits(env):
+    # Publish only numeric admission fields. Device names and paths stay private.
+    try:
+        values = json.loads(run(["x86sim", "limits", "--json"], env=env, timeout=12))
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return "unavailable"
+    if not isinstance(values, dict):
+        return "unavailable"
+    return {key: value for key, value in sorted(values.items())[:40]
+            if LIMIT_KEY.fullmatch(key) and type(value) in (int, float, bool)}
+
+
+def boot_step(report, lane, step, args, *, env, timeout):
+    # Record fixed step labels, exit statuses and durations. x86Sim output stays private.
+    report["boot_step"] = step
+    started = time.monotonic()
+    try:
+        run(args, env=env, timeout=timeout)
+    except subprocess.CalledProcessError as error:
+        outcome, detail = "exited", f"exited {error.returncode}"
+        status = error.returncode
+    except subprocess.TimeoutExpired:
+        outcome, detail, status = "command-timeout", f"exceeded its {timeout} s budget", None
+    else:
+        report.setdefault("boot_seconds", {}).setdefault(lane, {})[step] = round(time.monotonic() - started)
+        return
+    report["boot_failure"] = {
+        "lane": lane, "step": step, "outcome": outcome, "exit_status": status,
+        "elapsed_seconds": round(time.monotonic() - started), "budget_seconds": timeout,
+        "limits": host_limits(env),
+    }
+    raise QualificationError(f"x86Sim {step} for {lane} {detail}")
+
+
+def boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, limits, report, *, admission_wait):
     device = f"parlor-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{lane}"
     with (temp / "parlor-devices").open("a") as file:
         file.write(device + "\n")
     stack.callback(stop_guest, device)
-    config = os.environ | limits | {
+    inherited = {key: value for key, value in os.environ.items() if key not in RENDERER_ENV_DROP}
+    config = inherited | limits | {
+        "LP_NUM_THREADS": "1",
         "X86SIM_MDNS_BROKER": f"{broker_address[0]}:{broker_address[1]}",
         "X86SIM_MDNS_TOKEN": broker_token,
         "X86SIM_MDNS_ADVERTISE_IP": advertise_ip,
         "X86SIM_MDNS_NODE": device,
     }
-    run(["x86sim", "device", "create", "--model", "iPhone 17 Pro", "--ios", os.environ["IOS_BUILD"], device],
-        env=config)
-    run(["x86sim", "fidelity", device, "fast"], env=config)
-    try:
-        run(["x86sim", "start", device, "--wait", str(admission_wait)],
-            env=config, timeout=admission_wait + 180)
-    except subprocess.CalledProcessError as error:
-        raise QualificationError(f"x86Sim start exited {error.returncode}") from None
-    run(["x86sim", "--phone", device, "wait", "home", "600"], env=config, timeout=630)
+    boot_step(report, lane, "create",
+              ["x86sim", "device", "create", "--model", "iPhone 17 Pro", "--ios", os.environ["IOS_BUILD"], device],
+              env=config, timeout=CREATE_TIMEOUT)
+    boot_step(report, lane, "fidelity", ["x86sim", "fidelity", device, "fast"], env=config, timeout=FIDELITY_TIMEOUT)
+    boot_step(report, lane, "start", ["x86sim", "start", device, "--wait", str(admission_wait)],
+              env=config, timeout=admission_wait + START_MARGIN)
+    boot_step(report, lane, "home", ["x86sim", "--phone", device, "wait", "home", str(HOME_WAIT)],
+              env=config, timeout=HOME_WAIT + HOME_MARGIN)
+    report.pop("boot_step", None)
     return device
 
 
@@ -332,8 +377,9 @@ def qualify(report, temp, evidence):
     require(memory >= 12, "Runner has insufficient memory for x86Sim")
     limits = {
         "X86SIM_MAX_DEVICES": str(len(owned)),
+        # 13G on the standard 16G runner, as in the six-guest Compose budget.
         "X86SIM_TOTAL_MEM_MAX": f"{memory - 3}G",
-        "X86SIM_MIN_FREE_MEM": "4G",
+        "X86SIM_MIN_FREE_MEM": "5G",
         "X86SIM_MAX_LOAD": "4x",
     }
     report["seats_on_runner"] = len(owned)
@@ -374,7 +420,7 @@ def qualify(report, temp, evidence):
             # The minute-load average can stay elevated after each preceding boot.
             admission_wait = 300 if devices else 120
             devices[lane] = boot_seat(stack, temp, lane, broker_address, broker_token,
-                                      advertise_ip, limits, admission_wait=admission_wait)
+                                      advertise_ip, limits, report, admission_wait=admission_wait)
         report.pop("lane", None)
         if exchange:
             report["phase"] = "guests-ready"

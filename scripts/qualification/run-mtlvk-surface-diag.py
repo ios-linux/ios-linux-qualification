@@ -16,7 +16,9 @@ SECONDS = 30
 NS = 1_000_000_000
 CAPABILITIES = "mtlvk_surface_capabilities"
 COUNTERS = {"mtlvk_surface_over", "mtlvk_surface_bridge"}
-EVENTS = COUNTERS | {CAPABILITIES}
+# The zero-copy bridge reports its own totals next to the runtime's counters.
+ZERO_COPY = "mtlvk_surface_zero_copy"
+EVENTS = COUNTERS | {CAPABILITIES, ZERO_COPY}
 TOKEN = re.compile(r"[A-Za-z0-9_]{1,80}")
 
 
@@ -135,17 +137,25 @@ def main():
         stack.callback(os.close, app)
         if (proc / "comm").read_text().strip() != "mtlvk" or not (proc / "fd/2").samefile(log):
             raise RuntimeError("mtlvk stderr did not resolve to the selected device log")
-        capabilities = [item for item in records(log, pid) if item["event"] == CAPABILITIES]
-        if not capabilities:
-            raise RuntimeError("Missing capabilities from the feature-enabled renderer")
-        write_jsonl(evidence, "capabilities", capabilities)
-
+        # Check the environment first: without MTLVK_SURFACE_DIAG=1 no build logs capabilities.
         renderer_env = set((proc / "environ").read_bytes().split(b"\0"))
         if not {
             b"MTLVK_SURFACE_DIAG=1", b"MESA_SHADER_CACHE_DISABLE=true",
             os.fsencode(f"VK_DRIVER_FILES={os.environ['SYSTEM_LVP_ICD']}"),
         } <= renderer_env:
             raise RuntimeError("mtlvk did not inherit the measurement environment")
+        seen = records(log, pid)
+        capabilities = [item for item in seen if item["event"] == CAPABILITIES]
+        if not capabilities:
+            # Event names come from the fixed EVENTS set. A renderer that reports only its own
+            # counters was built without metal2vulkan-runtime's surface-diag feature.
+            observed = ",".join(sorted({item["event"] for item in seen})) or "none"
+            raise RuntimeError(
+                "Missing capabilities from the feature-enabled renderer "
+                f"(observed surface events: {observed}); build mtlvk with surface-diag "
+                "forwarded to a metal2vulkan-runtime revision that has surface-diag"
+            )
+        write_jsonl(evidence, "capabilities", capabilities)
         maps = (proc / "maps").read_text().splitlines()
         library = os.environ["SYSTEM_LVP_LIBRARY"]
         if not any(line.rsplit(maxsplit=1)[-1] == library for line in maps) or not re.search(
