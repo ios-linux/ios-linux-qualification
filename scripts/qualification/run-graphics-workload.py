@@ -156,6 +156,8 @@ def trial(args, mode, recorded):
                 env = dict(os.environ)
                 if linux:
                     env["SIMFB_RING_LINUX"] = str(args.ring)
+                    if os.environ.get("QUALIFICATION_RECORDER_PATH"):
+                        env["PATH"] = os.environ["QUALIFICATION_RECORDER_PATH"]
                 record_log = (folder / "recorder.log").open("w")
                 recorder = subprocess.Popen(record_cmd, env=env, stdout=record_log,
                                             stderr=subprocess.STDOUT, start_new_session=True)
