@@ -39,6 +39,14 @@ on:
         description: Require passing evidence for every simulator-applicable gate
         type: boolean
         default: false
+      x86sim_image_ref:
+        description: Optional x86Sim AppImage package to test instead of the pinned one (ghcr.io/ios-linux/qualification-x86sim-ci@sha256:<64 hex>)
+        type: string
+        default: ''
+      x86sim_source_ref:
+        description: ios-linux/x86sim commit SHA (40 hex) or branch the override image was built from; empty keeps the pinned source revision
+        type: string
+        default: ''
 
   workflow_call:
     inputs:
@@ -113,6 +121,45 @@ jobs:
       SAME_RUN: ${{ github.workflow_ref == format('{0}/.github/workflows/qualify-production-apps.yml@refs/heads/main', github.repository) }}
 
     steps:
+      # Optional x86Sim override (workflow_dispatch only). The image must still carry the revision it was built from
+      # (org.opencontainers.image.revision, checked when it is installed). Without the inputs this step is skipped and
+      # the pinned X86SIM_IMAGE / X86SIM_SOURCE_REF above are used unchanged.
+      - name: Resolve the optional x86Sim image override
+        if: inputs.x86sim_image_ref != '' || inputs.x86sim_source_ref != ''
+        env:
+          IMAGE_REF: ${{ inputs.x86sim_image_ref }}
+          SOURCE_REF: ${{ inputs.x86sim_source_ref }}
+        run: |
+          if [[ -z "$IMAGE_REF" ]]; then
+            echo '::error::x86sim_source_ref needs x86sim_image_ref; the pinned image is only checked against its pinned revision.'
+            exit 2
+          fi
+          if [[ ! "$IMAGE_REF" =~ ^ghcr[.]io/ios-linux/qualification-x86sim-ci@sha256:[a-f0-9]{64}$ ]]; then
+            echo '::error::x86sim_image_ref must be ghcr.io/ios-linux/qualification-x86sim-ci@sha256:<64 lowercase hex>.'
+            exit 2
+          fi
+          source_sha=$X86SIM_SOURCE_REF
+          if [[ "$SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            source_sha=$SOURCE_REF
+          elif [[ -n "$SOURCE_REF" ]]; then
+            if [[ ! "$SOURCE_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$ ]] ||
+                ! git check-ref-format "refs/heads/$SOURCE_REF" ||
+                ! source_sha=$(GIT_TERMINAL_PROMPT=0 git ls-remote --heads https://github.com/ios-linux/x86sim.git \
+                  "refs/heads/$SOURCE_REF" | awk -v ref="refs/heads/$SOURCE_REF" '$2 == ref { print $1; n++ } END { if (n != 1) exit 1 }'); then
+              echo '::error::x86sim_source_ref must be a 40-hex commit SHA or an existing ios-linux/x86sim branch.'
+              exit 2
+            fi
+          fi
+          if [[ ! "$source_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::The x86Sim source revision did not resolve to a commit SHA.'
+            exit 2
+          fi
+          {
+            printf 'X86SIM_IMAGE=%s\n' "$IMAGE_REF"
+            printf 'X86SIM_SOURCE_REF=%s\n' "$source_sha"
+          } >> "$GITHUB_ENV"
+          echo "::notice::x86Sim override $IMAGE_REF from ios-linux/x86sim@$source_sha"
+
       - name: Require a single Ubuntu Option A consumer for the cleanup probe
         if: inputs.store_cleanup_probe != '' && inputs.store_cleanup_probe != 'none'
         env:
