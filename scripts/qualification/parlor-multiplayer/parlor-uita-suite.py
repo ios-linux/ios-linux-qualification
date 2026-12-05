@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Draft coordinator for real Parlor devices backed by ui-test-actions."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+
+
+SOURCE = "719926cb872267b2f7be3c07d2da12114bef465f"
+UI_ACTIONS_PIN = "bdb80c8cb288f839b4ca06f45271f320b7fff1f4"
+BUNDLE = "me.parlor.ios.debug"
+REQUIRED_COMMANDS = {
+    "device.info", "tree.snapshot", "element.click", "pointer.swipe",
+    "pointer.long_press", "text.replace", "app.install", "app.launch",
+    "app.status", "app.terminate",
+}
+RANGES = {
+    "mafia": (5, 16), "last-light": (2, 6), "whodunit": (6, 6),
+    "word-impostor": (3, 12), "egyptian-dominoes": (2, 4), "ghamza": (3, 12),
+}
+EXITS = {
+    "last-light": r"Leave table|Leave match|Back to (?:games|the library)|Return to (?:games|home)",
+    "mafia": r"Back to (?:games|the library)|Home|Return to (?:games|home)",
+    "whodunit": r"Back to the Library|Back to games|Home",
+    "word-impostor": r"Leave circle|Leave|Back to games",
+    "egyptian-dominoes": r"Leave table|Leave|Back to games",
+    "ghamza": r"Leave circle|Leave|Back to games",
+}
+
+
+class Blocked(RuntimeError):
+    pass
+
+
+def ci_only():
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise SystemExit("Run this qualification in GitHub Actions.")
+
+
+def dump(path, data):
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2) + "\n")
+    temporary.replace(path)
+
+
+def parallel(items, operation):
+    with ThreadPoolExecutor(max_workers=len(items)) as executor:
+        return list(executor.map(operation, items))
+
+
+def sessions(group, topology, names, seat_type):
+    ids = set()
+    devices = []
+    # Compare real serials in addition to the controller's own session IDs.
+    for index, lane in enumerate(names, 1):
+        ui = group.device(lane)
+        if topology == "cross-runner-wireguard" and ui.client.origin.startswith(("http://127.", "http://localhost", "http://[::1]")):
+            raise Blocked("Distributed coordinator needs reachable endpoints")
+        identity = ui.identify()
+        result = ui.device_info()
+        if not result["ok"]:
+            raise Blocked("Device identity unavailable")
+        data = result["result"]
+        platform = data.get("platform", identity.get("target"))
+        device_id = data.get("device_id")
+        if platform != "ios" or not device_id or identity["id"] in ids:
+            raise Blocked("Expected a distinct iOS session and guest per seat")
+        missing = sorted(REQUIRED_COMMANDS - set(ui.capabilities()["commands"]))
+        if missing:
+            raise Blocked("Required controller commands unavailable: " + ", ".join(missing))
+        ids.add(identity["id"])
+        device = seat_type(ui, platform, BUNDLE, f"QA Seat {index}", None)
+        devices.append((device_id, device))
+    if len({device_id for device_id, _ in devices}) != len(devices):
+        raise Blocked("Multiple sessions resolve to the same device ID")
+    return [device for _, device in devices]
+
+
+def recover(host, peer, wait_marker, lobbies, away):
+    old_pid = peer.tag()
+    peer.action("app.terminate", id=peer.app_id)
+    if not old_pid or peer.action("app.status", id=peer.app_id)["running"]:
+        raise RuntimeError("Peer did not terminate")
+    host.wait(away, scroll=3, timeout=35)
+    peer.action("app.launch", id=peer.app_id)
+    peer.ready()
+    if not peer.tag() or peer.tag() == old_pid:
+        raise RuntimeError("Peer did not start a new process")
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if peer.find(wait_marker):
+            break
+        if peer.maybe(lobbies.REJOIN):
+            break
+        time.sleep(0.3)
+    peer.wait(wait_marker, scroll=4, timeout=35)
+    lobbies.assert_covered([peer])
+    host.absent_until_stable(away)
+
+
+def leave(devices, game):
+    # Restart is also the recovery action if there is no semantic exit exposed
+    # after terminal. Each new run checks that the previous room code changed.
+    for device in reversed(devices):
+        if device.maybe(EXITS[game]):
+            device.maybe(r"Leave table|Leave circle|Leave room|End room")
+    parallel(devices, lambda device: device.restart())
+
+
+def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
+    host = devices[0]
+    record["phase"] = "host-code"
+    lobbies.open_host(host, game)
+    code = lobbies.code_on(host)
+    if prior_code is not None and code == prior_code:
+        # Room codes are short and random. A collision here is inconclusive.
+        raise Blocked("Fresh-room check needs another room code")
+    if prior_code is not None:
+        record["fresh_room_verified"] = True
+    if args.verify_qr:
+        lobbies.invitation(host, code, game)
+    record["phase"] = "admission"
+    for peer in devices[1:]:
+        lobbies.join(host, peer, game, code)
+    lobbies.assert_covered(devices)
+    record["admitted_seats"] = len(devices)
+
+    # Explicit rule fixtures for reproducible, bounded matches. Teams are also
+    # exercised on the four-peer Dominoes repeat.
+    if game.id == "ghamza":
+        host.press("1 life", scroll=6)
+        host.press("1 round", scroll=6)
+    if game.id == "word-impostor":
+        host.press("1 round", scroll=6)
+    if game.id == "egyptian-dominoes":
+        host.press("51 points", scroll=6)
+        if len(devices) == 4 and prior_code is not None:
+            host.press("Teams", scroll=6)
+    host.press(lobbies.start_button(game, len(devices)), scroll=6)
+    marker = scenarios.STARTED[game.id]
+    parallel(devices, lambda device: device.wait(marker, scroll=4))
+    record["phase"] = "peer-reconnect"
+    recover(host, devices[1], marker, lobbies, scenarios.AWAY)
+    record["peer_rejoined"] = True
+    record["phase"] = "play-and-compare-terminal-state"
+    scenarios.play(devices, game, args.source)
+    record["terminal_state_verified"] = True
+    record["phase"] = "close-room"
+    leave(devices, game.id)
+    record["status"] = "passed"
+    return code
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--devices", required=True, type=Path)
+    parser.add_argument("--source", type=Path, default=Path(".deps/parlor"))
+    parser.add_argument("--client-dir", type=Path, default=Path(os.environ.get(
+        "UITA_ROOT", Path(".deps/ui-test-actions"))))
+    parser.add_argument("--topology", required=True, choices=["same-runner", "cross-runner-wireguard"])
+    parser.add_argument("--game", choices=[*RANGES, "all"], default="all")
+    parser.add_argument("--verify-qr", action="store_true")
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    ci_only()
+    if subprocess.check_output(["git", "-C", str(args.source), "rev-parse", "HEAD"], text=True).strip() != SOURCE:
+        parser.error("Parlor source does not match the pinned journey revision")
+    controller_rev = subprocess.check_output(
+        ["git", "-C", str(args.client_dir), "rev-parse", "HEAD"], text=True).strip()
+    if controller_rev != UI_ACTIONS_PIN:
+        parser.error("Use the same pinned ui-test-actions revision as the x86Sim controllers")
+    sys.path.insert(0, str(args.client_dir.resolve()))
+    from ui_sdk import SessionGroup
+
+    sys.path.insert(0, str(args.source / "scripts/verification/installed-suite"))
+    import lobbies
+    import scenarios
+    from ui_driver import Device
+
+    class Seat(Device):
+        # The x86Sim backend exposes an explicit PID list and independent status,
+        # AX and launch operations. Use them to implement the existing journey
+        # driver's readiness and restart interface.
+        def tag(self):
+            pids = self.action("app.status", id=self.app_id)["process_ids"]
+            return pids[0] if len(pids) == 1 else None
+
+        def ready(self):
+            from agent import ClientError
+
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                try:
+                    if self.tag() and any(
+                        node.get("owner_app") == self.app_id and node.get("visible", False)
+                        for node in self.tree("full", scope="active")["nodes"]
+                    ):
+                        return
+                except ClientError as error:
+                    if not error.retryable:
+                        raise
+                time.sleep(0.5)
+            raise Blocked("App did not expose its visible native accessibility tree")
+
+        def restart(self):
+            before = self.tag()
+            self.action("app.terminate", id=self.app_id)
+            if not before or self.action("app.status", id=self.app_id)["running"]:
+                raise RuntimeError("App did not stop before restart")
+            self.action("app.launch", id=self.app_id)
+            self.ready()
+            after = self.tag()
+            if not after or before == after:
+                raise RuntimeError("App restart did not change process identity")
+            return before, after
+
+        def action(self, name, **params):
+            # Parlor uses text.insert for complete names and room codes. Its
+            # x86Sim form uses verified replacement on the focused plain field.
+            if name == "text.insert":
+                params.pop("replace", None)
+                result = super().action("text.replace", method="native", verify_text=True, **params)
+                if not result.get("verified"):
+                    raise RuntimeError("Text replacement was not verified")
+                return result
+            return super().action(name, **params)
+
+    names = list(json.loads(args.devices.read_text()))
+    count = len(names)
+    expected = ["host", *(f"p{i}" for i in range(2, count + 1))]
+    if count not in {2, 3, 4, 6} or set(names) != set(expected):
+        parser.error("Expected host plus p2 through pN for N = 2, 3, 4 or 6")
+    args.out.mkdir(parents=True, exist_ok=False)
+    report = {"source": SOURCE, "uita": UI_ACTIONS_PIN, "topology": args.topology, "devices": count, "games": {}}
+    for game, (low, high) in RANGES.items():
+        if args.game in {"all", game}:
+            status = "unrun" if low <= count <= high else "unsupported-roster"
+            report["games"][game] = {"status": status, "roster": [low, high], "runs": []}
+    if not any(row["status"] == "unrun" for row in report["games"].values()):
+        dump(args.out / "report.json", report)
+        return 1
+    group = SessionGroup.open(args.devices)
+    done = threading.Event()
+    heartbeat_lost = threading.Event()
+
+    def renew():
+        while not done.wait(4):
+            try:
+                parallel(expected, lambda lane: group.device(lane).heartbeat())
+            except Exception:
+                heartbeat_lost.set()
+                return
+
+    heartbeat = threading.Thread(target=renew, daemon=True)
+    heartbeat.start()
+    try:
+        devices = sessions(group, args.topology, expected, Seat)
+
+        def prepare(device):
+            device.action("app.install", id=device.app_id)
+            if not device.action("app.status", id=device.app_id)["installed"]:
+                raise Blocked("Allowlisted installation did not produce an installed app")
+            device.action("app.launch", id=device.app_id)
+            device.ready()
+
+        parallel(devices, prepare)
+        report["ready_seats"] = len(devices)
+        dump(args.out / "report.json", report)
+        for game, row in report["games"].items():
+            if row["status"] != "unrun":
+                continue
+            code = None
+            try:
+                for iteration in (1, 2):
+                    record = {"session": iteration, "status": "running"}
+                    row["runs"].append(record)
+                    if heartbeat_lost.is_set():
+                        raise Blocked("Lost a live session heartbeat")
+                    code = run_game(devices, lobbies.BY_ID[game], record, code, args, lobbies, scenarios)
+                    if heartbeat_lost.is_set():
+                        raise Blocked("Lost a live session heartbeat")
+                    dump(args.out / "report.json", report)
+                row["status"] = "passed"
+            except Blocked as error:
+                row.update(status="blocked", reason=str(error))
+                record["status"] = "blocked"
+                break
+            except Exception as error:
+                # Source journeys may include hidden-role values and invitations
+                # in exceptions. Publish only type, phase and per-lane lifecycle.
+                row.update(status="failed", error_type=type(error).__name__)
+                record["status"] = "failed"
+                for index, device in enumerate(devices, 1):
+                    try:
+                        state = device.action("app.status", id=device.app_id)
+                        record[f"seat_{index}_running"] = state.get("running")
+                    except Exception:
+                        record[f"seat_{index}_running"] = None
+                break
+    except Blocked as error:
+        report["blocked"] = str(error)
+    except Exception as error:
+        report["error_type"] = type(error).__name__
+    finally:
+        done.set()
+        heartbeat.join(timeout=2)
+        for client in group.clients.values():
+            client.close()
+        dump(args.out / "report.json", report)
+    return int(not any(r["status"] == "passed" for r in report["games"].values())
+               or any(r["status"] in {"failed", "blocked", "unrun"} for r in report["games"].values()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

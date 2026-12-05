@@ -1,0 +1,526 @@
+#!/usr/bin/env python3
+"""Hosted Actions acceptance draft for dev.kira.app. All UI uses ui-test-actions LiveUI."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+from time import monotonic, sleep
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+from qualification_uita import Blocked, ci_only, data_container, reply_result
+from agent import ClientError
+from ui_sdk import LiveUI
+
+APP = "dev.kira.app"
+LOCKED = "secure key storage is locked or unavailable"
+MEMORY = "Kira fixture prefers paper notebooks"
+REMINDER = "Kira fixture reminder"
+CANARY = b"fixture-key-kira"
+
+
+class Suite:
+    def __init__(self, ui, options):
+        self.ui = ui
+        self.opts = options
+        self.results = {}
+        self.theme_action = None
+        self.provider_ready = False
+        self.store_ready = False
+
+    def action(self, command, params=None):
+        return reply_result(self.ui.action(command, params or {}, timeout=80), command)
+
+    def tree(self):
+        return self.action("tree.snapshot", {"scope": "active", "include_hidden": False,
+                                            "limit": 1000, "format": "full"})
+
+    def nodes(self, tree, identifier=None, label=None, *, contains=False):
+        if tree.get("foreground_app") != APP or tree.get("truncated"):
+            return []
+        available = [node for node in tree["nodes"]
+                     if node.get("owner_app") == APP and node.get("visible")]
+        if identifier:
+            exact = [node for node in available if node.get("accessibility_id") == identifier]
+            if exact:
+                return exact
+        if label is None:
+            return []
+        wanted = label.casefold()
+        return [
+            node for node in available
+            if any(wanted in str(value).casefold() if contains else
+                   wanted in [part.strip() for part in str(value).casefold().split(",")]
+                   for value in (node.get("label"), node.get("value")))
+        ]
+
+    def until(self, predicate, description, timeout=18):
+        deadline = monotonic() + timeout
+        while monotonic() < deadline:
+            try:
+                value = predicate()
+                if value:
+                    return value
+            except ClientError as error:
+                if error.status not in (503, 504):
+                    raise
+            sleep(0.3)
+        raise AssertionError(description)
+
+    def found(self, identifier=None, label=None, *, contains=False, enabled=False, timeout=18):
+        def read():
+            tree = self.tree()
+            hits = self.nodes(tree, identifier, label, contains=contains)
+            if enabled:
+                hits = [node for node in hits if node.get("enabled")]
+            return (tree, hits[0]) if len(hits) == 1 else None
+
+        return self.until(read, f"Expected one visible app element for {identifier or label}", timeout)
+
+    def tap(self, identifier=None, label=None, *, contains=False, hold_ms=0):
+        tree, node = self.found(identifier, label, contains=contains, enabled=True)
+        if hold_ms:
+            self.ui.screenshot()  # Initializes the adapter viewport for coordinate input.
+            box = node["bounds"]
+            if box["width"] <= 0 or box["height"] <= 0:
+                raise AssertionError("Long-press target has no bounds")
+            self.action("pointer.long_press", {
+                "x": box["x"] + box["width"] // 2, "y": box["y"] + box["height"] // 2,
+                "duration_ms": hold_ms, "settle": "off",
+            })
+        else:
+            reply_result(self.ui.click(id=node["id"], snapshot_id=tree["snapshot_id"],
+                                       settle="off"), "element.click")
+
+    def text(self, identifier, label, value, *, append=False):
+        _, field = self.found(identifier, label)
+        expected = str(field.get("value") or "") + value if append else value
+        self.tap(identifier, label)
+        # No raw x86sim invocation or accessibility-focus bypass.
+        self.action("text.insert" if append else "text.replace",
+                    {"text": value, "method": "native", "settle": "off"})
+
+        def input_matches():
+            nodes = self.nodes(self.tree(), identifier, value)
+            return len(nodes) == 1 and any(
+                expected == str(field or "") or expected in [part.strip() for part in str(field or "").split(",")]
+                for field in (nodes[0].get("value"), nodes[0].get("label"))
+            )
+
+        self.until(input_matches, f"Text did not reach {identifier}")
+
+    def contains(self, text, *, timeout=18):
+        self.until(lambda: self.has_text(text), f"Expected app text {text}", timeout)
+
+    def has_text(self, text):
+        return bool(self.nodes(self.tree(), label=text, contains=True))
+
+    def absent(self, identifier=None, label=None, *, contains=False):
+        def absent_from_app():
+            tree = self.tree()
+            return tree.get("foreground_app") == APP and not tree.get("truncated") and not self.nodes(
+                tree, identifier, label, contains=contains,
+            )
+
+        self.until(absent_from_app, f"Expected {identifier or label} to disappear")
+
+    def reopen_menu(self):
+        self.tap("shell.more", "More options")
+        self.found("menu.new-chat", "New chat")
+
+    def open_tab(self, identifier, label):
+        self.tap(identifier, label)
+
+    def chat_tab(self):
+        self.open_tab("nav.chat", "Chats")
+        self.found("chat.composer.input", "Message Kira")
+
+    def new_chat(self):
+        self.reopen_menu()
+        self.tap("menu.new-chat", "New chat")
+        self.found("chat.composer.input", "Message Kira")
+
+    def send(self, text):
+        self.text("chat.composer.input", "Message Kira", text)
+        self.tap("chat.composer.send", "Send")
+        self.contains(text)
+
+    def fixture(self, endpoint="state", *, write=False):
+        request = Request(self.opts.fixture_control.rstrip("/") + "/fixture/" + endpoint,
+                          data=b"" if write else None,
+                          headers={"Authorization": "Bearer " + os.environ["KIRA_FIXTURE_TOKEN"]})
+        with urlopen(request, timeout=5) as response:
+            return json.load(response)
+
+    def count(self, marker, count):
+        self.until(lambda: self.fixture().get(marker, 0) >= count, f"Missing fixture event {marker}")
+
+    def need_store(self):
+        if not self.store_ready:
+            raise Blocked("Keychain-backed store has not opened")
+
+    def need_provider(self):
+        self.need_store()
+        if not self.provider_ready:
+            raise Blocked("Local provider configuration has not passed")
+
+    def launch(self):
+        self.action("app.launch", {"id": APP, "timeout_ms": 45000})
+        self.found("shell.more", "More options", timeout=60)
+
+    def stop(self):
+        before = self.action("app.status", {"id": APP})
+        if not before["running"]:
+            raise AssertionError("Expected a live process before kill")
+        self.action("app.terminate", {"id": APP})
+        self.until(lambda: not self.action("app.status", {"id": APP})["running"], "App did not exit")
+        return set(before["process_ids"])
+
+    def restart(self):
+        previous = self.stop()
+        self.launch()
+        current = set(self.action("app.status", {"id": APP})["process_ids"])
+        if not previous or not current or previous.intersection(current):
+            raise AssertionError("Relaunch did not expose a fresh PID")
+
+    def startup(self):
+        if not self.action("app.status", {"id": APP})["running"]:
+            self.action("app.launch", {"id": APP, "timeout_ms": 45000})
+        def app_ready():
+            tree = self.tree()
+            return self.nodes(tree, "onboarding.next", "Continue") or self.nodes(
+                tree, "shell.more", "More options",
+            )
+        self.until(app_ready, "Kira exposed neither its onboarding nor its shell", timeout=60)
+        if self.nodes(self.tree(), "onboarding.next", "Continue"):
+            self.tap("onboarding.next", "Continue")
+            self.contains("Private by default")
+            self.tap("onboarding.next", "Continue")
+            self.contains("Bring your models")
+            self.tap("onboarding.skip", "Skip for now")
+        self.found("chat.composer.input", "Message Kira")
+
+    def keychain_store(self):
+        if self.has_text(LOCKED):
+            self.tap("chat.error.retry", "Retry")
+            try:
+                self.absent(label=LOCKED, contains=True)
+            except AssertionError as error:
+                raise Blocked("Secure-storage Retry did not recover. Capture Security call OSStatus separately.") from error
+        for issue in ("couldn't open your encrypted vault", "key for your encrypted vault",
+                      "can't open your encrypted data", "unlock your encrypted"):
+            if self.has_text(issue):
+                raise Blocked("Encrypted store reports an open or unlock error")
+        self.store_ready = True
+
+    def theme(self):
+        self.reopen_menu()
+        tree = self.tree()
+        current = [label for label in ("Light mode", "Dark mode") if self.nodes(tree, label=label)]
+        if len(current) != 1:
+            raise AssertionError("Menu did not expose exactly one theme action")
+        self.theme_action = "Dark mode" if current[0] == "Light mode" else "Light mode"
+        self.tap("shell.theme", current[0])
+        self.absent(label=current[0])
+        self.found("shell.more", "More options")
+        self.reopen_menu()
+        self.found(label=self.theme_action)
+        self.tap("nav.settings", "Settings")
+        self.found("settings.dark", "Dark mode")
+        self.tap("shell.back", "Back")
+        self.chat_tab()
+
+    def provider(self):
+        self.need_store()
+        self.reopen_menu()
+        self.tap("nav.settings", "Settings")
+        self.tap("settings.models", "Model setup")
+        self.tap("model.provider", "OpenAI", contains=True)
+        self.tap("model.provider.compatible", "OpenAI-compatible")
+        self.text("model.endpoint", "Server base URL", self.opts.base_url)
+        self.text("model.id", "Chat model ID", "fixture-chat")
+        self.text("model.transcription", "Transcription model (optional)", "fixture-transcribe")
+        self.tap("model.save", "Save provider")
+        self.absent("model.save", "Save provider")
+        self.tap("shell.back", "Back")
+        self.chat_tab()
+        self.provider_ready = True
+
+    def stream(self):
+        self.need_provider()
+        self.new_chat()
+        self.send("KIRA-QA-STREAM")
+        try:
+            self.count("KIRA-QA-STREAM.partial", 1)
+            if self.fixture().get("KIRA-QA-STREAM.finished"):
+                raise AssertionError("Fixture finalized before the partial assertion")
+            self.contains("Fixture KIRA-QA-STREAM first")
+        finally:
+            self.fixture("release", write=True)
+        self.contains("Fixture KIRA-QA-STREAM first and final")
+        self.absent("chat.composer.stop", "Stop")
+
+    def retry(self):
+        self.need_provider()
+        for case in ("KIRA-QA-RETRY", "KIRA-QA-DROP"):
+            self.new_chat()
+            self.send(case)
+            if case == "KIRA-QA-DROP":
+                self.contains("Fixture interrupted prefix")
+                self.count(case + ".dropped", 1)
+            self.tap("chat.error.retry", "Retry")
+            self.count(case, 2)
+            self.contains("Fixture complete " + case)
+            self.absent("chat.error.retry", "Retry")
+
+    def memory(self):
+        self.need_provider()
+        self.new_chat()
+        self.send("Remember that I prefer paper notebooks. KIRA-QA-MEMORY")
+        self.contains("Fixture received memory_save result")
+        self.count("KIRA-QA-MEMORY.tool_result", 1)
+        self.open_tab("nav.memory", "Memory")
+        self.contains(MEMORY)
+        self.found(label="Waiting for review", contains=True)
+        self.tap(label="Save: " + MEMORY, contains=True)
+        self.absent(label="Waiting for review", contains=True)
+        self.tap("memory.filter.preferences", "Preferences", contains=True)
+        self.contains(MEMORY)
+        self.chat_tab()
+
+    def agents(self):
+        self.open_tab("nav.machines", "Agents")
+        self.found("machines.add", "Pair machine")
+        self.tap("machines.add", "Pair machine")
+        self.found("machines.pair.address")
+        self.tap("machines.pair.cancel", "Cancel")
+        self.absent("machines.pair.address")
+        if self.opts.agent_thread:
+            # Seed only an authorized, mock-projected thread before starting the suite.
+            self.contains(self.opts.agent_thread)
+            self.tap(label=self.opts.agent_thread, contains=True)
+        self.chat_tab()
+        self.need_provider()
+        self.new_chat()
+        self.send("Show my coding agent status. KIRA-QA-AGENT")
+        self.contains("Fixture received t3_status result")
+        self.count("KIRA-QA-AGENT.tool_result", 1)
+
+    def inbox(self):
+        self.need_store()
+        self.open_tab("nav.inbox", "Inbox")
+        self.tap("inbox.reminder.add", "New reminder")
+        self.text("inbox.reminder.title", "Reminder title", REMINDER)
+        self.tap("inbox.reminder.tomorrow", "Tomorrow at 09:00")
+        self.tap("inbox.reminder.save", "Schedule reminder")
+        self.contains(REMINDER)
+        self.tap(label="Snooze 15m")
+        self.contains("Snoozed")
+        self.tap(label="Done")
+        self.absent(label="Snooze 15m")
+        self.chat_tab()
+
+    def recovery(self):
+        self.need_provider()
+        self.new_chat()
+        self.send("KIRA-QA-KILL")
+        try:
+            self.count("KIRA-QA-KILL.partial", 1)
+            self.contains("Fixture KIRA-QA-KILL first")
+            self.restart()
+        finally:
+            self.fixture("release-kill", write=True)
+        if self.has_text(LOCKED):
+            raise AssertionError("Keychain-backed store did not reopen after cold launch")
+        if not self.has_text("Fixture KIRA-QA-KILL first"):
+            self.tap(label="KIRA-QA-KILL", contains=True)
+        self.contains("Fixture KIRA-QA-KILL first")
+        if not self.nodes(self.tree(), "chat.message.regenerate", "Retry"):
+            self.tap(label="Fixture KIRA-QA-KILL first", contains=True, hold_ms=850)
+        self.tap("chat.message.regenerate", "Retry")
+        self.count("KIRA-QA-KILL", 2)
+        self.contains("Fixture KIRA-QA-KILL first and final")
+        if self.theme_action:
+            self.reopen_menu()
+            self.found(label=self.theme_action)
+            self.tap("nav.settings", "Settings")
+            self.tap("shell.back", "Back")
+        self.open_tab("nav.memory", "Memory")
+        self.contains(MEMORY)
+        self.open_tab("nav.inbox", "Inbox")
+        self.contains(REMINDER)
+        self.chat_tab()
+
+    def chat_actions(self):
+        self.need_provider()
+        self.new_chat()
+        self.send("KIRA-QA-CHAT-ACTIONS")
+        self.contains("Fixture complete chat")
+        self.tap("chat.actions", "Chat options")
+        self.text("chat.actions.title", "Chat name", " / Kira fixture renamed chat", append=True)
+        self.tap("chat.actions.rename", "Rename")
+        self.tap("chat.actions.pin", "Pin chat")
+        self.tap("chat.actions.close", "Done")
+        self.contains("Kira fixture renamed chat")
+
+    def keychain_provider(self):
+        self.need_store()
+        # Separate lane, clean install with only /key/v1 as its main route. Check server auth after process death.
+        self.new_chat()
+        self.send("KIRA-QA-CALC")
+        self.contains("Fixture received calculator result")
+        before = self.fixture().get("auth.accepted", 0)
+        if before < 1:
+            raise AssertionError("No authenticated fixture request reached /key/v1")
+        self.restart()
+        self.new_chat()
+        self.send("KIRA-QA-CALC")
+        self.contains("Fixture received calculator result")
+        self.count("auth.accepted", before + 1)
+        if self.fixture().get("auth.rejected"):
+            raise AssertionError("The recovered provider sent missing or wrong authorization")
+
+    def disk(self):
+        self.need_store()
+        if self.opts.store_dir:
+            db = self.opts.store_dir / "kira.db"
+        else:
+            device = self.action("device.info")["device_id"]
+            home = data_container(device, APP) / "Library/Application Support"
+            candidates = list(home.rglob("kira.db"))
+            if len(candidates) != 1:
+                raise Blocked("Could not identify one app-owned kira.db")
+            db = candidates[0]
+        self.stop()
+        try:
+            if not db.is_file() or db.stat().st_size == 0:
+                raise AssertionError("No populated database at the supplied path")
+            for file in (db, db.with_name("kira.db-wal"), db.with_name("kira.db-shm")):
+                if not file.is_file():
+                    continue
+                data = file.read_bytes()
+                if file == db and data.startswith(b"SQLite format 3\x00"):
+                    raise AssertionError("Plain SQLite header in the database")
+                for marker in (CANARY, MEMORY.encode(), REMINDER.encode(), b"KIRA-QA-STREAM"):
+                    if marker in data:
+                        raise AssertionError("Plaintext fixture marker in on-disk storage")
+        finally:
+            self.launch()
+        if not self.opts.cipher_receipt:
+            raise Blocked("Disk canary check passed. Keyed/wrong-key SQLite3MC probe receipt is required")
+        receipt = json.loads(self.opts.cipher_receipt.read_text())
+        wanted = {"engine": "SQLite3MultipleCiphers", "cipher": "sqlcipher", "legacy": 4,
+                  "correct_key_reads_canary": True, "wrong_key_denied": True, "no_key_denied": True}
+        if any(receipt.get(key) != value for key, value in wanted.items()):
+            raise AssertionError("Native cipher receipt did not demonstrate keyed read and denied reads")
+
+    def voice_message(self):
+        self.need_provider()
+        if self.opts.microphone == "unavailable":
+            raise Blocked("No deterministic guest microphone source or permission configured")
+        self.new_chat()
+        self.tap("chat.composer.record", "Record a voice message")
+        self.found("chat.voice.bar")
+        self.tap("chat.voice.discard")
+        self.absent("chat.voice.bar")
+        self.tap("chat.composer.record", "Record a voice message")
+        self.found("chat.voice.bar")
+        sleep(2)  # The hosted source feeds a fixed PCM signal while recording.
+        self.tap("chat.voice.stop")
+        self.found("chat.voice.review")
+        self.count("transcription.wav", 1)
+        self.contains("Kira fixture audio transcript")
+        self.tap("chat.voice.send")
+        self.tap("chat.message.voice.play")
+        self.found("chat.message.voice")
+        if not self.opts.playback_receipt:
+            raise Blocked("Voice UI and fixture upload passed; a host PCM capture receipt is required")
+        if json.loads(self.opts.playback_receipt.read_text()).get("voice_message_fixture_output_matches") is not True:
+            raise AssertionError("Host playback did not match the synthetic input")
+
+    def live_voice_fixture(self):
+        self.need_store()
+        self.tap("chat.composer.voice", "Voice")
+        self.found("voice.root", "Live voice")
+        self.tap("voice.start", "Start voice")
+        self.count("realtime.probe", 1)
+        self.contains("Connection issue")
+        self.tap("voice.close", "Back")
+        self.chat_tab()
+
+    def live_voice(self):
+        self.need_provider()
+        self.tap("chat.composer.voice", "Voice")
+        self.found("voice.root", "Live voice")
+        if self.nodes(self.tree(), "voice.start", "Start voice"):
+            self.tap("voice.start", "Start voice")
+        self.found("voice.setup", "Settings")
+        self.tap("voice.close", "Back")
+        raise Blocked("The compatible provider exposes voice messages only. Live session requires the separate hosted WebSocket lane")
+
+    def run(self, name, method):
+        try:
+            method()
+        except Blocked as error:
+            self.results[name] = {"status": "blocked", "detail": str(error)}
+        except Exception as error:
+            # Backend error strings and payloads can include UI values; keep only exception types.
+            detail = str(error) if isinstance(error, AssertionError) else type(error).__name__
+            self.results[name] = {"status": "failed", "detail": detail}
+        else:
+            self.results[name] = {"status": "passed"}
+        self.opts.output.write_text(json.dumps(self.results, indent=2) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--connection", type=Path)
+    parser.add_argument("--token-file", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--base-url", required=True)
+    parser.add_argument("--fixture-control", required=True)
+    lane = parser.add_mutually_exclusive_group()
+    lane.add_argument("--keyed-build", action="store_true")
+    lane.add_argument("--live-fixture-build", action="store_true")
+    parser.add_argument("--store-dir", type=Path)
+    parser.add_argument("--cipher-receipt", type=Path)
+    parser.add_argument("--microphone", choices=("unavailable", "synthetic-pcm"), default="unavailable")
+    parser.add_argument("--playback-receipt", type=Path)
+    parser.add_argument("--agent-thread")
+    opts = parser.parse_args()
+    ci_only()
+    from ipaddress import ip_address
+    for endpoint, suffix in ((opts.base_url, "/v1"), (opts.fixture_control, "")):
+        try:
+            parsed = urlsplit(endpoint)
+            ip = ip_address(parsed.hostname)
+            valid = ((ip.is_loopback or ip.is_private) and not (ip.is_unspecified or ip.is_multicast)
+                     and parsed.scheme in ("http", "https") and not parsed.username and not parsed.password
+                     and not parsed.query and not parsed.fragment and parsed.path.rstrip("/").endswith(suffix))
+        except (TypeError, ValueError):
+            valid = False
+        if not valid:
+            parser.error("Use explicit loopback or dedicated private-IP fixture URLs")
+    opts.output.parent.mkdir(parents=True, exist_ok=True)
+    with LiveUI.open(opts.connection, opts.token_file, timeout=80, retries=0) as ui:
+        suite = Suite(ui, opts)
+        suite.run("startup", suite.startup)
+        if suite.results["startup"]["status"] != "passed":
+            return 1
+        suite.run("keychain_store", suite.keychain_store)
+        if opts.keyed_build:
+            suite.run("keychain_provider", suite.keychain_provider)
+        elif opts.live_fixture_build:
+            suite.run("live_voice_fixture", suite.live_voice_fixture)
+        else:
+            for name in ("theme", "provider", "stream", "retry", "memory", "agents", "inbox",
+                         "recovery", "disk", "chat_actions", "voice_message", "live_voice"):
+                suite.run(name, getattr(suite, name))
+    print(json.dumps(suite.results, indent=2))
+    return int(any(outcome["status"] != "passed" for outcome in suite.results.values()))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

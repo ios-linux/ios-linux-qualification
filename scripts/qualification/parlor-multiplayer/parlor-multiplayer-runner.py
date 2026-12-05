@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""Provision Actions-owned x86Sim seats and run the Parlor UITA journeys."""
+from contextlib import ExitStack, contextmanager
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+from threading import Event, Thread
+import time
+from urllib.parse import urlsplit
+
+BUNDLE = "me.parlor.ios.debug"
+WG = {"host": "10.204.0.1", "peer": "10.204.0.2"}
+RENDEZVOUS_PORT = 15354
+CONTROLLER_PORT_BASE = 18780
+
+
+class QualificationError(RuntimeError):
+    pass
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def require(condition, message):
+    if not condition:
+        raise QualificationError(message)
+
+
+def run(args, *, timeout=60, env=None):
+    return subprocess.run(args, env=env, timeout=timeout, check=True, capture_output=True).stdout
+
+
+def write_json(path, payload):
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload, indent=2) + "\n")
+    temporary.replace(path)
+
+
+def wait_for_file(path, process):
+    deadline = time.monotonic() + 185
+    while not path.is_file() and process.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.25)
+    require(path.is_file() and process.poll() is None, "Controller startup did not complete")
+    return json.loads(path.read_text())
+
+
+def stop_process(process, control):
+    (control / "stop").touch()
+    try:
+        process.wait(timeout=12)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=5)
+
+
+def stop_guest(device):
+    try:
+        run(["x86sim", "stop", device], timeout=25)
+    except (subprocess.SubprocessError, OSError):
+        # The workflow's always step retries stopping every owned device.
+        pass
+
+
+def boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, limits):
+    device = f"parlor-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{lane}"
+    with (temp / "parlor-devices").open("a") as file:
+        file.write(device + "\n")
+    stack.callback(stop_guest, device)
+    config = os.environ | limits | {
+        "X86SIM_MDNS_BROKER": f"{broker_address[0]}:{broker_address[1]}",
+        "X86SIM_MDNS_TOKEN": broker_token,
+        "X86SIM_MDNS_ADVERTISE_IP": advertise_ip,
+        "X86SIM_MDNS_NODE": device,
+    }
+    run(["x86sim", "device", "create", "--model", "iPhone 17 Pro", "--ios", os.environ["IOS_BUILD"], device],
+        env=config)
+    run(["x86sim", "fidelity", device, "fast"], env=config)
+    run(["x86sim", "start", device, "--wait", "120"], env=config, timeout=300)
+    run(["x86sim", "--phone", device, "wait", "home", "600"], env=config, timeout=630)
+    return device
+
+
+def start_controller(stack, private, lane, seat, device, address, app, uita):
+    control = private / f"server-{lane}"
+    control.mkdir()
+    token = secrets.token_hex(32)
+    port = CONTROLLER_PORT_BASE + seat
+    executable = shutil.which("x86sim")
+    require(executable, "x86Sim executable is unavailable")
+    config = os.environ | {
+        "UI_TEST_TARGET": "ios",
+        "UI_TEST_TRANSPORT": "private" if address else "local",
+        "UI_TEST_DEVICE": device,
+        "UI_TEST_DEVICE_ISOLATION": "1",
+        "UI_TEST_IOS_X86SIM": executable,
+        "UI_TEST_IOS_SECURE_FIELD_IDS": "",
+        "UI_TEST_IOS_X86SIM_OCR": "0",
+        "UI_TEST_APP_IDS": BUNDLE,
+        "UI_TEST_APP_INSTALLS": json.dumps({BUNDLE: str(app)}),
+        "UI_TEST_TOKEN_SHA256": hashlib.sha256(token.encode()).hexdigest(),
+        "UI_TEST_DURATION": "120",
+        "UI_TEST_MAX_DURATION": "120",
+        "UI_TEST_STARTUP_TIMEOUT": "180",
+        "GITHUB_STEP_SUMMARY": str(control / "summary.md"),
+    }
+    if address:
+        config.update(UI_TEST_PRIVATE_ADDRESS=address, UI_TEST_ORIGIN_PORT=str(port))
+    with (control / "server.log").open("wb") as log:
+        process = subprocess.Popen(
+            [sys.executable, "-u", str(uita / "session.py"), str(control)],
+            env=config, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    stack.callback(stop_process, process, control)
+    connection = wait_for_file(control / "connection.json", process)
+    return {"connection": connection, "token": token}, (control, process)
+
+
+@contextmanager
+def keep_alive(controllers):
+    stop = Event()
+
+    def renew():
+        while not stop.is_set():
+            for control, process in controllers:
+                if process.poll() is None:
+                    (control / "hold-heartbeat").touch()
+            stop.wait(2)
+
+    worker = Thread(target=renew, daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join(timeout=3)
+
+
+@contextmanager
+def rendezvous(role):
+    local = WG[role]
+    remote = WG["peer" if role == "host" else "host"]
+    route = json.loads(run(["ip", "-j", "-4", "route", "get", remote, "from", local]))
+    require(route[0]["dev"] == "ui-wg", "Runner peer route does not use WireGuard")
+    if role == "host":
+        with socket.create_server((local, RENDEZVOUS_PORT)) as server:
+            server.settimeout(25 * 60)
+            connection, peer = server.accept()
+        if peer[0] != remote:
+            connection.close()
+            raise QualificationError("Unexpected rendezvous peer")
+    else:
+        deadline = time.monotonic() + 25 * 60
+        while True:
+            try:
+                connection = socket.create_connection((remote, RENDEZVOUS_PORT), timeout=4,
+                                                      source_address=(local, 0))
+                break
+            except OSError:
+                require(time.monotonic() < deadline, "Private coordinator did not become available")
+                time.sleep(2)
+    with connection, connection.makefile("rb") as stream:
+        connection.settimeout(115 * 60)
+
+        def exchange(stage, **payload):
+            connection.sendall(json.dumps({"stage": stage, **payload}).encode() + b"\n")
+            response = stream.readline(65536)
+            require(response.endswith(b"\n"), "Incomplete peer rendezvous frame")
+            message = json.loads(response)
+            require(message.pop("stage", None) == stage, "Unexpected peer rendezvous stage")
+            return message
+
+        yield exchange
+
+
+def create_device_map(private, lanes, settings, role):
+    require(set(settings) == set(lanes), "Controller lane allocation mismatch")
+    mapping = {}
+    ids, urls = set(), set()
+    for lane, seat in lanes.items():
+        details = settings[lane]
+        conn, token = details["connection"], details["token"]
+        require(re.fullmatch(r"[a-f0-9]{64}", token), "Malformed controller bearer")
+        url = urlsplit(conn["url"])
+        if role == "solo":
+            require(conn["transport"] == "local" and url.scheme == "http" and
+                    url.hostname == "127.0.0.1", "Expected an isolated loopback controller")
+        else:
+            address = WG["host" if seat % 2 else "peer"]
+            require(conn["transport"] == "private" and conn["url"] == f"https://{address}:{CONTROLLER_PORT_BASE + seat}"
+                    and isinstance(conn.get("ca_pem"), str), "Expected a pinned private endpoint on WireGuard")
+        require(conn["session_id"] not in ids and conn["url"] not in urls, "Duplicate controller")
+        ids.add(conn["session_id"])
+        urls.add(conn["url"])
+        connection_file = private / f"{lane}.connection.json"
+        token_file = private / f"{lane}.token"
+        write_json(connection_file, conn)
+        token_file.write_text(token + "\n")
+        mapping[lane] = {"connection": connection_file.name, "token_file": token_file.name}
+    manifest = private / "devices.json"
+    write_json(manifest, mapping)
+    return manifest
+
+
+def confirm_wireguard():
+    handshakes = run(["sudo", "wg", "show", "ui-wg", "latest-handshakes"]).decode().split()
+    transfers = run(["sudo", "wg", "show", "ui-wg", "transfer"]).decode().split()
+    require(len(handshakes) == 2 and len(transfers) == 3
+            and min(int(handshakes[1]), int(transfers[1]), int(transfers[2])) > 0,
+            "WireGuard lacks a handshake and bidirectional witness")
+
+
+def link_recovery(path, remote_lanes, uita):
+    """Temporarily block the remote UI TCP ports. Leave the private rendezvous alive."""
+    sys.path.insert(0, str(uita))
+    from agent import ClientError
+    from ui_sdk import LiveUI
+
+    device_map = json.loads(path.read_text())
+
+    def identify(lane):
+        details = device_map[lane]
+        ui = LiveUI.open(path.parent / details["connection"], path.parent / details["token_file"],
+                         timeout=2, retries=0)
+        try:
+            return ui.identify(force=True)["id"]
+        finally:
+            ui.close()
+
+    identities = {lane: identify(lane) for lane in remote_lanes}
+    ports = ",".join(str(CONTROLLER_PORT_BASE + seat) for seat in remote_lanes.values())
+    rule = ["OUTPUT", "-o", "ui-wg", "-d", WG["peer"], "-p", "tcp", "-m", "multiport", "--dports", ports,
+            "-m", "comment", "--comment", "parlor-qualification-control-fault", "-j", "DROP"]
+    run(["sudo", "iptables", "-I", *rule])
+    try:
+        for lane in remote_lanes:
+            try:
+                identify(lane)
+            except (ClientError, OSError):
+                continue
+            raise QualificationError("Controller remained reachable during WireGuard path fault")
+    finally:
+        run(["sudo", "iptables", "-D", *rule])
+    require({lane: identify(lane) for lane in remote_lanes} == identities,
+            "Remote controllers did not resume with their original session IDs")
+    confirm_wireguard()
+
+
+def run_suite(private, evidence, manifest, uita, source):
+    output = evidence / "journeys"
+    with (private / "journeys.log").open("wb") as log:
+        result = subprocess.run(
+            [sys.executable, "-B", str(Path(__file__).with_name("parlor-uita-suite.py")),
+             "--devices", str(manifest), "--client-dir", str(uita), "--source", str(source),
+             "--topology", os.environ["TOPOLOGY"], "--game", os.environ["GAME"], "--out", str(output)],
+            stdout=log, stderr=subprocess.STDOUT, timeout=90 * 60,
+        )
+    require((output / "report.json").is_file(), "Journey runner produced no sanitized report")
+    return result.returncode == 0
+
+
+def qualify(report, temp, evidence):
+    private = temp / "parlor-private"
+    private.mkdir()
+    workspace = Path(os.environ["GITHUB_WORKSPACE"])
+    uita, source = workspace / ".deps/ui-test-actions", workspace / ".deps/parlor"
+    product = temp / "parlor-app/Parlor.app"
+    capabilities = load_module("parlor_capability_helpers",
+                               workspace / "scripts/qualification/run-capabilities-qualify.py")
+    suite = load_module("parlor_uita_journeys", Path(__file__).with_name("parlor-uita-suite.py"))
+    role = os.environ["ROLE"]
+    count = int(os.environ["COUNT"])
+    require(count in {2, 3, 4, 6} and role in {"solo", "host", "peer"}, "Invalid topology or roster")
+    game = os.environ["GAME"]
+    if game != "all":
+        lower, upper = suite.RANGES[game]
+        require(lower <= count <= upper, "The requested game does not support this roster")
+    lanes = {"host" if seat == 1 else f"p{seat}": seat for seat in range(1, count + 1)}
+    owned = {lane: seat for lane, seat in lanes.items()
+             if role == "solo" or (role == "host") == bool(seat % 2)}
+    remote = {lane: seat for lane, seat in lanes.items() if lane not in owned}
+    address = WG.get(role)
+    memory = int(Path("/proc/meminfo").read_text().splitlines()[0].split()[1]) // (1024 * 1024)
+    require(memory >= 12, "Runner has insufficient memory for x86Sim")
+    limits = {
+        "X86SIM_MAX_DEVICES": str(len(owned)),
+        "X86SIM_TOTAL_MEM_MAX": f"{memory - 3}G",
+        "X86SIM_MIN_FREE_MEM": "4G",
+        "X86SIM_MAX_LOAD": "4x",
+    }
+    report["seats_on_runner"] = len(owned)
+    receipt = {"image": os.environ["CI_IMAGE"], "app_sha256": os.environ["PARLOR_APP_SHA256"]}
+    report.update(receipt)
+
+    with ExitStack() as stack:
+        report["phase"] = "network-setup"
+        exchange = stack.enter_context(rendezvous(role)) if address else None
+        if exchange:
+            boot_id = hashlib.sha256(Path("/proc/sys/kernel/random/boot_id").read_bytes()).hexdigest()
+            other = exchange("provenance", boot_id=boot_id, **receipt)
+            remote_boot_id = other.pop("boot_id", "")
+            require(re.fullmatch(r"[a-f0-9]{64}", remote_boot_id) and remote_boot_id != boot_id
+                    and other == receipt, "Runner or artifact provenance mismatch")
+            report["separate_runner_verified"] = True
+        if role != "peer":
+            broker_token = secrets.token_hex(32)
+            broker_address = stack.enter_context(capabilities.broker(address or "127.0.0.1", broker_token, private))
+            if exchange:
+                exchange("broker", port=broker_address[1], token=broker_token)
+        else:
+            broker_settings = exchange("broker")
+            broker_token = broker_settings["token"]
+            port = broker_settings["port"]
+            require(re.fullmatch(r"[a-f0-9]{64}", broker_token) and 1024 <= port <= 65535,
+                    "Invalid private mDNS broker configuration")
+            broker_address = WG["host"], port
+        if address:
+            advertise_ip = address
+        else:
+            advertise_ip = json.loads(run(["ip", "-j", "-4", "route", "get", "192.0.2.1"]))[0]["prefsrc"]
+
+        local_settings, controls = {}, []
+        stack.enter_context(keep_alive(controls))
+        for lane, seat in owned.items():
+            report.update(phase="guest-boot", lane=lane)
+            device = boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, limits)
+            report["phase"] = "controller-start"
+            setup, process = start_controller(stack, private, lane, seat, device, address, product, uita)
+            local_settings[lane] = setup
+            controls.append(process)
+        report.pop("lane", None)
+
+        if exchange:
+            report["phase"] = "private-rendezvous"
+            other = exchange("controllers", seats=local_settings)
+            require(set(other["seats"]) == set(remote), "Unexpected remote controller allocation")
+
+        if role == "peer":
+            report["phase"] = "remote-hold"
+            outcome = exchange("outcome")
+            return outcome.get("passed") is True
+
+        passed = False
+        try:
+            report["phase"] = "controller-preflight"
+            settings = local_settings | other["seats"] if exchange else local_settings
+            manifest = create_device_map(private, lanes, settings, role)
+            if exchange:
+                link_recovery(manifest, remote, uita)
+                report["wireguard_control_recovered"] = True
+            report["phase"] = "multiplayer-journeys"
+            passed = run_suite(private, evidence, manifest, uita, source)
+        finally:
+            if exchange:
+                exchange("outcome", passed=passed)
+        return passed
+
+
+def main():
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise SystemExit("Run this qualification in GitHub Actions.")
+    os.umask(0o077)
+    temp = Path(os.environ["RUNNER_TEMP"])
+    evidence = temp / "parlor-evidence"
+    report = {"role": os.environ["ROLE"], "phase": "preflight", "status": "failed"}
+    try:
+        if qualify(report, temp, evidence):
+            report["status"] = "passed"
+    except QualificationError as error:
+        report["reason"] = str(error)
+    except (Exception, KeyboardInterrupt) as error:
+        report["error_type"] = type(error).__name__
+    finally:
+        write_json(evidence / "runner.json", report)
+        print(f"Parlor {report['role']}: {report['status']} at {report['phase']}", flush=True)
+    return 0 if report["status"] == "passed" else 1
+
+
+def cancel(_signal, _frame):
+    raise KeyboardInterrupt
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, cancel)
+    raise SystemExit(main())

@@ -1,0 +1,216 @@
+"""Shared UI Test Actions primitives for hosted acceptance."""
+import json
+import os
+import re
+import time
+from pathlib import Path
+import sys
+import subprocess
+
+class Blocked(RuntimeError):
+    pass
+
+
+def ci_only():
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise SystemExit("Execute this qualification draft in GitHub Actions.")
+
+
+def dump(path, data):
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    temporary.replace(path)
+
+
+def reply_result(reply, operation):
+    if not reply["ok"]:
+        # Avoid leaking live endpoints, failed text-entry values or private game data.
+        raise RuntimeError(f"ui-test-actions command failed: {operation}")
+    return reply["result"]
+
+
+def selector(query):
+    if isinstance(query, dict):
+        return {"visible": True, **query}
+    if query.startswith("~"):
+        return {"label_contains": query[1:], "visible": True}
+    if query.startswith("#"):
+        return {"accessibility_id": query[1:], "visible": True}
+    return {"label": query, "visible": True}
+
+
+class Device:
+    def __init__(self, ui):
+        self.ui = ui
+        self.commands = ui.capabilities()["commands"]
+
+    def command(self, name, **params):
+        if name not in self.commands:
+            raise Blocked(f"Session lacks {name}")
+        return reply_result(self.ui.action(name, params, timeout=80), name)
+
+    def nodes(self, query, *, scope=None):
+        return reply_result(self.ui.find(selector(query), scope=scope, include_hidden=False),
+                      "element.find")["nodes"]
+
+    def wait(self, query, *, seconds=30, absent=False):
+        deadline = time.monotonic() + seconds
+        while True:
+            nodes = self.nodes(query)
+            if (absent and not nodes) or (not absent and len(nodes) == 1):
+                return None if absent else nodes[0]
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Expected semantic condition was not met")
+            time.sleep(0.25)
+
+    def click(self, query, *, scope=None):
+        observation = reply_result(
+            self.ui.find(selector(query), scope=scope, include_hidden=False), "element.find")
+        nodes = observation["nodes"]
+        if len(nodes) != 1:
+            raise RuntimeError("Expected a unique visible control")
+        if scope:
+            node = nodes[0]
+            bounds = node.get("bounds") or {}
+            if not node.get("enabled") or min(bounds.get("width", 0), bounds.get("height", 0)) <= 0:
+                raise Blocked("Scoped target has no visible, enabled touch bounds")
+            self.ui.screenshot()
+            reply = self.ui.action("pointer.click", {
+                "x": bounds["x"] + bounds["width"] // 2,
+                "y": bounds["y"] + bounds["height"] // 2,
+                "settle": "off",
+            })
+        else:
+            reply = self.ui.click(selector(query), settle="off")
+        reply_result(reply, "element.click")
+        # Wait for the outgoing Compose iOS AX elements to detach.
+        time.sleep(0.58)
+
+    def tap(self, query):
+        self.wait(query)
+        self.click(query)
+
+    def scroll(self, query):
+        if len(self.nodes(query)) != 1:
+            self.ui.screenshot()  # Initializes the native viewport for coordinate fallback.
+            view = self.command("device.info")["viewport"]
+            x = view["width"] // 2
+            height = view["height"]
+            for start, end in [(7, 3)] * 6 + [(3, 7)] * 6:
+                self.command("pointer.swipe", x=x, y=height * start // 10, end_x=x,
+                             end_y=height * end // 10, duration_ms=420, settle="off")
+                time.sleep(0.35)
+                if len(self.nodes(query)) == 1:
+                    return
+        self.wait(query)
+
+    def text(self, query, value):
+        self.tap(query)
+        self.command("text.replace", text=value)
+
+    def capture(self, directory):
+        directory.mkdir(parents=True, exist_ok=True)
+        errors = []
+        try:
+            (directory / "screen.png").write_bytes(self.ui.screenshot())
+        except Exception as error:
+            errors.append(type(error).__name__ + " capturing screenshot")
+        try:
+            dump(directory / "tree.json", reply_result(
+                self.ui.inspect(limit=650, scope="all", force_refresh=True), "tree.snapshot"))
+        except Exception as error:
+            errors.append(type(error).__name__ + " capturing AX tree")
+        return errors
+
+    def steps(self, steps, *, app, checkpoint=None):
+        for step in steps:
+            action, *args = step
+            if action == "tap":
+                self.tap(*args)
+            elif action == "visible":
+                self.wait(*args)
+            elif action == "gone":
+                self.wait(*args, absent=True)
+            elif action == "scroll":
+                self.scroll(*args)
+            elif action == "text":
+                self.text(*args)
+            elif action == "command":
+                self.command(args[0], **args[1])
+            elif action == "lifecycle":
+                self.command(args[0], id=app)
+            elif action == "scope-tap":
+                self.click(args[0], scope="all")
+            elif action == "evidence" and checkpoint:
+                if len(args) != 1 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", args[0]):
+                    raise ValueError("Invalid evidence checkpoint name")
+                checkpoint(*args)
+            else:
+                raise ValueError("Unknown qualification step")
+
+
+UITA_PIN = "bdb80c8cb288f839b4ca06f45271f320b7fff1f4"
+
+
+def data_container(device, app_id):
+    """Read-only runner diagnostic. The returned guest path stays on the runner."""
+    response = subprocess.run(
+        ["x86sim", "--phone", device, "get_app_container", app_id, "data"],
+        capture_output=True, text=True, timeout=25,
+    )
+    path = Path(response.stdout.strip())
+    if response.returncode or not path.is_absolute() or not path.is_dir():
+        raise Blocked("The app data container is unavailable for the read-only diagnostic")
+    return path
+
+
+def wait_app(ui, app_id, *, seconds=60):
+    deadline = time.monotonic() + seconds
+    while True:
+        tree = reply_result(ui.inspect(scope="active", force_refresh=True), "tree.snapshot")
+        if tree.get("foreground_app") == app_id and any(
+            node.get("owner_app") == app_id and node.get("visible") for node in tree["nodes"]
+        ):
+            return tree
+        if time.monotonic() >= deadline:
+            raise TimeoutError("App did not expose a visible native accessibility tree")
+        time.sleep(0.35)
+
+
+def restart_app(ui, app_id, *, wait_ready=True, timeout_ms=45000):
+    before = reply_result(ui.action("app.status", {"id": app_id}), "app.status")
+    if before["running"]:
+        reply_result(ui.action("app.terminate", {"id": app_id}, timeout=80), "app.terminate")
+        stopped = reply_result(ui.action("app.status", {"id": app_id}), "app.status")
+        if stopped["running"]:
+            raise RuntimeError("App is still running after termination")
+    reply = ui.action("app.launch", {"id": app_id, "timeout_ms": timeout_ms}, timeout=80)
+    reply_result(reply, "app.launch")
+    if wait_ready:
+        wait_app(ui, app_id)
+    return reply
+
+
+def run_showcase():
+    automation = Path(sys.argv.pop(1)).resolve()
+    sys.path.insert(0, str(automation))
+    import functional
+    from ui_sdk import LiveUI
+
+    class ShowcaseUI(LiveUI):
+        def action(self, command, params=None, **kwargs):
+            params = params or {}
+            if command == "app.restart":
+                return restart_app(self, params["id"], wait_ready=params.get("wait_ready", False),
+                                   timeout_ms=params.get("timeout_ms", 45000))
+            if command == "text.insert" and params.get("replace"):
+                command = "text.replace"
+                params = {key: value for key, value in params.items() if key != "replace"}
+            return super().action(command, params, **kwargs)
+
+    functional.tour.load_client = lambda _: ShowcaseUI
+    functional.main()
+
+
+if __name__ == "__main__":
+    run_showcase()

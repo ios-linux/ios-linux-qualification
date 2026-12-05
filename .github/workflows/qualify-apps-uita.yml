@@ -1,0 +1,318 @@
+name: Production app acceptance with UI Test Actions
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Production app to qualify
+        type: choice
+        options: [all, veyra, parlor, nativecmpkit, passvault, kirabot]
+        default: all
+      build_source:
+        description: Producer of the simulator app artifact
+        type: choice
+        options: [ubuntu-option-a, ubuntu-xcross-transitional, macos-reference]
+        default: ubuntu-option-a
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci:main
+  QUALIFICATION_IOS_BUILD: '24B8117'
+  X86SIM_DATA: /mnt/x86sim/data
+  X86SIM_CACHE: /mnt/x86sim/cache
+  X86SIM_CI_DIR: /mnt/x86sim/ci
+  X86SIM_APPLESIM: /mnt/x86sim/data/applesim
+  X86SIM_NO_AUTO_AOT: '1'
+  X86SIM_APP_AOT: '0'
+  X86SIM_OCR: '0'
+  A64_BOOTWATCH: '0'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  acceptance:
+    if: github.ref == 'refs/heads/main'
+    name: ${{ matrix.app }} / ${{ inputs.build_source }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(inputs.app == 'all' && '["veyra","parlor","nativecmpkit","passvault","kirabot"]' || format('["{0}"]', inputs.app)) }}
+    env:
+      APP: ${{ matrix.app }}
+      BUILD_SOURCE: ${{ inputs.build_source }}
+
+    steps:
+      - name: Resolve the matching app handoff
+        id: handoff
+        env:
+          HANDOFFS: ${{ vars.QUALIFICATION_UITA_HANDOFFS }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/uita-reports"
+          case "$APP" in
+            veyra) spec='dev.veyra.app Veyra.app 6d0e26f47befb14a035cfa8bd6e6020369c63808' ;;
+            parlor) spec='me.parlor.ios.debug Parlor.app 719926cb872267b2f7be3c07d2da12114bef465f' ;;
+            nativecmpkit) spec='io.github.apdelrahman1911.nativecmpkit.sample NativeCmpKit.app 8e12f50ca9902290c211dd0908575dfc9bb5ac34' ;;
+            passvault) spec='com.passvault.ios.debug PassVault.app 78fd0144ea9b73001c2f23109f682447f0408b38' ;;
+            kirabot) spec='dev.kira.app Kira.app ce0b2cd2f69efad4aed53ba64cd792ac94e72978' ;;
+          esac
+          read -r bundle product commit <<< "$spec"
+          HANDOFFS=${HANDOFFS:-'{}'}
+          if ! handoff=$(jq -cer --arg source "$BUILD_SOURCE" --arg app "$APP" '
+              .[$source][$app] | select(type == "object"
+                and (.run_id | tostring | test("^[1-9][0-9]*$"))
+                and (.artifact | strings | test("^[A-Za-z0-9_.-]{1,128}$")))' <<< "$HANDOFFS" 2>/dev/null); then
+            jq -n --arg app "$APP" --arg source "$BUILD_SOURCE" \
+              '{app:$app,build_source:$source,status:"blocked",reason:"No producer artifact configured"}' \
+              > "$RUNNER_TEMP/uita-reports/$APP.json"
+            echo "::error::No handoff configured for this app and build source"
+            exit 1
+          fi
+          {
+            echo "bundle=$bundle"
+            echo "product=$product"
+            echo "commit=$commit"
+            jq -r '"run_id=\(.run_id)","artifact=\(.artifact)"' <<< "$handoff"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify the producer run is a completed main-branch run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.handoff.outputs.run_id }}
+        run: |
+          if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+              --jq 'select(.status == "completed" and .head_branch == "main") | .id' 2>/dev/null) \
+              || [[ "$run" != "$RUN_ID" ]]; then
+            echo "::error::The configured producer must be a completed main-branch run"
+            exit 1
+          fi
+
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ui-test-actions/ui-test-actions
+          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          path: .deps/ui-test-actions
+          persist-credentials: false
+
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ios-linux/x86sim
+          ref: fad3d771930c05f526d7c92d43740f1eb3d3cb24
+          path: .deps/x86sim
+          sparse-checkout: ci
+          persist-credentials: false
+
+      - name: Check out source-pinned app journeys
+        if: matrix.app == 'parlor' || matrix.app == 'nativecmpkit'
+        env:
+          SOURCE_REPOSITORY: ${{ matrix.app == 'parlor' && secrets.QUALIFICATION_UITA_PARLOR_REPOSITORY || secrets.QUALIFICATION_UITA_NATIVECMPKIT_REPOSITORY }}
+          SOURCE_TOKEN: ${{ secrets.QUALIFICATION_UITA_SOURCE_TOKEN }}
+          SOURCE_COMMIT: ${{ steps.handoff.outputs.commit }}
+        run: |
+          umask 077
+          if [[ ! "$SOURCE_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ || -z "$SOURCE_TOKEN" ]]; then
+            echo "::error::The source-pinned app journey checkout is not configured"
+            exit 1
+          fi
+          source_dir="$RUNNER_TEMP/uita-source"
+          log="$RUNNER_TEMP/uita-source.log"
+          git init -q "$source_dir" >"$log" 2>&1
+          auth=$(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 -w0)
+          if ! GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" GIT_TERMINAL_PROMPT=0 \
+            git -C "$source_dir" fetch -q --depth 1 \
+              "https://github.com/$SOURCE_REPOSITORY.git" "$SOURCE_COMMIT" >>"$log" 2>&1; then
+            echo "::error::The source-pinned app journey checkout failed"
+            exit 1
+          fi
+          git -C "$source_dir" checkout -q --detach FETCH_HEAD >>"$log" 2>&1
+          test "$(git -C "$source_dir" rev-parse HEAD)" = "$SOURCE_COMMIT"
+
+      - name: Download the producer simulator app
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.handoff.outputs.run_id }}
+          name: ${{ steps.handoff.outputs.artifact }}
+          path: ${{ runner.temp }}/uita-handoff
+
+      - name: Verify the app archive and producer receipt
+        env:
+          BUNDLE: ${{ steps.handoff.outputs.bundle }}
+          PRODUCT: ${{ steps.handoff.outputs.product }}
+          COMMIT: ${{ steps.handoff.outputs.commit }}
+        run: |
+          cd "$RUNNER_TEMP/uita-handoff"
+          python3 - <<'PY'
+          from hashlib import file_digest
+          import json
+          import os
+          from pathlib import Path
+          import plistlib
+          import re
+          import tarfile
+
+          source, bundle, product, commit = map(os.environ.__getitem__,
+                                               ("BUILD_SOURCE", "BUNDLE", "PRODUCT", "COMMIT"))
+          archive = Path("simulator-app.tar")
+          try:
+              checksum = Path("app.sha256").read_text().splitlines()
+              if len(checksum) != 1 or not (match := re.fullmatch(
+                      r"([0-9a-f]{64}) [ *]simulator-app\.tar", checksum[0])):
+                  raise ValueError
+              with archive.open("rb") as handle:
+                  if file_digest(handle, "sha256").hexdigest() != match[1]:
+                      raise ValueError
+              receipt = json.loads(Path("build-receipt.json").read_text())
+              expected = {"bundle_id": bundle, "product": product, "commit": commit,
+                          "platform": "iOS Simulator", "architecture": "arm64"}
+              if any(receipt.get(key) != value for key, value in expected.items()):
+                  raise ValueError
+              if receipt.get("build_source", source) != source:
+                  raise ValueError
+              if source == "ubuntu-option-a":
+                  if receipt.get("build_host") != "ubuntu-24.04" or receipt.get("build_source") != source:
+                      raise ValueError
+              elif source == "ubuntu-xcross-transitional":
+                  if (receipt.get("build_host") != "ubuntu-24.04" or receipt.get("xcross") != "2.1.3"
+                          or receipt.get("sdk_xcode_build") != "27B52"):
+                      raise ValueError
+              elif receipt.get("xcode_build") != "27B52" or receipt.get("build_host", "").startswith("ubuntu"):
+                  raise ValueError
+              with tarfile.open(archive, "r:") as app:
+                  def app_member(member, destination):
+                      parts = Path(member.name).parts
+                      if parts[:1] != (product,) or ".." in parts:
+                          raise ValueError
+                      return tarfile.data_filter(member, destination)
+                  app.extractall(filter=app_member)
+              with (Path(product) / "Info.plist").open("rb") as handle:
+                  info = plistlib.load(handle)
+              if info.get("CFBundleIdentifier") != bundle:
+                  raise ValueError
+              executable = info["CFBundleExecutable"]
+              if Path(executable).name != executable or not (Path(product) / executable).is_file():
+                  raise ValueError
+          except (OSError, ValueError, KeyError, TypeError, tarfile.TarError) as error:
+              raise SystemExit("App handoff verification failed: " + type(error).__name__) from None
+          PY
+          jq -n --arg app "$APP" --arg source "$BUILD_SOURCE" --arg commit "$COMMIT" \
+            --arg sha256 "$(cut -d ' ' -f 1 app.sha256)" \
+            '{app:$app,build_source:$source,source_commit:$commit,simulator_app_sha256:$sha256}' \
+            > "$RUNNER_TEMP/uita-reports/provenance.json"
+
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+
+      - name: Install Ubuntu runner dependencies
+        run: |
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/x86sim
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            ffmpeg mesa-vulkan-drivers python3-pil tesseract-ocr unzip zbar-tools
+
+      - name: Install the cached x86Sim AppImage from GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          stage=$(mktemp -d "$RUNNER_TEMP/uita-image.XXXXXX")
+          trap 'rm -rf "$stage"' EXIT
+          printf '%s' "$GH_TOKEN" | oras login --registry-config "$stage/registry.json" \
+            -u "$GITHUB_ACTOR" --password-stdin ghcr.io >/dev/null
+          digest=$(oras resolve --registry-config "$stage/registry.json" "$X86SIM_IMAGE")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          oras pull --registry-config "$stage/registry.json" --output "$stage" \
+            "${X86SIM_IMAGE%:*}@$digest"
+          shopt -s nullglob
+          images=("$stage"/*.AppImage)
+          test "${#images[@]}" = 1
+          if [[ -f "$stage/SHA256SUMS" ]]; then
+            (
+              cd "$stage"
+              awk -v asset="${images[0]##*/}" '
+                $2 == asset || $2 == "*" asset { print; count++ }
+                END { if (count != 1) exit 1 }
+              ' SHA256SUMS > appimage.sha256
+              sha256sum -c appimage.sha256
+            )
+          fi
+          .deps/x86sim/ci/x86sim-ci.sh install "${images[0]}"
+          printf '%s\n' "$digest" > "$RUNNER_TEMP/uita-reports/x86sim-digest.txt"
+
+      - name: Provision iOS from the persistent encrypted component store
+        env:
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          stage=$(mktemp -d "$RUNNER_TEMP/uita-components.XXXXXX")
+          trap 'rm -rf "$stage"' EXIT
+          if ! (
+            bash scripts/setup/receive-xcode-registry.sh "$stage"
+            unset PACKAGE_AGE_IDENTITY GH_TOKEN
+            cd "$stage"
+            unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
+            sha256sum --check package.sha256
+            x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM"
+            bash "$GITHUB_WORKSPACE/scripts/qualification/x86sim-fetch-runtime.sh" \
+              "$stage" "$QUALIFICATION_IOS_BUILD"
+          ) > "$stage/provision.log" 2>&1; then
+            echo "::error::Private component verification or simulator runtime provisioning failed"
+            exit 1
+          fi
+
+      - name: Execute the production acceptance suite
+        id: suite
+        env:
+          BUNDLE: ${{ steps.handoff.outputs.bundle }}
+          PRODUCT: ${{ steps.handoff.outputs.product }}
+        run: |
+          bash integrations/ui-test-actions/production/run-acceptance.sh \
+            "$APP" "$BUNDLE" "$PRODUCT" "$BUILD_SOURCE"
+
+      - name: Remove private runner state
+        if: always()
+        run: |
+          if [[ "${X86SIM_RESTORE_USERNS:-0}" == 1 ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          fi
+          rm -rf /mnt/x86sim "$RUNNER_TEMP/uita-handoff" "$RUNNER_TEMP/uita-source" \
+            "$RUNNER_TEMP/uita-source.log" "$RUNNER_TEMP/handoff-age"
+
+      - name: Finalize the acceptance status
+        if: always()
+        env:
+          SUITE_OUTCOME: ${{ steps.suite.outcome }}
+        run: |
+          reports="$RUNNER_TEMP/uita-reports"
+          mkdir -p "$reports"
+          if [[ ! -s "$reports/$APP.json" ]]; then
+            jq -n --arg app "$APP" --arg source "$BUILD_SOURCE" --arg outcome "$SUITE_OUTCOME" \
+              '{app:$app,build_source:$source,status:"failed",suite_outcome:$outcome}' > "$reports/$APP.json"
+          fi
+
+      - name: Upload sanitized acceptance results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: uita-${{ matrix.app }}-${{ inputs.build_source }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/uita-reports
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+# The workflow owns guest provisioning. All app installation, launches and UI go
+# through authenticated UI Test Actions sessions.
+app=$1
+bundle=$2
+product=$3
+build_source=$4
+root=$GITHUB_WORKSPACE/integrations/ui-test-actions/production
+suites=$root/suites
+client=$GITHUB_WORKSPACE/.deps/ui-test-actions
+handoff=$RUNNER_TEMP/uita-handoff
+evidence=$RUNNER_TEMP/uita-reports
+work=$(mktemp -d "$RUNNER_TEMP/uita-acceptance.XXXXXX")
+devices=(qualification)
+if [[ "$app" == parlor ]]; then
+  devices=(host p2 p3 p4 p5 p6)
+  export X86SIM_MAX_DEVICES=6 X86SIM_MIN_FREE_MEM=2G X86SIM_MAX_LOAD=4x
+fi
+session_pids=()
+children=()
+owner=$$
+cleanup() {
+  for pid in "${children[@]}"; do
+    kill "$pid" 2>/dev/null || true
+  done
+  for device in "${devices[@]}"; do
+    touch "$work/$device/stop" 2>/dev/null || true
+  done
+  for pid in "${session_pids[@]}"; do
+    timeout 20 tail --pid="$pid" -f /dev/null || kill "$pid" 2>/dev/null || true
+  done
+  for device in "${devices[@]}"; do
+    timeout 60 x86sim stop "$device" >/dev/null 2>&1 || true
+  done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+cd "$GITHUB_WORKSPACE"
+git -C "$client" apply integrations/ui-test-actions/x86sim-session.patch
+cp integrations/ui-test-actions/ios_x86sim.py "$client/"
+export PYTHONPATH="$client:$suites"
+export UI_TEST_TARGET=ios UI_TEST_TRANSPORT=local UI_TEST_DURATION=150
+export UI_TEST_STARTUP_TIMEOUT=120 UI_TEST_DEVICE_ISOLATION=1
+export UI_TEST_IOS_X86SIM UI_TEST_APP_IDS="$bundle"
+UI_TEST_IOS_X86SIM=$(command -v x86sim)
+export UI_TEST_IOS_X86SIM_TEXT_MODE=software-targeted
+export UI_TEST_IOS_X86SIM_SECURE_FOCUS=1 UI_TEST_IOS_SECURE_FIELD_IDS=''
+export UI_TEST_APP_INSTALLS
+UI_TEST_APP_INSTALLS=$(jq -cn --arg id "$bundle" --arg path "$handoff/$product" '{($id):$path}')
+
+# Guest creation/boot is infrastructure setup. Keep guest and SDK logs private.
+bash scripts/setup/x86sim-userns.sh >> "$work/provision.log" 2>&1
+for device in "${devices[@]}"; do
+  mkdir -m 700 "$work/$device"
+  {
+    timeout 65 x86sim device create --model 'iPhone 17 Pro' "$device"
+    timeout 30 x86sim fidelity "$device" fast
+    if [[ "$app" == parlor ]]; then
+      bash scripts/qualification/x86sim-software-compositing.sh "$device" "$work/$device/graphics.json"
+    fi
+    timeout 300 x86sim start "$device" --wait 120
+    timeout 620 x86sim --phone "$device" wait home 600
+  } >> "$work/provision.log" 2>&1
+
+  control=$work/$device
+  token_hash=$(python3 - "$control/token" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+from secrets import token_hex
+import sys
+
+token = token_hex(32)
+Path(sys.argv[1]).write_text(token + "\n")
+print(sha256(token.encode()).hexdigest())
+PY
+  )
+  UI_TEST_DEVICE="$device" UI_TEST_TOKEN_SHA256="$token_hash" \
+    python3 -u "$client/session.py" "$control" > "$control/server.log" 2>&1 &
+  session_pids+=("$!")
+  session_pid=$!
+  (
+    while kill -0 "$owner" "$session_pid" 2>/dev/null && [[ ! -e "$control/stop" ]]; do
+      touch "$control/hold-heartbeat"
+      sleep 5
+    done
+  ) &
+  children+=("$!")
+  for ((attempt = 0; attempt < 145; attempt++)); do
+    [[ ! -s "$control/connection.json" ]] || break
+    kill -0 "${session_pids[-1]}" 2>/dev/null || break
+    sleep 1
+  done
+  if [[ ! -s "$control/connection.json" ]]; then
+    echo "::error::The authenticated UI Test Actions session could not start"
+    exit 1
+  fi
+  # Veyra owns its fresh-install checkpoint, including the before/after assertion.
+  if [[ "$app" != veyra ]]; then
+    python3 - "$control" "$bundle" "$app" <<'PY'
+from pathlib import Path
+import sys
+from ui_sdk import LiveUI
+from qualification_uita import reply_result
+
+control, bundle, app = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+try:
+    with LiveUI.open(control / "connection.json", control / "token", timeout=80, retries=0) as ui:
+        if reply_result(ui.action("app.status", {"id": bundle}), "app.status")["installed"]:
+            raise RuntimeError("Fresh guest already contains the target")
+        if not reply_result(ui.action("app.install", {"id": bundle}), "app.install")["installed"]:
+            raise RuntimeError("Installation state was not verified")
+        if app == "parlor":
+            reply_result(ui.action("app.launch", {"id": bundle, "timeout_ms": 45000}), "app.launch")
+except Exception as error:
+    raise SystemExit("UITA app provisioning failed: " + type(error).__name__) from None
+PY
+  fi
+done
+
+fixture_ip() {
+  ip -json route get 1.1.1.1 | jq -er '.[0].prefsrc'
+}
+
+wait_fixture() {
+  local origin=$1 pid=$2
+  for ((attempt = 0; attempt < 60; attempt++)); do
+    if curl --noproxy '*' --fail --silent --max-time 2 "$origin/health" >/dev/null; then
+      return
+    fi
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  echo "::error::The synthetic origin did not become ready"
+  return 1
+}
+
+single=(--connection "$work/qualification/connection.json" --token-file "$work/qualification/token")
+inputs="$handoff/fixtures"
+status=0
+case "$app" in
+  passvault)
+    # Diagnostic exception: read final logs for the canary scan after UITA closes
+    # the session. Keep all raw logs in the private work directory.
+    (
+      timeout 9000 tail --pid="${session_pids[0]}" -f /dev/null || exit 1
+      touch "$work/app.log"
+      timeout 20 x86sim --phone qualification logs "$bundle" > "$work/app.log" 2>&1 || exit 1
+      mv "$work/app.log" "$work/final-app.log"
+      touch "$work/logs-ready"
+    ) &
+    children+=("$!")
+    options=()
+    if [[ -f "$inputs/picker.json" ]]; then
+      options+=(--picker-profile "$inputs/picker.json")
+    fi
+    python3 "$suites/passvault-uita-suite.py" "${single[@]}" \
+      --output "$evidence/passvault.json" --base-app "$handoff/$product" --ocr "$(command -v tesseract)" \
+      --log "$work/qualification/server.log" --log "$work/final-app.log" --logs-ready "$work/logs-ready" \
+      "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
+    ;;
+  kirabot)
+    bind=$(fixture_ip)
+    origin="http://$bind:8765"
+    export KIRA_FIXTURE_TOKEN
+    KIRA_FIXTURE_TOKEN=$(python3 -c 'from secrets import token_hex; print(token_hex(32))')
+    python3 "$suites/mock-provider-server.py" --bind "$bind" --port 8765 > "$work/origin.log" 2>&1 &
+    children+=("$!")
+    wait_fixture "$origin" "${children[-1]}"
+    python3 "$suites/kirabot-uita-suite.py" "${single[@]}" --output "$evidence/kirabot.json" \
+      --base-url "$origin/v1" --fixture-control "$origin" > "$work/suite.log" 2>&1 || status=$?
+    ;;
+  veyra)
+    bind=$(fixture_ip)
+    origin="http://$bind:8765"
+    export VEYRA_FIXTURE_TOKEN
+    VEYRA_FIXTURE_TOKEN=$(python3 -c 'from secrets import token_hex; print(token_hex(32))')
+    python3 "$suites/media-fixture-server.py" --bind "$bind" --port 8765 \
+      --root "$work/media" > "$work/origin.log" 2>&1 &
+    children+=("$!")
+    wait_fixture "$origin" "${children[-1]}"
+    options=()
+    if [[ -f "$inputs/media-recipe.json" ]]; then
+      sed "s|{fixture_origin}|$origin|g" "$inputs/media-recipe.json" > "$work/media-recipe.json"
+      options+=(--media-recipe "$work/media-recipe.json")
+    fi
+    collector="$root/fixtures/veyra-native-state.sh"
+    if [[ -x "$collector" && -f "$work/media-recipe.json" ]]; then
+      # Diagnostic exception: the trusted repository collector observes native
+      # playback and writes current samples. All player input stays in the suite.
+      "$collector" qualification "$bundle" "$work/native-state.json" > "$work/collector.log" 2>&1 &
+      children+=("$!")
+      options+=(--native-state "$work/native-state.json")
+    fi
+    python3 "$suites/veyra-uita-suite.py" "${single[@]}" --app "$handoff/$product" \
+      --receipt "$handoff/build-receipt.json" --output "$work/veyra" \
+      --build-source "$build_source" --device qualification --origin "$origin" \
+      "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
+    if [[ -s "$work/veyra/results.json" ]]; then
+      jq 'map_values({status, type} | with_entries(select(.value != null)))' \
+        "$work/veyra/results.json" > "$evidence/veyra.json"
+    fi
+    ;;
+  parlor)
+    python3 - "$work" "${devices[@]}" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+work = Path(sys.argv[1])
+(work / "devices.json").write_text(json.dumps({
+    name: {"connection": f"{name}/connection.json", "token_file": f"{name}/token"}
+    for name in sys.argv[2:]
+}))
+PY
+    python3 "$suites/parlor-uita-suite.py" --devices "$work/devices.json" --topology same-runner --verify-qr \
+      --source "$RUNNER_TEMP/uita-source" --client-dir "$client" --output "$work/parlor" \
+      > "$work/suite.log" 2>&1 || status=$?
+    if [[ -s "$work/parlor/report.json" ]]; then
+      cp "$work/parlor/report.json" "$evidence/parlor.json"
+    fi
+    ;;
+  nativecmpkit)
+    options=()
+    if [[ -f "$inputs/showcase-profile.json" ]]; then
+      options+=(--profile "$inputs/showcase-profile.json")
+    fi
+    python3 "$suites/nativecmpkit-uita-suite.py" "${single[@]}" --mode all \
+      --source "$RUNNER_TEMP/uita-source" --client-dir "$client" --output "$work/nativecmpkit" \
+      "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
+    if [[ -s "$work/nativecmpkit/report.json" ]]; then
+      cp "$work/nativecmpkit/report.json" "$evidence/nativecmpkit.json"
+    fi
+    ;;
+esac
+
+if [[ ! -s "$evidence/$app.json" ]]; then
+  jq -n --arg app "$app" --argjson exit_code "$status" \
+    '{app:$app,status:"failed",reason:"Suite produced no report",exit_code:$exit_code}' > "$evidence/$app.json"
+  exit 1
+fi
+exit "$status"
