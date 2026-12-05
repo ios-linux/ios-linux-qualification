@@ -4560,6 +4560,26 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47466907456/artifacts/15908919072"
       ]
+    },
+    {
+      "name": "ubuntu-27-2-compose-material-sheet-revised",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47465305601",
+      "requirements": ["CMP-027"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-27-2-compose-material-sheet-revised.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47465305601/artifacts/15909189533"
+      ]
+    },
+    {
+      "name": "ubuntu-swiftui-secure-focus-tree-mapping",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47465988449",
+      "requirements": ["UIA-029"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-swiftui-secure-focus-tree-mapping.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47465988449/artifacts/15909444593"
+      ]
     }
   ]
 }

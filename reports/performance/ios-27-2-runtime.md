@@ -215,6 +215,19 @@ Job occupancy includes each Ubuntu runtime download and excludes the earlier pri
 
 The UIKit switch interoperability trial used a byte-identical source manifest on Ubuntu and macOS ARM64. Ubuntu took 580.16 seconds for the xcross build command, 12.19 seconds to install and 2.56 seconds for the launch command. It then observed the initial Compose state and native switch. The point tap failed to change either state during the observation window. On Apple, 110 ms touches reached the expected native and Compose state in 4.521 and 3.727 seconds. The Ubuntu timed-touch replay will provide the equivalent interaction measurement if both transitions pass. [Ubuntu run, initial frame and tap failure](../../evidence/results/ubuntu-xcross-compose-uikit-switch-ordinary-tap.json) · [Apple timings and frames](../../evidence/results/macos-27-2-compose-uikit-switch-physical-touch.json)
 
+### Matched Compose Material 3 sheet
+
+The Ubuntu and macOS ARM64 jobs verified the same source manifest on iOS 27.2 and completed the same authenticated interaction sequence. The Ubuntu runner occupied 1,440 seconds and the Apple runner occupied 1,028 seconds. The Ubuntu xcross build command took 540.72 seconds. Runner occupancy excludes the separate Apple component preparation job.
+
+| Action to verified native state | Ubuntu x86-64 | macOS ARM64 |
+| --- | ---: | ---: |
+| Open from the initial screen | 8.382 s | 5.187 s |
+| Apply the selection | 2.694 s | 4.974 s |
+| Reopen | 6.362 s | 5.184 s |
+| Dismiss through the scrim | 2.302 s | 2.773 s |
+
+These figures are one successful job per platform. The accepted screenshot sizes were 402 × 874 on Ubuntu and 393 × 852 on Apple. The expected panel color covered 61.32% and 65.83% of the sampled region on the respective open frames. Both jobs retained all five screenshots and native trees. [Ubuntu evidence and images](../../evidence/results/ubuntu-27-2-compose-material-sheet-revised.json) · [Apple evidence and images](../../evidence/results/macos-27-2-compose-material-sheet-revised.json)
+
 ## Matched SwiftUI XCUITest pipeline
 
 | Measurement | Ubuntu x86-64, x86Sim with Apple-built tests | macOS ARM64, Xcode |
