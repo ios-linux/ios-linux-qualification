@@ -27,13 +27,16 @@ BUNDLE = "org.ioslinuxqualification.compose"
 RUNTIME_BUILD = "24B8117"
 CLOCK_CSV = "graphics-compose-clock.csv"
 NANOSECONDS = 1_000_000_000
-COUNTERS = (
-    "over_copies", "over_copy_bytes",
-    "over_copies_imported", "over_copy_bytes_imported",
+BASELINE_OPTIONAL_COUNTERS = (
     "over_copies_imported_in", "over_copy_bytes_imported_in",
     "over_copies_imported_out", "over_copy_bytes_imported_out",
     "over_copy_in_elided", "stamp_query_calls", "stamp_pairs_attempted",
-    "stamp_read_round_nanos", "stamps_not_available", "gpu_end_to_handler_nanos",
+    "stamp_read_round_nanos",
+)
+COUNTERS = (
+    "over_copies", "over_copy_bytes",
+    "over_copies_imported", "over_copy_bytes_imported",
+    *BASELINE_OPTIONAL_COUNTERS, "stamps_not_available", "gpu_end_to_handler_nanos",
 )
 RESOURCE_METRICS = (
     "compose_cpu_pct", "compose_rss_mib", "mtlvk_cpu_pct", "mtlvk_rss_mib", "host_cpu_busy_pct",
@@ -478,6 +481,9 @@ def run_leg(args, fixture, image, folder, work, leg):
         leg["screenshots"]["end"] = screenshot(phone, folder, "end")
         after = read_counters(log, end_request, folder / "mtlvk-end.json")
         for key in COUNTERS:
+            if (leg["arm"] == "A" and key in BASELINE_OPTIONAL_COUNTERS
+                    and before[key] is None and after[key] is None):
+                continue
             if before[key] is None or after[key] is None:
                 leg["errors"].append(f"Missing mtlvk counter {key}")
             elif after[key] < before[key]:
