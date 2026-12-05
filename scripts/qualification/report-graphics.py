@@ -97,7 +97,24 @@ def write_chart(trials, output):
             for name, info in channels.items():
                 label = escape(f"{row['configuration']} · {row['mode']} · {'video' if row['recorded'] else 'control'}")
                 f.write(f"<tr><td>{label}</td><td>{escape(name)}</td><td>{info['p50_ms']:.2f}</td><td>{info['p95_ms']:.2f}</td><td>{info['p99_ms']:.2f}</td></tr>")
-        f.write("</tbody></table></html>\n")
+        f.write("</tbody></table>")
+        for key, title, unit, scale in (
+            ("host_cpu_busy_pct", "Host CPU busy", "%", 1),
+            ("rss_kib_sum", "Resident memory of matching processes", "GiB", 1024 * 1024),
+        ):
+            values = [(row, row.get("host_process_samples", {}).get(key)) for row in complete]
+            values = [(row, value) for row, value in values if value]
+            f.write(f"<h2>{title}</h2>")
+            if not values:
+                f.write("<p>Unmeasured in these artifacts.</p>")
+                continue
+            maximum = max(value["max"] / scale for _, value in values) or 1
+            for row, value in values:
+                median, peak = value["median"] / scale, value["max"] / scale
+                label = escape(f"{row['configuration']} · {row['mode']} · {'video' if row['recorded'] else 'control'}")
+                f.write(f'<div class="row"><span>{label}</span><div class="bar" style="width:{100 * median / maximum:.1f}%"></div>'
+                        f'<span>{median:.1f} {unit}</span></div><small>Peak {peak:.1f} {unit} · {value["count"]} samples</small>')
+        f.write("</html>\n")
 
 
 if __name__ == "__main__":
