@@ -8,9 +8,15 @@ apple_usr=$3
 mkdir "$dest"
 mkdir "$dest/bin" "$dest/lib"
 for spec in ld:ld64.lld libtool:llvm-libtool-darwin strip:llvm-strip dsymutil:dsymutil clang:clang clang++:clang++; do
+  name=${spec%:*}
   src=$llvm_tools/bin/${spec#*:}
   test -x "$src"
-  ln -s "$src" "$dest/bin/${spec%:*}"
+  if [[ $name == ld || $name == libtool || $name == strip ]]; then
+    printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$src" > "$dest/bin/$name"
+    chmod +x "$dest/bin/$name"
+  else
+    ln -s "$src" "$dest/bin/$name"
+  fi
 done
 for dir in clang swift; do
   test -d "$apple_usr/lib/$dir"
