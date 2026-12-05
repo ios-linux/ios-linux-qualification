@@ -1,0 +1,137 @@
+"""Bound injected input to first changed screenshot on both standard runners."""
+
+import csv
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+from threading import Thread
+from time import monotonic_ns, sleep
+
+host, device, root = sys.argv[1:]
+root = Path(root)
+sim = ["x86sim", "--phone", device] if host == "ubuntu" else ["xcrun", "simctl"]
+bundle = "org.ioslinuxqualification.compose"
+
+
+def call(command, **kwargs):
+    return subprocess.check_output(command, timeout=kwargs.pop("timeout", 18), **kwargs)
+
+
+def shot(path):
+    cmd = sim + (["screenshot", str(path)] if host == "ubuntu"
+                 else ["io", device, "screenshot", str(path)])
+    start = monotonic_ns()
+    call(cmd)
+    end = monotonic_ns()
+    header = path.read_bytes()[:24]
+    if header[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("Screenshot is not PNG")
+    width, height = struct.unpack_from(">II", header, 16)
+    return start, end, width, height
+
+
+def color(path):
+    values = call(["ffmpeg", "-v", "error", "-i", str(path), "-vf", "scale=100:200",
+                   "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"])
+    red, green = 0, 0
+    for y in range(9, 33):
+        for x in range(69, 96):
+            index = (y * 100 + x) * 3
+            r, g, b = values[index:index + 3]
+            red += r > 175 and g < 65 and 10 < b < 112
+            green += g > 150 and r < 85 and 20 < b < 150
+    return red, green
+
+
+def tap(identifier):
+    cmd = (sim + ["tap", f"id:{identifier}", "--after", "none"] if host == "ubuntu"
+           else [os.environ["QUALIFICATION_AXE"], "tap", "--id", identifier, "--udid", device])
+    call(cmd, timeout=15)
+
+
+def probe(mode):
+    evidence = root / f"{mode}-input"
+    evidence.mkdir(exist_ok=True)
+    data = sim + (["get_app_container", bundle, "data"] if host == "ubuntu"
+                  else ["get_app_container", device, bundle, "data"])
+    control = Path(call(data).decode().strip()) / "Documents/graphics-tap.txt"
+    control.unlink(missing_ok=True)
+    env = dict(os.environ, SIMCTL_CHILD_QUALIFICATION_GRAPHICS_MODE=mode, SIMCTL_CHILD_QUALIFICATION_GRAPHICS_INPUT="1")
+    launch = sim + (["launch", "--terminate-running-process", "--env", f"QUALIFICATION_GRAPHICS_MODE={mode}",
+                     "--env", "QUALIFICATION_GRAPHICS_INPUT=1", bundle] if host == "ubuntu"
+                    else ["launch", "--terminate-running-process", device, bundle])
+    call(launch, env=env, timeout=42)
+    prior = evidence / "before-tap.png"
+    for _ in range(10):
+        sample = shot(prior)
+        before_color = color(prior)
+        if before_color[0] > 45 and before_color[1] < 30:
+            break
+        sleep(.4)
+    else:
+        raise RuntimeError(f"Could not verify red input witness: {before_color}")
+    request = monotonic_ns()
+    failure = []
+    def send():
+        try:
+            tap("qualification-graphics-tap")
+        except (OSError, subprocess.SubprocessError) as exc:
+            failure.append(str(exc))
+    worker = Thread(target=send)
+    worker.start()
+    after = evidence / "after-tap.png"
+    previous_start = sample[0]
+    with (evidence / "samples.csv").open("w") as output:
+        writer = csv.writer(output)
+        writer.writerow(["capture_request_ns", "capture_complete_ns", "red_pixels", "green_pixels"])
+        for _ in range(15):
+            sample = shot(after)
+            red, green = color(after)
+            writer.writerow([sample[0], sample[1], red, green])
+            if green > 45 and red < 30 and control.exists() and control.read_text().strip() == "green":
+                break
+            previous_start = sample[0]
+        else:
+            raise RuntimeError(f"No first green output was verified: {failure}")
+    worker.join(17)
+    result = {"mode": mode, "host": host, "method": "bounds from timed screenshot requests plus app witness",
+              "first_change_lower_ms": (max(previous_start, request) - request) / 1e6,
+              "first_change_upper_ms": (sample[1] - request) / 1e6,
+              "tap_transport_error": failure}
+    (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    if failure:
+        raise RuntimeError(f"Action did not complete normally: {failure}")
+    if host == "ubuntu":
+        call(sim + ["orientation", "landscapeLeft"])
+    else:
+        tap("qualification-graphics-rotate")
+    for _ in range(8):
+        _, _, width, height = shot(evidence / "landscape.png")
+        if width > height:
+            result["landscape_dimensions"] = [width, height]
+            (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+            if host == "macos":
+                tap("qualification-graphics-rotate")
+            return
+        sleep(.6)
+    raise RuntimeError("The guest did not deliver a landscape framebuffer")
+
+
+if __name__ == "__main__":
+    root.mkdir(parents=True, exist_ok=True)
+    failures = {}
+    for scene in ("compose", "swiftui", "uikit"):
+        try:
+            probe(scene)
+        except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as err:
+            print(f"{scene}: {err}", flush=True)
+            failures[scene] = str(err)
+        finally:
+            if host == "ubuntu":
+                subprocess.run(sim + ["orientation", "portrait"], timeout=10, check=False)
+    (root / "input-errors.json").write_text(json.dumps(failures, indent=2) + "\n")
+    if failures:
+        sys.exit(1)

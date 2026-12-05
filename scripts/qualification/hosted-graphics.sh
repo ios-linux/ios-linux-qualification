@@ -61,6 +61,26 @@ ffmpeg -version > "$evidence/ffmpeg-version.txt"
 
 if [[ "$host" == ubuntu ]]; then
   X86SIM_APP_AOT=0 timeout 180 x86sim --phone "$device" install "$work/Qualification.app"
+else
+  xcrun simctl install "$device" "$work/Qualification.app"
+fi
+
+if [[ "${GRAPHICS_INPUT_TRIAL:-false}" == true ]]; then
+  if [[ "$host" == macos ]]; then
+    axe_file=AXe-macOS-v2.1.1-universal.tar.gz
+    axe_sha=8788838b1b32059d143cf06541b72fcaead85c16274457cdbff086510a5b17fa
+    curl -fsSL --retry 3 --max-time 90 "https://github.com/cameroncooke/AXe/releases/download/v2.1.1/$axe_file" -o "$work/$axe_file"
+    printf '%s  %s\n' "$axe_sha" "$work/$axe_file" | shasum -a 256 -c
+    tar -xf "$work/$axe_file" -C "$work"
+    QUALIFICATION_AXE=$(find "$work" -type f -name axe -print -quit)
+    export QUALIFICATION_AXE
+    test -x "$QUALIFICATION_AXE"
+  fi
+  python3 scripts/qualification/graphics-input-latency.py "$host" "$device" "$evidence"
+  exit
+fi
+
+if [[ "$host" == ubuntu ]]; then
   export QUALIFICATION_FFMPEG_BIN
   QUALIFICATION_FFMPEG_BIN=$(command -v ffmpeg)
   mkdir -p "$work/bin"
@@ -73,6 +93,5 @@ if [[ "$host" == ubuntu ]]; then
   fi
   python3 scripts/qualification/run-graphics-workload.py ubuntu "$device" "$evidence" --ring "$ring" --modes "${modes[@]}"
 else
-  xcrun simctl install "$device" "$work/Qualification.app"
   python3 scripts/qualification/run-graphics-workload.py macos "$device" "$evidence"
 fi

@@ -40,6 +40,20 @@ fi
 if [[ -n "${REFERENCE_FRAMEWORK_DIR:-}" ]]; then
   /usr/libexec/PlistBuddy -c 'Add :CADisableMinimumFrameDurationOnPhone bool true' "$app/Info.plist"
 fi
+if [[ "${COMPOSE_GRAPHICS_TEST:-false}" == true ]]; then
+  python3 - "$app/Info.plist" <<'PLIST'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as source:
+    plist = plistlib.load(source)
+plist["UISupportedInterfaceOrientations"] = [
+    "UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeRight", "UIInterfaceOrientationLandscapeLeft",
+]
+with open(sys.argv[1], "wb") as destination:
+    plistlib.dump(plist, destination)
+PLIST
+fi
 if [[ "${REFERENCE_BIOMETRIC:-false}" == true ]]; then
   /usr/libexec/PlistBuddy -c 'Add :NSFaceIDUsageDescription string Verify Face ID simulation in the qualification fixture.' "$app/Info.plist"
 fi

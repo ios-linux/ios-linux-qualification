@@ -38,12 +38,42 @@ struct GraphicsDashboard<Content: View>: View {
     let mode: String
     @ViewBuilder var compose: () -> Content
     @StateObject private var meter = GraphicsMeter()
+    @State private var tapped = false
+    @State private var landscape = false
+    private let inputTrial = ProcessInfo.processInfo.environment["QUALIFICATION_GRAPHICS_INPUT"] == "1"
 
     var body: some View {
         Group {
             if mode == "compose" { compose() }
             else if mode == "uikit" { UIKitGraphicsView() }
             else { SwiftUIGraphicsView() }
+        }
+        .safeAreaInset(edge: .top) {
+            if inputTrial {
+                HStack {
+                    Button("Rotate") {
+                        landscape.toggle()
+                        if let scene = UIApplication.shared.connectedScenes
+                            .compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) {
+                            scene.requestGeometryUpdate(.iOS(interfaceOrientations: landscape ? .landscapeRight : .portrait))
+                        }
+                    }
+                    .accessibilityIdentifier("qualification-graphics-rotate")
+                    Spacer()
+                    Button {
+                        tapped.toggle()
+                        let witness = URL.documentsDirectory.appendingPathComponent("graphics-tap.txt")
+                        try? (tapped ? "green\n" : "red\n").write(to: witness, atomically: true, encoding: .utf8)
+                    } label: {
+                        Rectangle().fill(tapped ? Color(red: 0, green: 0.9, blue: 0.35) : Color(red: 0.93, green: 0, blue: 0.2))
+                            .frame(width: 68, height: 34)
+                    }
+                    .accessibilityLabel("Graphics tap witness")
+                    .accessibilityIdentifier("qualification-graphics-tap")
+                }
+                .padding(.horizontal, 25)
+                .background(.regularMaterial)
+            }
         }
         .onAppear { meter.begin() }
     }
@@ -96,6 +126,9 @@ private struct SwiftUIGraphicsView: View {
             .sheet(isPresented: $showSheet) { Text("SwiftUI filters").font(.largeTitle).presentationDetents([.medium]) }
             .alert("SwiftUI notification", isPresented: $showDialog) { Button("Continue") {} }
             .task {
+                if ProcessInfo.processInfo.environment["QUALIFICATION_GRAPHICS_INPUT"] == "1" {
+                    try? await Task.sleep(for: .seconds(28))
+                }
                 withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true }
                 for index in 0..<15 {
                     cycle = index
@@ -172,6 +205,9 @@ private final class UIKitGraphicsController: UIViewController, UITableViewDataSo
         breathe.repeatCount = .infinity
         card.layer.add(breathe, forKey: "qualified-continuous-motion")
         workload = Task {
+            if ProcessInfo.processInfo.environment["QUALIFICATION_GRAPHICS_INPUT"] == "1" {
+                try? await Task.sleep(for: .seconds(28))
+            }
             for index in 0..<15 {
                 titleLabel.text = "UIKit · Feed \(index)"
                 overrideUserInterfaceStyle = index.isMultiple(of: 2) ? .light : .dark

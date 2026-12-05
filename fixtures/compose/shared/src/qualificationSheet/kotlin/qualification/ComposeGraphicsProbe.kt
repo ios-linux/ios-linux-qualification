@@ -34,6 +34,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import platform.CoreGraphics.CGRectMake
+import platform.Foundation.NSProcessInfo
 import platform.UIKit.UISwitch
 import platform.UIKit.UIViewController
 import kotlin.time.TimeSource
@@ -80,6 +81,7 @@ private fun GraphicsScenario(onFrames: (String) -> Unit, onAnimations: (String) 
     }
 
     LaunchedEffect(Unit) {
+        if (NSProcessInfo.processInfo.environment["QUALIFICATION_GRAPHICS_INPUT"] == "1") delay(28000)
         repeat(22) { index ->
             cycle = index
             counter++
