@@ -76,7 +76,9 @@ KOTLIN
   -library standalone/pair.klib -library standalone/apple.klib \
   fixture/native-lib/src/iosMain/kotlin/Binding.kt standalone/Main.kt
 python3 "$base/scripts/macho.py" standalone/check.kexe "$platform"
-gradle=("$tool" gradle "${GRADLE_BIN:-gradle}" -p "$PWD/fixture" --console=plain --no-build-cache)
+gradle=("$tool" gradle "${GRADLE_BIN:-gradle}" -p "$PWD/fixture" --console=plain --no-build-cache \
+  -Dorg.gradle.jvmargs=-Xmx2g -Pkotlin.native.disableCompilerDaemon=true \
+  -Pkotlin.native.jvmArgs=-Xmx4g -Pkotlin.native.binary.enableDebugTransparentStepping=false)
 "${gradle[@]}" ":app-shared:linkDebugFramework$suffix" ":app-shared:linkDynamicDebugFramework$suffix" >gradle.log 2>&1 || { tail -100 gradle.log; exit 1; }
 for task in ":native-lib:cinteropPair" ":native-lib:cinteropApple" ":native-lib:compileKotlin" ":app-shared:compileKotlin"; do
   grep -Fx "> Task $task$suffix" gradle.log
