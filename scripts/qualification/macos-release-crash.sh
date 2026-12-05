@@ -5,6 +5,8 @@ evidence="$RUNNER_TEMP/release-crash-evidence"
 handoff="$RUNNER_TEMP/release-crash-fixture"
 bash scripts/qualification/xcode-release-symbols.sh "$evidence" keep-product crash-report
 product=$(<"$evidence/app-path.txt")
+xcrun nm -n "$product/Qualification" |
+  awk '/qualificationIntentionalCrash/ { print }' > "$evidence/crash-function-symbols.txt"
 device=''
 cleanup() {
   if [[ -n "$device" ]]; then

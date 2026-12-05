@@ -440,7 +440,7 @@ jobs:
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup toolchain --mode full \
             2>&1 | tee "$RUNNER_TEMP/runtime-evidence/swiftpm-toolchain.log"
       - name: Verify the runner user namespace for Swift Build
-        if: (startsWith(inputs.swiftpm_tests, 'xcuitest-') || inputs.swiftpm_tests == 'xcode-workspace') && steps.swiftpm-toolchain.outcome == 'success'
+        if: (startsWith(inputs.swiftpm_tests, 'xcuitest-') || inputs.swiftpm_tests == 'xcode-workspace' || inputs.swiftpm_tests == 'xcode-localization') && steps.swiftpm-toolchain.outcome == 'success'
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           {
@@ -492,6 +492,20 @@ jobs:
               tee "$evidence/localization-source.sha256"
           fi
           bash scripts/qualification/x86sim-project-build.sh "$evidence" "$fixture"
+          if [[ "$XCODE_FIXTURE" == localization ]]; then
+            product=$(<"$evidence/app-path.txt")
+            if [[ -s "$product/en.lproj/Localizable.strings" && -s "$product/fr.lproj/Localizable.strings" ]]; then
+              printf 'packaging=build-engine\n' | tee "$evidence/localization-packaging.txt"
+            else
+              printf 'packaging=standalone-xcstringstool\n' | tee "$evidence/localization-packaging.txt"
+              tool="$HOME/.config/swiftpm/swift-sdks/darwin.artifactbundle/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/bin/xcstringstool"
+              test -x "$tool"
+              /usr/bin/time -p "$tool" compile --output-directory "$product" "$fixture/Localizable.xcstrings" \
+                2>&1 | tee "$evidence/localization-compiler.log"
+              test -s "$product/en.lproj/Localizable.strings"
+              test -s "$product/fr.lproj/Localizable.strings"
+            fi
+          fi
           if [[ "$XCODE_INTERFACE_BUILDER" == true ]]; then
             bash scripts/qualification/check-interface-builder-package.sh "$(<"$evidence/app-path.txt")" "$evidence/built-resources.txt"
           fi

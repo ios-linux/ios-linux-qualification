@@ -521,14 +521,21 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 401. The [expanded Maven mirror run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639/artifacts/15914667088) built the exact original xcross app in a 679-second step and verified install, launch and the initial native switch and frame. The driver returned `x86sim-switch-drag`, which requires its raw native state check. The outer session still returned `after: null, node: null`. Its retry reacquires the visible switch by app, identifier and role in a forced active-tree refresh. The unchanged fixture still requires the Compose events, frame colors and idempotence. [Durable observations](evidence/results/ubuntu-compose-native-switch-toggle-missing-after-state.json)
 
+402. The [patched driver contract](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47478616557) passed before the [Compose guest retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47479397683) began. The guest verified its private input receipt. The temporary identity and reference were removed. The [package cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47479485455) passed and the endpoint returned HTTP 404.
+
+403. The [first Ubuntu string-catalog attempt](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476757151/artifacts/15915028570) passed the xcbuild fallback and installed the app in 27.65 seconds. Both built tables were absent and the lookup was never attempted. The next run enables the same Bubblewrap namespace that fixed Swift Build for the workspace fixture. If the selected engine omits both tables, the runner calls the x86Sim SDK's `xcstringstool` and records that packaging route. [Durable observations](evidence/results/ubuntu-ios-27-2-string-catalog-packaging-failure.json)
+
+404. The [Ubuntu Release dSYM attempt](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477314136/artifacts/15915606833) built the original Release app with xcbuild in 62.54 seconds. Standalone LLVM `dsymutil` emitted a matching UUID and warned that it found no debug symbols. The symbolizer returned the function and `??:0:0`. Try the Swift Build engine with the known namespace setup and preserve its debug-map diagnostics before testing any standalone fallback. [Durable observations](evidence/results/ubuntu-ios-27-2-release-dsym-no-source-lines.json)
+
+405. The [repositioned secure-to-plain trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477708590/artifacts/15914899204) again verified redaction and the insertion denial. It found the visible, enabled focus button and sent the point action. The original native first responder was still `securefield` at timeout. Plain insertion was not attempted. [Durable observations](evidence/results/ubuntu-swiftui-secure-focus-button-tap-timeout.json)
+
+406. The [Apple crash report trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47478014403/artifacts/15914906666) captured the original fixture's report and matched its process ID and expected exception. The app source frame did not resolve, so the Ubuntu symbolicator job was skipped. The diagnostic changes record the app-image UUID and frame evidence for the next run. [Durable observations](evidence/results/macos-ios-27-2-crash-report-frame-lookup-failure.json)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
-| [Ubuntu string catalog](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476757151) | Compare string catalog source, build, installed resources and native rendering with the verified Apple reference. |
-| [Ubuntu Release debug symbols](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477314136) | Compare original Swift hashes, collect the dSYM generation path, and verify UUIDs, Linux source lookup and the release executable's native tap. |
-| [Repositioned secure-to-plain test](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477708590) | Inspect the diagnostic PNG and native button bounds, the native focus change, and exact plain insertion. |
-| [Actual simulator crash symbolication](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47478014403) | Check the original PID, app image UUID and Apple source lookup, then x86Sim symbolication of the same frame and rejection of the altered UUID. |
+| [Refreshed active-tree Compose switch retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47479397683) | Require both native state changes, the two Compose callbacks, three frames and a no-op when setting the existing state again. |
 
 ## Scheduled continuation
 

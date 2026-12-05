@@ -4853,6 +4853,39 @@
       "qualification": "partial",
       "repository_evidence": "evidence/results/ubuntu-compose-native-switch-toggle-missing-after-state.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639/artifacts/15914667088"]
+    },
+    {
+      "name": "ubuntu-ios-27-2-string-catalog-packaging-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476757151",
+      "requirements": ["SDK-016"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-string-catalog-packaging-failure.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47476757151/artifacts/15915028570"]
+    },
+    {
+      "name": "ubuntu-ios-27-2-release-dsym-no-source-lines",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477314136",
+      "requirements": ["SDK-018"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-release-dsym-no-source-lines.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477314136/artifacts/15915606833"]
+    },
+    {
+      "name": "ubuntu-swiftui-secure-focus-button-tap-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477708590",
+      "requirements": ["UIA-030", "UIA-032"],
+      "qualification": "partial",
+      "verified_requirements": ["UIA-030"],
+      "repository_evidence": "evidence/results/ubuntu-swiftui-secure-focus-button-tap-timeout.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47477708590/artifacts/15914899204"]
+    },
+    {
+      "name": "macos-ios-27-2-crash-report-frame-lookup-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47478014403",
+      "requirements": ["SDK-020"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-ios-27-2-crash-report-frame-lookup-failure.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47478014403/artifacts/15914906666"]
     }
   ]
 }

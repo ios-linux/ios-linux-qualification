@@ -43,18 +43,37 @@ def main(pid, started, device, product, evidence, handoff):
     if exception != {"type": "EXC_BREAKPOINT", "signal": "SIGTRAP"}:
         raise RuntimeError(f"Unexpected original fixture crash: {exception}")
     images = body["usedImages"]
-    for frame in thread["frames"]:
+    observed = {
+        "matching_pid": pid,
+        "exception": exception,
+        "image_uuid_from_build": image_uuid,
+        "fixture_images": [
+            {key: image.get(key) for key in ("name", "uuid", "base")}
+            for image in images if image.get("name") == "Qualification"
+        ],
+        "app_frames": [],
+    }
+    diagnostics = evidence / "fixture-crash-diagnostics.json"
+    diagnostics.write_text(json.dumps(observed, indent=2) + "\n")
+    for frame_number, frame in enumerate(thread["frames"]):
         index = frame.get("imageIndex")
         if type(index) is not int or not 0 <= index < len(images) or "imageOffset" not in frame:
             continue
         image = images[index]
-        if image.get("uuid", "").lower() != image_uuid:
+        if image.get("uuid", "").replace("-", "").lower() != image_uuid.replace("-", ""):
             continue
         address = image["base"] + frame["imageOffset"]
         line = subprocess.check_output(
             ["xcrun", "atos", "-arch", "arm64", "-o", str(debug), "-l", hex(image["base"]), hex(address)],
             text=True, timeout=15,
         ).strip()
+        observed["app_frames"].append({
+            "faulting_thread_frame": frame_number,
+            "image_offset": frame["imageOffset"],
+            "reported_symbol": frame.get("symbol"),
+            "atos": line,
+        })
+        diagnostics.write_text(json.dumps(observed, indent=2) + "\n")
         if ("qualificationIntentionalCrash" not in line
                 or not re.search(r"QualificationApp\.swift:[1-9][0-9]*", line)):
             continue
