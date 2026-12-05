@@ -1,0 +1,14 @@
+--- a/native/utils/src/org/jetbrains/kotlin/konan/target/ClangArgs.kt
++++ b/native/utils/src/org/jetbrains/kotlin/konan/target/ClangArgs.kt
+@@ -201,6 +201,11 @@
+             // See e.g. http://lists.llvm.org/pipermail/cfe-dev/2013-November/033680.html
+             // We workaround the problem with -isystem flag below.
+             // TODO: Revise after update to LLVM 10.
++            if (!forJni && configurables is AppleConfigurables &&
++                    HostManager.host == KonanTarget.LINUX_X64 && target.name == System.getenv("XTOOL_KONAN_TARGET")) {
++                val resource = "$absoluteTargetToolchain/lib/swift/clang"
++                listOf("-resource-dir", resource, "-isystem", "$resource/include")
++            } else
+             listOf("-isystem", "$absoluteLlvmHome/lib/clang/${configurables.llvmVersion}/include")
+
+     /**

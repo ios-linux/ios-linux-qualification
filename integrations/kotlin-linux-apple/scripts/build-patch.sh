@@ -16,4 +16,5 @@ git -C kotlin checkout --detach FETCH_HEAD
 cd kotlin
 [[ $(git rev-parse HEAD) == "$rev" ]]
 git apply "$base/kotlin-$KOTLIN_VERSION.patch"
+git apply "$base/xtool-libclang.patch"
 ./gradlew --no-daemon -I "$base/scripts/export.init.gradle" :native:kotlin-native-utils:exportXtoolUtils

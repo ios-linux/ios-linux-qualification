@@ -8,15 +8,17 @@ if [[ $XTOOL_KONAN_TARGET == ios_simulator_arm64 ]]; then triple+=-simulator; fi
 # The staged Xcode toolchain supplies the builtin headers paired with its SDK.
 export CLANG_RESOURCE_DIR="$APPLE_TOOLCHAIN/lib/swift/clang"
 test -r "$CLANG_RESOURCE_DIR/include/float.h"
-flags=(-resource-dir "$CLANG_RESOURCE_DIR" -target "$triple" -isysroot "$SDKROOT" -iframework "$SDKROOT/System/Library/Frameworks")
+flags=(-target "$triple" -isysroot "$SDKROOT" -iframework "$SDKROOT/System/Library/Frameworks")
 if [[ -d "$SDKROOT/System/Library/SubFrameworks" ]]; then flags+=(-iframework "$SDKROOT/System/Library/SubFrameworks"); fi
 tool=$1
 shift
 case "$tool" in
- clang) exec "$LLVM_HOME/bin/clang" "${flags[@]}" "$@" ;;
+ # Plain C libraries use the intrinsic headers shipped with the executing compiler.
+ clang-c) exec "$LLVM_HOME/bin/clang" "${flags[@]}" "$@" ;;
+ # ObjC SDK module maps reference the builtin modules from the staged Xcode.
+ clang) exec "$LLVM_HOME/bin/clang" -resource-dir "$CLANG_RESOURCE_DIR" "${flags[@]}" "$@" ;;
  cinterop)
-   # K/N injects its host LLVM headers with -isystem. Put Apple builtins first.
-   options=(-compiler-option -nobuiltininc -compiler-option "-I$CLANG_RESOURCE_DIR/include")
+   options=(-compiler-option -resource-dir -compiler-option "$CLANG_RESOURCE_DIR")
    for flag in "${flags[@]}"; do options+=(-compiler-option "$flag"); done
    exec "$XTOOL_WORK/kn/bin/cinterop" -target "$XTOOL_KONAN_TARGET" "${options[@]}" "$@" ;;
  gradle)

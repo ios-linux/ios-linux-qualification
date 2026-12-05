@@ -1,4 +1,4 @@
-"""Install the two patched class families into fresh copies of release JARs."""
+"""Install the patched class families into fresh copies of release JARs."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 import os
@@ -7,7 +7,7 @@ import subprocess
 
 patched, distribution, *maven_jars = map(Path, sys.argv[1:])
 prefix = "org/jetbrains/kotlin/konan/target/"
-families = {"HostManager", "AppleConfigurablesImpl"}
+families = {"HostManager", "AppleConfigurablesImpl", "ClangArgs"}
 def family(name):
     return name.startswith(prefix) and name.endswith(".class") and name[len(prefix):-6].split("$")[0] in families
 

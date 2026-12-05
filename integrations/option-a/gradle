@@ -12,8 +12,11 @@ case "$APP" in
   veyra)
     # Release the single-use compile JVM before the framework link.
     "$XTOOL_NATIVE_TOOL" gradle "$PWD/gradlew" :composeApp:compileKotlinIosSimulatorArm64
+    # Isolate K/N from the 2 GiB Gradle JVM and retain a fatal-error header on failure.
+    args+=(-Pkotlin.native.disableCompilerDaemon=true
+           "-Pkotlin.native.jvmArgs=-Xmx5g -XX:ErrorFile=$RUNNER_TEMP/veyra-link-%p.log")
     ;;
-  parlor) args+=(-I "$OPTION_A/parlor/compat.init.gradle");;
+  parlor) args+=(-Pkotlin.disableSwiftPMImport=true -I "$OPTION_A/parlor/compat.init.gradle");;
   passvault) args+=(:core:crypto:cinteropRawSodiumIosSimulatorArm64);;
   nativecmpkit) args+=(:nativecmpkit-webview:cinteropNskeyvalueobservingIosSimulatorArm64);;
   kirabot) args+=(:core:database:cinteropSqlite3mcIosSimulatorArm64);;

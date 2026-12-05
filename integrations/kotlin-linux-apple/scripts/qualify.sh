@@ -55,7 +55,7 @@ framework="$PWD/fixture/app-shared/build/bin/${suffix,}/debugFramework"
 test -s "$framework/Probe.framework/Probe"
 dynamic="$(dirname "$framework")/dynamicDebugFramework/ProbeDynamic.framework/ProbeDynamic"
 python3 "$base/scripts/macho.py" "$dynamic" "$platform" 6
-"$tool" clang -fuse-ld="$APPLE_TOOLCHAIN/bin/ld" -fobjc-arc -F"$framework" fixture/host.m \
+"$tool" clang -fuse-ld=lld --ld-path="$APPLE_TOOLCHAIN/bin/ld" -fobjc-arc -F"$framework" fixture/host.m \
   -framework Probe -framework Foundation -framework UIKit -lc++ -lobjc -lz -liconv \
   -Wl,-map,"$out/link.map" -o "$out/host"
 python3 "$base/scripts/macho.py" "$out/host" "$platform"
@@ -77,7 +77,7 @@ if [[ $platform == 2 ]]; then otherTriple+=-simulator; fi
 echo 'int wrong_slice(void) { return 1; }' | "$LLVM_HOME/bin/clang" -target "$otherTriple" -x c -c - -o "$out/opposite.o"
 "$LLVM_HOME/bin/llvm-ar" rcs "$out/opposite.a" "$out/opposite.o"
 echo 'int wrong_slice(void); int main(void) { return wrong_slice(); }' > "$out/needs.c"
-if "$tool" clang -fuse-ld="$APPLE_TOOLCHAIN/bin/ld" "$out/needs.c" "$out/opposite.a" -Wl,-fatal_warnings -o "$out/rejected" >slice.log 2>&1; then exit 1; fi
+if "$tool" clang -fuse-ld=lld --ld-path="$APPLE_TOOLCHAIN/bin/ld" "$out/needs.c" "$out/opposite.a" -Wl,-fatal_warnings -o "$out/rejected" >slice.log 2>&1; then exit 1; fi
 grep -Ei 'built for|incompatible.*platform|platform.*mismatch' slice.log
 # A receipt is emitted only after all applicable controls have passed.
 python3 - "$platform" "$framework" "$out" "$dynamic" <<'PY'

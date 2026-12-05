@@ -46,5 +46,6 @@ with tempfile.TemporaryDirectory(dir=work) as temp:
                     "-classpath", os.pathsep.join(upstream), f"-Xfriend-paths={friend}",
                     "-module-name", "kotlin-native-utils", "-jvm-target", "1.8",
                     "-Xlambdas=class", "-jvm-default", "no-compatibility",
-                    "-d", work / "patched-utils.jar", sources / "Apple.kt", sources / "HostManager.kt"],
+                    "-d", work / "patched-utils.jar", sources / "Apple.kt", sources / "HostManager.kt",
+                    sources / "ClangArgs.kt"],
                    check=True)

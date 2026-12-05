@@ -3,11 +3,13 @@
 #include <stdio.h>
 
 @interface Delegate : UIResponder <UIApplicationDelegate>
+@end
+
+@interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic, strong) UIWindow *window;
 @end
 
-@implementation Delegate
-- (void)runProbe:(UIApplication *)app {
+static void runKeychainProbe(UIApplication *app) {
     BOOL protectedData = app.protectedDataAvailable;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -59,16 +61,30 @@
     });
 }
 
+@implementation Delegate
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
-    [self runProbe:app];
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    self.window.rootViewController = [UIViewController new];
-    [self.window makeKeyAndVisible];
+    runKeychainProbe(app);
     return YES;
 }
 
-- (void)applicationDidBecomeActive:(UIApplication *)app {
-    [self runProbe:app];
+- (UISceneConfiguration *)application:(UIApplication *)application
+configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession
+                              options:(UISceneConnectionOptions *)options {
+    return [[UISceneConfiguration alloc] initWithName:@"Default Configuration"
+                                          sessionRole:connectingSceneSession.role];
+}
+@end
+
+@implementation SceneDelegate
+- (void)scene:(UIScene *)scene
+willConnectToSession:(UISceneSession *)session
+      options:(UISceneConnectionOptions *)connectionOptions {
+    if ([scene isKindOfClass:[UIWindowScene class]]) {
+        self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+        self.window.rootViewController = [UIViewController new];
+        [self.window makeKeyAndVisible];
+    }
+    runKeychainProbe(UIApplication.sharedApplication);
 }
 @end
 

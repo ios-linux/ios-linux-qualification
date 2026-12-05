@@ -33,7 +33,7 @@ patch += edit("native/build-sqlite3mc.sh", [
   esac
   dest="$out/$name"
   mkdir -p "$dest"
-  "${XTOOL_NATIVE_TOOL:?}" clang -c "$source_file" -o "$dest/sqlite3mc.o" "${flags[@]}"
+  "${XTOOL_NATIVE_TOOL:?}" clang-c -c "$source_file" -o "$dest/sqlite3mc.o" "${flags[@]}"
   symbols=$("$LLVM_HOME/bin/llvm-nm" --defined-only --extern-only --just-symbol-name "$dest/sqlite3mc.o")
   if awk '/^_+(crypto_|sodium_)/ { bad=1 } END { exit !bad }' <<< "$symbols"; then
     echo "Unexpected unnamespaced crypto symbol in selected slice" >&2

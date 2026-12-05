@@ -40,7 +40,7 @@ gradle.beforeProject { p ->
         def selected = System.getenv('XTOOL_KONAN_TARGET')
         def sdk = new File(System.getenv('SDKROOT'))
         def resource = System.getenv('CLANG_RESOURCE_DIR')
-        def flags = ['-resource-dir', resource, '-nobuiltininc', '-I' + new File(resource, 'include').path, '-iframework', new File(sdk,'System/Library/Frameworks').path]
+        def flags = ['-resource-dir', resource, '-iframework', new File(sdk,'System/Library/Frameworks').path]
         def sub = new File(sdk,'System/Library/SubFrameworks')
         if (sub.isDirectory()) flags.addAll(['-iframework', sub.path])
         p.extensions.getByName('kotlin').targets.configureEach { t ->

@@ -89,6 +89,13 @@ jobs:
       - name: Inspect runner memory after a Veyra failure
         if: failure() && matrix.app == 'veyra'
         run: |
+          for crash in "$RUNNER_TEMP"/veyra-link-*.log; do
+            if [[ -f $crash ]]; then
+              # Avoid command lines, environment variables and full crash dumps.
+              grep -m1 -E '^#  (SIG[A-Z]+|Internal Error|Out of Memory Error)' "$crash" || true
+              grep -A1 -m1 '^# Problematic frame:' "$crash" || true
+            fi
+          done
           free -h
           swapon --show
           df -h "$RUNNER_TEMP"

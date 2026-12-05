@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       full_module:
-        description: Build upstream native-utils module instead of fast 2-file release overlay
+        description: Build upstream native-utils module instead of fast release overlay
         type: boolean
         default: false
       kotlin_versions:
