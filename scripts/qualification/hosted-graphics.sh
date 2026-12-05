@@ -97,6 +97,7 @@ if [[ "$host" == ubuntu ]]; then
   if [[ -n "${COMPOSE_FIXTURE_RUN:-}" && "${BOOT_EXPERIMENT:-}" != v0.11.0-no-watchdog ]]; then
     modes=(compose)
   fi
+  if [[ ${GRAPHICS_MODE:-all} != all ]]; then modes=("$GRAPHICS_MODE"); fi
   python3 scripts/qualification/run-graphics-workload.py ubuntu "$device" "$evidence" --ring "$ring" --modes "${modes[@]}"
 else
   modes=(compose swiftui uikit)
