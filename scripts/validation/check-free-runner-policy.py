@@ -173,9 +173,14 @@ def check_file(project, name, workflow, workflows):
                 if "workflow_call" not in (events or ()):
                     raise PolicyError(f"missing or non-reusable workflow {target!r}")
                 if (project, target) in APPLE_SCHEDULING:
-                    if (project, name, job_id, target, job.get("with", {}).get("build_platform", "ubuntu")) != (
-                        "qualification", "compose-multi-device.yml", "concurrent", "compose-soak-30m.yml", "ubuntu"
-                    ):
+                    call_with = job.get("with") or {}
+                    approved_calls = (
+                        (project, name, job_id, target, call_with.get("build_platform", "ubuntu"))
+                        == ("qualification", "compose-multi-device.yml", "concurrent", "compose-soak-30m.yml", "ubuntu"),
+                        (project, name, job_id, target, bool(call_with.get("macos_reference", False)))
+                        == ("qualification", "linux-ui-test-actions.yml", "real-guest-leases", "linux-x86sim-runtime.yml", False),
+                    )
+                    if not any(approved_calls):
                         raise PolicyError(f"unapproved call to Apple-capable workflow {target!r}")
                 continue
             labels = runner_labels(job)
