@@ -61,7 +61,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction or a two-runner hybrid test
         type: choice
-        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, uikit-subclass-matched-kotlin, sheet, benchmark, hybrid-two-runners]
+        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, uikit-interop-drag, uikit-subclass-matched-kotlin, sheet, benchmark, hybrid-two-runners]
         default: 'false'
       compose_fixture_run:
         description: Reuse the prior run's synthetic Compose app, Kotlin framework, or framework fixture video
@@ -1124,6 +1124,7 @@ jobs:
         timeout-minutes: 8
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
+          UI_TEST_COMPOSE_SWITCH_DRAG: ${{ inputs.compose_app_jit == 'uikit-interop-drag' }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop" "$(command -v x86sim)" compose-uikit-interop

@@ -29,6 +29,10 @@ def verify_uikit_interop(ui, evidence, *, touch_command):
                 if len(controls) == 1 and any(node["label"] == label for node in visible):
                     return controls[0]
             sleep(0.5)
+        try:
+            (evidence / f"interop-{stage}-unconfirmed.png").write_bytes(ui.screenshot())
+        except ClientError:
+            pass
         raise RuntimeError(f"The native tree did not expose {switch_id!r} and {label!r}")
 
     def capture(stage, expected_rgb):
@@ -55,11 +59,20 @@ def verify_uikit_interop(ui, evidence, *, touch_command):
             bounds = previous_control["bounds"]
             if bounds["width"] <= 0 or bounds["height"] <= 0:
                 raise RuntimeError(f"The native switch did not have actionable bounds: {bounds}")
-            duration_parameter = "duration_ms" if touch_command == "pointer.long_press" else "hold_ms"
-            touch = {"x": bounds["x"] + bounds["width"] // 2,
-                     "y": bounds["y"] + bounds["height"] // 2, "settle": "off",
-                     duration_parameter: hold_ms}
+            x = bounds["x"] + bounds["width"] // 2
+            y = bounds["y"] + bounds["height"] // 2
+            if touch_command == "pointer.drag":
+                left = bounds["x"] + bounds["width"] // 5
+                right = bounds["x"] + 4 * bounds["width"] // 5
+                start_x, end_x = (left, right) if phase == "on" else (right, left)
+                touch = {"x": start_x, "y": y, "end_x": end_x, "end_y": y, "hold_ms": hold_ms,
+                         "duration_ms": 450, "settle": "off"}
+            else:
+                duration_parameter = "duration_ms" if touch_command == "pointer.long_press" else "hold_ms"
+                touch = {"x": x, "y": y, "settle": "off", duration_parameter: hold_ms}
             ui.action(touch_command, touch)
+            (evidence / f"interop-{stage}-gesture.json").write_text(
+                json.dumps({"command": touch_command, "arguments": touch}, indent=2) + "\n")
         label = f"Compose switch state {phase}, UIKit events {event}"
         previous_control = observe(label, stage)
         if previous_control.get("value") != str(int(phase == "on")):
