@@ -272,6 +272,11 @@ jobs:
               x86sim-src/tests/metal/test_vkmtl_send.c -o "$scratch_dir/test_vkmtl_send"
             "$scratch_dir/test_vkmtl_send"
           fi
+          if [[ -f x86sim-src/tests/iosurfaced/surface_memory.c ]]; then
+            clang -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
+              x86sim-src/tests/iosurfaced/surface_memory.c -o "$scratch_dir/surface_memory"
+            "$scratch_dir/surface_memory"
+          fi
           mkdir -p "$RUNNER_TEMP/simax-out"
           cp x86sim-src/host/simax/arm64/libsimax.dylib "$RUNNER_TEMP/simax-out/libsimax.dylib"
           cp x86sim-src/host/iosurfaced/arm64/iosurfaced "$RUNNER_TEMP/simax-out/iosurfaced"
