@@ -4708,6 +4708,22 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707/artifacts/15912741766"
       ]
+    },
+    {
+      "name": "ubuntu-27-2-compose-uikit-switch-drag",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642",
+      "requirements": [
+        "CMP-037",
+        "CMP-026"
+      ],
+      "qualification": "partial",
+      "verified_requirements": [
+        "CMP-037"
+      ],
+      "repository_evidence": "evidence/results/ubuntu-27-2-compose-uikit-switch-drag.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642/artifacts/15912248919"
+      ]
     }
   ]
 }

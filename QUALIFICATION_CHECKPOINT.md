@@ -461,11 +461,13 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 368. The original Core Graphics and Core Text fixture fills a 192 × 96 RGBA bitmap, shapes five known glyphs, validates exact solid and background colors plus the rasterized ink, and displays the bitmap in the native framebuffer. Run the same Swift source on standard Ubuntu and standard macOS ARM64. Private Ubuntu inputs are being prepared by [publisher 47473379973](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473379973).
 
+369. The [Ubuntu Core Graphics and Core Text run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473576886) and the [Apple reference](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473520794) are active. Ubuntu verified the signed package from publisher `47473379973`. The temporary package and credentials were removed. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473684253) passed and the package endpoint returned HTTP 404.
+370. The [Ubuntu switch drag](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642/artifacts/15912248919) passed with the same fixture manifest as the Apple native application. The mirror restored Gradle dependency resolution, and xcross built the original app in 491.36 seconds. Authenticated drags within the native switch advanced the UIKit value from zero to one and back, produced both Compose events, and verified three PNGs. [Durable result and frames](evidence/results/ubuntu-27-2-compose-uikit-switch-drag.json)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
-| [Ubuntu UIKit switch drag with Maven Central mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642) | Preserve the matched manifest, complete the build and verify whether dragging changes the native switch value, Compose event count and frame colors. |
 | [Ubuntu UIKit switch by native element](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018) | Require native routing, two Compose events and three frame states. |
 | [Ubuntu focused secure-field classification with a native sibling action](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040) | Verify secure redaction and denied text entry, preserved visible plain sibling, then use its native element route and confirm plain focus. |
 
