@@ -447,11 +447,14 @@ Each number matches a section of the original brief. A checkbox marks closure of
 360. The [automation-process recovery trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470794527/artifacts/15911844684) passed. The runner killed its automation server, observed the original listener close, and the new owner reclaimed the lease with a higher fence. The old bearer received HTTP 401. The replacement recovered the same app process and native state in 1.477 seconds, advanced the counter from one to two, and shut down with no reservation left. [Durable result](evidence/results/ubuntu-27-2-ui-test-actions-process-recovery.json)
 361. The `uikit-interop-selector` mode requires the authenticated x86Sim native element route for both switch actions. It uses the Apple-matched source manifest and the same dependency mirror as the drag test. The verifier requires the resulting native value, Compose callback count and distinct screenshot colors.
 
+362. The [native-element switch run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018) verified private receipt from publisher `47472207524`. The ephemeral identity and package reference were removed. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472435446) passed and the package endpoint returned HTTP 404. The separate physical drag and matched Metal runs continue.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
 | [Ubuntu UIKit switch drag with Maven Central mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642) | Preserve the matched manifest, complete the build and verify whether dragging changes the native switch value, Compose event count and frame colors. |
+| [Ubuntu UIKit switch by native element](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018) | Require native routing, two Compose events and three frame states. |
 | [Ubuntu focused secure-field classification retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470694947) | Require the denied text entry and the unredacted plain sibling after the first redacted tree. |
 | [Matched Metal compute](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847) | Compare the [Ubuntu result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707) to the Apple source manifest, four exact readback words, runtime timing and screenshots. |
 

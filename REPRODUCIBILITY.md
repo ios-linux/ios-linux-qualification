@@ -125,6 +125,10 @@ The same Ubuntu workflow exposes `swiftpm_tests=xcode-interface-builder` for the
 
 Dispatch `upstream-packages.yml` with `stable_audit=true` to check release commits, GitHub release metadata, downloaded digests, archive inventories and available attestations on standard Ubuntu. That mode runs the checks without launching the downloaded tool binaries.
 
+### Recover after a terminated automation process
+
+Dispatch the standard Ubuntu runtime workflow with `ui_latency=session-recovery`, `software_vulkan=true` and `boot_experiment=v0.11.0-no-watchdog-software-compositing` after preparing the signed simulator component handoff. The original UIKit fixture advances its native counter before the runner kills the first automation server. The replacement must reclaim the device lease, reject the stale bearer, verify the existing process and counter, and perform a second tap. Retrieve the scoped `session-recovery` folder from the run’s public evidence. [Verified recovery](evidence/results/ubuntu-27-2-ui-test-actions-process-recovery.json)
+
 ### Metal compute on the matched runtimes
 
 Dispatch the Ubuntu runtime workflow with `xtool_app=frameworks-metal`, software Vulkan enabled, and a signed private component handoff. Use `v0.11.0-no-watchdog` to keep x86Sim’s Metal path enabled. On macOS, dispatch `macos-metal-reference.yml`. Match `metal-source.sha256` across the hosted jobs and compare their four exact words, stage, elapsed time and screenshot. [Apple Metal command structure](https://developer.apple.com/documentation/metal/setting-up-a-command-structure) · [x86Sim architecture](https://github.com/x86sim/x86sim/blob/v0.11.0/docs/ARCHITECTURE.md)
