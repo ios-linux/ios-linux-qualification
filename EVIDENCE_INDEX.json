@@ -4366,6 +4366,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47451787531/artifacts/15904609440"
       ]
+    },
+    {
+      "name": "x86sim-ubuntu-workspace-swift-build-native",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47453081565",
+      "requirements": [
+        "XSM-014"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/x86sim-ubuntu-workspace-swift-build-native.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47453081565/artifacts/15905535839"
+      ]
     }
   ]
 }
