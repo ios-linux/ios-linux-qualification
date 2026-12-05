@@ -1,6 +1,11 @@
 name: Runner inventory
 on:
   workflow_dispatch:
+    inputs:
+      macos_reference:
+        description: Include the native macOS runner inventory
+        type: boolean
+        default: false
   push:
     paths:
       - .github/workflows/runner-inventory.yml
@@ -18,7 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        runner: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.macos_reference &&
+          '["ubuntu-24.04","macos-15"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 8
     steps:

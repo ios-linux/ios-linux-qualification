@@ -51,9 +51,10 @@ on:
         type: boolean
         default: false
       hybrid_compose:
-        description: Compile the original Compose fixture on hosted macOS and test it on the Ubuntu guest
-        type: boolean
-        default: false
+        description: Exercise the Compose fixture on Ubuntu (true builds on Ubuntu, macos-reference builds with Xcode)
+        type: choice
+        options: ['false', 'true', macos-reference]
+        default: 'false'
       compose_cinterop:
         description: Verify a Swift call through the original Kotlin and C interop binding in the hybrid app
         type: boolean
@@ -254,11 +255,16 @@ jobs:
             ${{ runner.temp }}/reference-evidence
           if-no-files-found: error
   compose-fixture:
-    if: inputs.hybrid_compose && inputs.compose_fixture_run == ''
-    runs-on: xcode-27
+    if: >-
+      inputs.hybrid_compose != 'false' && inputs.compose_fixture_run == '' &&
+      (inputs.hybrid_compose == 'macos-reference' || github.ref == 'refs/heads/main')
+    runs-on: ${{ inputs.hybrid_compose == 'macos-reference' && 'xcode-27' || 'ubuntu-24.04' }}
     timeout-minutes: 55
+    permissions:
+      contents: read
+      packages: read
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      BUILD_PLATFORM: ${{ inputs.hybrid_compose == 'macos-reference' && 'macos-reference' || 'ubuntu' }}
       REFERENCE_BUNDLE_ID: org.ioslinuxqualification.compose
       COMPOSE_GRAPHICS_TEST: ${{ startsWith(inputs.compose_app_jit, 'graphics') }}
       GRAPHICS_INPUT_TRIAL: ${{ inputs.compose_app_jit == 'graphics-input' || inputs.compose_app_jit == 'graphics-orientation' }}
@@ -268,8 +274,55 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        with:
+          repository: arxdeus/xcross
+          ref: d618293e1ac349a82a0002ad67f31392f2980817
+          path: .deps/xcross
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        with:
+          sdk: '3.14.2'
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        with:
+          version: 1.4.0
+      - name: Select Linux Swift and LLVM
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        run: |
+          bash scripts/setup/swift-linux.sh
+          bash scripts/setup/xcross-llvm.sh
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends zstd unzip
+      - name: Build pinned Linux xcross
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        env:
+          USE_STOCK_KLIB_COMPILER: 'true'
+          USE_SIMULATOR_OVERLAY: 'true'
+          USE_SIMULATOR_LINKER_SIGNING: 'true'
+        run: |
+          bash scripts/qualification/build-compose-graphics-fixture-ubuntu.sh --configure-xcross
+          bash scripts/qualification/build-patched-xcross.sh "$RUNNER_TEMP/compose-xcross"
+      - name: Build the original simulator Compose app on Ubuntu
+        if: env.BUILD_PLATFORM == 'ubuntu' && github.ref == 'refs/heads/main'
+        env:
+          QUALIFICATION_COMPONENT_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/qualification/build-compose-graphics-fixture-ubuntu.sh "$RUNNER_TEMP/compose-app"
       - name: Build the original simulator Compose app using hosted Xcode
-        run: REFERENCE_EXPORT_DIR="$RUNNER_TEMP/compose-app" bash scripts/qualification/macos-compose.sh
+        if: env.BUILD_PLATFORM == 'macos-reference'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+        run: |
+          xcodebuild -version | grep -Fx 'Build version 27B52'
+          REFERENCE_EXPORT_DIR="$RUNNER_TEMP/compose-app" bash scripts/qualification/macos-compose.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: synthetic-compose-simulator-fixture
@@ -277,10 +330,12 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Record and measure the Apple graphics reference
-        if: startsWith(inputs.compose_app_jit, 'graphics')
+        if: env.BUILD_PLATFORM == 'macos-reference' && startsWith(inputs.compose_app_jit, 'graphics')
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
         run: bash scripts/qualification/hosted-graphics.sh macos "$RUNNER_TEMP/graphics" "$RUNNER_TEMP/compose-app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && startsWith(inputs.compose_app_jit, 'graphics')
+        if: always() && env.BUILD_PLATFORM == 'macos-reference' && startsWith(inputs.compose_app_jit, 'graphics')
         with:
           name: macos-graphics-observations
           path: ${{ runner.temp }}/graphics
@@ -319,9 +374,16 @@ jobs:
             inputs.distributed == 'true' && '[1,2]' ||
             '[1]') }}
     steps:
-      - name: Require the macOS-produced app for the two-runner hybrid test
-        if: inputs.compose_app_jit == 'hybrid-two-runners'
-        run: test '${{ inputs.hybrid_compose }}' = true
+      - name: Require the shared Compose fixture for the two-runner test
+        if: inputs.compose_app_jit == 'hybrid-two-runners' && inputs.hybrid_compose == 'false'
+        run: |
+          echo '::error::The two-runner Compose test requires hybrid_compose=true or macos-reference.'
+          exit 2
+      - name: Require main for a fresh Ubuntu Compose fixture
+        if: inputs.hybrid_compose == 'true' && inputs.compose_fixture_run == '' && github.ref != 'refs/heads/main'
+        run: |
+          echo '::error::A fresh Ubuntu Compose fixture requires refs/heads/main. Supply compose_fixture_run to reuse an artifact or select macos-reference.'
+          exit 2
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         if: inputs.component_package == 'registry' && github.ref == 'refs/heads/main'
         with:
@@ -1151,7 +1213,7 @@ jobs:
           bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$evidence/runtime" "$(<"$evidence/app-path.txt")"
       - name: Verify Compose rendering and native interaction on the Ubuntu guest
         id: hybrid-compose
-        if: "!cancelled() && inputs.hybrid_compose && !startsWith(inputs.compose_app_jit, 'graphics') && steps.sim.outcome == 'success'"
+        if: "!cancelled() && inputs.hybrid_compose != 'false' && !startsWith(inputs.compose_app_jit, 'graphics') && steps.sim.outcome == 'success'"
         timeout-minutes: 12
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -1163,7 +1225,7 @@ jobs:
           COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'hybrid-two-runners' }}
         run: bash scripts/qualification/x86sim-compose.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Record and measure the matching graphics workloads on Ubuntu
-        if: "!cancelled() && inputs.hybrid_compose && startsWith(inputs.compose_app_jit, 'graphics') && steps.sim.outcome == 'success'"
+        if: "!cancelled() && inputs.hybrid_compose != 'false' && startsWith(inputs.compose_app_jit, 'graphics') && steps.sim.outcome == 'success'"
         timeout-minutes: 37
         env:
           DEVICE: ${{ steps.sim.outputs.device }}

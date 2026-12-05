@@ -26,7 +26,7 @@ on:
         type: boolean
         default: false
       xcross_prebuilt_cinterop:
-        description: Supply a synthetic arm64 iPhone C interop KLIB built on hosted macOS
+        description: Prebuild the synthetic arm64 iPhone C interop KLIB on Ubuntu (xcross iPhone framework only)
         type: boolean
         default: false
       x86sim_project:
@@ -42,24 +42,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  cinterop-fixture:
-    if: inputs.xcross_prebuilt_cinterop && inputs.tool == 'xcross'
-    runs-on: xcode-27
-    timeout-minutes: 16
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        with:
-          persist-credentials: false
-      - name: Generate the original C header binding for iPhone
-        run: REFERENCE_CINTEROP_DIR="$RUNNER_TEMP/cinterop-fixture" bash scripts/qualification/macos-compose.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: synthetic-iphone-cinterop-klib
-          path: ${{ runner.temp }}/cinterop-fixture
-          if-no-files-found: error
-          retention-days: 1
   build:
     if: github.ref == 'refs/heads/main' && !inputs.incremental_reference_only
     runs-on: ${{ matrix.tool == 'xtool-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
@@ -73,8 +55,16 @@ jobs:
       XCROSS_TARGET: ${{ startsWith(inputs.xcross_product, 'simulator-framework-') && 'simulator' || inputs.xcross_target }}
       XCROSS_PRODUCT: ${{ startsWith(inputs.xcross_product, 'simulator-framework-') && 'framework' || inputs.xcross_product }}
       XCROSS_CINTEROP: ${{ inputs.xcross_product != 'simulator-framework-local-cinterop' && (inputs.xcross_cinterop || inputs.xcross_prebuilt_cinterop) }}
+      XCROSS_LOCAL_IPHONE_CINTEROP: ${{ matrix.tool == 'xcross' && inputs.xcross_prebuilt_cinterop }}
       XCROSS_LOCAL_SIMULATOR_CINTEROP: ${{ inputs.xcross_product == 'simulator-framework-local-cinterop' }}
     steps:
+      - name: Validate the iPhone cinterop producer selection
+        if: env.XCROSS_LOCAL_IPHONE_CINTEROP == 'true'
+        run: |
+          if [[ "$XCROSS_TARGET" != iphone || "$XCROSS_PRODUCT" != framework || "$XCROSS_LOCAL_SIMULATOR_CINTEROP" == true ]]; then
+            echo '::error::xcross_prebuilt_cinterop requires an arm64 iPhone framework.'
+            exit 2
+          fi
       - name: Fetch and verify the short-lived SDK handoff
         shell: bash
         env:
@@ -113,47 +103,23 @@ jobs:
         shell: bash
         run: bash scripts/setup/xcross-llvm.sh
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: matrix.tool == 'xcross' && startsWith(inputs.xcross_product, 'simulator-framework-')
+        if: matrix.tool == 'xcross' && (inputs.xcross_prebuilt_cinterop || startsWith(inputs.xcross_product, 'simulator-framework-'))
         with:
           repository: arxdeus/xcross
           ref: d618293e1ac349a82a0002ad67f31392f2980817
           path: .deps/xcross
           persist-credentials: false
       - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
-        if: matrix.tool == 'xcross' && startsWith(inputs.xcross_product, 'simulator-framework-')
+        if: matrix.tool == 'xcross' && (inputs.xcross_prebuilt_cinterop || startsWith(inputs.xcross_product, 'simulator-framework-'))
         with:
           sdk: '3.14.2'
       - name: Build xcross with deferred application signing
-        if: matrix.tool == 'xcross' && startsWith(inputs.xcross_product, 'simulator-framework-')
+        if: matrix.tool == 'xcross' && (inputs.xcross_prebuilt_cinterop || startsWith(inputs.xcross_product, 'simulator-framework-'))
         shell: bash
         env:
           USE_STOCK_KLIB_COMPILER: ${{ inputs.xcross_product != 'simulator-framework-source' }}
-          USE_SIMULATOR_OVERLAY: ${{ inputs.xcross_product == 'simulator-framework-overlay' || inputs.xcross_product == 'simulator-framework-local-cinterop' }}
+          USE_SIMULATOR_OVERLAY: ${{ inputs.xcross_prebuilt_cinterop || inputs.xcross_product == 'simulator-framework-overlay' || inputs.xcross_product == 'simulator-framework-local-cinterop' }}
         run: bash scripts/qualification/build-patched-xcross.sh "$RUNNER_TEMP/xcross-simulator-evidence"
-      - name: Receive and verify the original prebuilt C interop KLIB
-        if: matrix.tool == 'xcross' && inputs.xcross_prebuilt_cinterop
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          root="$RUNNER_TEMP/cinterop-fixture"
-          mkdir -p "$root"
-          for ((attempt = 0; attempt < 36; attempt++)); do
-            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-              --name synthetic-iphone-cinterop-klib --dir "$root"; then
-              break
-            fi
-            producer=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
-              --jq '.jobs[] | select(.name == "cinterop-fixture") | .conclusion // empty')
-            if [[ -n "$producer" && "$producer" != success ]]; then
-              printf 'The C interop producer ended with %s.\n' "$producer" >&2
-              exit 1
-            fi
-            sleep 15
-          done
-          (cd "$root" && sha256sum -c cinterop.sha256 && tar -xzf qualificationNative.tar.gz)
-          test -e "$root/qualificationNative.klib"
-          echo "XCROSS_CINTEROP_KLIB=$root/qualificationNative.klib" >> "$GITHUB_ENV"
       - name: Import the installed Xcode SDK and build the selected fixture
         if: matrix.tool == 'xtool' || matrix.tool == 'xtool-arm64' || matrix.tool == 'xcross'
         shell: bash

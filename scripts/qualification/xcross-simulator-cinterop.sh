@@ -2,9 +2,17 @@
 set -euo pipefail
 
 app=$1
-sdk="$app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk"
 output=$2
 language=${3:-c}
+konan_target=${4:-ios_simulator_arm64}
+platforms="$app/Contents/Developer/Platforms"
+simulator_sdk="$platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk"
+device_sdk="$platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS27.2.sdk"
+case "$konan_target" in
+  ios_simulator_arm64) sdk="$simulator_sdk" ;;
+  ios_arm64) [[ "$language" == c ]]; sdk="$device_sdk" ;;
+  *) exit 2 ;;
+esac
 konan="$HOME/.konan/kotlin-native-prebuilt-linux-x86_64-2.2.20"
 konan_properties="$konan/konan/konan.properties"
 llvm=/usr/lib/llvm-20
@@ -18,14 +26,19 @@ test "${GITHUB_ACTIONS:-false}" = true
 test ! -e /usr/bin/xcrun && test ! -L /usr/bin/xcrun
 test -d "$sdk"
 export QUALIFICATION_XCODE_INFO_PLIST="$app/Contents/Info.plist"
-export QUALIFICATION_XCODE_SIMULATOR_SDK="$sdk"
+export QUALIFICATION_XCODE_SIMULATOR_SDK="$simulator_sdk"
+export QUALIFICATION_XCODE_DEVICE_SDK="$device_sdk"
 export QUALIFICATION_DARWIN_LD="$llvm/bin/ld64.lld"
 test -x "$QUALIFICATION_DARWIN_LD"
 test -x "$konan/bin/cinterop"
 test -f "$konan_properties"
 overrides=("additionalToolsDir.linux_x64=$llvm")
 for target in "${targets[@]}"; do
-  overrides+=("targetSysRoot.$target=$sdk" "targetToolchain.linux_x64-$target=$llvm")
+  target_sdk="$simulator_sdk"
+  if [[ "$target" == ios_arm64 && "$konan_target" == ios_arm64 ]]; then
+    target_sdk="$device_sdk"
+  fi
+  overrides+=("targetSysRoot.$target=$target_sdk" "targetToolchain.linux_x64-$target=$llvm")
 done
 # The CLI creates its first PlatformManager before applying the argument overrides.
 backup=$(mktemp "${konan_properties}.qualification.XXXXXX")
@@ -90,12 +103,16 @@ case "$language" in
     ;;
   *) exit 2 ;;
 esac
-/usr/bin/time -v timeout 150 "$konan/bin/cinterop" -target ios_simulator_arm64 \
+/usr/bin/time -v timeout 150 "$konan/bin/cinterop" -target "$konan_target" \
   -Xoverride-konan-properties "$properties" -def "$definition" \
   "${compiler_options[@]}" -o "$output"
 test -s "$output.klib"
 sha256sum "$output.klib"
-unzip -p "$output.klib" default/manifest
+manifest=$(unzip -p "$output.klib" default/manifest)
+printf '%s\n' "$manifest"
+if [[ "$konan_target" == ios_arm64 ]]; then
+  grep -Fx "native_targets=$konan_target" <<<"$manifest"
+fi
 if [[ "$language" == objc ]]; then
   unzip -Z -1 "$output.klib" | grep -F '/libQualificationArithmetic.a'
 elif [[ "$language" == xxhash ]]; then

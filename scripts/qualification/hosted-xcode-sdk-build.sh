@@ -82,7 +82,7 @@ case "$TOOL" in
         "shared/src/$host_sources/kotlin/qualification/"
       printf 'xcross_host=SwiftUI from %s\n' "$host"
     fi
-    if [[ "${XCROSS_CINTEROP:-false}" == true ]]; then
+    if [[ "${XCROSS_CINTEROP:-false}" == true && "${XCROSS_LOCAL_IPHONE_CINTEROP:-false}" != true ]]; then
       test "$XCROSS_PRODUCT" = framework
       if [[ -n "${XCROSS_CINTEROP_KLIB:-}" ]]; then
         export ORG_GRADLE_PROJECT_qualificationCInteropKlib="$XCROSS_CINTEROP_KLIB"
@@ -91,6 +91,14 @@ case "$TOOL" in
       fi
     fi
     /usr/bin/time -v timeout 480 "$xcross" compose setup --verbose
+    if [[ "${XCROSS_LOCAL_IPHONE_CINTEROP:-false}" == true ]]; then
+      [[ "$XCROSS_TARGET" == iphone && "$XCROSS_PRODUCT" == framework ]]
+      binding="$work/qualificationNative"
+      bash "$GITHUB_WORKSPACE/scripts/qualification/xcross-simulator-cinterop.sh" "$app" "$binding" c ios_arm64
+      export XCROSS_CINTEROP=true XCROSS_CINTEROP_KLIB="$binding.klib"
+      export ORG_GRADLE_PROJECT_qualificationCInteropKlib="$XCROSS_CINTEROP_KLIB"
+      export ORG_GRADLE_PROJECT_qualificationCInteropSourceSet=iosArm64Main
+    fi
     if [[ "${XCROSS_LOCAL_SIMULATOR_CINTEROP:-false}" == true ]]; then
       [[ "$XCROSS_TARGET" == simulator ]]
       binding="$RUNNER_TEMP/qualificationNative"

@@ -7,27 +7,29 @@ set -euo pipefail
 [[ "${RUNNER_ARCH:-}" == X64 ]]
 root=${GITHUB_WORKSPACE:?}
 cd "$root"
+graphics=${COMPOSE_GRAPHICS_TEST:-true}
+cinterop=${COMPOSE_CINTEROP:-false}
 
 if [[ "${1:-}" == --configure-xcross ]]; then
   # The existing xcross patches supply simulator linking and signing. Add
   # the graphics define, ObjC archive loading and the Apple export's iOS floor.
   checkout="$root/.deps/xcross"
   [[ "$(git -C "$checkout" rev-parse HEAD)" == d618293e1ac349a82a0002ad67f31392f2980817 ]]
-  python3 - "$checkout/packages/xcross/lib/src/shared/compose" <<'PYTHON'
+  python3 - "$checkout/packages/xcross/lib/src/shared/compose" "$graphics" <<'PYTHON'
 from pathlib import Path
 import sys
 
 directory = Path(sys.argv[1])
 constants = directory / "compose_ios_constants.dart"
 runner = directory / "build/swift_runner_builder.dart"
+graphics = sys.argv[2] == "true"
 for path, old, new in (
     (constants, "const composeMinimumIosVersion = '15.0';",
      "const composeMinimumIosVersion = '17.0';"),
     (runner, "      '-parse-as-library',\n",
      "      '-parse-as-library',\n"
-     "      '-D',\n"
-     "      'QUALIFICATION_GRAPHICS_RUNTIME',\n"
-     "      '-Xlinker',\n"
+     + ("      '-D',\n      'QUALIFICATION_GRAPHICS_RUNTIME',\n" if graphics else "")
+     + "      '-Xlinker',\n"
      "      '-ObjC',\n"),
 ):
     text = path.read_text()
@@ -86,7 +88,10 @@ rm -rf -- "$work/input"
 cp -R fixtures/compose "$work/project"
 project="$work/project"
 mkdir -p "$project/iosApp/QualificationHost" "$project/shared/src/iosSimulatorArm64Main/kotlin/qualification"
-cp "$project"/{ComposeHost,GraphicsDashboard}.swift "$project/iosApp/QualificationHost/"
+cp "$project/ComposeHost.swift" "$project/iosApp/QualificationHost/"
+if [[ "$graphics" == true ]]; then
+  cp "$project/GraphicsDashboard.swift" "$project/iosApp/QualificationHost/"
+fi
 cp "$project/SwiftHostInfo.plist" "$project/iosApp/Info.plist"
 # Mirror hosted-xcode-sdk-build.sh's Swift host discovery for xcross 2.1.3.
 mv "$project/shared/src/iosMain/kotlin/qualification/ComposeReference.kt" \
@@ -98,11 +103,19 @@ export HOME="$work/home" TMPDIR="$work/tmp"
 export XDG_CACHE_HOME="$HOME/.cache" XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
 export GRADLE_USER_HOME="$HOME/.gradle" GRADLE_OPTS='-Dorg.gradle.daemon=false'
 export PATH="${JAVA_HOME:?configure Java in the workflow}/bin:$PATH"
-export ORG_GRADLE_PROJECT_qualificationComposeSheet=true XCROSS_SIMULATOR_LINKER_SIGNING=1
+export ORG_GRADLE_PROJECT_qualificationComposeSheet="$graphics" XCROSS_SIMULATOR_LINKER_SIGNING=1
 (
   cd "$project"
   run_private sdk_install timeout 180 "$xcross" sdk install "$work/Xcode.app"
   run_private compose_setup timeout 480 "$xcross" compose setup
+  if [[ "$cinterop" == true ]]; then
+    # This helper restores its temporary xcrun and Konan overrides before Gradle runs.
+    run_private cinterop bash "$root/scripts/qualification/xcross-simulator-cinterop.sh" \
+      "$work/Xcode.app" "$work/qualificationNative"
+    export ORG_GRADLE_PROJECT_qualificationCInteropKlib="$work/qualificationNative.klib"
+    export ORG_GRADLE_PROJECT_qualificationCInteropSourceSet=iosSimulatorArm64Main
+    export QUALIFICATION_CINTEROP_RUNTIME=1
+  fi
   run_private compose_build timeout 1800 "$xcross" compose build \
     --configuration debug --app-name ComposeQualification \
     --bundle-id org.ioslinuxqualification.compose \
@@ -111,7 +124,12 @@ export ORG_GRADLE_PROJECT_qualificationComposeSheet=true XCROSS_SIMULATOR_LINKER
 
 framework="$project/shared/build/bin/iosSimulatorArm64/debugFramework/ComposeProbe.framework"
 test -s "$framework/ComposeProbe"
-grep -Fq makeGraphicsController "$framework/Headers/ComposeProbe.h"
+if [[ "$graphics" == true ]]; then
+  grep -Fq makeGraphicsController "$framework/Headers/ComposeProbe.h"
+fi
+if [[ "$cinterop" == true ]]; then
+  grep -Fq qualificationCSeed "$framework/Headers/ComposeProbe.h"
+fi
 llvm-ar t "$framework/ComposeProbe" > "$work/framework-members.txt"
 test -s "$work/framework-members.txt"
 runner="$project/build/xcross-ios-simulator/swift-runner/Runner"
@@ -126,15 +144,17 @@ if grep -Fq 'ComposeProbe.framework/ComposeProbe' "$work/load-commands.txt"; the
   printf '::error::ComposeProbe must be linked statically.\n' >&2
   exit 1
 fi
-strings "$runner" > "$work/app-strings.txt"
-grep -Fxq graphics-display-link.csv "$work/app-strings.txt"
+if [[ "$graphics" == true ]]; then
+  strings "$runner" > "$work/app-strings.txt"
+  grep -Fxq graphics-display-link.csv "$work/app-strings.txt"
+fi
 
 # Keep the original exporter contract. The tarball name reflects the fixture,
 # and its two members use the paths consumed by the qualification harnesses.
 payload="$work/export"
 mkdir -p "$payload/Qualification.app"
 install -m 755 "$runner" "$payload/Qualification.app/Qualification"
-python3 - fixtures/swiftui/Info.plist "$payload/Qualification.app/Info.plist" <<'PYTHON'
+python3 - fixtures/swiftui/Info.plist "$payload/Qualification.app/Info.plist" "$graphics" <<'PYTHON'
 import plistlib
 import sys
 
@@ -142,11 +162,12 @@ with open(sys.argv[1], "rb") as source:
     plist = plistlib.load(source)
 plist["CFBundleIdentifier"] = "org.ioslinuxqualification.compose"
 plist["CADisableMinimumFrameDurationOnPhone"] = True
-plist["UISupportedInterfaceOrientations"] = [
-    "UIInterfaceOrientationPortrait",
-    "UIInterfaceOrientationLandscapeRight",
-    "UIInterfaceOrientationLandscapeLeft",
-]
+if sys.argv[3] == "true":
+    plist["UISupportedInterfaceOrientations"] = [
+        "UIInterfaceOrientationPortrait",
+        "UIInterfaceOrientationLandscapeRight",
+        "UIInterfaceOrientationLandscapeLeft",
+    ]
 with open(sys.argv[2], "wb") as destination:
     plistlib.dump(plist, destination)
 PYTHON
@@ -159,7 +180,11 @@ tar -cf "$output/ComposeQualification.tar" -C "$payload" \
   printf 'build_platform=ubuntu\ncommit=%s\nrun_id=%s\nattempt=%s\nimage=%s\n' \
     "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${ImageVersion:-unknown}"
   printf 'xcode_sdk=27.2-27B52-arm64\nxcross_source=d618293e1ac349a82a0002ad67f31392f2980817\n'
-  printf 'qualificationComposeSheet=true\nswift_define=QUALIFICATION_GRAPHICS_RUNTIME\nfixture_build_seconds=%d\n' "$((SECONDS - start))"
+  printf 'qualificationComposeSheet=%s\ncompose_cinterop=%s\nfixture_build_seconds=%d\n' \
+    "$graphics" "$cinterop" "$((SECONDS - start))"
+  if [[ "$graphics" == true ]]; then
+    printf 'swift_define=QUALIFICATION_GRAPHICS_RUNTIME\n'
+  fi
   swift --version
   git ls-files -z fixtures/compose | xargs -0 sha256sum
   (

@@ -16,6 +16,10 @@ PYTHON
     test -d "$QUALIFICATION_XCODE_SIMULATOR_SDK"
     printf '%s\n' "$QUALIFICATION_XCODE_SIMULATOR_SDK"
     ;;
+  '--sdk iphoneos --show-sdk-path')
+    test -d "$QUALIFICATION_XCODE_DEVICE_SDK"
+    printf '%s\n' "$QUALIFICATION_XCODE_DEVICE_SDK"
+    ;;
   '-f ld')
     test -x "$QUALIFICATION_DARWIN_LD"
     printf '%s\n' "$QUALIFICATION_DARWIN_LD"

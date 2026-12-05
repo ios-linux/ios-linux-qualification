@@ -1,13 +1,18 @@
 name: Synthetic private container registry handoff
 on:
   workflow_dispatch:
+    inputs:
+      macos_reference:
+        description: Exercise the native macOS publisher against the Ubuntu receiver
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
   publish:
     if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
-    runs-on: xcode-27
+    runs-on: ${{ inputs.macos_reference && 'xcode-27' || 'ubuntu-24.04' }}
     timeout-minutes: 9
     permissions:
       packages: write
