@@ -68,7 +68,7 @@ const uint64_t *qualification_arm_crash(const char *path) {
         action.sa_sigaction = capture_fault;
         action.sa_flags = SA_SIGINFO;
         sigemptyset(&action.sa_mask);
-        if (sigaction(SIGBUS, &action, NULL) == 0) return page;
+        if (sigaction(SIGBUS, &action, NULL) == 0 && sigaction(SIGSEGV, &action, NULL) == 0) return page;
         close(report_fd);
         unlink(path);
     }

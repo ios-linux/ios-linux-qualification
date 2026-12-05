@@ -3,6 +3,7 @@ product: QualificationReleaseCrash
 bundleID: org.ioslinuxqualification.releasecrash
 host:
   sources: [QualificationReleaseCrash.swift]
+  infoPath: Info.plist
   linkedFrameworks: [UIKit]
   deploymentTarget: "17.0"
   emitDSYM: true

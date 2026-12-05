@@ -24,7 +24,8 @@ METADATA = "capture-v1.json"
 FILES = (APP, FRAMEWORK, SOURCE, DWARF, f"{DSYM}/Contents/Info.plist", "fixture.ips", METADATA)
 LEGACY_FILES = ("Qualification", "fixture.ips")
 REPORT = struct.Struct("<7Q16sQ16s")
-EXCEPTION = {"type": "EXC_BAD_ACCESS", "signal": "SIGBUS"}
+EXPECTED_SIGNALS = {"SIGBUS": 10, "SIGSEGV": 11}
+EXCEPTIONS = [{"type": "EXC_BAD_ACCESS", "signal": name} for name in EXPECTED_SIGNALS]
 
 
 class UUIDMismatch(ContractError):
@@ -149,15 +150,17 @@ def capture(device, product, project, handoff, provenance, evidence):
     require(len(pids) == 1, "guest launch produced the fixture PID")
     pid = int(pids[0])
     write_json(evidence / "capture-status.json", {"guest_pid": pid, "stage": "launched"})
+    exit_signal = None
     deadline = monotonic() + 90
     while monotonic() < deadline:
         after = state()
         exit_report = after.get("last_exit") or {}
         if not after["running"] and exit_report and exit_report != before.get("last_exit"):
+            exit_signal = exit_report.get("how")
             write_json(evidence / "capture-status.json", {
-                "guest_pid": pid, "stage": "exited", "signal": exit_report.get("how"),
+                "guest_pid": pid, "stage": "exited", "signal": exit_signal,
             })
-            require(exit_report.get("how") == "SIGBUS", "guest did not exit by SIGBUS")
+            require(exit_signal in EXPECTED_SIGNALS, f"guest exited with unexpected signal {exit_signal!r}")
             if raw.is_file() and raw.stat().st_size == REPORT.size:
                 break
         sleep(1)
@@ -165,8 +168,8 @@ def capture(device, product, project, handoff, provenance, evidence):
         raise ContractError("no complete fault report for the launched fixture and fatal guest exit")
 
     schema, reported_pid, signal, pc, fault, page, app_base, app_uuid, fw_base, fw_uuid = REPORT.unpack(raw.read_bytes())
-    require(schema == 1 and reported_pid == pid and signal == 10 and fault == page != 0,
-            "fault context matched the launched PID, SIGBUS and the protected page")
+    require(schema == 1 and reported_pid == pid and signal == EXPECTED_SIGNALS[exit_signal] and fault == page != 0,
+            "fault context matched the launched PID, EXC_BAD_ACCESS signal and the protected page")
     require(app_base > 0 and fw_base > 0 and fw_base != app_base and pc >= app_base,
             "runtime image bases and instruction address")
 
@@ -186,7 +189,7 @@ def capture(device, product, project, handoff, provenance, evidence):
             {"name": APP, "uuid": str(uuid.UUID(bytes=app_uuid))},
             {"name": FRAMEWORK, "uuid": str(uuid.UUID(bytes=fw_uuid))},
         ],
-        "exception": EXCEPTION,
+        "exception": {"type": "EXC_BAD_ACCESS", "signal": exit_signal},
     }
     (handoff / "fixture.ips").write_text(json.dumps(header) + "\n" + json.dumps(sanitized) + "\n")
     metadata = json.loads(provenance.read_text()) | {
@@ -198,7 +201,7 @@ def capture(device, product, project, handoff, provenance, evidence):
 
 
 def report_address(body, app_uuid, framework_uuid, preferred_base, text_size):
-    require(body["exception"] == EXCEPTION, "unexpected crash exception")
+    require(body["exception"] in EXCEPTIONS, "unexpected crash exception")
     app, framework = body["usedImages"]
     require(app["name"] == APP and framework["name"] == FRAMEWORK, "crash-report image names")
     if uuid.UUID(app["uuid"]) != uuid.UUID(app_uuid) or uuid.UUID(framework["uuid"]) != uuid.UUID(framework_uuid):
