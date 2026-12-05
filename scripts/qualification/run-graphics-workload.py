@@ -30,11 +30,9 @@ def stamp(log, event, **fields):
 
 
 def sample_ring(path, dest, stop):
-    """Read the pinned SIMFB v2 header and request frames in both conditions."""
+    """Observe the pinned SIMFB v3 header in both recording conditions."""
     with path.open("r+b") as f, mmap.mmap(f.fileno(), 4096) as header, dest.open("w") as out:
-        magic, version = struct.unpack_from("<4sI", header)
-        if magic != b"SFBR" or version != 2:
-            raise RuntimeError(f"Unsupported SIMFB header {magic!r}, version {version}")
+        slots = struct.unpack_from("<I", header, 8)[0]
         w = csv.writer(out)
         w.writerow(["host_monotonic_ns", "sequence", "publish_realtime_ns", "age_us",
                     "submits", "superseded", "watchdog_copies", "copied"])
@@ -46,7 +44,7 @@ def sample_ring(path, dest, stop):
                 struct.pack_into("<Q", header, 48, time.time_ns() + 3_000_000_000)
                 next_stamp = now + 1_000_000_000
             seq, slot = struct.unpack_from("<QI", header, 32)
-            if seq and seq != previous and slot < 4:
+            if seq and seq != previous and slot < slots:
                 slot_seq, published, _, _, _, age = struct.unpack_from("<QQIIII", header, 64 + 32 * slot)
                 counters = struct.unpack_from("<4Q", header, 192)
                 if slot_seq == seq and struct.unpack_from("<Q", header, 32)[0] == seq:
@@ -183,6 +181,7 @@ def trial(args, mode, recorded, encode_rate=60):
 
     recorder = None
     record_log = None
+    missing = []
     try:
         with (folder / "events.jsonl").open("w") as events:
             if recorded:
@@ -217,7 +216,10 @@ def trial(args, mode, recorded, encode_rate=60):
                     raise RuntimeError("Recorder exited before the app exported its timings")
                 time.sleep(.5)
             for name in sorted(required):
-                shutil.copyfile(data / name, folder / name)
+                if (data / name).is_file():
+                    shutil.copyfile(data / name, folder / name)
+                else:
+                    missing.append(name)
             stamp(events, "app-timings-collected")
     finally:
         stop.set()
@@ -233,8 +235,10 @@ def trial(args, mode, recorded, encode_rate=60):
         if record_log:
             record_log.close()
 
-    measurements = {"mode": mode, "recorded": recorded, "host": args.host,
-                    "display_link_callback_cadence": summary(read_series(folder / "graphics-display-link.csv", "callback_uptime_s"), callback_reference=True)}
+    measurements = {"mode": mode, "recorded": recorded, "host": args.host, "missing_app_exports": missing}
+    if "graphics-display-link.csv" not in missing:
+        measurements["display_link_callback_cadence"] = summary(
+            read_series(folder / "graphics-display-link.csv", "callback_uptime_s"), callback_reference=True)
     for key in ("cpu_pct_reported_sum", "rss_kib_sum", "load_1m", "host_cpu_busy_pct"):
         resources = read_series(folder / "host-samples.csv", key)
         if resources:
@@ -244,7 +248,7 @@ def trial(args, mode, recorded, encode_rate=60):
         wall = {r["event"]: r["host_monotonic_ns"] for r in map(json.loads, events)}
     measurements["host_launch_request_to_metric_export_seconds"] = (
         wall["app-timings-collected"] - wall["launch-request"]) / 1e9
-    if mode == "compose":
+    if mode == "compose" and "graphics-compose-clock.csv" not in missing:
         measurements["compose_frame_clock"] = summary(read_series(folder / "graphics-compose-clock.csv", "frame_clock_ns", 1e9))
     if linux:
         with (folder / "compositor-ring.csv").open() as f:
@@ -268,6 +272,8 @@ def trial(args, mode, recorded, encode_rate=60):
             destination.write_text(json.dumps(measurements, indent=2) + "\n")
             raise
     destination.write_text(json.dumps(measurements, indent=2) + "\n")
+    if missing:
+        raise RuntimeError(f"The app did not export: {', '.join(missing)}")
     print(f"{mode} {name}: {measurements['display_link_callback_cadence']['samples']} display-link callbacks", flush=True)
 
 
@@ -280,6 +286,14 @@ def main():
     parser.add_argument("--modes", nargs="+", choices=MODES, default=MODES)
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
+    if args.host == "ubuntu":
+        with args.ring.open("rb") as f:
+            magic, version, slots = struct.unpack("<4sII", f.read(12))
+        (args.evidence / "compositor-protocol.json").write_text(json.dumps({
+            "magic": magic.decode("ascii", errors="replace"), "version": version, "slots": slots
+        }, indent=2) + "\n")
+        if magic != b"SFBR" or version != 3 or not 1 <= slots <= 4:
+            raise RuntimeError(f"Unsupported SIMFB header {magic!r}, version {version}, {slots} slots")
     errors = []
     retries = []
     for mode in args.modes:
