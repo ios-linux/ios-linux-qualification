@@ -164,6 +164,13 @@ private final class UIKitGraphicsController: UIViewController, UITableViewDataSo
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard workload == nil else { return }
+        let breathe = CABasicAnimation(keyPath: "opacity")
+        breathe.fromValue = 0.55
+        breathe.toValue = 1
+        breathe.duration = 0.8
+        breathe.autoreverses = true
+        breathe.repeatCount = .infinity
+        card.layer.add(breathe, forKey: "qualified-continuous-motion")
         workload = Task {
             for index in 0..<15 {
                 titleLabel.text = "UIKit · Feed \(index)"

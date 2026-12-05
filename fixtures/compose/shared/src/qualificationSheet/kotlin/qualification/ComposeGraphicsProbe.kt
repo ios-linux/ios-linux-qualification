@@ -4,6 +4,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -49,6 +53,12 @@ private fun GraphicsScenario(onFrames: (String) -> Unit, onAnimations: (String) 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colorPhase = remember { Animatable(0f) }
     val springPhase = remember { Animatable(0f) }
+    val pulse by rememberInfiniteTransition(label = "Canvas pulse").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Reverse),
+        label = "Canvas motion",
+    )
     val timings = remember { mutableListOf("cycle,operation,requested_ms,elapsed_ms") }
     var cycle by remember { mutableIntStateOf(0) }
     var counter by remember { mutableIntStateOf(0) }
@@ -124,7 +134,7 @@ private fun GraphicsScenario(onFrames: (String) -> Unit, onAnimations: (String) 
                     detectHorizontalDragGestures { _, amount -> drag += amount }
                 }) {
                     for (bar in 0 until 45) {
-                        val phase = (bar / 45f + colorPhase.value + springPhase.value * .16f) % 1
+                        val phase = (bar / 45f + colorPhase.value + springPhase.value * .16f + pulse * .18f) % 1
                         val w = size.width / 45
                         drawRect(
                             color = if (bar % 2 == 0) Color(0xFF2451A3) else Color(0xFF30B69B),
