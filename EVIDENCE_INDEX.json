@@ -4724,6 +4724,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642/artifacts/15912248919"
       ]
+    },
+    {
+      "name": "macos-arm64-ios-27-2-core-graphics-text",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473520794",
+      "requirements": [
+        "FWK-037"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/macos-arm64-ios-27-2-core-graphics-text.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473520794/artifacts/15913016905"
+      ]
     }
   ]
 }

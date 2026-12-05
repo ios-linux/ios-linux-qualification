@@ -467,11 +467,15 @@ Each number matches a section of the original brief. A checkbox marks closure of
 371. The [xtool beta guest comparison](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463) restores the exact Metal source used by xtool 1.24.0, verifies the published prerelease archive, requires SDK 27.2 Mach-O metadata, and repeats the native shader output and framebuffer assertions. It verified its signed handoff from publisher `47473748644`. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474049542) passed and the private package returned HTTP 404.
 372. The original UIKit app crash probe is available as `ui_latency=app-crash-recovery`. Its explicit synthetic button writes the running guest PID and aborts. The harness requires a fresh launchd-reported SIGABRT, the original data container and committed bytes, and a distinct process that passes the native counter tap and framebuffer check.
 
+373. The [Apple Core Graphics and Core Text reference](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473520794/artifacts/15913016905) verified the bitmap samples, five Helvetica glyphs and 447 dark pixels in 87.751 ms. The original text and blue rectangle are visible in its native frame. The Ubuntu comparison is still in progress. [Result and frame](evidence/results/macos-arm64-ios-27-2-core-graphics-text.json)
+374. The [Ubuntu UIKit app crash probe](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474310150) verified its private input from publisher `47474182785`. Collect the app-state transitions and native recovery evidence, including the reported signal and new guest PID.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
 | [Core Graphics and Core Text comparison](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473576886) | Match the [Apple result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473520794), fixture source, two solid color samples, shaped glyphs, ink count, and frame. |
+| [Intentional UIKit app crash](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474310150) | Verify a fresh SIGABRT, preserved data and native input after relaunch with a distinct guest PID. |
 | [xtool beta Metal guest run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463) | Verify the exact stable source, SDK 27.2 Mach-O metadata, and completed native Metal readback. |
 | [Ubuntu UIKit switch by native element](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018) | Require native routing, two Compose events and three frame states. |
 | [Ubuntu focused secure-field classification with a native sibling action](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040) | Verify secure redaction and denied text entry, preserved visible plain sibling, then use its native element route and confirm plain focus. |
