@@ -449,6 +449,8 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 362. The [native-element switch run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018) verified private receipt from publisher `47472207524`. The ephemeral identity and package reference were removed. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472435446) passed and the package endpoint returned HTTP 404. The separate physical drag and matched Metal runs continue.
 
+363. The [Apple Metal compute reference](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847/artifacts/15912731047) compiled the original shader and verified all four exact output words in 1.968 seconds. Its native framebuffer shows the success state. Source manifest SHA-256 is `638c6a21f023a5c0743450dfce64ef548737f17fd42060e1e37c5bf8367b33e3`. The Ubuntu comparison is in progress. [Scoped evidence](evidence/results/macos-arm64-ios-27-2-metal-compute.json)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
