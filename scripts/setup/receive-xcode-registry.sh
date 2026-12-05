@@ -7,18 +7,26 @@ destination=$1
 
 start_epoch=$(date +%s)
 umask 077
-mkdir -p "$destination"
-cd "$destination"
-trap 'rm -f inputs.zip.age identity.txt registry.json' EXIT
-printf '%s\n' "$PACKAGE_AGE_IDENTITY" > identity.txt
+mkdir -p -- "$destination"
+cd -- "$destination"
+work=$(mktemp -d "$PWD/.receive-xcode.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir -- "$work/tmp"
+export TMPDIR="$work/tmp"
+printf '%s\n' "$PACKAGE_AGE_IDENTITY" > "$work/identity.txt"
 unset PACKAGE_AGE_IDENTITY
 
 package=${PACKAGE_REGISTRY_REF#ghcr.io/ios-linux/}
 test "$(gh api "orgs/ios-linux/packages/container/${package%@*}" --jq .visibility)" = private
-bash "$GITHUB_WORKSPACE/scripts/setup/qualification-age.sh" "$RUNNER_TEMP/handoff-age"
-printf '%s' "$GH_TOKEN" | oras login --registry-config "$PWD/registry.json" \
+setup="$GITHUB_WORKSPACE/scripts/setup"
+bash "$setup/qualification-age.sh" "$work/tools"
+printf '%s' "$GH_TOKEN" | oras login --registry-config "$work/registry.json" \
   --username "$GITHUB_ACTOR" --password-stdin ghcr.io
-oras pull --registry-config "$PWD/registry.json" "$PACKAGE_REGISTRY_REF"
-"$RUNNER_TEMP/handoff-age/age/age" --decrypt --identity identity.txt --output artifact.zip inputs.zip.age
+unset GH_TOKEN
+oras pull --registry-config "$work/registry.json" --output "$work" "$PACKAGE_REGISTRY_REF"
+bash "$setup/decrypt-xcode-component.sh" "$work/tools/age/age" "$work/identity.txt" \
+  "$work/inputs.zip.age" "$PWD/artifact.zip"
 end_epoch=$(date +%s)
 printf 'store_receive_seconds=%d ref=%s\n' "$((end_epoch - start_epoch))" "$PACKAGE_REGISTRY_REF" >&2

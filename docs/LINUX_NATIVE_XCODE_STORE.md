@@ -61,3 +61,13 @@ The root-only admission threshold is **36,507,222,016 B (34 GiB)** from the extr
 4. Promote the accepted iOS-only digest. Compare cold Linux to the recorded **91 s end-to-end / 79 s macOS job / 68 s preparation** cold seed and **10 s end-to-end / 7 s Ubuntu job / 2 s check** warm ensure. The cold seed called macOS. The warm ensure skipped it. [Cold seed 47539808916](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47539808916) · [Warm ensure 47540319175](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47540319175)
 
 This scratch change received syntax validation only. No workflow dispatch, repository edit, upload, local build or local test was performed.
+
+## Warm-store cleanup proof
+
+Run `warm-xcode-store-security.yml` on standard GitHub-hosted `ubuntu-24.04`. It seeds a known synthetic ZIP in a loopback TLS registry and asserts authenticated digest access and HTTP 401 for the same manifest without credentials. The ordinary, failure and SIGTERM cases all receive the original immutable pin. The follow-up Actions step checks the expected exit statuses, verifies that the receive staging is gone, and deletes the remaining cross-step installed files and incomplete installs from the caller-owned manifest. It then checks that the retained ciphertext store and a synthetic AppImage cache sentinel have identical file hashes.
+
+The proof stages an age ciphertext for both readers, checks independent old and new reads, and promotes a new-reader-only digest. It requires the old reader to fail on that digest and reopens the old and overlap digests after cutover. Corrupt ciphertext and a wrong ZIP SHA-256 both have to fail before a decrypted ZIP becomes visible. The workflow logs only timings, immutable synthetic digests and verdicts.
+
+For a reusable Ubuntu consumer, create a private directory under `RUNNER_TEMP` and register each disposable direct child before creating it. Pass the same manifest root to an `EXIT` trap and an `if: always()` step. Keep cache and ciphertext directories outside the manifest's registered paths. UITA uses the manifest for AppImage download staging and component receive staging. Its existing finalizer owns the installed runtime under `/mnt/x86sim`.
+
+The signal case injects SIGTERM at a deterministic consumer checkpoint. Its receipt covers graceful process termination and Actions finalization. Runner loss and forced kills can prevent finalization. Compare the synthetic warm receive and rotation timings with the historical figures above while accounting for the different payload sizes and stages. Protected GHCR publication and rotation, and authorized cold ingest, have their own acceptance runs.

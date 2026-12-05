@@ -294,8 +294,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           umask 077
-          stage=$(mktemp -d "$RUNNER_TEMP/uita-image.XXXXXX")
-          trap 'rm -rf "$stage"' EXIT
+          cleanup_root="$(realpath -e -- "$RUNNER_TEMP")/uita-store"
+          cleanup_manifest="$GITHUB_WORKSPACE/scripts/setup/store-cleanup-manifest.sh"
+          mkdir -p -- "$cleanup_root"
+          bash "$cleanup_manifest" register "$cleanup_root" image
+          trap 'bash "$cleanup_manifest" clean "$cleanup_root" image || exit 1' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          stage="$cleanup_root/image"
+          mkdir -- "$stage"
           printf '%s' "$GH_TOKEN" | oras login --registry-config "$stage/registry.json" \
             -u "$GITHUB_ACTOR" --password-stdin ghcr.io >/dev/null
           digest=${X86SIM_IMAGE##*@}
@@ -331,8 +338,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           umask 077
-          stage=$(mktemp -d "$RUNNER_TEMP/uita-components.XXXXXX")
-          trap 'rm -rf "$stage"' EXIT
+          cleanup_root="$(realpath -e -- "$RUNNER_TEMP")/uita-store"
+          cleanup_manifest="$GITHUB_WORKSPACE/scripts/setup/store-cleanup-manifest.sh"
+          mkdir -p -- "$cleanup_root"
+          bash "$cleanup_manifest" register "$cleanup_root" components
+          trap 'bash "$cleanup_manifest" clean "$cleanup_root" components || exit 1' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          stage="$cleanup_root/components"
+          mkdir -- "$stage"
           if ! bash -euo pipefail -c '
             stage="$1"
             bash scripts/setup/receive-xcode-registry.sh "$stage"
@@ -363,10 +377,15 @@ jobs:
       - name: Remove private runner state
         if: always()
         run: |
+          status=0
+          cleanup_root="$(realpath -e -- "$RUNNER_TEMP")/uita-store"
+          if [[ -d "$cleanup_root" ]]; then
+            bash scripts/setup/store-cleanup-manifest.sh clean "$cleanup_root" || status=1
+          fi
           sudo -n rm -rf --one-file-system -- \
-            /mnt/x86sim "$RUNNER_TEMP"/uita-components.* \
-            "$RUNNER_TEMP/uita-handoff" "$RUNNER_TEMP/uita-source" \
-            "$RUNNER_TEMP/uita-source.log" "$RUNNER_TEMP/handoff-age"
+            /mnt/x86sim "$RUNNER_TEMP/uita-handoff" "$RUNNER_TEMP/uita-source" \
+            "$RUNNER_TEMP/uita-source.log" || status=1
+          exit "$status"
       - name: Restore runner user namespace setting
         if: always() && env.X86SIM_RESTORE_USERNS == '1'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
