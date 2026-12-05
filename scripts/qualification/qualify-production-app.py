@@ -13,7 +13,7 @@ import re
 import secrets
 import shutil
 import subprocess
-from time import monotonic, sleep
+from time import monotonic, sleep, time
 
 
 BUNDLES = {
@@ -121,6 +121,9 @@ class Journey:
         self.boot_attempted = False
         self.launch_attempted = False
         self.executable = args.app_bundle.stem
+        self.app_bundle = args.app_bundle
+        self.parlor_launch_time = None
+        self.parlor_console_paths = []
         self.kernel_before = None
         self.started = monotonic()
         self.canaries = ()
@@ -261,8 +264,13 @@ class Journey:
             ):
                 # Re-activate if SpringBoard kept foreground while the cold-boot poster settled.
                 relaunched = True
+                if self.parlor_launch_time is not None:
+                    state = self.app_state("first-launch-state")
+                    exit_signal = self.exit_signal(state)
+                    if exit_signal:
+                        raise QualificationError(f"{label}: first Parlor launch exited due to {exit_signal}")
                 try:
-                    self.command(label + "-relaunch", "launch", self.bundle, timeout=40)
+                    self.launch(label + "-relaunch")
                 except QualificationError as error:
                     last_error = error
             sleep(0.7)
@@ -415,6 +423,208 @@ class Journey:
         output.write_text(self.redact("".join(line + "\n" for line in matches)), encoding="utf-8")
         return matches
 
+    @staticmethod
+    def exit_signal(state):
+        how = (state.get("last_exit") or {}).get("how", "")
+        match = re.match(r"(SIG[A-Z0-9]+)\b", how) if isinstance(how, str) else None
+        return match[1] if match else None
+
+    def parlor_device_roots(self):
+        root = Path(self.env["X86SIM_DATA"])
+        return [area / f"device-a64-{self.phone}" for area in (root / "var", root)]
+
+    def launch(self, label):
+        if self.app != "parlor" or not all(self.env.get(key) for key in ("X86SIM_DATA", "X86SIM_SCRATCH")):
+            return self.command(label, "launch", self.bundle, timeout=40)
+        if self.parlor_launch_time is None:
+            self.parlor_launch_time = time()
+        device = next((root for root in self.parlor_device_roots() if (root / "data").is_dir()), None)
+        if device is None:
+            raise QualificationError("Parlor diagnostic launch could not locate the device data directory")
+        folder = device / "data/tmp/x86sim-console"
+        folder.mkdir(parents=True, exist_ok=True)
+        paths = [folder / f"{label}.{stream}" for stream in ("stdout", "stderr")]
+        for path in paths:
+            path.touch()
+        self.parlor_console_paths.extend(paths)
+        return self.command(
+            label, "launch", "--oslog",
+            "--stdout", f"tmp/x86sim-console/{paths[0].name}",
+            "--stderr", f"tmp/x86sim-console/{paths[1].name}",
+            self.bundle, timeout=60,
+        )
+
+    def collect_parlor_launch_evidence(self):
+        output = self.evidence / "parlor-launch"
+        output.mkdir(exist_ok=True)
+        try:
+            state = self.app_state("parlor-exit-state")
+        except (QualificationError, OSError, ValueError, KeyError, TypeError) as error:
+            self.summary.setdefault("evidence_errors", []).append(str(error))
+            state = {}
+        signal = self.exit_signal(state)
+        self.summary["parlor_launch_signal"] = signal
+        if signal:
+            self.summary["status"] = "failed"
+            self.summary.setdefault("error", f"Parlor exited due to {signal}")
+        scratch = Path(self.env["X86SIM_SCRATCH"])
+        prefix = Path(self.env.get("A64_DPREFIX") or scratch / f"a64prefix-{self.phone}")
+        devices = self.parlor_device_roots()
+
+        def reports():
+            return sorted({
+                path for root in devices
+                for directory in ("DiagnosticReports", "CrashReporter")
+                for path in (root / "data/Library/Logs" / directory).glob(f"**/{self.executable}*")
+                if path.suffix in (".ips", ".crash") and path.is_file()
+                and path.stat().st_mtime >= self.parlor_launch_time
+            })
+
+        if signal or not state.get("running"):
+            deadline = monotonic() + 15
+            while not reports() and monotonic() < deadline:
+                sleep(1)
+
+        sources = [(path.name, path) for path in self.parlor_console_paths]
+        for root in devices:
+            log_dir = root / "data/var/log"
+            for pattern in (f"oslog.{self.executable}.*.log", f"x86sim-exit/{self.executable}.*.log"):
+                sources.extend((path.name, path) for path in log_dir.glob(pattern))
+        for directory in ("x86sim-a64", "x86sim-a64.prev"):
+            sources.extend(
+                (f"{directory}-{path.name}", path)
+                for path in (prefix / "private/var/tmp" / directory).glob(f"{self.executable}.*.log")
+            )
+        sources.extend(
+            ("launcher-boot.log", scratch / f"launcher-boot-{root.name}.log") for root in devices
+        )
+        logs = []
+        for name, path in sources:
+            if not path.is_file() or (
+                name != "launcher-boot.log" and path.stat().st_mtime < self.parlor_launch_time
+            ):
+                continue
+            with path.open("rb") as source:
+                source.seek(max(0, path.stat().st_size - (8 << 20)))
+                target = output / name
+                target.write_bytes(source.read(8 << 20))
+            if name != "launcher-boot.log":
+                logs.append(target)
+
+        crash_reports = []
+        for index, path in enumerate(reports()):
+            target = output / f"{index:02d}-{path.name}"
+            shutil.copyfile(path, target)
+            crash_reports.append(target)
+        if self.summary["status"] == "passed":
+            return
+        symbolized = self.symbolize_parlor(output, crash_reports, logs)
+        if signal and not symbolized:
+            # Keep the original launch evidence intact and label this as a reproduction.
+            try:
+                self.command(
+                    "parlor-lldb-reproduction", "debug", self.bundle, "--launch", "--batch",
+                    "-o", "process continue", "-o", "thread backtrace all",
+                    "-o", "register read pc lr sp", "-o", "disassemble --pc --count 8",
+                    "-o", "image list -o -f", timeout=90,
+                )
+            except QualificationError as error:
+                self.summary.setdefault("evidence_errors", []).append(str(error))
+
+    def symbolize_parlor(self, output, reports, logs):
+        # Read only app-owned binaries from the verified handoff. Translator frames carry a
+        # mapped file offset, while IPS frames carry a virtual offset from the loaded image base.
+        images = {}
+        binaries = [self.app_bundle / self.executable]
+        frameworks = self.app_bundle / "Frameworks"
+        binaries.extend(path / path.stem for path in frameworks.glob("*.framework"))
+        for binary in binaries:
+            if not binary.is_file():
+                continue
+            headers = subprocess.run(
+                ["llvm-objdump-18", "--macho", "--arch=arm64", "--private-headers", str(binary)],
+                capture_output=True, text=True, timeout=10, check=True,
+            ).stdout
+            text = re.search(
+                r"segname __TEXT\s+vmaddr (0x[0-9a-f]+)\s+vmsize (0x[0-9a-f]+)\s+"
+                r"fileoff (\d+)\s+filesize (\d+)", headers, re.IGNORECASE,
+            )
+            uuid = re.search(r"\buuid ([0-9a-f-]{36})", headers, re.IGNORECASE)
+            if text and uuid:
+                images[binary.relative_to(self.app_bundle).as_posix()] = (
+                    binary, uuid[1].lower(), *(int(value, 0) for value in text.groups()),
+                )
+
+        fault_disassembled = False
+        with (output / "symbolication.txt").open("w", encoding="utf-8") as stream:
+            def frame(image, runtime_base, address, site, *, fault=False):
+                nonlocal fault_disassembled
+                binary, uuid, text_vm, _, _, _ = image
+                print(f"{site} {binary.name} uuid={uuid} load={runtime_base:#x} "
+                      f"slide={runtime_base - text_vm:#x} vmaddr={address:#x}", file=stream)
+                commands = [["llvm-symbolizer-18", "--default-arch=arm64", f"--obj={binary}",
+                             "--demangle", "--inlines", hex(address)]]
+                if fault:
+                    commands.append(["llvm-objdump-18", "--disassemble",
+                                     f"--start-address={address:#x}", f"--stop-address={address + 4:#x}",
+                                     str(binary)])
+                for command in commands:
+                    result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=False)
+                    stream.write(result.stdout + result.stderr)
+                    if fault and command[0] == "llvm-objdump-18" and result.returncode == 0:
+                        fault_disassembled |= bool(re.search(rf"\b0*{address:x}\s*:", result.stdout, re.I))
+
+            for report in reports:
+                if report.suffix != ".ips":
+                    continue
+                try:
+                    raw = report.read_text(encoding="utf-8")
+                    decoder = json.JSONDecoder()
+                    body, end = decoder.raw_decode(raw.lstrip())
+                    if "usedImages" not in body:
+                        body = json.loads(raw.lstrip()[end:])
+                    used = body["usedImages"]
+                    crashed = body["threads"][body["faultingThread"]]["frames"]
+                    for index, entry in enumerate(crashed):
+                        loaded = used[entry["imageIndex"]]
+                        image = next((im for im in images.values()
+                                      if im[1] == loaded.get("uuid", "").lower()), None)
+                        if image is None:
+                            print(f"{report.name} frame {index}: {loaded.get('name')} "
+                                  f"+{entry['imageOffset']:#x} base={loaded['base']:#x} "
+                                  f"symbol={entry.get('symbol', '?')}", file=stream)
+                            continue
+                        frame(image, loaded["base"], image[2] + entry["imageOffset"],
+                              f"{report.name} frame {index}", fault=index == 0)
+                except (KeyError, IndexError, TypeError, ValueError) as error:
+                    print(f"{report.name}: {error}", file=stream)
+
+            for log in logs:
+                if log.suffix not in (".stderr", ".log"):
+                    continue
+                for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if "arm64host:" in line and ("guest exception" in line or "guest fault at pc" in line):
+                        print(f"{log.name}: {line}", file=stream)
+                    match = re.search(
+                        r"arm64host:\s+(?:(?:guest exception .*? at pc|guest fault at pc) "
+                        r"|(?:#\d+|lr)\s+)(0x[0-9a-f]+)\s+(/.+?)\+(0x[0-9a-f]+)(?:\s|$)", line,
+                    )
+                    if not match:
+                        continue
+                    pc, path, offset = match.groups()
+                    for relative, image in images.items():
+                        if not path.endswith(f"/{self.app_bundle.name}/{relative}"):
+                            continue
+                        _, _, vmaddr, _, fileoff, size = image
+                        delta = int(offset, 16) - fileoff
+                        if 0 <= delta < size:
+                            fault = " at pc " in line
+                            frame(image, int(pc, 16) - delta, vmaddr + delta,
+                                  log.name, fault=fault)
+            if not fault_disassembled:
+                print("No faulting instruction was recovered from an app-owned Mach-O.", file=stream)
+        return fault_disassembled
+
     def collect_diagnostics(self):
         check = self.summary["crash_fault_check"]
         kernel_after = self.read_kernel("kernel-faults-after.txt")
@@ -527,7 +737,7 @@ class Journey:
             launch_started = monotonic()
             self.launch_attempted = True
             with self.timed("launch_command"):
-                self.command("launch", "launch", self.bundle, timeout=40)
+                self.launch("launch")
             marker = Target(identifier=LAUNCH_MARKERS[self.app])
             if self.app == "nativecmpkit":
                 marker = field("Search components", identifier="home.search")
@@ -565,6 +775,11 @@ class Journey:
             except (QualificationError, OSError, ValueError, KeyError, TypeError) as error:
                 self.summary["status"] = "failed"
                 self.summary["diagnostics_error"] = self.redact(str(error))
+            if self.parlor_launch_time is not None:
+                try:
+                    self.collect_parlor_launch_evidence()
+                except (QualificationError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+                    self.summary.setdefault("evidence_errors", []).append(str(error))
             self.summary["timings_seconds"]["total"] = elapsed(self.started)
             self.save()
         if self.summary["status"] != "passed":

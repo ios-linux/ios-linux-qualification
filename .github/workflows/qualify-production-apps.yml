@@ -594,11 +594,16 @@ jobs:
           {
             echo "X86SIM_DATA=/mnt/x86sim/data"
             echo "X86SIM_CACHE=/mnt/x86sim/cache"
+            if [[ "$APP" == parlor ]]; then
+              echo "X86SIM_SCRATCH=/mnt/x86sim/scratch"
+            fi
             echo "X86SIM_CI_DIR=$RUNNER_TEMP/x86sim-ci"
             echo "X86SIM_APPLESIM=/mnt/x86sim/data/applesim"
           } >> "$GITHUB_ENV"
           sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends mesa-vulkan-drivers python3-pil
+          packages=(mesa-vulkan-drivers python3-pil)
+          if [[ "$APP" == parlor ]]; then packages+=(llvm-18); fi
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends "${packages[@]}"
 
       - name: Check out the pinned x86Sim CI installer helper
         uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
