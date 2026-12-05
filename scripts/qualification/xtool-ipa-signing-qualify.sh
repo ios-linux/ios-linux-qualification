@@ -81,7 +81,11 @@ YAML
     (
       cd "$project"
       "$xtool" dev build --configuration release --triple arm64-apple-ios
-    ) > "$stage/device-app.log" 2>&1 || { echo "::error::xtool Release device app build failed"; exit 1; }
+    ) > "$stage/device-app.log" 2>&1 || {
+      echo "::error::xtool Release device app build failed"
+      tail -n 80 "$stage/device-app.log" | sed -E 's|/mnt/[^ ]+|<redacted-sdk-path>|g' || true
+      exit 1
+    }
 
     app="$work/DeviceReleaseProbe.app"
     cp -a "$project/xtool/DeviceReleaseProbe.app" "$app"

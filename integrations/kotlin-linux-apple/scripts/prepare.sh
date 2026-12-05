@@ -24,8 +24,8 @@ for host in linux-x86_64 macos-aarch64; do
   echo "$digest  $name.tar.gz" | sha256sum -c -
   tar xf "$name.tar.gz"
 done
-mv "kotlin-native-prebuilt-$KOTLIN_VERSION-linux-x86_64" kn
-darwin=kotlin-native-prebuilt-$KOTLIN_VERSION-macos-aarch64
+mv "kotlin-native-prebuilt-linux-x86_64-$KOTLIN_VERSION" kn
+darwin=kotlin-native-prebuilt-macos-aarch64-$KOTLIN_VERSION
 for rel in "konan/targets/$target" "klib/platform/$target" "klib/common/stdlib/default/targets/$target"; do
   if [[ $rel == klib/common/* && ! -d $darwin/$rel ]]; then continue; fi
   mkdir -p "kn/$rel"
