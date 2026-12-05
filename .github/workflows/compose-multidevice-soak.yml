@@ -73,7 +73,7 @@ jobs:
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
         with:
           version: 1.4.0

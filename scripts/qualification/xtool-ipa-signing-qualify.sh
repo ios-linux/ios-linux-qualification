@@ -102,11 +102,12 @@ YAML
     framework="$app/Frameworks/SealProbe.framework"
     mkdir -p "$framework"
     printf '%s\n' 'int qualification_seal_probe(void) { return 42; }' > "$stage/SealProbe.c"
-    bash "$GITHUB_WORKSPACE/scripts/setup/xtool-linker.sh" "$stage/linker" > "$stage/linker.log" 2>&1 ||
-      { echo "::error::Framework linker provisioning failed"; exit 1; }
+    # Use the Darwin linker installed by xtool sdk install above.
+    linker="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle/toolset/bin/ld64.lld"
+    [[ -x "$linker" ]] || { echo "::error::Installed xtool SDK linker is missing"; exit 1; }
     (
       clang-18 -target arm64-apple-ios17.0 -O2 -c "$stage/SealProbe.c" -o "$stage/SealProbe.o"
-      "$stage/linker/bin/ld64.lld" -arch arm64 -dylib -platform_version ios 17.0 27.2 \
+      "$linker" -arch arm64 -dylib -platform_version ios 17.0 27.2 \
         -syslibroot "$sdk" -lSystem -install_name @rpath/SealProbe.framework/SealProbe \
         -o "$framework/SealProbe" "$stage/SealProbe.o"
     ) > "$stage/framework.log" 2>&1 || { echo "::error::ARM64 device framework build failed"; exit 1; }
