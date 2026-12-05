@@ -355,8 +355,12 @@ class Journey:
                         # Compose Multiplatform moves iOS focus to a hidden 0x0 ComposeTextInputView on tap.
                         self.command(label + "-type-focused", "type", "--clear", *after, text)
                         return
-                    if ("no element @" in stderr_text or "failed to type into protected field" in stderr_text) and attempt < 2:
-                        sleep(1.0)
+                    if (
+                        "no element @" in stderr_text
+                        or "failed to type into protected field" in stderr_text
+                        or "no text field took the focus" in stderr_text
+                    ) and attempt < 2:
+                        sleep(1.5)
                         continue
                     raise error
 

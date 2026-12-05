@@ -443,6 +443,18 @@ jobs:
           verify_macho "$app/Runner" parlor-runner
           verify_macho "$framework/ComposeApp" parlor-compose-framework
 
+          # xcross writes the app's bundle ID into ComposeApp.framework/Info.plist too;
+          # iOS installd rejects duplicate CFBundleIdentifier across an app and its embedded framework.
+          python3 - "$framework/Info.plist" "$APP_BUNDLE_ID.ComposeApp" <<'PY'
+          import plistlib, sys
+          path, fwk_id = sys.argv[1], sys.argv[2]
+          with open(path, "rb") as f:
+              pl = plistlib.load(f)
+          pl["CFBundleIdentifier"] = fwk_id
+          with open(path, "wb") as f:
+              plistlib.dump(pl, f, fmt=plistlib.FMT_XML)
+          PY
+
           handoff="$RUNNER_TEMP/app-handoff"
           mkdir -p "$handoff"
           tar -C "$products" -cf "$handoff/simulator-app.tar" "$APP_PRODUCT"
