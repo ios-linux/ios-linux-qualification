@@ -318,7 +318,7 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
     if mode == "compose-uikit-interop":
         from compose_uikit_interop import verify_uikit_interop
 
-        verify_uikit_interop(ui, evidence)
+        verify_uikit_interop(ui, evidence, touch_command="pointer.long_press")
         ui.close_session()
         sys.exit(0)
     if mode == "compose-sheet":

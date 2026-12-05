@@ -4512,6 +4512,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47463425530/artifacts/15908554494"
       ]
+    },
+    {
+      "name": "ubuntu-xcross-compose-uikit-switch-ordinary-tap",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462672023",
+      "requirements": [
+        "CMP-033"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-xcross-compose-uikit-switch-ordinary-tap.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47462672023/artifacts/15910020454"
+      ]
     }
   ]
 }

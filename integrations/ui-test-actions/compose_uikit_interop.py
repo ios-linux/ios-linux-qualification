@@ -9,9 +9,10 @@ from agent import ClientError
 from PIL import Image
 
 
-def verify_uikit_interop(ui, evidence, *, physical_hold_ms=None):
+def verify_uikit_interop(ui, evidence, *, touch_command):
     bundle = "org.ioslinuxqualification.compose"
     switch_id = "embedded-uikit-switch"
+    hold_ms = 110
 
     def observe(label, stage):
         deadline = monotonic() + 45
@@ -54,18 +55,19 @@ def verify_uikit_interop(ui, evidence, *, physical_hold_ms=None):
             bounds = previous_control["bounds"]
             if bounds["width"] <= 0 or bounds["height"] <= 0:
                 raise RuntimeError(f"The native switch did not have actionable bounds: {bounds}")
-            click = {"x": bounds["x"] + bounds["width"] // 2,
-                     "y": bounds["y"] + bounds["height"] // 2, "settle": "off"}
-            if physical_hold_ms is not None:
-                click["hold_ms"] = physical_hold_ms
-            ui.action("pointer.click", click)
+            duration_parameter = "duration_ms" if touch_command == "pointer.long_press" else "hold_ms"
+            touch = {"x": bounds["x"] + bounds["width"] // 2,
+                     "y": bounds["y"] + bounds["height"] // 2, "settle": "off",
+                     duration_parameter: hold_ms}
+            ui.action(touch_command, touch)
         label = f"Compose switch state {phase}, UIKit events {event}"
         previous_control = observe(label, stage)
-        if physical_hold_ms is not None and previous_control.get("value") != str(int(phase == "on")):
-            raise RuntimeError(f"The Apple accessibility value disagreed with Compose in state {stage}")
+        if previous_control.get("value") != str(int(phase == "on")):
+            raise RuntimeError(f"The native switch value disagreed with Compose in state {stage}")
         observation_ms = round((monotonic() - started) * 1000, 3)
         screenshot = capture(stage, (197, 235, 201) if phase == "on" else (223, 231, 250))
         samples.append({"label": label, "native_control": previous_control,
                         "action_to_native_state_ms": observation_ms, "screenshot": screenshot,
-                        "pointer_hold_ms": physical_hold_ms if event else None})
+                        "pointer_action": touch_command if event else None,
+                        "pointer_hold_ms": hold_ms if event else None})
         (evidence / "interop-results.json").write_text(json.dumps(samples, indent=2) + "\n")
