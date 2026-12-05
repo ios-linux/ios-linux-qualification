@@ -117,7 +117,7 @@ static NSString *hostSession(int listener, struct sockaddr_in address, NSString 
                              NSUInteger rounds, int acceptTimeout, int firstAcceptTimeout, BOOL concurrent) {
     socklen_t length = sizeof(address);
     if (bind(listener, (struct sockaddr *)&address, length) != 0
-        || listen(listener, 2) != 0
+        || listen(listener, concurrent ? (int)rounds : 2) != 0
         || getsockname(listener, (struct sockaddr *)&address, &length) != 0) {
         return socketError(@"bind/listen/getsockname");
     }
@@ -157,7 +157,7 @@ static NSString *joinSession(struct sockaddr_in address, NSString *token, NSUInt
                              NSUInteger rounds, NSTimeInterval readyAt, NSMutableArray<NSDictionary *> *timings) {
     if (readyAt > 0) {
         NSTimeInterval delay = readyAt - NSDate.date.timeIntervalSince1970;
-        if (delay < -10 || delay > 30) {
+        if (delay < -10 || delay > 90) {
             return @"common client start is outside the scheduled window";
         }
         if (delay > 0) {
@@ -220,7 +220,7 @@ void qualificationStartPeerNetwork(NSString *directory) {
             BOOL validJoin = [role isEqualToString:@"join"] && port >= 1 && port <= UINT16_MAX;
             BOOL validRounds = firstRound >= 1 && firstRound <= 16 && rounds >= 1 && rounds <= 16
                 && firstRound + rounds <= 17 && (!host || firstRound == 1);
-            if (token.length != 32 || (!host && !validJoin) || !validRounds || (concurrent && privateOverlay)) {
+            if (token.length != 32 || (!host && !validJoin) || !validRounds) {
                 error = @"invalid role, token, port or round range";
             } else if (host) {
                 int listener = openSocket();

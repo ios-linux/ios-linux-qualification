@@ -197,6 +197,11 @@ if [[ "${PEER_CONCURRENT:-false}" == true ]]; then
   bash scripts/qualification/x86sim-concurrent-peer-network.sh "$primary" "${peers[@]}" "$evidence/room"
   exit 0
 fi
+if [[ "${COLOCATED_OVERLAY_ROOM:-false}" == true ]]; then
+  record_resources overlay-ready
+  trap - EXIT
+  exit 0
+fi
 timeout 60 x86sim --phone "$primary" launch --terminate-running-process "$bundle"
 timeout 70 x86sim --phone "$primary" wait-for 'Qualification count: 0' --timeout 60
 

@@ -44,7 +44,7 @@ on:
       peer_network:
         description: Verify TCP, restart recovery, Bonjour, Multipeer, Android or guest-to-guest overlay routing
         type: choice
-        options: ['false', 'true', reconnect, concurrent, bonjour, multipeer, android, overlay, overlay-macos]
+        options: ['false', 'true', reconnect, concurrent, bonjour, multipeer, android, overlay, overlay-macos, overlay-room]
         default: 'false'
       peer_staged_boot:
         description: Cold boot the peer without the primary guest, then restart the primary
@@ -278,7 +278,7 @@ jobs:
       contents: read
       actions: read
       packages: read
-    name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold' || inputs.peer_network == 'overlay' || inputs.compose_app_jit == 'hybrid-two-runners') && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
+    name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold' || inputs.peer_network == 'overlay' || inputs.peer_network == 'overlay-room' || inputs.compose_app_jit == 'hybrid-two-runners') && format('runtime (runner {0})', matrix.slot) || 'runtime' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.ui_latency == '6-preinstalled-colocated' && 90 || (inputs.swiftpm_tests != 'false' || startsWith(inputs.ui_latency, '5-')) && 75 || 60 }}
     env:
@@ -289,13 +289,13 @@ jobs:
       FRESH_DISTRIBUTED: ${{ inputs.distributed == '3-fresh' }}
       WARM_DISTRIBUTED: ${{ inputs.distributed == '3-ready' || endsWith(inputs.distributed, '-recover') }}
       FANOUT_FIXTURE_STATE: ${{ inputs.distributed == '3-fresh' && 'installed' || (inputs.distributed == '3-ready' || endsWith(inputs.distributed, '-recover')) && 'native-ready' || 'interacted' }}
-      WIREGUARD_ROLE: ${{ inputs.peer_network == 'overlay' && matrix.slot == 2 && 'peer' || 'host' }}
+      WIREGUARD_ROLE: ${{ (inputs.peer_network == 'overlay' || inputs.peer_network == 'overlay-room') && matrix.slot == 2 && 'peer' || 'host' }}
     strategy:
       fail-fast: false
       matrix:
         slot: >-
           ${{ fromJSON(
-            inputs.peer_network == 'overlay' && '[1,2]' ||
+            (inputs.peer_network == 'overlay' || inputs.peer_network == 'overlay-room') && '[1,2]' ||
             inputs.compose_app_jit == 'hybrid-two-runners' && '[1,2]' ||
             startsWith(inputs.distributed, '12-') && '[1,2,3,4,5,6,7,8,9,10,11,12]' ||
             inputs.distributed == '8-recover' && '[1,2,3,4,5,6,7,8]' ||
@@ -652,7 +652,7 @@ jobs:
           PRETRANSLATE: ${{ inputs.pretranslate }}
           EARLY_FRAME_CAPTURE: ${{ inputs.early_frame_capture }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
-          COLOCATED_DEVICE_COUNT: ${{ inputs.peer_network == 'concurrent' && '3' || inputs.ui_latency == '6-preinstalled-colocated' && '6' || startsWith(inputs.ui_latency, '5-') && '5' || inputs.ui_latency == '4-colocated' && '4' || inputs.ui_latency == '3-colocated' && '3' || '' }}
+          COLOCATED_DEVICE_COUNT: ${{ (inputs.peer_network == 'concurrent' || inputs.peer_network == 'overlay-room') && '3' || inputs.ui_latency == '6-preinstalled-colocated' && '6' || startsWith(inputs.ui_latency, '5-') && '5' || inputs.ui_latency == '4-colocated' && '4' || inputs.ui_latency == '3-colocated' && '3' || '' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           bash scripts/setup/x86sim-userns.sh
@@ -980,14 +980,16 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
         run: bash scripts/qualification/android-peer-evidence.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Qualify isolated UI sessions on one bounded runner
-        if: "!cancelled() && (endsWith(inputs.ui_latency, '-colocated') || inputs.peer_network == 'concurrent') && steps.uikit.outcome == 'success'"
+        id: colocated
+        if: "!cancelled() && (endsWith(inputs.ui_latency, '-colocated') || inputs.peer_network == 'concurrent' || inputs.peer_network == 'overlay-room') && steps.uikit.outcome == 'success'"
         timeout-minutes: ${{ inputs.ui_latency == '6-preinstalled-colocated' && 60 || startsWith(inputs.ui_latency, '5-') && 51 || inputs.ui_latency == '4-colocated' && 43 || 35 }}
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
-          COLOCATED_MODE: ${{ inputs.peer_network == 'concurrent' && '3-colocated' || inputs.ui_latency }}
+          COLOCATED_MODE: ${{ (inputs.peer_network == 'concurrent' || inputs.peer_network == 'overlay-room') && '3-colocated' || inputs.ui_latency }}
           COLOCATED_PREINSTALLED: ${{ endsWith(inputs.ui_latency, '-preinstalled-colocated') }}
           PEER_CONCURRENT: ${{ inputs.peer_network == 'concurrent' }}
+          COLOCATED_OVERLAY_ROOM: ${{ inputs.peer_network == 'overlay-room' }}
         run: |
           test "$BOOT_EXPERIMENT" = v0.11.0-no-watchdog-software-compositing
           case "$COLOCATED_MODE" in
@@ -1244,6 +1246,7 @@ jobs:
           BOOT_EXPERIMENT: ${{ inputs.boot_experiment }}
         run: bash scripts/qualification/x86sim-lifecycle.sh clone "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Prepare the isolated WireGuard link for x86Sim
+        id: prepare-overlay
         if: (inputs.ui_latency == 'private-remote' || startsWith(inputs.peer_network, 'overlay')) && steps.uikit.outcome == 'success'
         run: |
           sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends wireguard-tools
@@ -1253,14 +1256,14 @@ jobs:
           cd .deps/ui-test-actions
           bash verification/transports/cross-host.sh identity "$WIREGUARD_ROLE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: (inputs.ui_latency == 'private-remote' || startsWith(inputs.peer_network, 'overlay')) && steps.uikit.outcome == 'success'
+        if: steps.prepare-overlay.outcome == 'success'
         with:
           name: wg-identity-${{ env.WIREGUARD_ROLE }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/transport-proof/identity/
           retention-days: 1
       - name: Start the pinned private tunnel carrier
         id: remote-carrier
-        if: (inputs.ui_latency == 'private-remote' || startsWith(inputs.peer_network, 'overlay')) && steps.uikit.outcome == 'success'
+        if: steps.prepare-overlay.outcome == 'success'
         timeout-minutes: 17
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1313,6 +1316,7 @@ jobs:
         if: steps.remote-carrier.outcome == 'success' && startsWith(inputs.peer_network, 'overlay') && matrix.slot == 1
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
+          OVERLAY_ROOM: ${{ inputs.peer_network == 'overlay-room' }}
         run: bash scripts/qualification/x86sim-overlay-peers.sh advertise "$DEVICE" 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: steps.overlay-listener.outcome == 'success'
@@ -1320,13 +1324,14 @@ jobs:
           name: x86sim-overlay-listener-${{ github.run_attempt }}
           path: ${{ runner.temp }}/runtime-evidence/overlay/ready.json
           retention-days: 1
-      - name: Verify four app-to-app TCP exchanges across two hosted runners
+      - name: Verify app-to-app TCP exchanges across two hosted runners
         if: steps.remote-carrier.outcome == 'success' && startsWith(inputs.peer_network, 'overlay')
         timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
           DEVICE: ${{ steps.sim.outputs.device }}
           SLOT: ${{ matrix.slot }}
+          OVERLAY_ROOM: ${{ inputs.peer_network == 'overlay-room' }}
         run: |
           mode=join
           [[ "$SLOT" == 2 ]] || mode=assert-host
@@ -1387,7 +1392,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold' || inputs.peer_network == 'overlay' || inputs.compose_app_jit == 'hybrid-two-runners') && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
+          name: ${{ (inputs.distributed != 'false' || inputs.ui_latency == '4-cold' || inputs.peer_network == 'overlay' || inputs.peer_network == 'overlay-room' || inputs.compose_app_jit == 'hybrid-two-runners') && format('x86sim-runtime-observations-{0}', matrix.slot) || 'x86sim-runtime-observations' }}
           path: ${{ runner.temp }}/runtime-evidence
           if-no-files-found: error
           retention-days: 14
@@ -1398,7 +1403,7 @@ jobs:
           if command -v x86sim >/dev/null; then
             x86sim stop qualification || true
             x86sim stop qualification-peer || true
-            if [[ '${{ endsWith(inputs.ui_latency, '-colocated') || inputs.peer_network == 'concurrent' }}' == true ]]; then
+            if [[ '${{ endsWith(inputs.ui_latency, '-colocated') || inputs.peer_network == 'concurrent' || inputs.peer_network == 'overlay-room' }}' == true ]]; then
               x86sim stop qualification-third || true
             fi
             if [[ '${{ inputs.ui_latency }}' == 4-colocated ]]; then
@@ -1409,3 +1414,27 @@ jobs:
           if [[ "${X86SIM_RESTORE_USERNS:-}" == 1 ]]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           fi
+  overlay-room-verification:
+    if: "!cancelled() && inputs.peer_network == 'overlay-room' && needs.runtime.result == 'success'"
+    needs: runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Verify all six native guests and cross-runner overlap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" \
+            -p 'x86sim-runtime-observations-[12]' -D "$RUNNER_TEMP/overlay-room"
+          python3 scripts/qualification/verify-overlay-room.py "$RUNNER_TEMP/overlay-room" |
+            tee "$RUNNER_TEMP/overlay-room-verification.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: x86sim-overlay-room-verification
+          path: ${{ runner.temp }}/overlay-room-verification.json
+          retention-days: 14
+          if-no-files-found: error
