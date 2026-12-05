@@ -135,8 +135,8 @@ test -x "$fixture/Qualification.app/Qualification"
   lscpu
   free -m
   df -h / /mnt
-  dpkg-query -W mesa-vulkan-drivers
-  vulkaninfo --summary
+  dpkg-query -W mesa-vulkan-drivers || echo "mesa-vulkan-drivers: not installed (using x86sim bundled Mesa)"
+  vulkaninfo --summary || echo "vulkaninfo: unavailable without system ICD"
 } > "$evidence/runner.txt" 2>&1
 
 timeout 180 x86sim device create --model 'iPhone 17 Pro' "$primary" > "$evidence/create.txt" 2>&1
