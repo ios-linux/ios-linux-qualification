@@ -60,6 +60,7 @@ The table separates end-to-end run time from the sum of GitHub job windows. The 
 | Twelve synchronized Ubuntu guests, verified retry | 22m 25s | 266m 23s | 276 |
 | Four Ubuntu guests on one runner | 32m 35s | 32m 31s | 33 |
 | Five Ubuntu guests on one runner, preinstalled app | 35m 14s | 35m 11s | 36 |
+| Six Ubuntu guests on one runner, preinstalled app | 29m 37s | 29m 33s | 30 |
 | Five warm launches on Ubuntu | 12m 10s | 12m 06s | 13 |
 | Five warm launches on macOS ARM64 | 10m 06s | 10m 00s | 10 |
 | Single Ubuntu 30-minute idle workload | 41m 39s | 41m 35s | 42 |
@@ -67,6 +68,8 @@ The table separates end-to-end run time from the sum of GitHub job windows. The 
 | Matched original Compose on macOS ARM64 | 16m 09s | 16m 06s | 17 |
 | Matched hybrid XCUITest on Ubuntu | 15m 09s | 15m 06s | 16 |
 | Matched native XCUITest on macOS ARM64 | 15m 15s | 15m 11s | 16 |
+
+The six same-runner guests produced six isolated UIKit checks and screenshots in one job. The native assertions matched the distributed fixture, with a different setup and saturation profile. [Six-guest timings and resource measurements](../../evidence/results/ubuntu-x86sim-six-guest-preinstalled-native-interaction.json)
 
 The private input for the six-runner test took 1m 52s from dispatch to reported start, then 13s to finish. Its rounded staging occupancy was one minute. The first follow-up xcross staging request expired after 15m 03s with no assigned runner or steps in the job record. Queueing and job occupancy can differ substantially, and the expired record contains no measured runner execution or charge. These runs do not estimate any paid runner performance. [Hosted runner specifications and wait times](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [Published pricing and job rounding](https://docs.github.com/en/billing/reference/actions-runner-pricing)
 
