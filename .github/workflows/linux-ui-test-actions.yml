@@ -82,11 +82,10 @@ jobs:
           ref: ${{ inputs.uita_candidate_sha || 'bdb80c8cb288f839b4ca06f45271f320b7fff1f4' }}
           path: .deps/ui-test-actions
           persist-credentials: false
-      - name: Check the candidate patch against its exact upstream source
-        if: inputs.uita_candidate_sha != ''
-        env:
-          UITA_CANDIDATE_SHA: ${{ inputs.uita_candidate_sha }}
-        run: scripts/maintenance/check-uita-pin-refresh.sh "$UITA_CANDIDATE_SHA"
+      - name: Check the patch against the exact checked-out upstream source
+        run: |
+          uita_sha=$(git -C .deps/ui-test-actions rev-parse --verify HEAD)
+          scripts/maintenance/check-uita-pin-refresh.sh "$uita_sha"
       - name: Test a patched authenticated session with a synthetic CLI boundary
         env:
           UI_TEST_IOS_SECURE_FIELD_IDS: reference-password

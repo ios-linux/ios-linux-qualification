@@ -245,6 +245,11 @@ def main():
                 if not result.get("verified"):
                     raise RuntimeError("Text replacement was not verified")
                 return result
+            if name == "app.install":
+                reply = self.ui.action(name, params, timeout=230)
+                if not reply["ok"]:
+                    raise RuntimeError("Parlor installation failed")
+                return reply["result"]
             if name == "app.terminate":
                 reply = self.ui.action(name, params, timeout=80)
                 if not reply["ok"]:
@@ -332,6 +337,12 @@ def main():
         report["blocked"] = str(error)
     except Exception as error:
         report["error_type"] = type(error).__name__
+        status = getattr(error, "status", None)
+        if type(status) is int:
+            report["error_status"] = status
+        code = getattr(error, "code", None)
+        if isinstance(code, str) and code:
+            report["error_code"] = code[:64]
     finally:
         done.set()
         heartbeat.join(timeout=2)

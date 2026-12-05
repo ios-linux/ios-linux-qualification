@@ -30,6 +30,11 @@ on:
         description: Optional JSON map from app name to independently pinned handoff fixture SHA-256
         type: string
         required: false
+      store_cleanup_probe:
+        description: Exercise protected receiver cleanup after failure or manual run cancellation
+        type: choice
+        options: [none, failure, await-cancel]
+        default: none
       strict_all_gates:
         description: Require passing evidence for every simulator-applicable gate
         type: boolean
@@ -86,7 +91,8 @@ env:
 
 jobs:
   acceptance:
-    if: github.ref == 'refs/heads/main'
+    # Keep the operator-cancelled probe job alive so the always() cleanup step can run.
+    if: github.ref == 'refs/heads/main' && (!cancelled() || inputs.store_cleanup_probe == 'await-cancel')
     name: ${{ matrix.app }} / ${{ inputs.build_source }} / ${{ matrix.device }}
     runs-on: ubuntu-24.04
     # Parlor provisions six fresh guests sequentially before running the suite.
@@ -108,6 +114,18 @@ jobs:
       SAME_RUN: ${{ github.workflow_ref == format('{0}/.github/workflows/qualify-production-apps.yml@refs/heads/main', github.repository) }}
 
     steps:
+      - name: Require a single Ubuntu Option A consumer for the cleanup probe
+        if: inputs.store_cleanup_probe != '' && inputs.store_cleanup_probe != 'none'
+        env:
+          SELECTED_APP: ${{ inputs.app }}
+          NATIVE_CMPKIT_DEVICES: ${{ inputs.nativecmpkit_devices }}
+        run: |
+          if [[ "$BUILD_SOURCE" != ubuntu-option-a || "$SELECTED_APP" == all ||
+                ( "$SELECTED_APP" == nativecmpkit && "$NATIVE_CMPKIT_DEVICES" == both ) ]]; then
+            echo '::error::Select a single Ubuntu Option A app and device for the cleanup probe.'
+            exit 2
+          fi
+
       - name: Resolve the matching app handoff
         id: handoff
         env:
@@ -492,6 +510,7 @@ jobs:
       - name: Provision iOS from the persistent encrypted component store
         timeout-minutes: 35
         env:
+          STORE_CLEANUP_PROBE: ${{ inputs.store_cleanup_probe }}
           PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
           PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
           GH_TOKEN: ${{ github.token }}
@@ -520,6 +539,26 @@ jobs:
             echo "::error::Private component verification or simulator runtime provisioning failed"
             exit 1
           fi
+          case "$STORE_CLEANUP_PROBE" in
+            failure|await-cancel)
+              test -s "$stage/artifact.zip"
+              test -d "$X86SIM_APPLESIM"
+              printf 'protected_store_cleanup_checkpoint=%s\n' "$STORE_CLEANUP_PROBE"
+              if [[ "$STORE_CLEANUP_PROBE" == failure ]]; then
+                exit 42
+              fi
+              # Preserve registered staging for the always() finalizer on run cancellation.
+              trap - EXIT
+              ;;
+          esac
+
+      - name: Await manual cancellation of the protected-store probe
+        if: inputs.store_cleanup_probe == 'await-cancel'
+        run: |
+          test -s "$RUNNER_TEMP/uita-store/components/artifact.zip"
+          sleep 180
+          echo '::error::The run was not cancelled at the protected-store checkpoint.'
+          exit 1
 
       - name: Execute the production acceptance suite
         id: suite
@@ -546,13 +585,23 @@ jobs:
           sudo -n rm -rf --one-file-system -- \
             /mnt/x86sim "$RUNNER_TEMP/uita-handoff" "$RUNNER_TEMP/uita-source" \
             "$RUNNER_TEMP/uita-source.log" || status=1
+          for path in "$cleanup_root"/{image,components} /mnt/x86sim \
+            "$RUNNER_TEMP"/{uita-handoff,uita-source,uita-source.log}; do
+            if [[ -e "$path" || -L "$path" ]]; then
+              echo '::error::Protected consumer state remains after cleanup.'
+              status=1
+            fi
+          done
+          if (( status == 0 )); then
+            echo 'protected_store_cleanup=verified'
+          fi
           exit "$status"
       - name: Restore runner user namespace setting
         if: always() && env.X86SIM_RESTORE_USERNS == '1'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
 
       - name: Finalize the acceptance status
-        if: always()
+        if: always() && (inputs.store_cleanup_probe == '' || inputs.store_cleanup_probe == 'none')
         env:
           SUITE_OUTCOME: ${{ steps.suite.outcome }}
           STRICT_ALL_GATES: ${{ inputs.strict_all_gates }}
@@ -586,7 +635,7 @@ jobs:
           fi
 
       - name: Upload sanitized acceptance results
-        if: always()
+        if: always() && (inputs.store_cleanup_probe == '' || inputs.store_cleanup_probe == 'none')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: uita-${{ matrix.app }}-${{ inputs.build_source }}-${{ github.run_attempt }}${{ matrix.device == 'tablet' && '-tablet' || '' }}

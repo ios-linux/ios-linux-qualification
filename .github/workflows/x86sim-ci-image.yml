@@ -335,16 +335,18 @@ jobs:
         run: |
           simax="$RUNNER_TEMP/simax-out"
           test "$(cat "$simax/source-revision.txt")" = "$(git rev-parse HEAD)"
-          (cd "$simax" && sha256sum --check libsimax.dylib.sha256 && sha256sum --check iosurfaced.sha256 && sha256sum --check SimFramebuffer.sha256 && sha256sum --check metalhostd.sha256)
+          (cd "$simax" && sha256sum --check libsimax.dylib.sha256 && sha256sum --check iosurfaced.sha256 && sha256sum --check SimFramebuffer.sha256 && sha256sum --check metalhostd.sha256 && sha256sum --check libsimaudio.dylib.sha256)
           test -s "$simax/libsimax.dylib"
           test -s "$simax/iosurfaced"
           test -s "$simax/SimFramebuffer"
           test -s "$simax/metalhostd"
-          git ls-files --error-unmatch -- host/simax/arm64/libsimax.dylib host/iosurfaced/arm64/iosurfaced host/simfb/arm64/SimFramebuffer.framework/SimFramebuffer host/metalhostd/arm64/metalhostd
+          test -s "$simax/libsimaudio.dylib"
+          git ls-files --error-unmatch -- host/simax/arm64/libsimax.dylib host/iosurfaced/arm64/iosurfaced host/simfb/arm64/SimFramebuffer.framework/SimFramebuffer host/metalhostd/arm64/metalhostd host/simaudio/arm64/libsimaudio.dylib
           install -m 644 "$simax/libsimax.dylib" host/simax/arm64/libsimax.dylib
           install -m 755 "$simax/iosurfaced" host/iosurfaced/arm64/iosurfaced
           install -m 755 "$simax/SimFramebuffer" host/simfb/arm64/SimFramebuffer.framework/SimFramebuffer
           install -m 755 "$simax/metalhostd" host/metalhostd/arm64/metalhostd
+          install -m 644 "$simax/libsimaudio.dylib" host/simaudio/arm64/libsimaudio.dylib
           rm -rf build/release/out/dbuild/src
           V=$(git describe --tags --always)
           VERSION="$V" build/release/appimage.sh
@@ -362,6 +364,9 @@ jobs:
           unsquashfs -no-progress -offset "$offset" -cat "$OUT/$name" \
             usr/share/x86sim/payload/host/metalhostd/arm64/metalhostd |
             cmp "$simax/metalhostd" -
+          unsquashfs -no-progress -offset "$offset" -cat "$OUT/$name" \
+            usr/share/x86sim/payload/host/simaudio/arm64/libsimaudio.dylib |
+            cmp "$simax/libsimaudio.dylib" -
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - name: Publish open-source CI AppImage to repo-owned GHCR package

@@ -119,6 +119,7 @@ def start_controller(stack, private, lane, seat, device, address, app, uita):
         "UI_TEST_IOS_SECURE_FIELD_IDS": "",
         "UI_TEST_IOS_X86SIM_OCR": "0",
         "UI_TEST_IOS_X86SIM_TEXT_MODE": "software-targeted",
+        "UI_TEST_IOS_X86SIM_LONG_INSTALL": "1",
         "UI_TEST_APP_IDS": BUNDLE,
         "UI_TEST_APP_INSTALLS": json.dumps({BUNDLE: str(app)}),
         "UI_TEST_TOKEN_SHA256": hashlib.sha256(token.encode()).hexdigest(),
