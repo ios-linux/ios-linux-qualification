@@ -4989,6 +4989,22 @@
       "qualification": "partial",
       "repository_evidence": "evidence/results/ios-27-2-compose-recording-resources.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47491483663/artifacts/15920955586"]
+    },
+    {
+      "name": "matched-three-scene-resource-matrix",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47492114490",
+      "requirements": ["PERF-026"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ios-27-2-native-scene-resource-matrix.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47492114490/artifacts/15921330469"]
+    },
+    {
+      "name": "apple-swiftui-and-uikit-live-rotation-capture",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47491971457",
+      "requirements": ["PERF-027"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/macos-27-2-orientation-video.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47491971457/artifacts/15920419679"]
     }
   ]
 }
