@@ -83,6 +83,7 @@ jobs:
             tests::draw::on_device::every_device_records_depth_bias_only_when_needed
             tests::draw::on_device::every_device_combines_equal_stencil_faces
             tests::draw::on_device::every_device_records_only_changed_primitive_restart
+            tests::draw::on_device::every_device_elides_repeated_blend_color
           )
           extra_cargo_args=()
           if grep -q '^experimental-gpu-tests[[:space:]]*=' crates/metal2vulkan-runtime/Cargo.toml; then
