@@ -8,6 +8,7 @@ import subprocess
 import sys
 from time import monotonic, sleep
 
+from agent import ClientError
 from ui_sdk import LiveUI
 
 control, evidence = map(Path, sys.argv[1:])
@@ -15,6 +16,7 @@ secret = os.environ["SIMCTL_CHILD_QUALIFICATION_SECURE_SAMPLE"]
 app = {"id": os.environ["UI_TEST_APP_IDS"]}
 native_only = not os.environ.get("UI_TEST_IOS_SECURE_FIELD_IDS")
 focus_probe = os.environ.get("UI_TEST_VERIFY_NATIVE_SECURE_FOCUS") == "true"
+classify_focus = os.environ.get("UI_TEST_IOS_X86SIM_SECURE_FOCUS") == "1"
 record = evidence / "secure-field.json"
 
 
@@ -78,6 +80,66 @@ def measure_focus_mapping(pid, focus, accessibility_id):
     (evidence / "secure-focus-mapping.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
+def tap_field(ui, node):
+    bounds = node["bounds"]
+    if bounds["width"] <= 0 or bounds["height"] <= 0:
+        raise RuntimeError("The original text field did not have visible bounds")
+    ui.screenshot()
+    started = monotonic()
+    ui.action("pointer.click", {"x": bounds["x"] + bounds["width"] // 2,
+                                "y": bounds["y"] + bounds["height"] // 2, "settle": "off"})
+    return started
+
+
+def verify_authenticated_classification(ui, active, pid):
+    nodes = [node for node in active["nodes"] if node.get("owner_app") == app["id"]]
+    passwords = [node for node in nodes if node.get("password")]
+    redacted = (len(passwords) == 1 and passwords[0]["focused"] and
+                passwords[0]["label"] == "Secure field" and
+                passwords[0]["value"] == passwords[0]["accessibility_id"] == "")
+    if not redacted:
+        raise RuntimeError("The authenticated tree did not redact the focused secure field")
+    try:
+        ui.action("text.insert", {"text": "x", "method": "native", "settle": "off"})
+    except ClientError as error:
+        if str(error) != "HTTP 422 (element_not_actionable)":
+            raise
+    else:
+        raise RuntimeError("The authenticated text action accepted the focused secure field")
+
+    plain, = [node for node in nodes if node.get("accessibility_id") == "reference-plain"]
+    started = tap_field(ui, plain)
+    while monotonic() - started < 40:
+        try:
+            snapshot = ui.action("tree.snapshot", {"scope": "active"})["result"]
+        except ClientError as error:
+            if error.status not in (503, 504):
+                raise
+        else:
+            if secret in json.dumps(snapshot):
+                raise RuntimeError("The authenticated tree exposed the synthetic secure value")
+            plain_nodes = [node for node in snapshot["nodes"] if node.get("owner_app") == app["id"]
+                           and node.get("accessibility_id") == "reference-plain" and node.get("focused")]
+            if len(plain_nodes) == 1:
+                plain = plain_nodes[0]
+                if plain.get("password") or plain.get("value") != "fixture-visible-text":
+                    raise RuntimeError("The driver redacted or lost the plain-text control")
+                if native_focus(pid).get("kind") != "textfield":
+                    raise RuntimeError("The sibling field did not become a native plain-text responder")
+                (evidence / "secure-focus-classification.json").write_text(json.dumps({
+                    "identifier_override": False,
+                    "secure_authenticated_password_nodes": len(passwords),
+                    "secure_authenticated_label_value_and_identifier_redacted": redacted,
+                    "secure_text_insertion_exit_status": 422,
+                    "plain_native_kind": "textfield",
+                    "plain_synthetic_text_preserved": True,
+                    "synthetic_secure_value_exposed": False,
+                }, indent=2) + "\n")
+                return
+        sleep(0.5)
+    raise TimeoutError("The original plain-text control did not obtain authenticated focus")
+
+
 def verify_focused_field(ui, candidate):
     status = ui.action("app.status", app)["result"]
     pids = status["process_ids"]
@@ -87,13 +149,7 @@ def verify_focused_field(ui, candidate):
     before = native_focus(pid)
     if before.get("text_input"):
         raise RuntimeError("A text field already had focus before the native tap")
-    bounds = candidate["bounds"]
-    if bounds["width"] <= 0 or bounds["height"] <= 0:
-        raise RuntimeError("The original secure field did not have visible bounds")
-    ui.screenshot()
-    started = monotonic()
-    ui.action("pointer.click", {"x": bounds["x"] + bounds["width"] // 2,
-                                "y": bounds["y"] + bounds["height"] // 2, "settle": "off"})
+    started = tap_field(ui, candidate)
     while monotonic() - started < 30:
         focus = native_focus(pid)
         if focus.get("focused") is True and focus.get("text_input") is True:
@@ -122,6 +178,8 @@ def verify_focused_field(ui, candidate):
     if focus.get("kind") != "securefield" or not native_value_is_masked or not value_absent:
         raise RuntimeError("Native focus did not identify and mask the seeded secure field")
     measure_focus_mapping(pid, focus, candidate["accessibility_id"])
+    if classify_focus:
+        verify_authenticated_classification(ui, active, pid)
 
 
 with LiveUI.open(control / "connection.json", control / "token", timeout=40, retries=0) as ui:

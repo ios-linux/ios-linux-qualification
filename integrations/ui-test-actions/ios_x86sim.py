@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
@@ -64,6 +65,7 @@ class X86Sim:
         self.target_text = text_mode == "software-targeted"
         secure_ids = os.environ.get("UI_TEST_IOS_SECURE_FIELD_IDS", "")
         self.secure_field_ids = frozenset(item.strip() for item in secure_ids.split(",") if item.strip())
+        self.native_secure_focus = os.environ.get("UI_TEST_IOS_X86SIM_SECURE_FOCUS") == "1"
         self.native_details = os.environ.get("UI_TEST_IOS_X86SIM_NATIVE_DETAILS") == "1"
         self.viewport = None
         self.capture_size = None
@@ -123,10 +125,64 @@ class X86Sim:
             except (OSError, ValueError):
                 raise CommandError("backend_failed", "x86Sim frame and accessibility viewport are unavailable or misaligned.", 503) from None
 
+    def _native_secure_field(self, snapshot):
+        front = snapshot.get("front", [])
+        if not self.native_secure_focus or not front or front[0] not in self.app_ids:
+            return None
+        fields = [
+            item for item in snapshot["elements"]
+            if item.get("app") == front[0] and item.get("focused")
+            and item.get("role") in ("textfield", "textview", "searchfield")
+            and item.get("id") not in self.secure_field_ids
+            and not any(item.get(flag) for flag in ("ocr", "covered", "offscreen"))
+        ]
+        if not fields:
+            return None
+        stage = "focused-element"
+        try:
+            field, = fields
+            pid, oid = field["pid"], field["oid"]
+            if snapshot["phone"] != self.device or type(pid) is not int or pid <= 0 or not oid:
+                raise ValueError("invalid focused element")
+            stage = "device-profile"
+            device_id = f"device-a64-{self.device}"
+            config = Path(os.environ["X86SIM_DATA"]) / "var" / device_id / "sim.env"
+            settings = dict(line.split("=", 1) for line in config.read_text().splitlines() if "=" in line)
+            udid = settings["SIMULATOR_UDID"]
+            if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", udid):
+                raise ValueError("invalid device UDID")
+            runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+            endpoint = runtime / f"x86sim-ax-{udid}-{pid}.sock"
+            stage = "native-endpoint"
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.settimeout(3)
+                connection.connect(str(endpoint))
+                with connection.makefile("rb") as response:
+                    stage = "native-app-identity"
+                    connection.sendall(b'{"op":"info"}\n')
+                    identity = json.loads(response.readline(65536))
+                    if (identity.get("pid") != pid or identity.get("bundle") != front[0]
+                            or identity.get("error")):
+                        raise ValueError("SIMAX identity mismatch")
+                    stage = "native-focus-identity"
+                    connection.sendall(b'{"op":"focus"}\n')
+                    focus = json.loads(response.readline(65536))
+            kind = focus.get("kind")
+            if (focus.get("focused") is not True or focus.get("text_input") is not True
+                    or focus.get("oid") != oid or focus.get("error")
+                    or kind not in ("securefield", "textfield", "textview", "searchfield")):
+                raise ValueError("native first responder does not match the focused element")
+        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+            # A refresh can settle a focus transition. Do not return the unverified field.
+            raise CommandError("backend_failed", "x86Sim could not verify native text focus.", 503,
+                               details={"operation": "native_focus", "stage": stage}) from None
+        return field["ref"] if kind == "securefield" else None
+
     def _tree(self, params):
         started = monotonic()
         snapshot = self._snapshot(native_details=self.native_details)
         cli_and_parse_ms = round((monotonic() - started) * 1000, 2)
+        native_secure_ref = self._native_secure_field(snapshot)
         nodes = []
         excluded_ocr_nodes = 0
         front = snapshot.get("front", [])
@@ -136,7 +192,7 @@ class X86Sim:
                 continue
             role = element["role"]
             application = element.get("app", "")
-            secure = role == "securefield" or (
+            secure = role == "securefield" or element["ref"] == native_secure_ref or (
                 application in self.app_ids and element.get("id") in self.secure_field_ids
             )
             visible = not (element.get("covered") or element.get("offscreen"))
@@ -208,6 +264,8 @@ class X86Sim:
 
     def _focused_plain_text(self):
         snapshot = self._snapshot()
+        if self._native_secure_field(snapshot) is not None:
+            raise CommandError("element_not_actionable", "Focus a visible non-secure field in an allowed app.", 422)
         front = snapshot.get("front", [])
         if front and front[0] in self.app_ids:
             for element in snapshot["elements"]:

@@ -82,6 +82,9 @@ if [[ "$mode" == secure-field ]]; then
     export UI_TEST_IOS_SECURE_FIELD_IDS=reference-password
   fi
   export SIMCTL_CHILD_QUALIFICATION_SECURE_SAMPLE=fixture-secret-value
+  if [[ "${UI_TEST_IOS_X86SIM_SECURE_FOCUS:-0}" == 1 ]]; then
+    export SIMCTL_CHILD_QUALIFICATION_SECURE_FOCUS_COMPARISON=1
+  fi
 elif [[ "$mode" == compose-* ]]; then
   export UI_TEST_APP_IDS=org.ioslinuxqualification.compose
 fi

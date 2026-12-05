@@ -7,6 +7,7 @@ import QualificationNative
 struct QualificationApp: App {
     @State private var count = 0
     @State private var samplePassword = ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_SAMPLE"] ?? ""
+    @State private var plainInput = "fixture-visible-text"
 
     var body: some Scene {
         WindowGroup {
@@ -26,6 +27,10 @@ struct QualificationApp: App {
                     .accessibilityIdentifier("reference-increment")
                 SecureField("Synthetic password", text: $samplePassword)
                     .accessibilityIdentifier("reference-password")
+                if ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_FOCUS_COMPARISON"] == "1" {
+                    TextField("Synthetic plain text", text: $plainInput)
+                        .accessibilityIdentifier("reference-plain")
+                }
             }
             .padding()
             .task {
