@@ -23,6 +23,10 @@ on:
         description: Ignore component caches and rebuild all components
         type: boolean
         default: false
+      enable_surface_diag:
+        description: Build mtlvk with surface diagnostics and publish under surface-diag tags
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -56,10 +60,15 @@ jobs:
         id: meta
         env:
           TAG_ALIAS: ${{ inputs.tag_alias }}
+          ENABLE_SURFACE_DIAG: ${{ inputs.enable_surface_diag }}
           M2V_REPO: ${{ inputs.metal2vulkan_repo }}
           M2V_REF: ${{ inputs.metal2vulkan_ref }}
         run: |
-          [[ "$TAG_ALIAS" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$ ]]
+          [[ "$TAG_ALIAS" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$ && "$TAG_ALIAS" != surface-diag-* ]]
+          if [[ "$ENABLE_SURFACE_DIAG" == true && "$TAG_ALIAS" == sha-* ]]; then
+            echo '::error::Use an alias outside the reserved diagnostic SHA tag prefix.'
+            exit 2
+          fi
           if [[ -n "$M2V_REPO" || -n "$M2V_REF" ]]; then
             [[ "$M2V_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
             [[ "$M2V_REF" =~ ^[A-Za-z0-9_./-]{1,128}$ ]]
@@ -75,7 +84,7 @@ jobs:
 
       - name: Try fast mirror from ios-linux/x86sim-ci when no submodule override
         id: mirror
-        if: inputs.metal2vulkan_repo == '' && !inputs.fresh
+        if: inputs.metal2vulkan_repo == '' && !inputs.fresh && !inputs.enable_surface_diag
         env:
           GH_TOKEN: ${{ github.token }}
           SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
@@ -97,16 +106,24 @@ jobs:
         id: keys
         if: steps.mirror.outputs.mirrored != 'true'
         env:
+          ENABLE_SURFACE_DIAG: ${{ inputs.enable_surface_diag }}
           M2V_REPO: ${{ inputs.metal2vulkan_repo }}
           M2V_REF: ${{ inputs.metal2vulkan_ref }}
         run: |
           build/release/ci.sh keys | tee "$RUNNER_TEMP/raw-keys.txt"
+          mtlvk_key=$(sed -n 's/^mtlvk=//p' "$RUNNER_TEMP/raw-keys.txt")
           if [[ -n "$M2V_REPO" ]]; then
-            m2v_key="mtlvk-override-$(printf '%s@%s' "$M2V_REPO" "$M2V_REF" | sha256sum | cut -c1-24)"
-            sed -E "s|^mtlvk=.*|mtlvk=${m2v_key}|" "$RUNNER_TEMP/raw-keys.txt" >> "$GITHUB_OUTPUT"
-          else
-            cat "$RUNNER_TEMP/raw-keys.txt" >> "$GITHUB_OUTPUT"
+            override=$(printf '%s@%s' "$M2V_REPO" "$M2V_REF" | sha256sum | cut -c1-24)
+            if [[ "$ENABLE_SURFACE_DIAG" == true ]]; then
+              mtlvk_key="$mtlvk_key-override-$override"
+            else
+              mtlvk_key="mtlvk-override-$override"
+            fi
           fi
+          if [[ "$ENABLE_SURFACE_DIAG" == true ]]; then
+            mtlvk_key="${mtlvk_key}-surface-diag"
+          fi
+          sed -E "s|^mtlvk=.*|mtlvk=${mtlvk_key}|" "$RUNNER_TEMP/raw-keys.txt" >> "$GITHUB_OUTPUT"
 
       - name: Cached Darling + arm64host
         id: darling
@@ -155,6 +172,7 @@ jobs:
           HIT_mtlvk: ${{ steps.mtlvk.outputs.cache-hit }}
           HIT_launcher: ${{ steps.launcher.outputs.cache-hit }}
           HIT_lavapipe: ${{ steps.lavapipe.outputs.cache-hit }}
+          ENABLE_SURFACE_DIAG: ${{ inputs.enable_surface_diag }}
         run: |
           rest= hits= cc= rust= any=
           for c in darling arm64jit mtlvk launcher lavapipe; do
@@ -164,7 +182,9 @@ jobs:
             else
               b=true any=true
               case $c in darling|arm64jit) cc=true ;; mtlvk|launcher) rust=true ;; esac
-              [ "$c" = darling ] || rest="$rest $c"
+              if [[ "$c" != darling && ( "$c" != mtlvk || "$ENABLE_SURFACE_DIAG" != true ) ]]; then
+                rest="$rest $c"
+              fi
             fi
             echo "$c=$b" >> "$GITHUB_OUTPUT"
           done
@@ -258,6 +278,13 @@ jobs:
         if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.hits != ''
         run: for c in ${{ steps.plan.outputs.hits }}; do build/release/ci.sh stage "$c"; done
 
+      - name: Build mtlvk with surface diagnostics
+        if: inputs.enable_surface_diag && steps.plan.outputs.mtlvk == 'true'
+        working-directory: linux/mtlvk
+        run: |
+          CARGO_TARGET_DIR="$OUT/cargo-mtlvk" cargo build --release --locked -q --features surface-diag
+          ../../build/release/ci.sh collect mtlvk
+
       - name: Build remaining components
         if: steps.mirror.outputs.mirrored != 'true' && steps.plan.outputs.rest != ''
         run: |
@@ -316,8 +343,16 @@ jobs:
           SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
           TAG_ALIAS: ${{ inputs.tag_alias }}
           FULL_SHA: ${{ steps.meta.outputs.sha }}
+          ENABLE_SURFACE_DIAG: ${{ inputs.enable_surface_diag }}
         run: |
           REPO_REF="ghcr.io/ios-linux/qualification-x86sim-ci"
+          sha_tag="sha-${SHORT_SHA}"
+          annotations=()
+          if [[ "$ENABLE_SURFACE_DIAG" == true ]]; then
+            sha_tag="surface-diag-$sha_tag"
+            TAG_ALIAS="surface-diag-$TAG_ALIAS"
+            annotations+=(--annotation "io.ios-linux.surface-diag=true")
+          fi
           printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           cd "$OUT"
           test -s "$APPIMAGE_NAME"
@@ -325,7 +360,7 @@ jobs:
             sha256sum "$APPIMAGE_NAME" > SHA256SUMS
           fi
           DIGEST=$(oras push \
-            "${REPO_REF}:sha-${SHORT_SHA}" \
+            "${REPO_REF}:${sha_tag}" "${annotations[@]}" \
             --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --annotation "org.opencontainers.image.revision=${FULL_SHA}" \
             "${APPIMAGE_NAME}:application/octet-stream" \
@@ -337,14 +372,14 @@ jobs:
           echo "ref=${REPO_REF}@${DIGEST}" >> "$GITHUB_OUTPUT"
           {
             echo "Published open-source x86Sim CI AppImage:"
-            echo "- Tag: \`${REPO_REF}:sha-${SHORT_SHA}\` and \`${REPO_REF}:${TAG_ALIAS}\`"
+            echo "- Tag: \`${REPO_REF}:${sha_tag}\` and \`${REPO_REF}:${TAG_ALIAS}\`"
             echo "- Digest: \`${REPO_REF}@${DIGEST}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: qualification-x86sim-appimage-${{ steps.meta.outputs.short_sha }}
+          name: qualification-x86sim-appimage-${{ steps.meta.outputs.short_sha }}${{ inputs.enable_surface_diag && '-surface-diag' || '' }}
           path: |
             build/release/out/x86sim-*.AppImage
             build/release/out/SHA256SUMS
