@@ -68,7 +68,7 @@ export UI_TEST_IOS_X86SIM_TEXT_MODE=software-targeted
 export UI_TEST_IOS_X86SIM_SECURE_FOCUS=1 UI_TEST_IOS_SECURE_FIELD_IDS=''
 if [[ "$app" == kirabot ]]; then
   # The pinned Compose form supplies this ID even when AX reports a plain proxy.
-  export UI_TEST_IOS_SECURE_FIELD_IDS=model.key
+  export UI_TEST_IOS_SECURE_FIELD_IDS=model.key UI_TEST_IOS_X86SIM_LONG_INSTALL=1
 fi
 export UI_TEST_APP_INSTALLS
 UI_TEST_APP_INSTALLS=$(jq -cn --arg id "$bundle" --arg path "$handoff/$product" '{($id):$path}')
@@ -166,11 +166,31 @@ PY
     sleep 1
   done
   if [[ ! -s "$control/connection.json" ]]; then
-    echo "::error::The authenticated UI Test Actions session could not start"
+    # Only publish fixed labels and the wait status. The log may contain credentials.
+    if kill -0 "$session_pid" 2>/dev/null; then
+      reason=connection-publication-timeout
+      status=running
+    else
+      status=0
+      wait "$session_pid" || status=$?
+      reason=controller-exited-before-publication
+      if grep -Fq 'error: externally-managed-environment' "$control/server.log"; then
+        reason=python-environment-externally-managed
+      elif grep -Eq '^RuntimeError: Initial screenshot capture failed' "$control/server.log"; then
+        reason=initial-capture-failed
+      elif grep -Eq '^OSError: \[Errno 98\] Address already in use' "$control/server.log"; then
+        reason=controller-address-in-use
+      elif grep -Eq '^ModuleNotFoundError:' "$control/server.log"; then
+        reason=python-module-missing
+      fi
+    fi
+    echo "::error::The authenticated UI Test Actions session could not start (reason=$reason, status=$status)"
     exit 1
   fi
   # Veyra owns its fresh-install checkpoint, including the before/after assertion.
-  if [[ "$app" != veyra ]]; then
+  if [[ "$app" == kirabot ]]; then
+    python3 -B "$suites/kirabot-provision.py" "$control" "$bundle" "$evidence/kirabot-provisioning.json"
+  elif [[ "$app" != veyra ]]; then
     python3 - "$control" "$bundle" "$app" <<'PY'
 from pathlib import Path
 import sys
@@ -253,8 +273,29 @@ case "$app" in
       timeout 65 x86sim --phone qualification privacy grant microphone "$bundle" >> "$work/provision.log" 2>&1
       kira_options+=(--microphone synthetic-pcm --microphone-socket "$tap")
     fi
-    kira_options+=(--app-sha256 "$(jq -er '.simulator_app_sha256' "$evidence/provenance.json")")
-    if [[ -f "$handoff/sqlite3mc-cipher.json" ]]; then
+    app_sha=$(jq -er '.simulator_app_sha256' "$evidence/provenance.json")
+    kira_options+=(--app-sha256 "$app_sha")
+    if [[ "$build_source" == ubuntu-option-a && -f "$handoff/kira-cipher-probe" ]]; then
+      native_origin=http://127.0.0.1:8767
+      /usr/bin/python3 -B "$suites/mock-provider-server.py" --native-fixture --enable-realtime-echo \
+        --bind 127.0.0.1 --port 8767 > "$work/native-origin.log" 2>&1 &
+      children+=("$!")
+      wait_fixture "$native_origin" "${children[-1]}"
+      kira_options+=(--native-fixture-control "$native_origin")
+
+      # Spawn a standalone diagnostic in the same booted guest. UITA owns app lifecycle and UI.
+      cipher="$work/sqlite3mc-cipher.json"
+      if timeout 135 x86sim --phone qualification spawn --timeout 60 "$handoff/kira-cipher-probe" \
+          "/Volumes/SystemRoot$(realpath -e "$work")/kira-cipher.db" > "$work/cipher.stdout" 2> "$work/cipher.stderr" &&
+          python3 -B "$suites/kirabot-cipher-receipt.py" "$work/cipher.stdout" "$cipher" "$app_sha" \
+            "$handoff/kira-cipher-probe" "$handoff/sqlite3mc-link.json"; then
+        cp "$cipher" "$evidence/kirabot-sqlite3mc-cipher.json"
+      else
+        echo "::error::The KiraBot SQLite3MC guest diagnostic did not produce a verified receipt"
+      fi
+      # A failed probe leaves this path absent and is reported as a verification error.
+      kira_options+=(--cipher-receipt "$cipher")
+    elif [[ -f "$handoff/sqlite3mc-cipher.json" && "$build_source" == macos-reference ]]; then
       kira_options+=(--cipher-receipt "$handoff/sqlite3mc-cipher.json")
     fi
     if [[ -f "$handoff/sqlite3mc-link.json" ]]; then

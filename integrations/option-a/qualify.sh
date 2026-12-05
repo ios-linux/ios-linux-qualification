@@ -49,6 +49,14 @@ git fetch --quiet --depth=1 "https://github.com/$SOURCE_REPOSITORY.git" "$SOURCE
 git checkout -q --detach FETCH_HEAD
 unset XTOOL_ACTOOL XTOOL_IBTOOL
 "$here/run" "$APP" "$PHASE"
+if [[ $APP == kirabot && $PHASE == app ]]; then
+  export IOS_MIN XTOOL_KONAN_TARGET=ios_simulator_arm64
+  archive=core/database/build/sqlite3mc/iosSimulatorArm64/libsqlite3mc.a
+  "$KOTLIN_LINUX_APPLE/scripts/native-tool" clang -fuse-ld=lld --ld-path="$APPLE_TOOLCHAIN/bin/ld" \
+    -Wl,-adhoc_codesign,-map,.option-a/cipher-probe.map \
+    "$GITHUB_WORKSPACE/scripts/qualification/kirabot-cipher-probe.c" \
+    "$archive" -framework Security -framework Foundation -lz -o .option-a/kira-cipher-probe
+fi
 export PACKAGE_SDK_TREE="$root/Xcode.app"
 export EXPORT_DIR="$RUNNER_TEMP/option-a-export"
 /usr/bin/python3 "$here/check_bundle.py"

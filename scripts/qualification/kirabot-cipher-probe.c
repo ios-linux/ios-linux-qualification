@@ -8,6 +8,18 @@ static int open_store(const char *path, const char *key_sql, int flags, sqlite3 
            (!key_sql || sqlite3_exec(*db, key_sql, NULL, NULL, NULL) == SQLITE_OK);
 }
 
+static int check_engine(sqlite3 *db) {
+    sqlite3_stmt *query = NULL;
+    int ok = 0;
+    if (sqlite3_prepare_v2(db, "SELECT sqlite3mc_version()", -1, &query, NULL) == SQLITE_OK &&
+        sqlite3_step(query) == SQLITE_ROW) {
+        const unsigned char *version = sqlite3_column_text(query, 0);
+        ok = version && version[0];
+    }
+    sqlite3_finalize(query);
+    return ok;
+}
+
 static int check_read(const char *path, const char *key_sql, int expect_match) {
     sqlite3 *db = NULL;
     sqlite3_stmt *query = NULL;
@@ -32,7 +44,7 @@ int main(int argc, char **argv) {
     const char *key = "PRAGMA key='kira local canary'";
     sqlite3 *db = NULL;
     int created = open_store(argv[1], key, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE, &db) &&
-                  sqlite3_exec(db, "CREATE VIRTUAL TABLE notes USING fts5(body);"
+                  check_engine(db) && sqlite3_exec(db, "CREATE VIRTUAL TABLE notes USING fts5(body);"
                                    "INSERT INTO notes VALUES('paper notebook')", NULL, NULL, NULL) == SQLITE_OK;
     sqlite3_close(db);
     if (!created || !check_read(argv[1], key, 1) ||

@@ -160,15 +160,17 @@ class Suite:
         self.tap("chat.composer.send", "Send")
         self.contains(text)
 
-    def fixture(self, endpoint="state", *, write=False):
-        request = Request(self.opts.fixture_control.rstrip("/") + "/fixture/" + endpoint,
+    def fixture(self, endpoint="state", *, write=False, native=False):
+        origin = self.opts.native_fixture_control if native else self.opts.fixture_control
+        request = Request(origin.rstrip("/") + "/fixture/" + endpoint,
                           data=b"" if write else None,
                           headers={"Authorization": "Bearer " + os.environ["KIRA_FIXTURE_TOKEN"]})
         with urlopen(request, timeout=5) as response:
             return json.load(response)
 
-    def count(self, marker, count):
-        self.until(lambda: self.fixture().get(marker, 0) >= count, f"Missing fixture event {marker}")
+    def count(self, marker, count, *, native=False):
+        self.until(lambda: self.fixture(native=native).get(marker, 0) >= count,
+                   f"Missing fixture event {marker}")
 
     def need_store(self):
         if not self.store_ready:
@@ -540,15 +542,40 @@ class Suite:
         self.tap("chat.actions.close", "Done")
         self.contains("Kira fixture renamed chat")
 
-    def native_dialect(self):
+    def configure_native_fixture(self, provider, *, live=False):
+        self.reopen_menu()
+        self.tap("nav.settings", "Settings")
+        self.tap("settings.models", "Model setup")
+        self.tap("model.provider", contains=True)
+        self.tap("model.provider." + provider.lower(), provider)
+        device = Device(self.ui)
+        self.enter_fixture_key(device)
+        device.scroll("#model.id")
+        self.text("model.id", "Chat model ID", "fixture-chat")
+        if live:
+            device.scroll("#model.voice")
+            self.text("model.voice", "Live voice model ID (optional)", "fixture-live")
+        device.scroll("#model.save")
+        self.tap("model.save", "Save provider")
+        self.absent("model.save", "Save provider")
+        self.tap("shell.back", "Back")
+        self.chat_tab()
+
+    def native_dialect(self, dialect=None, *, native=False):
         self.need_store()
-        dialect = self.opts.dialect_build
+        dialect = dialect or self.opts.dialect_build
         marker = "dialect." + dialect
-        baseline = self.fixture().get(marker, 0)
+        baseline = self.fixture(native=native).get(marker, 0)
         self.new_chat()
         self.send("KIRA-QA-DIALECT")
         self.contains(f"Fixture {dialect} reply")
-        self.count(marker, baseline + 1)
+        self.count(marker, baseline + 1, native=native)
+
+    def provider_native_dialects(self):
+        self.need_store()
+        for provider, dialect in (("Gemini", "Gemini"), ("Anthropic", "Messages"), ("OpenAI", "Responses")):
+            self.configure_native_fixture(provider)
+            self.native_dialect(dialect, native=True)
 
     def keychain_provider(self):
         self.need_store()
@@ -622,7 +649,8 @@ class Suite:
                   "correct_key_reads_canary": True, "wrong_key_denied": True, "no_key_denied": True}
         if self.opts.app_sha256:
             wanted.update(app_sha256=self.opts.app_sha256, fts5_match=True)
-        if any(receipt.get(key) != value for key, value in wanted.items()):
+        if any(type(receipt.get(key)) is not type(value) or receipt[key] != value
+               for key, value in wanted.items()):
             raise AssertionError("Native cipher receipt did not demonstrate keyed read and denied reads")
 
     def sqlite3mc_linkage(self):
@@ -689,14 +717,23 @@ class Suite:
         if json.loads(self.opts.playback_receipt.read_text()).get("voice_message_fixture_output_matches") is not True:
             raise AssertionError("Host playback did not match the synthetic input")
 
-    def live_voice_echo(self):
+    def live_voice(self):
         self.need_store()
+        self.configure_native_fixture("OpenAI", live=True)
+        self.new_chat()
+        self.live_voice_echo(native=True)
+
+    def live_voice_echo(self, *, native=False):
+        self.need_store()
+        expected_events = (("minted", 1), ("connected", 2), ("disconnected", 1), ("echoed", 1))
+        before = self.fixture(native=native)
         self.tap("chat.composer.voice", "Voice")
         self.found("voice.root", "Live voice")
         self.with_injector(lambda: capture_playback(
-            self.opts.microphone_socket, lambda: self.tap("voice.start", "Start voice")))
-        for marker, expected in (("minted", 1), ("connected", 2), ("disconnected", 1), ("echoed", 1)):
-            self.count("realtime." + marker, expected)
+            self.opts.microphone_socket, lambda: self.tap("voice.start", "Start voice"), timeout=45))
+        for marker, expected in expected_events:
+            name = "realtime." + marker
+            self.count(name, before.get(name, 0) + expected, native=native)
         self.contains("Fixture live echo")
         self.tap("voice.end")
         self.tap("voice.close", "Back")
@@ -742,6 +779,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--fixture-control", required=True)
+    parser.add_argument("--native-fixture-control", choices=("http://127.0.0.1:8767",))
     lane = parser.add_mutually_exclusive_group()
     lane.add_argument("--dialect-build", choices=("Gemini", "Messages", "Responses"))
     lane.add_argument("--keyed-build", action="store_true")
@@ -787,18 +825,22 @@ def main():
     else:
         lane, journeys = "local-provider", DEFAULT_JOURNEYS
     gaps = {}
-    if lane in ("local-provider", "live-voice-negative-probe"):
+    if lane == "live-voice-negative-probe":
         gaps["live_voice"] = LIVE_VOICE_GAP
     if lane == "local-provider":
         agent_case = "agent_pairing_and_thread" if opts.agent_port else "agent_thread_persistence"
-        journeys += (agent_case, "sqlite3mc_linkage", "keychain_provider")
+        journeys += (agent_case, "sqlite3mc_linkage", "keychain_provider", "provider_native_dialects", "live_voice")
         if opts.agent_port:
             opts.agent_thread_id = "kira-local-thread"
         if not opts.agent_thread_id:
             gaps["agent_thread_persistence"] = "No controlled thread ID with a known raw item supplied."
         if not opts.link_receipt:
             gaps["sqlite3mc_linkage"] = "No archive member and executable symbol receipt supplied."
-        gaps["provider_native_dialects"] = "Pinned provider origins require a local endpoint-injected app handoff."
+        if not opts.native_fixture_control:
+            gaps["provider_native_dialects"] = "Pinned provider origins require a local endpoint-injected app handoff."
+            gaps["live_voice"] = LIVE_VOICE_GAP
+        elif not opts.microphone_socket:
+            gaps["live_voice"] = "The runner supplied no deterministic microphone and playback tap."
         if not opts.agent_port:
             gaps["agent_pairing_and_thread"] = "The runner supplied no evidence of successful agent pairing and thread persistence."
         if not opts.cipher_receipt:

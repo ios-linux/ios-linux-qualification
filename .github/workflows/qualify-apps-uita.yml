@@ -354,6 +354,34 @@ jobs:
               if Path(executable).name != executable or not (Path(product) / executable).is_file():
                   raise ValueError
               if source == "ubuntu-option-a" and bundle == "dev.kira.app.uitest":
+                  probe = Path("kira-cipher-probe")
+                  link = Path("sqlite3mc-link.json")
+                  if (any(path.exists() or path.is_symlink() for path in (probe, link))
+                          or any(field in receipt for field in (
+                              "sqlite3mcProbeSHA256", "sqlite3mcLinkSHA256", "kiraProviderFixture"))):
+                      if receipt.get("kiraProviderFixture") != "loopback-native-v1":
+                          raise ValueError("Unexpected KiraBot provider fixture profile")
+                      for path, key in ((probe, "sqlite3mcProbeSHA256"), (link, "sqlite3mcLinkSHA256")):
+                          if path.is_symlink() or not path.is_file():
+                              raise ValueError("Missing KiraBot handoff evidence")
+                          with path.open("rb") as handle:
+                              if file_digest(handle, "sha256").hexdigest() != receipt.get(key):
+                                  raise ValueError("KiraBot handoff evidence hash mismatch")
+                      linkage = json.loads(link.read_text())
+                      fixed = {"archive_member": "libsqlite3mc.a(sqlite3mc.o)",
+                               "defined_symbol": "_sqlite3_open_v2", "cipher_symbol": "_sqlite3mc_version"}
+                      digests = {"app_sha256", "executable_sha256", "archive_sha256", "archive_member_sha256"}
+                      if (set(linkage) != fixed.keys() | digests | {"linked_from"}
+                              or any(linkage[key] != value for key, value in fixed.items())
+                              or not all(re.fullmatch(r"[0-9a-f]{64}", linkage[key]) for key in digests)
+                              or linkage["linked_from"] not in ("libsqlite3mc.a", "KiraShared.framework/KiraShared")):
+                          raise ValueError("Unexpected SQLite3MC linkage receipt")
+                      with (Path(product) / executable).open("rb") as handle:
+                          if (linkage["app_sha256"] != match[1] or
+                                  linkage["executable_sha256"] != file_digest(handle, "sha256").hexdigest()):
+                              raise ValueError("SQLite3MC linkage does not match the extracted app")
+                      evidence = Path(os.environ["RUNNER_TEMP"]) / "uita-reports/kirabot-sqlite3mc-link.json"
+                      evidence.write_text(json.dumps(linkage, indent=2) + "\n")
                   identity = "KIRATEST00." + bundle
                   Path("expected-kira-entitlements.plist").write_bytes(plistlib.dumps({
                       "application-identifier": identity,

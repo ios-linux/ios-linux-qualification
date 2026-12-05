@@ -16,13 +16,13 @@ def matches_tone(samples, rate):
     return amplitude(733) > max(0.03, 8 * amplitude(487))
 
 
-def capture_playback(tap_path, play):
+def capture_playback(tap_path, play, *, timeout=12):
     # Subscribe before clicking Play. The tap publishes output only, as float32 frames.
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as tap:
         tap.settimeout(3)
         tap.connect(str(tap_path))
         play()
-        deadline = monotonic() + 12
+        deadline = monotonic() + timeout
         streams = {}
 
         def read_exact(size):

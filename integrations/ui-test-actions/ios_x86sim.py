@@ -78,6 +78,7 @@ class X86Sim:
         self.target_text = text_mode == "software-targeted"
         secure_ids = os.environ.get("UI_TEST_IOS_SECURE_FIELD_IDS", "")
         self.secure_field_ids = frozenset(item.strip() for item in secure_ids.split(",") if item.strip())
+        self.long_install = os.environ.get("UI_TEST_IOS_X86SIM_LONG_INSTALL") == "1"
         self.native_secure_focus = os.environ.get("UI_TEST_IOS_X86SIM_SECURE_FOCUS") == "1"
         self.native_details = os.environ.get("UI_TEST_IOS_X86SIM_NATIVE_DETAILS") == "1"
         self.switch_drag = os.environ.get("UI_TEST_IOS_X86SIM_SWITCH_DRAG") == "1"
@@ -101,6 +102,12 @@ class X86Sim:
             # Guest data and sensitive text may occur in CLI output. Keep it out of HTTP errors.
             failure = type(error).__name__
             details = {"operation": args[0], "failure": failure}
+            if self.long_install and args[0] == "install" and isinstance(error, subprocess.CalledProcessError):
+                diagnostic = error.stderr or ""
+                if "no answer in 120 s" in diagnostic:
+                    details["backend_reason"] = "installd_no_reply"
+                elif "into the device failed" in diagnostic:
+                    details["backend_reason"] = "device_staging_failed"
             if args[0] == "type" and isinstance(error, subprocess.CalledProcessError):
                 diagnostic = error.stderr or ""
                 if "no focused text field" in diagnostic or "no text field took the focus" in diagnostic:
@@ -317,8 +324,9 @@ class X86Sim:
                 plistlib.InvalidFileException):
             raise CommandError("invalid_install_artifact", "The configured .app is invalid or has a different bundle ID.",
                                422) from None
-        self._run("install", str(artifact), timeout=65)
-        if not self._app_status(app_id, timeout=5)["installed"]:
+        # The pinned simulator can spend 120 s awaiting installd and 60 s on listapps.
+        self._run("install", str(artifact), timeout=145 if self.long_install else 65)
+        if not self._app_status(app_id, timeout=70 if self.long_install else 5)["installed"]:
             raise CommandError("backend_failed", "x86Sim did not report the app as installed.", 503)
         return {"ok": True, "id": app_id, "installed": True}
 
@@ -634,7 +642,7 @@ class X86Sim:
             if app_id not in self.app_ids:
                 raise CommandError("app_not_allowed", "The app is outside UI_TEST_APP_IDS.", 403)
             if command == "app.status":
-                return self._app_status(app_id)
+                return self._app_status(app_id, timeout=70 if self.long_install else 15)
             if command == "app.install":
                 return self._install(app_id)
             if command in ("app.background", "app.foreground"):

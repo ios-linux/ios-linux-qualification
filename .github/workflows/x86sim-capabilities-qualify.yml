@@ -340,6 +340,7 @@ jobs:
             done
           fi
           if [[ -n "$WIREGUARD_ROLE" && -f .deps/ui-test-actions/verification/transports/cross-host.sh ]]; then
+            sudo -n ip link del ui-mc 2>/dev/null || true
             (cd .deps/ui-test-actions && bash verification/transports/cross-host.sh cleanup "$WIREGUARD_ROLE")
           fi
           if [[ "${X86SIM_RESTORE_USERNS:-}" == 1 ]]; then

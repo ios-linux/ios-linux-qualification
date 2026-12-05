@@ -9,6 +9,7 @@ import subprocess
 import tarfile
 
 import yaml
+from kirabot_sqlite3mc import export_sqlite3mc
 from macho import inspect, need
 
 
@@ -230,6 +231,9 @@ def check_app(app, spec, fw, built, result):
     archive_sha256 = digest(archive)
     (result / "app.sha256").write_text(f"{archive_sha256}  {archive.name}\n")
     provenance["appArchiveSHA256"] = archive_sha256
+    if app == "kirabot":
+        provenance.update(export_sqlite3mc(result, bundle / product, built / name, archive_sha256))
+        provenance["kiraProviderFixture"] = "loopback-native-v1"
     return provenance
 
 

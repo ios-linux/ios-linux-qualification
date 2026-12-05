@@ -135,6 +135,8 @@ jobs:
             ${{ runner.temp }}/option-a-export/simulator-app.tar
             ${{ runner.temp }}/option-a-export/app.sha256
             ${{ runner.temp }}/option-a-export/build-receipt.json
+            ${{ runner.temp }}/option-a-export/sqlite3mc-link.json
+            ${{ runner.temp }}/option-a-export/kira-cipher-probe
           retention-days: 1
           if-no-files-found: error
           overwrite: true

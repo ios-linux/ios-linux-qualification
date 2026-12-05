@@ -77,6 +77,7 @@ class Fixture(ThreadingHTTPServer):
         self.voice_offline = Event()
         self.reconnected = set()
         self.retry_gates = {}
+        self.native_fixture = False
 
     def record(self, key):
         with self.lock:
@@ -201,12 +202,15 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith(("/uita-key/", "/key/")):
             path = path[path.index("/", 1):]
         if path == "/echo/v1/realtime/client_secrets" and self.server.realtime_echo:
-            if self.headers.get("Authorization") != "Bearer " + CANARY:
+            key = "kiraprobe" if self.server.native_fixture else CANARY
+            if self.headers.get("Authorization") != "Bearer " + key:
                 self.error(401, "invalid_fixture_key")
                 return
             self.server.record("realtime.minted")
             self.send_json({"value": "ek_kira_local_echo", "expires_at": 4102444800})
             return
+        if path == "/echo/v1/responses" and self.server.native_fixture:
+            path = "/v1/responses"
         if path not in {
             "/v1/chat/completions", "/v1/embeddings", "/v1/audio/transcriptions",
             "/v1beta/models/fixture-chat:streamGenerateContent", "/v1/responses", "/v1/messages", "/v1/realtime/client_secrets",
@@ -350,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def chat(self, path, body):
         if path != "/v1/chat/completions":
-            self.reference_dialect(path)
+            self.reference_dialect(path, body)
             return
         schema = self.schema(body)
         if schema == "memory_extraction":
@@ -447,26 +451,63 @@ class Handler(BaseHTTPRequestHandler):
         self.chunk({"role": "assistant", "content": text})
         self.finish()
 
-    def reference_dialect(self, path):
-        # For source-level endpoint injection on hosted CI. The release UI pins those origins.
-        dialect = {"/v1/responses": "Responses", "/v1/messages": "Messages",
-                   "/v1beta/models/fixture-chat:streamGenerateContent": "Gemini"}[path]
-        self.server.record("dialect." + dialect)
+    def reference_dialect(self, path, body):
+        routes = {
+            "/v1/responses": ("Responses", "Authorization", "Bearer kiraprobe"),
+            "/v1/messages": ("Messages", "x-api-key", "kiraprobe"),
+            "/v1beta/models/fixture-chat:streamGenerateContent": ("Gemini", "x-goog-api-key", "kiraprobe"),
+        }
+        dialect, header, credential = routes[path]
+        schema = None
+        if self.server.native_fixture:
+            if self.headers.get(header) != credential:
+                self.error(401, "invalid_fixture_key")
+                return
+            if dialect == "Responses":
+                schema = body.get("text", {}).get("format", {}).get("name")
+            elif dialect == "Messages":
+                schema = body.get("tool_choice", {}).get("name")
+            else:
+                properties = body.get("generationConfig", {}).get("responseSchema", {}).get("properties", {})
+                if "retrieveMemory" in properties:
+                    schema = "retrieval_plan"
+                elif "candidates" in properties:
+                    schema = "memory_extraction"
+            if not schema and "KIRA-QA-DIALECT" not in json.dumps(body):
+                self.error(400, "expected_native_dialect_prompt")
+                return
+        reply = f"Fixture {dialect} reply"
+        if schema == "retrieval_plan":
+            reply = json.dumps(PLAN)
+        elif schema == "memory_extraction":
+            reply = json.dumps({"candidates": []})
+        elif schema:
+            self.error(400, "unexpected_native_schema")
+            return
+        if not schema:
+            self.server.record("dialect." + dialect)
         self.start_sse()
-        if path.endswith(":streamGenerateContent"):
+        if dialect == "Gemini":
             self.event({"candidates": [{"index": 0, "content": {"role": "model", "parts": [
-                {"text": "Fixture Gemini reply"}]}, "finishReason": "STOP"}]})
-        elif path.endswith("/responses"):
-            self.event({"type": "response.output_text.delta", "delta": "Fixture Responses reply"})
+                {"text": reply}]}, "finishReason": "STOP"}]})
+        elif dialect == "Responses":
+            self.event({"type": "response.output_text.delta", "delta": reply})
             self.event({"type": "response.completed", "response": {"id": "resp_fixture",
                         "status": "completed", "usage": {"input_tokens": 2, "output_tokens": 2}}})
         else:
+            block = {"type": "text", "text": ""}
+            delta = {"type": "text_delta", "text": reply}
+            reason = "end_turn"
+            if schema:
+                block = {"type": "tool_use", "id": "tool_fixture", "name": schema, "input": {}}
+                delta = {"type": "input_json_delta", "partial_json": reply}
+                reason = "tool_use"
             for name, payload in (
                 ("message_start", {"message": {"id": "msg_fixture", "usage": {"input_tokens": 2}}}),
-                ("content_block_start", {"index": 0, "content_block": {"type": "text", "text": ""}}),
-                ("content_block_delta", {"index": 0, "delta": {"type": "text_delta", "text": "Fixture Messages reply"}}),
+                ("content_block_start", {"index": 0, "content_block": block}),
+                ("content_block_delta", {"index": 0, "delta": delta}),
                 ("content_block_stop", {"index": 0}),
-                ("message_delta", {"delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}}),
+                ("message_delta", {"delta": {"stop_reason": reason}, "usage": {"output_tokens": 2}}),
                 ("message_stop", {}),
             ):
                 self.event({"type": name, **payload}, name)
@@ -478,18 +519,22 @@ def main():
                         help="Loopback or a dedicated guest-reachable private IPv4 address")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--enable-realtime-echo", action="store_true", help="Enable local wsproto echo lane")
+    parser.add_argument("--native-fixture", action="store_true", help="Require synthetic native provider credentials")
     parser.add_argument("--cert")
     parser.add_argument("--key")
     args = parser.parse_args()
     address = ipaddress.IPv4Address(args.bind)
     if address.is_unspecified or not (address.is_loopback or address.is_private) or address.is_multicast:
         parser.error("--bind must select a specific private IPv4 or loopback")
+    if args.native_fixture and not address.is_loopback:
+        parser.error("--native-fixture requires a loopback address")
     if bool(args.cert) != bool(args.key):
         parser.error("--cert and --key must be supplied together")
     token = os.environ.get("KIRA_FIXTURE_TOKEN", "").encode()
     if len(token) < 24:
         parser.error("KIRA_FIXTURE_TOKEN must contain at least 24 bytes")
     with Fixture((args.bind, args.port)) as server:
+        server.native_fixture = args.native_fixture
         server.realtime_echo = args.enable_realtime_echo
         server.control_token = token
         if args.cert:

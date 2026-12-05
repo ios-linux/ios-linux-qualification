@@ -23,6 +23,9 @@ if [[ $APP == kirabot ]]; then
   : "${XTOOL_INPUT_DIGEST:?digest of pinned SDK and native toolchain inputs}"
   python3 "$KOTLIN_LINUX_APPLE/scripts/kira-sqlite3mc.py" . > .option-a/sqlite.patch
   git apply .option-a/sqlite.patch
+  if [[ $phase == app ]]; then
+    python3 -B "$OPTION_A/kirabot/provider-fixture.py"
+  fi
 fi
 if [[ $phase == framework ]]; then
   exec xtool dev build --configuration debug --triple arm64-apple-ios-simulator --framework-only

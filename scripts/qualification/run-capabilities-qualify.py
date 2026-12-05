@@ -244,15 +244,27 @@ def secure(device):
     device.launch(UI_TEST_IOS_SECURE_FIELD_IDS="")
     device.wait("secure-ready", lambda s: has_label(s, "entry-status", "ENTRY:0:0"))
     device.run("keyboard", "hardware", "connect", label="connect-hardware-keyboard")
+    previous_entry = "ENTRY:0:0"
     for identifier, value in FIELDS.items():
         entered = "ENTRY:1:0" if identifier == "swiftui-secure" else "ENTRY:1:1"
         focus = "swiftui" if identifier == "swiftui-secure" else "uikit"
+        label = f"type-{identifier}"
         device.tap(identifier)
-        device.wait(f"before-type-{focus}", lambda s: is_front(s)
-                    and has_label(s, "focus-status", f"FOCUS:{focus}"))
-        device.run("type", value, label=f"type-{identifier}")
+        for attempt in range(3):
+            device.wait(f"before-type-{focus}", lambda s: has_label(s, "focus-status", f"FOCUS:{focus}")
+                        and has_label(s, "entry-status", previous_entry))
+            result = device.run("type", value, label=label, check=False)
+            if result.returncode == 0:
+                break
+            # This host-side refusal happens before the CLI binds or writes to any editor.
+            if (attempt == 2 or result.returncode != 1 or result.stdout
+                    or result.stderr.strip() != b"x86sim: cannot establish foreground input ownership"):
+                raise Failure(f"{device.name}/{label} exited {result.returncode}")
+            print(f"{device.name}/{label}: foreground ownership unconfirmed. Retrying.", file=sys.stderr)
+            time.sleep(1)
         device.wait(f"typed-{focus}", lambda s: has_label(s, "entry-status", entered)
                     and has_label(s, "focus-status", f"FOCUS:{focus}"))
+        previous_entry = entered
 
     def capture(stage, focus):
         device.wait(f"focus-{stage}", lambda s: has_label(s, "focus-status", f"FOCUS:{focus}"))
@@ -449,9 +461,10 @@ def update(device):
                 seconds=20 if attempt < 2 else 60,
             )
             break
-        except RuntimeError:
+        except WaitTimeout as error:
             if attempt == 2:
                 raise
+            print(f"{error}. Retrying the TXT update tap.", file=sys.stderr)
     require(log.is_file() and log.read_bytes().count(marker) > count, "No new broker-side UPDATE_RECORD request")
     lines = [line for line in log.read_bytes().splitlines() if marker in line]
     (device.out / "mdns-update.log").write_bytes(b"\n".join(lines[count:]) + b"\n")
@@ -663,6 +676,21 @@ def wireguard(args, host):
             token, run = details["token"], details["run"]
             address = remote, int(details["port"])
             report(args.out / "broker-address.json", {"address": f"{address[0]}:{address[1]}"})
+        # MCSession's ICE omits the point-to-point WireGuard interface. Give it
+        # Ethernet addresses whose only route between runners is inside WireGuard.
+        link = "ui-mc"
+        mc_local, mc_remote = ("10.204.1.1", "10.204.1.2") if host else ("10.204.1.2", "10.204.1.1")
+        command(["sudo", "-n", "ip", "link", "add", link, "type", "gretap",
+                 "local", local, "remote", remote, "dev", "ui-wg"])
+        stack.callback(diagnostic_command, ["sudo", "-n", "ip", "link", "del", link])
+        command(["sudo", "-n", "ip", "addr", "add", f"{mc_local}/30", "dev", link])
+        command(["sudo", "-n", "ip", "link", "set", "dev", link, "mtu", "1360", "up"])
+        route = command(["ip", "-j", "route", "get", mc_remote, "from", mc_local]).stdout
+        require(json.loads(route)[0]["dev"] == link, "Multipeer Ethernet route is unavailable")
+        exchange("mc-ethernet-ready")
+        command(["ping", "-n", "-I", link, "-c", "2", "-w", "10", mc_remote], timeout=12,
+                label="Multipeer Ethernet over WireGuard", evidence=args.out / "mc-ethernet-ping")
+
         device = network_device(name, address, local, token, args, stack)
         stack.enter_context(network_diagnostics(args.out, device))
         exchange("both-guests-ready")
@@ -673,9 +701,14 @@ def wireguard(args, host):
         update(device)
         discovery(device, other, run, remote, "updated")
         exchange("both-observed-updated")
-        device.tap("start-mc")
-        mc_result(device, other, run, "ping" if host else "pong")
-        exchange("both-received-mc-payload")
+        link_stats = ["ip", "-s", "-j", "link", "show", "dev", link]
+        state["mc_ethernet_before"] = diagnostic_command(link_stats)
+        try:
+            device.tap("start-mc")
+            mc_result(device, other, run, "ping" if host else "pong")
+            exchange("both-received-mc-payload")
+        finally:
+            state["mc_ethernet_after"] = diagnostic_command(link_stats)
     require(all((state[field] or 0) > 0 for field in ("handshake", "rx_bytes", "tx_bytes")),
             "WireGuard did not report a handshake and bidirectional traffic")
     print(f"{name}: cross-runner Bonjour TXT mutation and Multipeer ping/pong passed.")

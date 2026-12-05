@@ -8,6 +8,7 @@ host:
   buildVersion: "1"
   sources: ["app/ios/Kira/KiraIOSApp.swift"]
   swiftDefines: ["DEBUG", "UI_TEST"]
+  extraLinkerFlags: ["-map", ".option-a/host-link.map"]
   infoPath: ".option-a/Info.plist"
   assetCatalogs: ["app/ios/Kira/Assets.xcassets"]
   appIcon: "AppIcon"
