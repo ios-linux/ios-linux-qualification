@@ -74,7 +74,7 @@ def sample_resources(dest, stop):
             stop.wait(2)
 
 
-def summary(timestamps):
+def summary(timestamps, callback_reference=False):
     intervals = [(b - a) * 1000 for a, b in zip(timestamps, timestamps[1:]) if b > a]
     if len(intervals) < 2:
         raise ValueError("Too few timing intervals")
@@ -87,12 +87,16 @@ def summary(timestamps):
         windows[second] = windows.get(second, 0) + 1
     # Omit the last partial window, but retain empty complete seconds.
     rates = [windows.get(second, 0) for second in range(max(windows))]
-    periods = sum(max(1, round(ms * 60 / 1000)) for ms in intervals)
-    return dict(samples=len(timestamps), average_events_per_second=1000 / statistics.mean(intervals),
+    if not rates:
+        raise ValueError("Timing series spans less than one complete second")
+    result = dict(samples=len(timestamps), average_events_per_second=1000 / statistics.mean(intervals),
                 median_one_second_rate=statistics.median(rates), min_one_second_rate=min(rates),
                 max_one_second_rate=max(rates), p50_ms=percentile(.5), p95_ms=percentile(.95),
-                p99_ms=percentile(.99), interval_over_25_ms_pct=100 * sum(ms > 25 for ms in intervals) / len(intervals),
-                missed_60hz_callback_opportunities_pct=100 * (periods - len(intervals)) / periods)
+                p99_ms=percentile(.99), interval_over_25_ms_pct=100 * sum(ms > 25 for ms in intervals) / len(intervals))
+    if callback_reference:
+        periods = sum(max(1, round(ms * 60 / 1000)) for ms in intervals)
+        result["estimated_missed_60hz_callback_opportunities_pct"] = 100 * (periods - len(intervals)) / periods
+    return result
 
 
 def read_series(path, key, scale=1):
@@ -191,7 +195,16 @@ def trial(args, mode, recorded):
             record_log.close()
 
     measurements = {"mode": mode, "recorded": recorded, "host": args.host,
-                    "display_link_callback_cadence": summary(read_series(folder / "graphics-display-link.csv", "callback_uptime_s"))}
+                    "display_link_callback_cadence": summary(read_series(folder / "graphics-display-link.csv", "callback_uptime_s"), callback_reference=True)}
+    for key in ("cpu_pct_reported_sum", "rss_kib_sum", "load_1m"):
+        resources = read_series(folder / "host-samples.csv", key)
+        if resources:
+            measurements.setdefault("host_process_samples", {})[key] = {
+                "count": len(resources), "median": statistics.median(resources), "max": max(resources)}
+    with (folder / "events.jsonl").open() as events:
+        wall = {r["event"]: r["host_monotonic_ns"] for r in map(json.loads, events)}
+    measurements["host_launch_request_to_metric_export_seconds"] = (
+        wall["app-timings-collected"] - wall["launch-request"]) / 1e9
     if mode == "compose":
         measurements["compose_frame_clock"] = summary(read_series(folder / "graphics-compose-clock.csv", "frame_clock_ns", 1e9))
     if linux:
