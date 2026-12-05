@@ -20,6 +20,11 @@ on:
         description: JSON array of repetitions per threads cell
         type: string
         default: '[1]'
+      order:
+        description: Measured cache order (both runs both sequences from one independent seed)
+        type: choice
+        options: [cold-warm, warm-cold, both]
+        default: cold-warm
       cache_mode:
         description: Disk caches used in each cold/warm pair (all runs the four cache modes)
         type: choice
@@ -50,7 +55,7 @@ jobs:
     needs: compose-fixture
     name: Mesa pair (${{ matrix.cache_mode }}, LP=${{ matrix.threads }}, rep ${{ matrix.rep }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 360
     permissions:
       contents: read
       packages: read
@@ -61,6 +66,7 @@ jobs:
         threads: ${{ fromJSON(inputs.threads_list || '["unset","1"]') }}
         rep: ${{ fromJSON(inputs.reps || '[1]') }}
     env:
+      MESA_PAIR_ORDER: ${{ inputs.order || 'cold-warm' }}
       CACHE_MODE: ${{ matrix.cache_mode }}
       THREADS: ${{ matrix.threads }}
       REP: ${{ matrix.rep }}
@@ -170,6 +176,8 @@ jobs:
           path: |
             ${{ runner.temp }}/mesa-results/*/summary.json
             ${{ runner.temp }}/mesa-results/*/summary.md
+            ${{ runner.temp }}/mesa-results/*/queue.txt
+            ${{ runner.temp }}/mesa-results/*/modules.txt
             ${{ runner.temp }}/mesa-results/*/renderer.txt
             ${{ runner.temp }}/mesa-results/*/cache-before.txt
             ${{ runner.temp }}/mesa-results/*/cache-after.txt

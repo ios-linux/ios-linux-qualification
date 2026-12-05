@@ -92,6 +92,22 @@ for ((i=2; i<=count; i++)); do
 done
 cleanup() {
   local rc=$? device launcher
+  if [[ ${MESA_PAIR_CAPTURE:-0} == 1 ]]; then
+    local pid captured=0
+    while read -r pid; do
+      sudo -n /usr/local/bin/mesa-capture --modules "$pid" >> "$evidence/modules.txt" || true
+      if (( rc != 0 )); then
+        sudo -n /usr/local/bin/mesa-capture --stall "$pid" >> "$evidence/startup.stack" || true
+      fi
+      captured=1
+    done < <(pgrep -x mtlvk || true)
+    if (( rc != 0 && ! captured )); then
+      echo 'No live renderer at cleanup' >> "$evidence/startup.stack"
+    fi
+    find "$X86SIM_CACHE" "$X86SIM_DATA" -newer "$MESA_PAIR_MARKER" -name 'mtlvk*.log' \
+      -exec grep -hEx 'mtlvk progress: commits=[0-9]+ completions=[0-9]+ last_retired=[0-9]+' {} + \
+      > "$evidence/queue.txt" || true
+  fi
   for device in "${devices[@]}"; do
     launcher="$X86SIM_CACHE/launcher-boot-device-a64-$device.log"
     if [[ -s "$launcher" ]]; then
@@ -648,6 +664,9 @@ def qualify():
                 if time.monotonic() >= warmup_deadline:
                     missing_csv = sorted(set(devices) - set(csv_ready))
                     missing_ax = sorted(set(devices) - ax_ready)
+                    if os.environ.get("MESA_PAIR_CAPTURE") == "1":
+                        # The shell EXIT trap snapshots live threads before stopping the device.
+                        raise RuntimeError(f"warmup incomplete (csv missing={missing_csv}, ax missing={missing_ax})")
                     with (root / "warmup.stack").open("w") as out:
                         for pid in subprocess.run(["pgrep", "-x", "mtlvk"], capture_output=True, text=True).stdout.split():
                             subprocess.run(["sudo", "timeout", "30", "gdb", "-nx", "-batch", "-iex", "set auto-load off", "-p", pid,
