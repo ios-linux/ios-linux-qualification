@@ -99,7 +99,7 @@ PY
   X86SIM_MDNS_TOKEN="$broker_token" x86sim ctl mdnsbroker --listen "127.0.0.1:$broker_port" --token-env X86SIM_MDNS_TOKEN >> "$work/mdnsbroker.log" 2>&1 &
   children+=("$!")
   broker_ready=false
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 150); do
     if python3 - "$broker_port" <<'PY' >/dev/null 2>&1
 import socket, sys
 with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=0.5):
