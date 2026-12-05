@@ -4748,6 +4748,34 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47472359018/artifacts/15912479495"
       ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-core-graphics-text",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473576886",
+      "requirements": [
+        "FWK-036"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-core-graphics-text.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473576886/artifacts/15913780706"
+      ]
+    },
+    {
+      "name": "ubuntu-swiftui-secure-focus-with-visible-plain-sibling",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040",
+      "requirements": [
+        "UIA-030",
+        "UIA-031"
+      ],
+      "qualification": "partial",
+      "verified_requirements": [
+        "UIA-030"
+      ],
+      "repository_evidence": "evidence/results/ubuntu-swiftui-secure-focus-with-visible-plain-sibling.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040/artifacts/15913059831"
+      ]
     }
   ]
 }
