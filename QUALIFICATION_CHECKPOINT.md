@@ -487,12 +487,14 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 384. The [xtool beta Metal replay](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463/artifacts/15914311042) built the exact stable fixture and emitted the corrected iOS Simulator SDK 27.2 field. x86Sim installed and launched it and verified the exact four Metal words. The app probe took 7.772 seconds. Linux compilation of build-time .metal resources via the beta requires a separate Metal Developer Tools for Windows installer with Wine. [Runtime result and frame](evidence/results/ubuntu-ios-27-2-xtool-beta-metal-compute.json) · [Pinned installer interface](https://github.com/xtool-org/xtool/blob/2.0.0-beta.2/Sources/XToolSupport/MetalToolchain.swift)
 
+385. The [first authenticated toggle run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349/artifacts/15913627048) stopped before compiling Compose. Both attempts returned Maven Central HTTP 429 on Gson 2.11.0, a dependency of Kotlin build statistics outside the previous JetBrains-only mirror scope. The updated fixture-only init script also mirrors transitive Maven Central dependencies. The exact Compose fixture manifest remains required. [Dependency evidence](evidence/results/ubuntu-xcross-compose-toggle-gson-rate-limit.json)
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
 | [SwiftUI secure-to-plain fixture-control trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354) | Verify the authenticated secure denial, native plain focus and exact synthetic insertion. |
-| [Authenticated Compose switch toggle](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349) | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
+| Authenticated Compose switch toggle with transitive dependency mirror | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
 
 ## Scheduled continuation
 

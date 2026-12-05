@@ -4800,6 +4800,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463/artifacts/15914311042"
       ]
+    },
+    {
+      "name": "ubuntu-xcross-compose-toggle-gson-rate-limit",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349",
+      "requirements": [
+        "CMP-040"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-xcross-compose-toggle-gson-rate-limit.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349/artifacts/15913627048"
+      ]
     }
   ]
 }

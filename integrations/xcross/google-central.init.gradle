@@ -2,11 +2,8 @@
 beforeSettings { settings ->
     [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repositories ->
         repositories.maven {
-            name = 'GoogleCentralJetBrains'
+            name = 'GoogleMavenCentral'
             url = 'https://maven-central.storage-download.googleapis.com/maven2/'
-            content {
-                includeGroupByRegex('org[.]jetbrains([.].*)?')
-            }
         }
     }
 }
