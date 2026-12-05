@@ -8,6 +8,11 @@ on:
         type: choice
         options: [all, veyra, parlor, nativecmpkit, passvault, kirabot]
         default: all
+      nativecmpkit_devices:
+        description: NativeCmpKit simulator lanes
+        type: choice
+        options: [both, phone, tablet]
+        default: both
       build_source:
         description: Producer of the simulator app artifact
         type: choice
@@ -49,7 +54,7 @@ env:
 jobs:
   acceptance:
     if: github.ref == 'refs/heads/main'
-    name: ${{ matrix.app }} / ${{ inputs.build_source }}
+    name: ${{ matrix.app }} / ${{ inputs.build_source }} / ${{ matrix.device }}
     runs-on: ubuntu-24.04
     # Parlor provisions six fresh guests sequentially before running the suite.
     timeout-minutes: ${{ matrix.app == 'parlor' && 330 || 170 }}
@@ -61,6 +66,9 @@ jobs:
       fail-fast: false
       matrix:
         app: ${{ fromJSON(inputs.app == 'all' && '["veyra","parlor","nativecmpkit","passvault","kirabot"]' || format('["{0}"]', inputs.app)) }}
+        device: [phone]
+        exclude: ${{ fromJSON(inputs.nativecmpkit_devices == 'tablet' && '[{"app":"nativecmpkit","device":"phone"}]' || '[]') }}
+        include: ${{ fromJSON((inputs.app == 'all' || inputs.app == 'nativecmpkit') && inputs.nativecmpkit_devices != 'phone' && '[{"app":"nativecmpkit","device":"tablet"}]' || '[]') }}
     env:
       APP: ${{ matrix.app }}
       BUILD_SOURCE: ${{ inputs.build_source }}
@@ -202,6 +210,8 @@ jobs:
           BUNDLE: ${{ steps.handoff.outputs.bundle }}
           PRODUCT: ${{ steps.handoff.outputs.product }}
           COMMIT: ${{ steps.handoff.outputs.commit }}
+          PRODUCER_RUN: ${{ steps.handoff.outputs.run_id }}
+          WINDOW_CLASS: ${{ matrix.device }}
         run: |
           cd "$RUNNER_TEMP/uita-handoff"
           python3 - <<'PY'
@@ -249,6 +259,8 @@ jobs:
                   info = plistlib.load(handle)
               if info.get("CFBundleIdentifier") != bundle:
                   raise ValueError
+              if os.environ["WINDOW_CLASS"] == "tablet" and 2 not in info.get("UIDeviceFamily", []):
+                  raise ValueError("iPad requires a universal or iPad-native app handoff")
               executable = info["CFBundleExecutable"]
               if Path(executable).name != executable or not (Path(product) / executable).is_file():
                   raise ValueError
@@ -270,8 +282,10 @@ jobs:
             fi
           fi
           jq -n --arg app "$APP" --arg source "$BUILD_SOURCE" --arg commit "$COMMIT" \
-            --arg sha256 "$(cut -d ' ' -f 1 app.sha256)" \
-            '{app:$app,build_source:$source,source_commit:$commit,simulator_app_sha256:$sha256}' \
+            --arg sha256 "$(cut -d ' ' -f 1 app.sha256)" --arg producer_run "$PRODUCER_RUN" \
+            --arg runtime "$QUALIFICATION_IOS_BUILD" \
+            '{app:$app,build_source:$source,source_commit:$commit,simulator_app_sha256:$sha256,
+              producer_run:$producer_run,runtime:$runtime}' \
             > "$RUNNER_TEMP/uita-reports/provenance.json"
 
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
@@ -372,6 +386,7 @@ jobs:
           PRODUCT: ${{ steps.handoff.outputs.product }}
           STRICT_ALL_GATES: ${{ inputs.strict_all_gates }}
           UITA_FIXTURE_SHA256S: ${{ inputs.fixture_sha256s }}
+          DEVICE_MODEL: ${{ matrix.device == 'tablet' && 'iPad mini (A17 Pro)' || 'iPhone 17 Pro' }}
         run: |
           if [[ "$APP" == parlor ]]; then export LP_NUM_THREADS=1; fi
           bash integrations/ui-test-actions/production/run-acceptance.sh \
@@ -415,6 +430,9 @@ jobs:
             mv "$report.final" "$report"
             exit 1
           fi
+          if [[ "$APP" == nativecmpkit ]]; then
+            jq -e --arg window "${{ matrix.device }}" '.window_class == $window' "$report" > /dev/null
+          fi
           if [[ "$STRICT_ALL_GATES" == true ]]; then
             jq -e '.summary | .strict_all_gates == true
               and (.status == "passed" or .status == "passed-with-documented-gaps")
@@ -428,7 +446,50 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: uita-${{ matrix.app }}-${{ inputs.build_source }}-${{ github.run_attempt }}
+          name: uita-${{ matrix.app }}-${{ inputs.build_source }}-${{ github.run_attempt }}${{ matrix.device == 'tablet' && '-tablet' || '' }}
           path: ${{ runner.temp }}/uita-reports
+          if-no-files-found: error
+          retention-days: 14
+
+  nativecmpkit_matrix:
+    name: NativeCmpKit phone and tablet coverage
+    needs: acceptance
+    if: ${{ always() && github.ref == 'refs/heads/main' && inputs.nativecmpkit_devices == 'both' && (inputs.app == 'all' || inputs.app == 'nativecmpkit') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        id: checkout
+        with:
+          persist-credentials: false
+      - name: Download the phone report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: uita-nativecmpkit-${{ inputs.build_source }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nativecmpkit-lanes/phone
+      - name: Download the tablet report
+        if: always() && steps.checkout.outcome == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: uita-nativecmpkit-${{ inputs.build_source }}-${{ github.run_attempt }}-tablet
+          path: ${{ runner.temp }}/nativecmpkit-lanes/tablet
+      - name: Validate and merge the window-class receipts
+        if: always() && steps.checkout.outcome == 'success'
+        env:
+          STRICT_ALL_GATES: ${{ inputs.strict_all_gates }}
+        run: |
+          options=()
+          if [[ "$STRICT_ALL_GATES" == true ]]; then options+=(--strict-all-gates); fi
+          python3 -B integrations/ui-test-actions/production/suites/merge-nativecmpkit-reports.py \
+            "$RUNNER_TEMP/nativecmpkit-lanes" "$RUNNER_TEMP/nativecmpkit-matrix.json" "${options[@]}"
+      - name: Upload the merged coverage receipt
+        if: always() && steps.checkout.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: uita-nativecmpkit-${{ inputs.build_source }}-${{ github.run_attempt }}-matrix
+          path: ${{ runner.temp }}/nativecmpkit-matrix.json
           if-no-files-found: error
           retention-days: 14

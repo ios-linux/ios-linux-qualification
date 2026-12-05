@@ -2,14 +2,20 @@
 """Source-pinned NativeCmpKit Showcase acceptance draft for GitHub Actions."""
 import argparse
 import ast
+from hashlib import sha256
+from io import BytesIO
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from qualification_uita import Blocked, Device, UITA_PIN, ci_only, dump, gate_summary, restart_app
+
+WEB_INITIAL = {"label": "NativeCmpKit WebView Demo", "role": "text"}
+WEB_SECOND = {"label": "NativeCmpKit Second Page", "role": "text"}
 
 APP = "io.github.apdelrahman1911.nativecmpkit.sample"
 SOURCE = "8e12f50ca9902290c211dd0908575dfc9bb5ac34"
@@ -71,8 +77,11 @@ case("click-single-double-hold", "Adaptive Clickable", [
     ("visible", "Clicks: 1 · Long: 1 · Double: 1"),
 ])
 case("dialog-single", "Adaptive Alert Dialog", [
+    ("scroll", "Show Single Button Dialog"), ("gone", "Got it"),
     ("tap", "Show Single Button Dialog"), ("visible", "Single Button"),
-    ("evidence", "open"), ("scope-tap", "Got it"), ("gone", "Single Button"),
+    ("visible", "This dialog only has a confirm button."), ("gone", "Cancel"),
+    ("gone", "Ok"), ("evidence", "open"), ("scope-tap", "Got it"),
+    ("gone", "Single Button"), ("gone", "Got it"), ("visible", "Show Single Button Dialog"),
 ])
 case("dialog-standard-cancel", "Adaptive Alert Dialog", [
     ("tap", "Show Alert Dialog"), ("visible", "Alert Dialog"),
@@ -97,6 +106,13 @@ rendered("switch-variants", "Adaptive Switch", "Notifications", "Dark Mode", "Wi
          fixture="Bind controls to rows and assert enabled/disabled and callback text")
 rendered("slider-variants", "Adaptive Slider", "Volume", "Brightness", "Discrete 0..5 (4 steps)",
          "Custom range 0..100", "Disabled", fixture="Adjust values and prove disabled control is inert")
+case("dropdown-section-actions", "Adaptive Drop Down", [
+    ("scroll", "Sectioned drop down menu"), ("gone", "Archive"),
+    ("tap", "Sectioned drop down menu"), ("visible", "Open"), ("visible", "Edit"),
+    ("visible", "Archive"), ("visible", "Delete"), ("evidence", "menu"),
+    ("scope-tap", "Archive"), ("gone", "Archive"), ("scroll", "Archived!"),
+    ("visible", "Archived!"),
+])
 rendered("dropdown-variants", "Adaptive Drop Down", "Simple drop down menu", "Sectioned drop down menu",
          fixture="Select nested/sectioned actions, check destructive/disabled and dismiss without selection")
 for style, name in [("compact", "Compact picker"), ("inline", "Inline picker"),
@@ -141,16 +157,58 @@ rendered("camera", "Camera Picker", "Open Camera",
 for kind in ("Text", "URL", "File", "Multiple Files"):
     rendered("share-" + kind.lower().replace(" ", "-"), "Content Sharing", "Share " + kind,
              fixture="Use synthetic payload and system target, verify result or cancel")
+case("webview-load-html", "Web View", [
+    ("visible", WEB_INITIAL), ("visible", "~Finished · errors 0"),
+    ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("visible", "Second deterministic page"), ("visible", "~Finished · errors 0"),
+    ("gone", WEB_INITIAL),
+])
 case("webview-navigation-js", "Web View", [
-    ("tap", "Load second HTML page"), ("visible", "Second deterministic page"),
+    ("visible", "~No cookie operation"), ("visible", "JavaScript: on"),
+    ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("tap", "Evaluate JavaScript title"),
+    ("visible", "~JS: NativeCmpKit Second Page · Second deterministic page"),
+])
+case("webview-reload", "Web View", [
+    ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("visible", "~Finished · errors 0"), ("evidence", "second-page"),
+    ("command", "element.click", {"selector": {"label": "Reload", "visible": True}, "settle": "off"}),
+    ("visible", "~Loading · errors 0"), ("visible", "~Finished · errors 0"),
+    ("visible", WEB_SECOND),
+])
+case("webview-invalid-recovery", "Web View", [
+    ("visible", "~Finished · errors 0"), ("tap", "Load invalid URL"),
+    ("visible", "~errors 1"), ("evidence", "invalid"),
+    ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("visible", "~Finished · errors 0"),
+])
+case("webview-cookies", "Web View", [
+    ("visible", "~No cookie operation"), ("tap", "Set and read cookie"),
+    ("visible", "~nativecmpkit=1"), ("evidence", "cookie-roundtrip"),
+    ("tap", "Clear cookies"), ("visible", "~Cookies cleared"), ("gone", "~nativecmpkit=1"),
+])
+case("webview-javascript-toggle", "Web View", [
+    ("visible", "JavaScript: on"), ("tap", "Evaluate JavaScript title"),
+    ("visible", "~JS: NativeCmpKit WebView Demo"),
+    ("tap", "JavaScript: on"), ("visible", "JavaScript: off"),
+    ("tap", "Evaluate JavaScript title"), ("visible", "~JS: null"),
+    ("gone", "~JS: NativeCmpKit WebView Demo"), ("evidence", "disabled"),
+    ("tap", "JavaScript: off"), ("visible", "JavaScript: on"),
+    ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
     ("tap", "Evaluate JavaScript title"), ("visible", "~JS: NativeCmpKit Second Page"),
 ])
-rendered("webview-history-reload-stop", "Web View", "Load second HTML page",
-         fixture="Use deterministic HTML plus an owned delayed endpoint to test history and cancellation")
-rendered("webview-cookie-error", "Web View", "Load invalid URL",
-         fixture="Use isolated cookie state and owned HTTPS fixture HTTP/DNS/TLS cases")
-rendered("webview-javascript-toggle", "Web View", "~JavaScript:",
-         fixture="Set on/off, reload, compare side effects and evaluation status")
+case("files-picker-cancel", "File Picker", [
+    ("scroll", "No files selected"), ("visible", "No files selected"),
+    ("scroll", "Pick Files"), ("tap", "Pick Files"), ("visible", "Cancel"),
+    ("evidence", "picker"), ("scope-tap", "Cancel"), ("gone", "Cancel"),
+    ("scroll", "No files selected"), ("visible", "No files selected"),
+    ("gone", "~Files picked ("),
+])
+case("contacts-picker-cancel", "Contacts Picker & OTP", [
+    ("scroll", "Pick one contact"), ("visible", "Contact result: No result yet"),
+    ("tap", "Pick one contact"), ("visible", "Cancel"), ("evidence", "picker"),
+    ("scope-tap", "Cancel"), ("gone", "Cancel"), ("visible", "Contact result: Cancelled"),
+])
 case("sample-sms-parser", "Contacts Picker & OTP", [
     ("scroll", "Parsed code: 123456"),
     ("text", "#contacts-otp.sample-sms", "Your one-time code is 045678."),
@@ -191,6 +249,277 @@ for key, title in SOURCE_EXCLUSIONS.items():
     case(key, title, [], "out-of-scope")
 
 
+# These journeys are pinned to SOURCE. Each mapped row must have its own
+# observable outcome; opening a route or dismissing an empty picker is not
+# evidence of successful selection, export or preview.
+def require(condition, description):
+    if not condition:
+        raise AssertionError(description)
+
+
+def rect(device, query):
+    bounds = device.wait(query)["bounds"]
+    require(bounds["width"] > 0 and bounds["height"] > 0, "Missing visible control bounds")
+    return bounds
+
+
+def inside(bounds, width, height):
+    return (0 <= bounds["x"] < bounds["x"] + bounds["width"] <= width
+            and 0 <= bounds["y"] < bounds["y"] + bounds["height"] <= height)
+
+
+def tap_point(device, x, y):
+    device.command("pointer.click", x=x, y=y, settle="off")
+
+
+def verify_viewport(device, window_class):
+    device.ui.screenshot()
+    viewport = device.command("device.info")["viewport"]
+    width, height = viewport["width"], viewport["height"]
+    require(width < height and (width >= 700 if window_class == "tablet" else 0 < width <= 500),
+            "Portrait viewport does not match the requested Showcase window class")
+    return viewport
+
+
+def tablet_popover(device, view, capture):
+    message = "This is a native alert dialog from NativeCmpKit"
+    device.scroll("Show ActionSheet")
+    device.wait(message, absent=True)
+    capture("before")
+    device.tap("Show ActionSheet")
+    device.wait(message)
+    ok = rect(device, {"label": "Ok", "enabled": True})
+    remove = rect(device, {"label": "Remove", "enabled": False})
+    device.wait("Cancel", absent=True)
+    width, height = view["width"], view["height"]
+    for button in (ok, remove):
+        require(inside(button, width, height)
+                and abs(button["x"] + button["width"] / 2 - width / 2) <= width / 4
+                and button["y"] + button["height"] < height * 0.8,
+                "Action-sheet buttons are not inside a centered tablet presentation")
+    capture("popover")
+    # The pinned sample anchors the popover to the center. Tap the outer
+    # margin, away from its controls and the system gesture edges.
+    tap_point(device, 24, height // 2)
+    device.wait(message, absent=True)
+    device.wait("Ok", absent=True)
+    device.wait("Remove", absent=True)
+    device.wait("Show ActionSheet")
+    capture("after")
+
+
+def tablet_home(device, view, capture):
+    button_entry = "#home.entry.Button"
+    web_entry = "#home.entry.WebView"
+    search = "#home.search"
+    count = "~component screens"
+    initial_count = device.wait(count)["label"]
+    device.wait(web_entry, absent=True)
+    capture("before")
+    device.scroll(web_entry)
+    require(inside(rect(device, web_entry), **view), "Scrolled Home card is clipped")
+    capture("scrolled")
+    device.text(search, "UI Components")
+    filtered_count = device.wait(count)["label"]
+    require(filtered_count != initial_count and not filtered_count.startswith("0 "),
+            "Category query did not narrow the component index")
+    device.wait(web_entry, absent=True)
+    device.text(search, "Adaptive Buttons")
+    device.scroll(button_entry)
+    require(inside(rect(device, button_entry), **view), "Filtered Home card is clipped")
+    capture("filtered")
+    device.tap(button_entry)
+    device.wait("Clicked 0 times")
+    device.tap("Clicked 0 times")
+    device.wait("Clicked 1 times")
+    device.tap("Back")
+    device.wait(search)
+    device.scroll(button_entry)
+    device.tap(button_entry)
+    device.wait("Clicked 0 times")
+    device.wait("Clicked 1 times", absent=True)
+    capture("after")
+
+
+def scaffold_tab(device, label, view):
+    # The same label can belong to the native title, the Compose body and
+    # the UITabBar item. Disambiguate by position instead of a global index.
+    matches = []
+    for node in device.nodes(label):
+        box = node["bounds"]
+        if box["y"] >= view["height"] * 0.8 and inside(box, **view):
+            matches.append(box)
+    require(len(matches) == 1, "Expected exactly one bottom tab with usable bounds")
+    return matches[0]
+
+
+def tablet_scaffold(device, view, capture):
+    back = rect(device, "Back")
+    body_query = "~This demonstrates AdaptiveScaffold"
+    body = rect(device, body_query)
+    tabs = [scaffold_tab(device, label, view) for label in ("Home", "Favorites", "Settings")]
+    require(inside(back, **view) and inside(body, **view)
+            and back["y"] + back["height"] < body["y"]
+            and body["y"] + body["height"] < min(box["y"] for box in tabs)
+            and tabs[0]["x"] < view["width"] / 3 and tabs[2]["x"] > view["width"] / 2,
+            "Tablet scaffold does not place usable content between its bars")
+    capture("before")
+    for label, box in zip(("Favorites", "Settings"), tabs[1:]):
+        tap_point(device, box["x"] + box["width"] // 2, box["y"] + box["height"] // 2)
+        # The body copy is invariant, but the body heading must update
+        # independently of the native bar items.
+        deadline = time.monotonic() + 15
+        while not any(abs(node["bounds"]["y"] - body["y"]) < 96
+                      and inside(node["bounds"], **view) for node in device.nodes(label)):
+            require(time.monotonic() < deadline, "Scaffold content did not follow tab selection")
+            time.sleep(0.25)
+        capture(label.lower())
+    capture("after")
+
+
+def tablet_sheet(device, view, capture):
+    device.wait("Sheet dismissals: 0")
+    device.wait("Close", absent=True)
+    capture("before")
+    device.tap("Show Bottom Sheet")
+    device.wait("Allow swipe to hide: on")
+    close = rect(device, "Close")
+    row = rect(device, "Item 0")
+    require(inside(close, **view) and inside(row, **view)
+            and row["width"] >= view["width"] / 2,
+            "Tablet sheet does not expose its wide, unclipped content")
+    capture("open")
+    device.click("Close", scope="all")
+    device.wait("Close", absent=True)
+    device.wait("Sheet dismissals: 1")
+    capture("after")
+
+
+def drag_slider(device, box, before, after):
+    inset = 12
+    start = box["x"] + inset
+    span = box["width"] - inset * 2
+    require(span > 0, "Slider thumb has no usable travel")
+    y = box["y"] + box["height"] // 2
+    device.command("pointer.drag", x=start + round(span * before), y=y,
+                   end_x=start + round(span * after), end_y=y, settle="off")
+
+
+def stepped_slider(device, _view, capture):
+    label = "Discrete 0..5 (4 steps)"
+    device.scroll(label)
+    device.wait(f"{label} — 2 / 5")
+    box = rect(device, label)
+    capture("before")
+    previous = 2
+    for position, expected in ((0, 0), (0.76, 4), (1, 5)):
+        drag_slider(device, box, previous / 5, position)
+        device.wait(f"{label} — {expected} / 5")
+        previous = expected
+    capture("after")
+
+
+def custom_and_disabled_slider(device, _view, capture):
+    custom = "Custom range 0..100"
+    disabled = {"label": "Disabled", "enabled": False}
+    device.scroll(custom)
+    device.wait(f"{custom} — 40 / 100")
+    capture("before")
+    drag_slider(device, rect(device, custom), 0.4, 1)
+    device.wait(f"{custom} — 100 / 100")
+    capture("custom-maximum")
+    device.scroll(disabled)
+    device.wait("Disabled — 40%")
+    drag_slider(device, rect(device, disabled), 0.4, 0.9)
+    device.wait("Disabled — 40%")
+    device.wait(disabled)
+    capture("after")
+
+
+def web_history(device, _view, capture):
+    back = "Navigate Back"
+    forward = "Navigate Forward"
+    device.wait(WEB_INITIAL)
+    device.wait("~Finished · errors 0 · back false")
+    device.wait({"label": back, "enabled": False})
+    device.wait({"label": forward, "enabled": False})
+    capture("before")
+    device.tap("Load second HTML page")
+    device.wait("~Finished · errors 0 · back true")
+    device.wait({"label": back, "enabled": True})
+    device.wait(WEB_SECOND)
+    capture("second-page")
+    device.tap(back)
+    device.wait(WEB_INITIAL)
+    device.wait({"label": forward, "enabled": True})
+    device.wait({"label": back, "enabled": False})
+    device.tap(forward)
+    device.wait(WEB_SECOND)
+    device.wait({"label": forward, "enabled": False})
+    device.wait({"label": back, "enabled": True})
+    capture("after")
+
+
+def photos_selection(device, _view, capture):
+    from PIL import Image
+
+    device.scroll("No images selected")
+    device.scroll("Pick Image")
+    capture("before")
+    device.tap("Pick Image")
+    # Fresh guest with one imported image. The native picker may localize the
+    # rest of the tile label (date/time); never guess a pixel coordinate.
+    photo = "~Photo,"
+    device.wait(photo)
+    capture("picker")
+    device.click(photo, scope="all")
+    device.wait("1 image picked:")
+    device.scroll("Picked image")
+    preview = rect(device, "Picked image")
+    # Confirm the imported photo actually rendered. A content description
+    # can appear while the asynchronous image painter is still loading.
+    x = preview["x"] + preview["width"] // 2
+    y = preview["y"] + preview["height"] // 2
+    deadline = time.monotonic() + 15
+    while True:
+        with Image.open(BytesIO(device.ui.screenshot())) as frame:
+            pixel = frame.convert("RGB").getpixel((x, y))
+        if max(abs(channel - expected) for channel, expected in zip(pixel, (239, 173, 66))) <= 20:
+            break
+        require(time.monotonic() < deadline, "Seeded photo pixels did not appear in the preview")
+        time.sleep(0.25)
+    capture("after")
+
+
+TABLET_CASES = {
+    "tablet-action-sheet": ("Adaptive Alert Dialog", "UI-ALERT-006", tablet_popover),
+    "tablet-home-index": (None, "NAV-004", tablet_home),
+    "tablet-scaffold-tabs": ("Adaptive Scaffold", "UI-BAR-008", tablet_scaffold),
+    "tablet-sheet": ("Adaptive Bottom Sheet", "UI-SHEET-003", tablet_sheet),
+}
+PHONE_CASES = {
+    "slider-stepped-values": ("Adaptive Slider", "UI-SLIDER-002", stepped_slider),
+    "slider-range-and-disabled": ("Adaptive Slider", "UI-SLIDER-003", custom_and_disabled_slider),
+    "webview-history": ("Web View", "WEB-002", web_history),
+    "photos-single-fixture": ("Image Picker", "IO-COIL-001", photos_selection),
+}
+for name, (route, _, _) in (TABLET_CASES | PHONE_CASES).items():
+    case(name, route, [])
+
+PHONE_RECORDINGS = {
+    "dialog-single": ["UI-ALERT-002"],
+    "dropdown-section-actions": ["UI-MENU-002"],
+    "webview-load-html": ["WEB-001"],
+    "webview-invalid-recovery": ["WEB-003"],
+    "webview-navigation-js": ["WEB-004"],
+    "webview-cookies": ["WEB-005"],
+    "webview-javascript-toggle": ["WEB-006"],
+}
+NATIVE_PHONE_CASES = PHONE_CASES.keys() | PHONE_RECORDINGS.keys() | {
+    "files-picker-cancel", "contacts-picker-cancel", "webview-reload",
+}
+
+
 def revision(path):
     return subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True).strip()
 
@@ -222,7 +551,36 @@ def source_profile(source, platform):
                                               "covers": ["NAV-001"]},
              "sample-sms-parser": {"steps": CASES["sample-sms-parser"][1],
                                    "covers": ["PERM-OTP-PARSE-001"]}}
+    cases.update({name: {"steps": CASES[name][1], "covers": covers}
+                  for name, covers in PHONE_RECORDINGS.items()})
+    cases.update({name: {"covers": [row]} for name, (_, row, _) in
+                  (PHONE_CASES | TABLET_CASES).items()})
     return {"source": SOURCE, "inventory": inventory, "routes": routes, "cases": cases}
+
+
+def file_hash(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def inventory_rows(source, platform, window_class):
+    inventory = {}
+    owned_rows = {row for _, row, _ in (TABLET_CASES | PHONE_CASES).values()}
+    owned_rows.update(row for rows in PHONE_RECORDINGS.values() for row in rows)
+    for row in json.loads((source / "showcase/coverage.json").read_text())["rows"]:
+        key = row["id"]
+        if key in inventory:
+            raise ValueError("Duplicate Showcase inventory row")
+        support = row["support"][platform]
+        applies = row["windowClass"] == window_class
+        inventory[key] = {
+            "component": row["component"], "variant": row["variant"], "support": support,
+            "windowClass": row["windowClass"], "flows": [],
+            "status": ("unsupported" if support == "unsupported" else
+                       "requires-other-window-class" if not applies else "unrun"),
+        }
+        if platform == "ios" and key in owned_rows:
+            inventory[key]["requires_qualification_journey"] = True
+    return inventory
 
 
 def functional(args, report):
@@ -230,7 +588,7 @@ def functional(args, report):
     if revision(source) != SOURCE or revision(args.client_dir) != UITA_PIN:
         raise Blocked("Source-pinned NativeCmpKit and the x86Sim-compatible controller revision are required")
     automation = source / "showcase" / "automation"
-    device = args.device or ("iphone-simulator" if args.platform == "ios" else "api35-phone")
+    device = args.device
     output = args.output.resolve() / "upstream-showcase"
     bridge = Path(__file__).with_name("qualification_uita.py").resolve()
     command = [sys.executable, "-B", str(bridge), str(automation),
@@ -245,7 +603,10 @@ def functional(args, report):
     launch = subprocess.run(command, cwd=source, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             env={**os.environ, "PYTHONPATH": str(args.client_dir.resolve())}, timeout=3600)
     result_path = output / args.platform / f"functional-{device}.json"
-    outcomes = json.loads(result_path.read_text())["flows"] if result_path.is_file() else []
+    result = json.loads(result_path.read_text()) if result_path.is_file() else {}
+    if result and (result["device"] != device or result["platform"] != args.platform):
+        raise ValueError("Upstream receipt belongs to a different simulator lane")
+    outcomes = result.get("flows", [])
     report["functional"] = {"exit_code": launch.returncode, "flow_count": len(outcomes),
                              "report": str(result_path.relative_to(args.output.resolve()))}
     # Read the project's published attribution mapping without mutating the clone.
@@ -254,33 +615,27 @@ def functional(args, report):
                    if isinstance(node, ast.Assign)
                    and any(isinstance(target, ast.Name) and target.id == "FLOW_ROWS"
                            for target in node.targets))
-    rows = json.loads((source / "showcase" / "coverage.json").read_text())["rows"]
-    def evidence_path(value):
+
+    def evidence_hash(value):
         if not value:
             return None
         path = Path(value).resolve()
         if not path.is_relative_to(output) or not path.is_file() or not path.stat().st_size:
             return None
-        return str(path.relative_to(args.output.resolve()))
+        return file_hash(path)
 
-    report["inventory"] = {}
-    window_class = "tablet" if device in ("ipad-simulator", "api35-tablet") else "phone"
-    for row in rows:
-        key = row["id"]
-        if key in report["inventory"]:
-            raise ValueError("Duplicate Showcase inventory row")
-        support = row["support"][args.platform]
+    for key, row in report["inventory"].items():
         evidence = [{"id": flow["id"], "status": flow["status"],
-                     "before": evidence_path(flow.get("before")), "after": evidence_path(flow.get("after"))}
+                     "before_sha256": evidence_hash(flow.get("before")),
+                     "after_sha256": evidence_hash(flow.get("after"))}
                     for flow in outcomes if key in mapping.get(flow["id"], [])]
-        passed = any(flow["status"] == "passed" and flow["before"] and flow["after"]
-                     and flow["before"] != flow["after"] for flow in evidence)
-        report["inventory"][key] = {"component": row["component"], "variant": row["variant"],
-                                    "support": support, "windowClass": row["windowClass"],
-                                    "status": "unsupported" if support == "unsupported" else
-                                    "requires-other-window-class" if row["windowClass"] != window_class else
-                                    "passed" if passed else "unverified" if evidence else "unrun",
-                                    "flows": evidence}
+        row["flows"] = evidence
+        if row["status"] != "unrun" or row.get("requires_qualification_journey"):
+            continue
+        passed = any(flow["status"] == "passed" and flow["before_sha256"] and flow["after_sha256"]
+                     and flow["before_sha256"] != flow["after_sha256"] for flow in evidence)
+        if evidence:
+            row["status"] = "passed" if passed else "unverified"
     # The upstream recorder can exit successfully when a selected flow is
     # blocked. Preserve selection mode but surface attempted blocked flows.
     return launch.returncode or int(not outcomes or any(
@@ -291,10 +646,13 @@ def functional(args, report):
 def check_inventory(report):
     inventory = report.get("inventory", {})
     outstanding = sorted(key for key, row in inventory.items()
-                         if row["status"] not in {"passed", "unsupported"})
-    required = sum(row["support"] != "unsupported" for row in inventory.values())
-    unsupported = sorted(key for key, row in inventory.items() if row["support"] == "unsupported")
+                         if row["status"] not in {"passed", "unsupported", "requires-other-window-class"})
+    deferred = sorted(key for key, row in inventory.items() if row["status"] == "requires-other-window-class")
+    required = sum(row["status"] not in {"unsupported", "requires-other-window-class"}
+                   for row in inventory.values())
+    unsupported = sorted(key for key, row in inventory.items() if row["status"] == "unsupported")
     report["inventory_summary"] = {"required": required, "unsupported_rows": unsupported,
+                                   "deferred_to_other_window_class": deferred,
                                    "unverified_rows": outstanding,
                                    "complete": bool(required) and not outstanding}
     return report["inventory_summary"]["complete"]
@@ -332,27 +690,58 @@ def main():
     parser.add_argument("--case", action="append", choices=CASES)
     parser.add_argument("--strict-all-gates", action="store_true")
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--photo-fixture-sha256", help="Digest of one image imported into a fresh guest")
     args = parser.parse_args()
     ci_only()
+    ios = args.platform == "ios"
+    args.device = args.device or ("iphone-simulator" if ios else "api35-phone")
+    if ios != args.device.endswith("-simulator"):
+        parser.error("The platform and simulator selector must match")
+    window_class = "tablet" if args.device in ("ipad-simulator", "api35-tablet") else "phone"
+    ios_tablet = ios and window_class == "tablet"
+    if args.photo_fixture_sha256 and (
+        args.device != "iphone-simulator" or not re.fullmatch(r"[0-9a-f]{64}", args.photo_fixture_sha256)
+    ):
+        parser.error("Photo fixture digest requires the phone lane and a SHA-256")
+    if ios_tablet:
+        selected_cases = list(TABLET_CASES)
+    else:
+        selected_cases = [name for name in CASES
+                          if name not in TABLET_CASES and (ios or name not in NATIVE_PHONE_CASES)]
+    if args.case and set(args.case) - set(selected_cases):
+        parser.error("Supplemental case does not apply to this simulator lane")
     if args.strict_all_gates and (args.mode != "all" or args.flows or args.case):
         parser.error("Strict simulator acceptance requires the unfiltered suite")
     if revision(args.source) != SOURCE or revision(args.client_dir) != UITA_PIN:
         parser.error("NativeCmpKit source and x86Sim session client must match their pinned revisions")
     profile = json.loads(args.profile.read_text()) if args.profile else {}
-    if args.profile and (profile.get("source") != SOURCE
-                         or not profile.get("cases") or set(profile["cases"]) - CASES.keys()
-                         or set(profile["cases"]) & SOURCE_EXCLUSIONS.keys()
-                         or (args.platform == "ios" and set(profile["cases"]) & PHYSICAL_CASES.keys())):
+    overrides = profile.get("cases", {})
+    reserved = NATIVE_PHONE_CASES | TABLET_CASES.keys() | SOURCE_EXCLUSIONS.keys()
+    if ios:
+        reserved |= PHYSICAL_CASES.keys()
+    if args.profile and (profile.get("source") != SOURCE or not overrides
+                         or set(overrides) & reserved or set(overrides) - CASES.keys()):
         parser.error("Profile must match the source revision and name applicable supplemental cases")
     args.output.mkdir(parents=True, exist_ok=False)
-    report = {"source": SOURCE, "uita": revision(args.client_dir), "bundle": args.bundle_id, "cases": {}}
-    defaults = {}
-    if args.mode == "all" and args.platform == "ios":
-        plan = source_profile(args.source, args.platform)
-        dump(args.output / "showcase-profile.json", plan)
-        defaults = plan["cases"]
-    status = 0
+    report = {"source": SOURCE, "uita": UITA_PIN, "bundle": args.bundle_id,
+              "device": args.device, "window_class": window_class, "cases": {}}
+    if args.photo_fixture_sha256:
+        report["photo_fixture_sha256"] = args.photo_fixture_sha256
     if args.mode != "supplemental":
+        report["inventory"] = inventory_rows(args.source, args.platform, window_class)
+    defaults = {}
+    routes = {}
+    if ios and args.mode != "functional":
+        plan = source_profile(args.source, args.platform)
+        routes = {title: plan["inventory"][keys[0]]["route"] for title, keys in plan["routes"].items()}
+        defaults = plan["cases"]
+        if args.mode == "all":
+            dump(args.output / "showcase-profile.json", plan)
+    status = 0
+    # Tablet rows have explicit tablet journeys. The remaining pinned upstream
+    # flows target phone behavior and run unfiltered in the phone lane.
+    run_upstream = args.mode == "functional" or (args.mode == "all" and not ios_tablet)
+    if run_upstream:
         try:
             status = functional(args, report)
         except Blocked as error:
@@ -369,8 +758,18 @@ def main():
 
     with LiveUI.open(args.connection, args.token_file, args.access_file, timeout=80) as ui:
         device = Device(ui)
+        view = None
+        if ios:
+            try:
+                restart_app(ui, args.bundle_id)
+                view = verify_viewport(device, window_class)
+                report["viewport"] = view
+            except Exception as error:
+                report["cases"]["simulator-window-class"] = {"status": "failed",
+                                                              "error_type": type(error).__name__}
+                dump(args.output / "report.json", report)
         # Observe every supported route once. A route visit earns no functional row credit.
-        if args.mode == "all" and args.platform == "ios" and not args.case and not args.flows:
+        if args.mode == "all" and ios and not ios_tablet and view and not args.case and not args.flows:
             report["routes"] = {}
             for title, keys in plan["routes"].items():
                 result = {"rows": keys}
@@ -394,9 +793,11 @@ def main():
                 except Exception as error:
                     result.update(status="failed", error_type=type(error).__name__)
                 dump(args.output / "report.json", report)
-        for name in args.case or CASES:
+        active_cases = (args.case or selected_cases) if not ios or view else []
+        for name in active_cases:
             route, steps, fixture = CASES[name]
-            recording = profile.get("cases", {}).get(name, defaults.get(name, {}))
+            recording = overrides.get(name, defaults.get(name, {}))
+            journey_spec = (TABLET_CASES | PHONE_CASES).get(name)
             covers = recording.get("covers", [])
             row = {"status": "running", "route": route}
             report["cases"][name] = row
@@ -408,50 +809,76 @@ def main():
                 continue
             directory = args.output / name
             directory.mkdir()
+            def checkpoint(label):
+                folder = directory / label
+                errors = device.capture(folder)
+                if errors:
+                    row.setdefault("checkpoint_errors", {})[label] = errors
+                else:
+                    row.setdefault("captures", {})[label] = {
+                        filename: file_hash(folder / filename) for filename in ("screen.png", "tree.json")
+                    }
+
             try:
+                if name == "photos-single-fixture" and not args.photo_fixture_sha256:
+                    raise Blocked("Fresh guest Photos fixture import was not verified")
                 ui.heartbeat()
                 restart_app(ui, args.bundle_id)
                 if route:
                     entry = recording.get("entry", "Component Showcase" if route == "Showcase" else route)
+                    if route in routes and "entry" not in recording:
+                        entry = "#home.entry." + routes[route]
                     device.scroll(entry)
                     device.tap(entry)
-                def checkpoint(label):
-                    errors = device.capture(directory / label)
-                    if errors:
-                        row.setdefault("checkpoint_errors", {})[label] = errors
-
-                active_steps = recording.get("steps", steps)
-                if name in profile.get("cases", {}) or covers:
-                    if not behavioral_recording(active_steps):
-                        raise ValueError("Recorded behavior needs an action followed by an assertion")
+                    device.wait("#home.search", absent=True)
                 if covers and args.mode == "all":
-                    if (not isinstance(covers, list)
-                            or any(not isinstance(key, str) or key not in report["inventory"] for key in covers)):
-                        raise ValueError("Coverage attribution must reference pinned inventory rows")
-                    checkpoint("before")
-                if recording.get("steps") and not any(
-                    isinstance(step, (list, tuple)) and step and step[0] in {"visible", "gone"}
-                    for step in active_steps
-                ):
-                    raise ValueError("Recording override must include at least one visible/gone observable assertion")
-                device.steps(active_steps, app=args.bundle_id, checkpoint=checkpoint)
-                if fixture and not recording.get("steps"):
-                    raise Blocked(fixture)
+                    inventory = report["inventory"]
+                    if not isinstance(covers, list) or any(
+                        not isinstance(key, str) or key not in inventory
+                        or inventory[key]["status"] in {"unsupported", "requires-other-window-class"}
+                        or (name in overrides and inventory[key].get("requires_qualification_journey"))
+                        for key in covers
+                    ):
+                        raise ValueError("Coverage attribution must reference applicable pinned inventory rows")
+                    row["covers"] = covers
+                if journey_spec:
+                    journey_spec[2](device, view, checkpoint)
+                else:
+                    active_steps = recording.get("steps", steps)
+                    if (name in overrides or covers) and not behavioral_recording(active_steps):
+                        raise ValueError("Recorded behavior needs an action followed by an assertion")
+                    if covers or name in NATIVE_PHONE_CASES:
+                        checkpoint("before")
+                    device.steps(active_steps, app=args.bundle_id, checkpoint=checkpoint)
+                    if fixture and not recording.get("steps"):
+                        raise Blocked(fixture)
+                    if covers or name in NATIVE_PHONE_CASES:
+                        checkpoint("after")
+                if journey_spec or covers or name in NATIVE_PHONE_CASES:
+                    required = {"before", "after"}
+                    if not required <= row.get("captures", {}).keys():
+                        raise RuntimeError("Missing before/after captures")
+                    if len({capture["screen.png"] for capture in row["captures"].values()}) < 2:
+                        raise RuntimeError("No visual transition in captures")
                 row["status"] = "passed"
             except Blocked as error:
                 row.update(status="blocked", reason=str(error))
+            except AssertionError as error:
+                row.update(status="failed", reason=str(error))
             except Exception as error:
                 row.update(status="failed", error_type=type(error).__name__)
             finally:
-                row["evidence_errors"] = device.capture(directory)
+                row["evidence_errors"] = (
+                    [] if row["status"] == "passed" and "after" in row.get("captures", {})
+                    else device.capture(directory)
+                )
                 if row["status"] == "passed" and (row["evidence_errors"] or row.get("checkpoint_errors")):
                     row["status"] = "failed"
                 if row["status"] == "passed" and args.mode == "all":
                     for key in covers:
                         covered = report["inventory"][key]
-                        if covered["status"] not in {"unsupported", "requires-other-window-class"}:
-                            covered["status"] = "passed"
-                            covered.setdefault("supplemental_cases", []).append(name)
+                        covered["status"] = "passed"
+                        covered.setdefault("supplemental_cases", []).append(name)
                 dump(args.output / "report.json", report)
     full = args.mode == "all" and not args.flows and not args.case
     cases = dict(report["cases"])
@@ -465,10 +892,11 @@ def main():
             if row["status"] == "unsupported":
                 source_exclusions.append(name)
                 cases[name] = {"status": "not-shipped-at-pinned-commit"}
-            else:
+            elif row["status"] != "requires-other-window-class":
                 cases[name] = row
     if args.mode == "all":
-        cases["upstream-functional"] = {"status": "failed" if status else "passed"}
+        if run_upstream:
+            cases["upstream-functional"] = {"status": "failed" if status else "passed"}
         cases.update({f"route:{key}": row for key, row in report.get("routes", {}).items()
                       if row["status"] != "observed"})
     report["summary"] = gate_summary(cases, strict_all_gates=args.strict_all_gates,

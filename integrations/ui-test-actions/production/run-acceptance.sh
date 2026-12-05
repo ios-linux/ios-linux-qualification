@@ -8,6 +8,21 @@ app=$1
 bundle=$2
 product=$3
 build_source=$4
+device_model=${DEVICE_MODEL:-iPhone 17 Pro}
+case "$device_model" in
+  'iPhone 17 Pro') showcase_device=iphone-simulator ;;
+  'iPad mini (A17 Pro)')
+    if [[ "$app" != nativecmpkit ]]; then
+      echo "::error::The iPad acceptance lane is only configured for NativeCmpKit"
+      exit 1
+    fi
+    showcase_device=ipad-simulator
+    ;;
+  *)
+    echo "::error::Unsupported acceptance device model"
+    exit 1
+    ;;
+esac
 root=$GITHUB_WORKSPACE/integrations/ui-test-actions/production
 suites=$root/suites
 client=$GITHUB_WORKSPACE/.deps/ui-test-actions
@@ -98,7 +113,7 @@ PY
 fi
 for device in "${devices[@]}"; do
   mkdir -m 700 "$work/$device"
-  timeout 65 x86sim device create --model 'iPhone 17 Pro' --ios "${QUALIFICATION_IOS_BUILD}" \
+  timeout 65 x86sim device create --model "$device_model" --ios "${QUALIFICATION_IOS_BUILD}" \
     "$device" >> "$work/provision.log" 2>&1
   timeout 30 x86sim fidelity "$device" fast >> "$work/provision.log" 2>&1
   admission_wait=120
@@ -311,7 +326,24 @@ PY
     fi
     ;;
   nativecmpkit)
-    options=()
+    options=(--device "$showcase_device")
+    if [[ "$showcase_device" == iphone-simulator ]]; then
+      # Seed a fresh guest's Photos library using the installed simulator service.
+      # All picker interaction and preview verification take place through UITA.
+      photo="$work/nativecmpkit-fixture.png"
+      python3 - "$photo" <<'PYTHON'
+from PIL import Image
+import sys
+
+image = Image.new("RGB", (96, 64), "#063c52")
+image.paste("#efad42", (12, 12, 84, 52))
+image.save(sys.argv[1])
+PYTHON
+      if timeout 145 x86sim --phone qualification addmedia "$photo" > "$work/addmedia.log" 2>&1 \
+        && grep -Fxq 'x86sim addmedia: added 1' "$work/addmedia.log"; then
+        options+=(--photo-fixture-sha256 "$(sha256sum "$photo" | cut -d ' ' -f 1)")
+      fi
+    fi
     if [[ -f "$inputs/showcase-profile.json" ]]; then
       options+=(--profile "$inputs/showcase-profile.json")
     fi
