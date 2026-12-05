@@ -51,13 +51,13 @@ def color(path):
 
 
 def tap(identifier):
+    # These are the fixture's centers in points on the pinned portrait iPhone 17 Pro.
+    x = "340" if identifier == "qualification-graphics-tap" else "52"
     if host == "ubuntu":
-        cmd = sim + ["tap", f"id:{identifier}", "--after", "none"]
+        cmd = sim + ["tap", f"{x} 81", "--after", "none"]
     else:
-        # These are the fixture's centers in points on the pinned portrait iPhone 17 Pro.
-        x = "340" if identifier == "qualification-graphics-tap" else "52"
         cmd = [os.environ["QUALIFICATION_AXE"], "tap", "-x", x, "-y", "81", "--udid", device]
-    call(cmd, timeout=15)
+    return call(cmd, timeout=24)
 
 
 def probe(mode):
@@ -95,29 +95,37 @@ def probe(mode):
     request = monotonic_ns()
     failure = []
     def send():
+        start = monotonic_ns()
         try:
-            tap("qualification-graphics-tap")
+            output = tap("qualification-graphics-tap").decode(errors="replace")
         except (OSError, subprocess.SubprocessError) as exc:
             failure.append(str(exc))
+            output = ""
+        (evidence / "tap-transport.json").write_text(json.dumps({
+            "start_ns": start, "finish_ns": monotonic_ns(), "output": output, "errors": failure
+        }, indent=2) + "\n")
     worker = Thread(target=send)
     worker.start()
     after = evidence / "after-tap.png"
     previous_start = sample[0]
+    deadline = request + 30_000_000_000
     with (evidence / "samples.csv").open("w") as output:
         writer = csv.writer(output)
         writer.writerow(["capture_request_ns", "capture_complete_ns", "red_pixels", "green_pixels"])
-        for _ in range(15):
+        while monotonic_ns() < deadline:
             sample = shot(after)
             red, green = color(after)
             writer.writerow([sample[0], sample[1], red, green])
             if green > 45 and red < 30 and control.exists() and control.read_text().strip() == "green":
                 break
             previous_start = sample[0]
+            sleep(.12)
         else:
+            worker.join(2)
             raise RuntimeError(f"No first green output was verified: {failure}")
-    worker.join(17)
+    worker.join(25)
     result = {"mode": mode, "host": host, "method": "bounds from timed screenshot requests plus app witness",
-              "input_route": "x86Sim accessibility selector" if host == "ubuntu" else "AXe coordinate",
+              "input_route": "x86Sim logical point" if host == "ubuntu" else "AXe coordinate",
               "first_change_lower_ms": (max(previous_start, request) - request) / 1e6,
               "first_change_upper_ms": (sample[1] - request) / 1e6,
               "tap_transport_error": failure}
