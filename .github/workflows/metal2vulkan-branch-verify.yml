@@ -85,6 +85,7 @@ jobs:
             tests::draw::on_device::every_device_records_only_changed_primitive_restart
             tests::draw::on_device::every_device_elides_repeated_blend_color
             tests::draw::on_device::every_device_elides_viewport_clipped_scissors
+            tests::draw::on_device::every_device_elides_bit_identical_vulkan_viewports
           )
           extra_cargo_args=()
           if grep -q '^experimental-gpu-tests[[:space:]]*=' crates/metal2vulkan-runtime/Cargo.toml; then
