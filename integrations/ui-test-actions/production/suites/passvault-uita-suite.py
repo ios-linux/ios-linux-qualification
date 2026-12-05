@@ -388,11 +388,17 @@ class Suite:
 
     def enter_secret(self, secret, tag, *, erase=0):
         # An unfocused masked editor is a tagged text field; a focused one must be a native secure field.
-        node = self.find(masked_editor(tag), timeout=22)
-        if (not focused(node) or not password(node) or
-                not self.keyboard_present(self.tree(app_only=False))):
-            self.tap(node)
-        self.secure_node(True)
+        for focus_attempt in range(2):
+            node = self.find(masked_editor(tag), timeout=22)
+            if (not focused(node) or not password(node) or
+                    not self.keyboard_present(self.tree(app_only=False))):
+                self.tap(node)
+            try:
+                self.secure_node(True)
+                break
+            except CheckFailed:
+                if focus_attempt == 1:
+                    raise
         # Secure entry uses native keyboard taps. A full canary never enters a command payload.
         for character in ["delete"] * erase + list(secret):
             self.tap(self.keyboard_key(character))
@@ -514,7 +520,14 @@ class Suite:
         self.step = "master-entry"
         self.secure("master", self.master)
         self.step = "master-continue"
-        self.button("onboard.next", "Continue", scroll=True, exact=True)
+        for nav_attempt in range(2):
+            self.button("onboard.next", "Continue", scroll=True, exact=True)
+            try:
+                self.find(masked_editor(MASKED_EDITORS["confirmation"]), timeout=12)
+                break
+            except CheckFailed:
+                if nav_attempt == 1:
+                    raise
         # Deliberate mismatch, then replace it with the original passphrase.
         self.step = "confirmation-mismatch-entry"
         self.enter_secret(self.wrong, MASKED_EDITORS["confirmation"])
