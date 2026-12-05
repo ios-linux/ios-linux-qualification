@@ -326,12 +326,17 @@ jobs:
 
       - name: Attempt the production simulator app build with xcross
         id: xcross_build
-        env: *xcross-paths
+        env:
+          XDG_CONFIG_HOME: /mnt/qualification/config
+          XDG_CACHE_HOME: /mnt/qualification/cache
+          XCROSS_SIMULATOR_LINKER_SIGNING: '1'
         working-directory: app-source
         run: |
-          mkdir -p "$HOME/.gradle/init.d"
-          cp "$GITHUB_WORKSPACE/integrations/xcross/google-central.init.gradle" \
-            "$HOME/.gradle/init.d/google-central.init.gradle"
+          if [[ ! -f gradle/verification-metadata.xml ]]; then
+            mkdir -p "$HOME/.gradle/init.d"
+            cp "$GITHUB_WORKSPACE/integrations/xcross/google-central.init.gradle" \
+              "$HOME/.gradle/init.d/google-central.init.gradle"
+          fi
           /usr/bin/time -p timeout 1500 "$XCROSS_SOURCE_BINARY" compose build \
             --target-platform simulator --app-name "${APP_PRODUCT%.app}" \
             --bundle-id "$APP_BUNDLE_ID" --verbose 2>&1 | tee "$RUNNER_TEMP/trial-evidence/xcross-compose-build.log"
