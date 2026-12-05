@@ -1,10 +1,16 @@
 name: Evidence validation
 on:
   workflow_dispatch:
+    inputs:
+      check_run_links:
+        description: Verify the published handoff and graphics run and artifact links via GitHub Actions
+        type: boolean
+        default: false
   push:
     paths:
       - .github/workflows/evidence.yml
       - scripts/validation/evidence.py
+      - scripts/validation/hosted-evidence-links.py
       - HANDOFF.md
       - QUALIFICATION_CHECKPOINT.md
       - reports/performance/continuous-graphics.md
@@ -15,6 +21,7 @@ on:
       - reports/compatibility/matrix.json
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -26,3 +33,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/validation/evidence.py
+      - name: Verify hosted run and artifact links
+        if: inputs.check_run_links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/validation/hosted-evidence-links.py
