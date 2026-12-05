@@ -4289,8 +4289,7 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/ios-27-2-xcuitest-failure-attachment.json",
       "artifacts": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47448114086/artifacts/15902424396",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447862892/artifacts/15901835906"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47448114086/artifacts/15902424396"
       ]
     },
     {
@@ -4299,7 +4298,10 @@
       "requirements": [
         "UIA-027"
       ],
-      "qualification": "verified",
+      "qualification": "partial",
+      "verified_requirements": [
+        "UIA-027"
+      ],
       "repository_evidence": "evidence/results/ui-test-actions-ubuntu-native-traits-and-ancestor-path.json",
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47449364212/artifacts/15901813830"
