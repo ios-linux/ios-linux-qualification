@@ -24,7 +24,7 @@ def verify_uikit_interop(ui, evidence):
             else:
                 (evidence / f"interop-{stage}-tree.json").write_text(json.dumps(tree, indent=2) + "\n")
                 visible = [node for node in tree["nodes"] if node["owner_app"] == bundle and node["visible"]]
-                controls = [node for node in visible if node["accessibility_id"] == switch_id]
+                controls = [node for node in visible if node.get("accessibility_id") == switch_id]
                 if len(controls) == 1 and any(node["label"] == label for node in visible):
                     return controls[0]
             sleep(0.5)
