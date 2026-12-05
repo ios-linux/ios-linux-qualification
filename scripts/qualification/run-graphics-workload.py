@@ -185,6 +185,29 @@ def trial(args, mode, recorded, encode_rate=60):
         wall["app-timings-collected"] - wall["launch-request"]) / 1e9
     if mode == "compose" and "graphics-compose-clock.csv" not in missing:
         measurements["compose_frame_clock"] = summary(read_series(folder / "graphics-compose-clock.csv", "frame_clock_ns", 1e9))
+    if mode == "compose" and "graphics-compose-animations.csv" not in missing:
+        anim_by_target = {}
+        with (folder / "graphics-compose-animations.csv").open() as f:
+            for row in csv.DictReader(f):
+                try:
+                    target_ms = int(float(row.get("requested_ms") or row["intended_ms"]))
+                    actual_ms = float(row.get("elapsed_ms") or row["actual_ms"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                anim_by_target.setdefault(target_ms, []).append(actual_ms)
+        if anim_by_target:
+            anim_summary = {}
+            for target_ms, values in sorted(anim_by_target.items()):
+                ordered = sorted(values)
+                anim_summary[str(target_ms)] = {
+                    "count": len(ordered),
+                    "median_ms": statistics.median(ordered),
+                    "min_ms": ordered[0],
+                    "max_ms": ordered[-1],
+                    "p95_ms": ordered[max(0, int(0.95 * len(ordered) + 0.999999) - 1)],
+                    "median_error_ms": round(statistics.median(ordered) - target_ms, 2),
+                }
+            measurements["compose_animations"] = anim_summary
     if linux:
         with (folder / "compositor-ring.csv").open() as f:
             ring = list(csv.DictReader(f))
@@ -225,6 +248,7 @@ def main():
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--ring", type=Path)
     parser.add_argument("--modes", nargs="+", choices=MODES, default=MODES)
+    parser.add_argument("--recording", choices=["both", "off", "only"], default="both")
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
     if args.host == "ubuntu":
@@ -237,8 +261,9 @@ def main():
             raise RuntimeError(f"Unsupported SIMFB header {magic!r}, version {version}, {slots} slots")
     errors = []
     retries = []
+    recording_modes = (False,) if args.recording == "off" else (True,) if args.recording == "only" else (True, False)
     for mode in args.modes:
-        for recorded in (True, False):
+        for recorded in recording_modes:
             try:
                 trial(args, mode, recorded)
             except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
