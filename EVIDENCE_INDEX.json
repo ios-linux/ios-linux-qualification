@@ -4416,6 +4416,19 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47458370374/artifacts/15905848406"
       ]
+    },
+    {
+      "name": "ios-27-2-matched-xcuitest-plan-selection-and-retry",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47457364809",
+      "requirements": [
+        "TST-023"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ios-27-2-matched-xcuitest-plan-selection-and-retry.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47457364809/artifacts/15906876584",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47453588460/artifacts/15903178371"
+      ]
     }
   ]
 }

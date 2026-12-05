@@ -45,7 +45,7 @@ The 30-day scenarios repeat one observed single-guest Ubuntu workflow and one pr
 | 50 | 1,500 | 18,000 | 9,000 | 1,500 | $93.00 |
 | 100 | 3,000 | 36,000 | 18,000 | 3,000 | $186.00 |
 
-The 18-minute two-device job gives planning figures of 54 Ubuntu runner minutes for six devices across three jobs and 108 for twelve across six jobs. Both figures assume an independent repeat on every runner. They exclude synchronized networking and job admission overhead. A separate private stage per job gives $0.186 and $0.372 in gross staging compute. GitHub currently lists a 20-job standard runner limit for Free, including at most five macOS jobs, $12 of included monthly compute for a Free organization, 500 MB of artifact storage and a 10 GB cache allowance per repository. The measured distributed six-runner job appears below. Twelve-device throughput and full-suite cost remain open. [Published limits](https://docs.github.com/en/actions/reference/limits) · [Two-device run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277861605)
+The observed 18-minute two-device job gives planning figures of 54 Ubuntu runner minutes for six devices across three jobs and 108 for twelve across six jobs. Both figures assume an independent repeat on every runner and exclude coordinated networking and admission overhead. A separate private stage per job gives $0.186 and $0.372 in gross staging compute under the published prices. GitHub lists a 20-job standard runner limit for Free, including at most five macOS jobs, $12 of included monthly compute for a Free organization, 500 MB of artifact storage and a 10 GB cache allowance per repository. The table gives measured distributed runs at six and twelve devices and a six-device networked room. Full-suite cost remains open. [Published limits](https://docs.github.com/en/actions/reference/limits) · [Two-device run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47277861605)
 
 ## Distributed workload and matched app launches
 
@@ -61,6 +61,8 @@ The table separates end-to-end run time from the sum of GitHub job windows. The 
 | Four Ubuntu guests on one runner | 32m 35s | 32m 31s | 33 |
 | Five Ubuntu guests on one runner, preinstalled app | 35m 14s | 35m 11s | 36 |
 | Six Ubuntu guests on one runner, preinstalled app | 29m 37s | 29m 33s | 30 |
+| Six-device UIKit TCP room across two standard Ubuntu runners | 27m 07s | 53m 45s | 55 |
+| Interrupted Ubuntu runtime fetch, verified recovery and native app | 12m 27s | 12m 22s | 13 |
 | Five warm launches on Ubuntu | 12m 10s | 12m 06s | 13 |
 | Five warm launches on macOS ARM64 | 10m 06s | 10m 00s | 10 |
 | Single Ubuntu 30-minute idle workload | 41m 39s | 41m 35s | 42 |
@@ -70,6 +72,8 @@ The table separates end-to-end run time from the sum of GitHub job windows. The 
 | Matched native XCUITest on macOS ARM64 | 15m 15s | 15m 11s | 16 |
 
 The six same-runner guests produced six isolated UIKit checks and screenshots in one job. The native assertions matched the distributed fixture, with a different setup and saturation profile. [Six-guest timings and resource measurements](../../evidence/results/ubuntu-x86sim-six-guest-preinstalled-native-interaction.json)
+
+The six-device room consumed two 26m 44s runner windows and a 17-second hosted verification job. The interrupted-runtime check occupied one Ubuntu runner. A separate hosted Apple job prepared each workload's private simulator inputs outside these measured windows. [Room job and verifier](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47455132333) · [Recovery measurements](../../evidence/results/ubuntu-ios-27-2-runtime-download-recovery.json)
 
 The private input for the six-runner test took 1m 52s from dispatch to reported start, then 13s to finish. Its rounded staging occupancy was one minute. The first follow-up xcross staging request expired after 15m 03s with no assigned runner or steps in the job record. Queueing and job occupancy can differ substantially, and the expired record contains no measured runner execution or charge. These runs do not estimate any paid runner performance. [Hosted runner specifications and wait times](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [Published pricing and job rounding](https://docs.github.com/en/billing/reference/actions-runner-pricing)
 
