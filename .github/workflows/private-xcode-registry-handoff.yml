@@ -20,6 +20,10 @@ on:
         description: Include the Xcode UI-test runner template in the private SDK for building the tests on Ubuntu
         type: boolean
         default: false
+      sdk_only:
+        description: Stage only xcode-sdk-input.tar.zst and sdk.sha256 (for xtool integration or Linux Mach-O shim builds)
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -45,6 +49,7 @@ jobs:
           AGE_RECIPIENT: ${{ inputs.recipient }}
           STAGE_XCUITEST: ${{ inputs.xcuitest }}
           STAGE_XCTRUNNER: ${{ inputs.xctrunner }}
+          STAGE_SDK_ONLY: ${{ inputs.sdk_only }}
         run: |
           [[ "$AGE_RECIPIENT" =~ ^age1[a-z0-9]+$ ]]
           directory=$(mktemp -d "$RUNNER_TEMP/xcode-registry.XXXXXX")
@@ -52,7 +57,11 @@ jobs:
           umask 077
           bash scripts/setup/qualification-age.sh "$directory/tools"
           bash scripts/qualification/stage-xcode-linux-input.sh "$directory/input" "$STAGE_XCTRUNNER"
-          files=(XcodeSystemResources.pkg package.sha256 xcode-sdk-input.tar.zst sdk.sha256)
+          if [[ "$STAGE_SDK_ONLY" == true ]]; then
+            files=(xcode-sdk-input.tar.zst sdk.sha256)
+          else
+            files=(XcodeSystemResources.pkg package.sha256 xcode-sdk-input.tar.zst sdk.sha256)
+          fi
           if [[ "$STAGE_XCUITEST" == true ]]; then
             bash scripts/qualification/stage-xcode-xcuitest-input.sh "$directory/input"
             files+=(XCTestQualification.tar.gz xctest.sha256)

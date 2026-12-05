@@ -12,6 +12,10 @@ case "$(uname -s)/$(uname -m)" in
     platform=linux-amd64
     checksum=63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
     ;;
+  Linux/aarch64)
+    platform=linux-arm64
+    checksum=2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436
+    ;;
   *) echo "No pinned age build for this host" >&2; exit 1 ;;
 esac
 archive="age-v$version-$platform.tar.gz"
