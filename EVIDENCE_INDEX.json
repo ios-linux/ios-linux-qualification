@@ -5005,6 +5005,30 @@
       "qualification": "partial",
       "repository_evidence": "evidence/results/macos-27-2-orientation-video.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47491971457/artifacts/15920419679"]
+    },
+    {
+      "name": "matched-live-rotation-and-point-input",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47492670686",
+      "requirements": ["PERF-027"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ios-27-2-matched-orientation.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47492670686/artifacts/15921900018"]
+    },
+    {
+      "name": "apple-compose-native-touch-preparation-timeout",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47492088983",
+      "requirements": ["PERF-027"],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-27-2-compose-native-touch-timeout.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47492088983/artifacts/15921870218"]
+    },
+    {
+      "name": "hosted-engineering-handoff-and-live-links",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47492333929",
+      "requirements": ["REV-002"],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/hosted-engineering-handoff-validation.json",
+      "artifacts": []
     }
   ]
 }
