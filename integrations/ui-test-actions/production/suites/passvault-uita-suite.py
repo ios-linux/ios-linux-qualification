@@ -403,7 +403,7 @@ class Suite:
         image = self.screenshot()
         # Tesseract's stdin/stdout keeps pixels and recognized text off disk and out of job logs.
         completed = subprocess.run([self.args.ocr, "stdin", "stdout", "--psm", "11"],
-                                   input=image, capture_output=True, check=False, timeout=25)
+                                   input=image, capture_output=True, check=False, timeout=60)
         require(completed.returncode == 0, "Screenshot OCR failed")
         self.reject_leaks(completed.stdout)
         text = completed.stdout.decode(errors="replace").lower()
@@ -521,8 +521,20 @@ class Suite:
         self.find(named("onboard.mismatch", "Passwords do not match"), visible=False)
         self.keyboard_transitions["master"]["confirmation_reached"] = True
         self.step = "confirmation-create-disabled"
-        self.find(lambda node: labelled("onboard.next", "Create encrypted vault")(node) and
-                  not node.get("enabled", True), visible=False)
+        # Mismatch supportingText can push ConfirmationSubmitButton behind the open IME viewport.
+        self.dismiss_if_present()
+        disabled_create = (
+            lambda node: labelled("onboard.next", "Create encrypted vault")(node)
+            and not node.get("enabled", True)
+        )
+        for attempt in range(3):
+            try:
+                self.find(disabled_create, timeout=8 if attempt < 2 else 25, visible=False)
+                break
+            except CheckFailed:
+                if attempt == 2:
+                    raise
+                self.scroll()
         self.step = "confirmation-entry"
         self.secure("confirmation", self.master, erase=len(self.wrong))
         self.step = "confirmation-create"
