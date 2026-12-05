@@ -40,14 +40,26 @@ xcrun simctl boot "$device"
 /usr/bin/time -p xcrun simctl bootstatus "$device" -b 2>&1 | tee "$evidence/boot.log"
 
 target=QualificationUITests/QualificationUITests
-args=(-project fixtures/swiftui/Qualification.xcodeproj -scheme Qualification
+args=(-project fixtures/swiftui/Qualification.xcodeproj
       -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$work/derived"
       -parallel-testing-enabled NO)
+if [[ "${XCUI_PLAN_TEST:-false}" == true ]]; then
+  args+=(-scheme QualificationPlan -testPlan QualificationPlan)
+else
+  args+=(-scheme Qualification)
+fi
 action=test
 if [[ "${MATCHED_IOS27:-false}" == true ]]; then
   /usr/bin/time -p xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$evidence/build-for-testing.log"
   action=test-without-building
 fi
+if [[ "${XCUI_PLAN_TEST:-false}" == true ]]; then
+  plans=("$work/derived/Build/Products/"*_QualificationPlan_*.xctestrun)
+  test "${#plans[@]}" -eq 1
+  bash scripts/qualification/xcuitest-plan.sh "$device" "$evidence" "${plans[0]}" "" "$work"
+  exit 0
+fi
+
 if [[ "${XCUI_ATTACHMENT_TEST:-false}" == true ]]; then
   name=testFailureScreenshotAttachment
   test_rc=0

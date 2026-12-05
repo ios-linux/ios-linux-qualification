@@ -37,6 +37,41 @@ final class QualificationUITests: XCTestCase {
         XCTFail("QUALIFICATION_EXPECTED_FAILURE")
     }
 
+    func testPlanSelectionAndRetry() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["QUALIFICATION_TEST_PLAN"] == "selection-and-retry")
+        let documents = try FileManager.default.url(
+            for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
+        let pid = String(ProcessInfo.processInfo.processIdentifier)
+        let stable = documents.appendingPathComponent("qualification-plan-stable.txt")
+        let first = documents.appendingPathComponent("qualification-plan-first.txt")
+        let second = documents.appendingPathComponent("qualification-plan-second.txt")
+
+        switch environment["QUALIFICATION_TEST_CONFIGURATION"] {
+        case "stable":
+            let app = XCUIApplication()
+            app.launch()
+            let title = app.staticTexts["reference-title"]
+            XCTAssertTrue(title.waitForExistence(timeout: 30))
+            XCTAssertEqual(title.label, "SwiftUI reference")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
+            try pid.write(to: stable, atomically: true, encoding: .utf8)
+        case "retry":
+            XCTAssertTrue(FileManager.default.fileExists(atPath: stable.path))
+            if !FileManager.default.fileExists(atPath: first.path) {
+                try pid.write(to: first, atomically: true, encoding: .utf8)
+                XCTFail("QUALIFICATION_PLAN_FIRST_ATTEMPT")
+                return
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
+            XCTAssertNotEqual(try String(contentsOf: first, encoding: .utf8), pid)
+            try pid.write(to: second, atomically: true, encoding: .utf8)
+        default:
+            XCTFail("Expected the test plan to supply a named configuration")
+        }
+    }
+
     func testFailureScreenshotAttachment() throws {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["QUALIFICATION_EXPECT_FAILURE"] == "1",

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+device=$1
+evidence=$2
+plan=$3
+platform=$4
+work=$5
+bundle=org.ioslinuxqualification.reference.uitests.xctrunner
+test_name=testPlanSelectionAndRetry
+test -s "$plan"
+
+python3 - "$plan" <<'CHECK_TEST_PLAN' | tee "$evidence/test-plan-configurations.json"
+import json
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as source:
+    plan = plistlib.load(source)
+version = plan["__xctestrun_metadata__"]["FormatVersion"]
+enabled = [entry for entry in plan["TestConfigurations"] if entry.get("IsEnabled", True)]
+names = sorted(entry["Name"] for entry in enabled)
+assert version == 2 and names == ["Retry", "Stable"], (version, names)
+print(json.dumps({"format_version": version, "enabled_configurations": names}))
+CHECK_TEST_PLAN
+
+if [[ "$(uname -s)" == Darwin ]]; then
+  sim=(xcrun simctl get_app_container "$device")
+  args=(-xctestrun "$plan" -destination "platform=iOS Simulator,id=$device"
+        -parallel-testing-enabled NO -collect-test-diagnostics never)
+  /usr/bin/time -p xcodebuild "${args[@]}" -only-test-configuration Stable \
+    -resultBundlePath "$work/plan-stable.xcresult" test-without-building 2>&1 |
+    tee "$evidence/test-plan-stable.log"
+else
+  sim=(timeout 25 x86sim --phone "$device" get_app_container)
+  args=("$device" --xctestrun "$plan" --platform "$platform" --timeout 360)
+  /usr/bin/time -p timeout 540 x86sim test "${args[@]}" --only-test-configuration Stable \
+    --out "$work/plan-stable" --junit "$evidence/test-plan-stable.xml" 2>&1 |
+    tee "$evidence/test-plan-stable.log"
+fi
+stable_container=$("${sim[@]}" "$bundle" data)
+test -s "$stable_container/Documents/qualification-plan-stable.txt"
+test ! -e "$stable_container/Documents/qualification-plan-first.txt"
+
+if [[ "$(uname -s)" == Darwin ]]; then
+  /usr/bin/time -p xcodebuild "${args[@]}" -skip-test-configuration Stable \
+    -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES \
+    -resultBundlePath "$work/plan-retry.xcresult" test-without-building 2>&1 |
+    tee "$evidence/test-plan-retry.log"
+  for selection in stable retry; do
+    xcrun xcresulttool get test-results tests --path "$work/plan-$selection.xcresult" |
+      jq -e --arg name "$test_name" '
+        [.. | objects | select(.nodeType == "Test Case") | {name, result}] |
+        if length == 1 and (.[0] | (.name | contains($name)) and (.result | startswith("Passed")))
+        then . else error("Expected one passing XCTest case") end
+      ' | tee "$evidence/test-plan-$selection.json"
+  done
+else
+  /usr/bin/time -p timeout 540 x86sim test "${args[@]}" --skip-test-configuration Stable \
+    --retry-tests-on-failure --test-iterations 2 --test-repetition-relaunch \
+    --out "$work/plan-retry" --junit "$evidence/test-plan-retry.xml" 2>&1 |
+    tee "$evidence/test-plan-retry.log"
+  for selection in Stable Retry; do
+    label=${selection,,}
+    jq -e --arg configuration "$selection" --arg name "$test_name" '
+      [.targets[] | {configuration, tests: [.tests[] | {name, result, iterations:
+        [(.iterations // [])[] | {iteration, result}]}]}] |
+      if length == 1 and (.[0] | .configuration == $configuration and (.tests | length == 1) and
+          (.tests[0] | (.name | startswith($name)) and .result == "passed" and
+          (.iterations == (if $configuration == "Retry" then
+            [{iteration: 1, result: "failed"}, {iteration: 2, result: "passed"}] else [] end))))
+      then . else error("Unexpected test plan selection or attempt verdict") end
+    ' "$work/plan-$label/results.json" | tee "$evidence/test-plan-$label.json"
+  done
+fi
+grep -F 'QUALIFICATION_PLAN_FIRST_ATTEMPT' "$evidence/test-plan-retry.log"
+retry_container=$("${sim[@]}" "$bundle" data)
+test "$retry_container" = "$stable_container"
+python3 - "$retry_container/Documents" <<'CHECK_RUNNER_REUSE' | tee "$evidence/test-plan-runner-reuse.json"
+import json
+from pathlib import Path
+import sys
+
+documents = Path(sys.argv[1])
+pids = {
+    stage: int((documents / f"qualification-plan-{stage}.txt").read_text())
+    for stage in ("stable", "first", "second")
+}
+assert min(pids.values()) > 1 and pids["first"] != pids["second"], pids
+print(json.dumps({"same_runner_data_container": True, "runner_processes": pids}))
+CHECK_RUNNER_REUSE

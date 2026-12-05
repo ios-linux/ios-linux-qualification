@@ -14,6 +14,11 @@ fi
 target=QualificationUITests/QualificationUITests
 args=("$device" --xctestrun "$plan" --platform "$input/Platforms" --timeout 360)
 
+if [[ "${XCUI_PLAN_TEST:-false}" == true ]]; then
+  bash scripts/qualification/xcuitest-plan.sh "$device" "$evidence" "$plan" "$input/Platforms" "$input"
+  exit 0
+fi
+
 if [[ "${XCUI_ATTACHMENT_TEST:-false}" == true ]]; then
   name=testFailureScreenshotAttachment
   work="$input/attachment-test"

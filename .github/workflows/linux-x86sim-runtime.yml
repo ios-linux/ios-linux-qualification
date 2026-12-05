@@ -74,7 +74,7 @@ on:
       swiftpm_tests:
         description: Run SwiftPM, XCUITest or Kotlin source tests, or build and run an Xcode container
         type: choice
-        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, cancellation, xcuitest-development, xcuitest-attachment, kmp-development, kmp-source-tests, kmp-precompiled, kmp-precompiled-xcode, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
+        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, cancellation, xcuitest-development, xcuitest-attachment, xcuitest-plan, kmp-development, kmp-source-tests, kmp-precompiled, kmp-precompiled-xcode, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -442,6 +442,8 @@ jobs:
         if: startsWith(inputs.swiftpm_tests, 'xcuitest-') && steps.swiftpm-toolchain.outcome == 'success'
         id: xcuitest-development-build
         timeout-minutes: 18
+        env:
+          XCUI_PLAN_TEST: ${{ inputs.swiftpm_tests == 'xcuitest-plan' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
           {
@@ -1091,6 +1093,7 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           XCUI_ATTACHMENT_TEST: ${{ inputs.swiftpm_tests == 'xcuitest-attachment' }}
+          XCUI_PLAN_TEST: ${{ inputs.swiftpm_tests == 'xcuitest-plan' }}
         run: bash scripts/qualification/x86sim-xcuitest.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify Swift package tests, skips and injected failure on the Ubuntu guest
         if: "!cancelled() && inputs.swiftpm_tests == 'true' && steps.swiftpm-toolchain.outcome == 'success' && steps.xctest-llvm.outcome == 'success'"

@@ -23,9 +23,15 @@ fi
 export X86SIM_XCODEBUILD_NOTES="$evidence/xcuitest-xcodebuild-notes.txt"
 git ls-files -z fixtures/swiftui | xargs -0 sha256sum > "$evidence/xcuitest-source.sha256"
 project="$PWD/fixtures/swiftui/Qualification.xcodeproj"
+scheme=Qualification
+test_plan_args=()
+if [[ "${XCUI_PLAN_TEST:-false}" == true ]]; then
+  scheme=QualificationPlan
+  test_plan_args=(-testPlan QualificationPlan)
+fi
 build_args=(-verbose -project "$project"
-  -scheme Qualification -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath "$derived" ARCHS=arm64 build-for-testing)
+  -scheme "$scheme" "${test_plan_args[@]}" -sdk iphonesimulator
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" ARCHS=arm64 build-for-testing)
 sweetpad="$HOME/.local/share/omarchy-apple-dev/swiftbuild/current/sweetpad"
 raw="$RUNNER_TEMP/xcuitest-development"
 mkdir -p "$raw/wrapped-state" "$raw/direct-state"
@@ -48,7 +54,7 @@ capture_driver_diagnostics() {
       printf 'driver_log=%s line_count=%s\n' "${log##*/}" "$(wc -l < "$log")"
       grep -Ei 'error|fatal|failed|not found|no such|no compatible|cannot|denied|unexpected|invalid|missing|swbuild|CreateBuildOperation|SWBBuildService' \
         "$log" | tail -n 120 || true
-    done < <(find "$logs" -maxdepth 1 -type f -name 'Qualification-*-build.log' -print0)
+    done < <(find "$logs" -maxdepth 1 -type f -name "$scheme-*-build.log" -print0)
   done > "$evidence/xcuitest-$label-driver.txt"
 }
 
@@ -75,7 +81,7 @@ if [[ -s "$raw/swbuild.ndjson" ]]; then
     "$raw/swbuild.ndjson" > "$evidence/xcuitest-swbuild-diagnostics.ndjson"
 fi
 compiler=x86sim-swift-build
-if (( build_exit != 0 )); then
+if (( build_exit != 0 )) && [[ "$scheme" == Qualification ]]; then
   compiler=x86sim-toolchain-sweetpad-direct
   derived="$raw/derived-direct"
   build_exit=0
