@@ -81,21 +81,33 @@ done
 
 helper="$GITHUB_WORKSPACE/scripts/qualification/xtool-v2-fixture.py"
 /usr/bin/python3 "$helper" prepare
-export XTOOL_ACTOOL="$root/actool" XTOOL_IBTOOL="$root/ibtool" X86SIM_IBTOOL_STRICT=1
-cat > "$XTOOL_ACTOOL" <<'WRAPPER'
+# Let xtool choose both tools and configure strict mode for its storyboard subprocess.
+unset XTOOL_ACTOOL XTOOL_IBTOOL X86SIM_IBTOOL_STRICT
+wrappers="$root/host-tools"
+mkdir "$wrappers"
+cat > "$wrappers/actool" <<'WRAPPER'
 #!/usr/bin/env bash
+set -eu
 export LD_LIBRARY_PATH="${OPTION_A_HOST_LD_LIBRARY_PATH:-}"
+: > "${0%/*}/actool.called"
 exec "$ACTOOL" "$@"
 WRAPPER
-cat > "$XTOOL_IBTOOL" <<'WRAPPER'
+cat > "$wrappers/x86sim" <<'WRAPPER'
 #!/usr/bin/env bash
+set -eu
 export LD_LIBRARY_PATH="${OPTION_A_HOST_LD_LIBRARY_PATH:-}"
-[[ $X86SIM_IBTOOL_STRICT == 1 ]] || exit 1
-exec "$X86SIM" tool ibtool "$@"
+if [[ ${1:-} != tool || ${2:-} != ibtool || ${X86SIM_IBTOOL_STRICT:-} != 1 ]]; then
+  echo 'Expected xtool to invoke x86sim tool ibtool with X86SIM_IBTOOL_STRICT=1' >&2
+  exit 1
+fi
+: > "${0%/*}/x86sim.called"
+exec "$X86SIM" "$@"
 WRAPPER
-chmod 700 "$XTOOL_ACTOOL" "$XTOOL_IBTOOL"
+chmod 700 "$wrappers/actool" "$wrappers/x86sim"
+export PATH="$wrappers:$PATH"
 build=(xtool dev build --configuration debug --triple arm64-apple-ios-simulator)
 "${build[@]}"
+[[ -f $wrappers/actool.called && -f $wrappers/x86sim.called ]]
 PYTHONPATH="$GITHUB_WORKSPACE/integrations/option-a" /usr/bin/python3 "$helper" verify
 rm -rf xtool
 cp Probe.xcframework/{ios-arm64,ios-arm64-simulator}/Probe.framework/Probe
