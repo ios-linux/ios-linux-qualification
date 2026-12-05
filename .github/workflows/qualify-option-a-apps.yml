@@ -86,6 +86,13 @@ jobs:
           PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
           GH_TOKEN: ${{ github.token }}
         run: bash integrations/option-a/qualify.sh
+      - name: Inspect runner memory after a Veyra failure
+        if: failure() && matrix.app == 'veyra'
+        run: |
+          free -h
+          swapon --show
+          df -h "$RUNNER_TEMP"
+          sudo journalctl -k -b --no-pager --grep='Out of memory|oom-kill|Killed process' || true
       - name: Upload the simulator app handoff
         if: inputs.phase == 'app'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

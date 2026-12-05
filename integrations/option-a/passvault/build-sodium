@@ -10,8 +10,14 @@ echo '018d79fe0a045cca07331d37bd0cb57b2e838c51bc48fd837a1472e50068bbea  source.t
 tar xzf source.tar.gz --strip-components=1
 export CC="$XTOOL_NATIVE_TOOL clang" AR="$LLVM_HOME/bin/llvm-ar" RANLIB="$LLVM_HOME/bin/llvm-ranlib"
 export NM="$LLVM_HOME/bin/llvm-nm" STRIP="$LLVM_HOME/bin/llvm-strip"
-export LDFLAGS="-fuse-ld=$APPLE_TOOLCHAIN/bin/ld"
-./configure --host=aarch64-apple-darwin --build="$(build-aux/config.guess)" --prefix="$prefix" --enable-static --disable-shared
+linker="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle/toolset/bin/ld64.lld"
+test -x "$linker"
+export LDFLAGS="--ld-path=$linker -Wl,-syslibroot,$SDKROOT"
+./configure --host=aarch64-apple-darwin --build="$(build-aux/config.guess)" --prefix="$prefix" --enable-static --disable-shared || {
+  status=$?
+  sed -n '/checking whether the C compiler works/,/C compiler cannot create executables/p' config.log >&2
+  exit "$status"
+}
 make -j"$(nproc)"
 make install
 "$NM" --defined-only "$prefix/lib/libsodium.a" > symbols

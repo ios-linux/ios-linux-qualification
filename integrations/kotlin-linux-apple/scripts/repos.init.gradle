@@ -15,7 +15,10 @@ def addOverlay = { repos ->
 }
 beforeSettings { s ->
     addOverlay(s.pluginManagement.repositories)
-    s.pluginManagement.repositories.gradlePluginPortal()
+    // Both pinned apps and their included builds declare the portal in their own order.
+    if (!(System.getenv('APP') in ['nativecmpkit', 'parlor'])) {
+        s.pluginManagement.repositories.gradlePluginPortal()
+    }
     addOverlay(s.buildscript.repositories)
     addOverlay(s.dependencyResolutionManagement.repositories)
 }

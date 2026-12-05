@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true ]]
+# xtool itself uses AppImage libraries. Its Gradle children run Ubuntu binaries.
+if [[ -n ${OPTION_A_HOST_LD_LIBRARY_PATH:-} ]]; then
+  export LD_LIBRARY_PATH="$OPTION_A_HOST_LD_LIBRARY_PATH"
+else
+  unset LD_LIBRARY_PATH
+fi
 args=()
 case "$APP" in
+  veyra)
+    # Release the single-use compile JVM before the framework link.
+    "$XTOOL_NATIVE_TOOL" gradle "$PWD/gradlew" :composeApp:compileKotlinIosSimulatorArm64
+    ;;
   parlor) args+=(-I "$OPTION_A/parlor/compat.init.gradle");;
   passvault) args+=(:core:crypto:cinteropRawSodiumIosSimulatorArm64);;
   nativecmpkit) args+=(:nativecmpkit-webview:cinteropNskeyvalueobservingIosSimulatorArm64);;

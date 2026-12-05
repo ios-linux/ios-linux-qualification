@@ -37,6 +37,7 @@ oras pull "$xtool" --output "$tools/xtool"
 cat > "$tools/bin/xtool" <<'WRAPPER'
 #!/usr/bin/env bash
 root="$RUNNER_TEMP/option-a-tools/xtool/extracted/usr"
+export OPTION_A_HOST_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
 export LD_LIBRARY_PATH="$root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$root/bin/xtool" "$@"
 WRAPPER
