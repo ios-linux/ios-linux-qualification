@@ -25,7 +25,7 @@ def shot(path):
     cmd = sim + (["screenshot", str(path)] if host == "ubuntu"
                  else ["io", device, "screenshot", str(path)])
     start = monotonic_ns()
-    call(cmd)
+    call(cmd, timeout=35)
     end = monotonic_ns()
     header = path.read_bytes()[:24]
     if header[:8] != b"\x89PNG\r\n\x1a\n":
@@ -48,8 +48,12 @@ def color(path):
 
 
 def tap(identifier):
-    cmd = (sim + ["tap", f"id:{identifier}", "--after", "none"] if host == "ubuntu"
-           else [os.environ["QUALIFICATION_AXE"], "tap", "--id", identifier, "--udid", device])
+    if host == "ubuntu":
+        cmd = sim + ["tap", f"id:{identifier}", "--after", "none"]
+    else:
+        # These are the fixture's centers in points on the pinned portrait iPhone 17 Pro.
+        x = "340" if identifier == "qualification-graphics-tap" else "52"
+        cmd = [os.environ["QUALIFICATION_AXE"], "tap", "-x", x, "-y", "81", "--udid", device]
     call(cmd, timeout=15)
 
 
@@ -110,6 +114,7 @@ def probe(mode):
             raise RuntimeError(f"No first green output was verified: {failure}")
     worker.join(17)
     result = {"mode": mode, "host": host, "method": "bounds from timed screenshot requests plus app witness",
+              "input_route": "x86Sim accessibility selector" if host == "ubuntu" else "AXe coordinate",
               "first_change_lower_ms": (max(previous_start, request) - request) / 1e6,
               "first_change_upper_ms": (sample[1] - request) / 1e6,
               "tap_transport_error": failure}

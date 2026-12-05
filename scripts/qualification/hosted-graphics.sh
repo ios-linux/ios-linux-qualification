@@ -42,7 +42,8 @@ else
     select(.isAvailable and .version=="27.2" and .buildversion=="24B8117") | .identifier')
   device=$(xcrun simctl create QualificationGraphics com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")
   xcrun simctl boot "$device"
-  xcrun simctl bootstatus "$device" -b
+  python3 -c 'import subprocess, sys; subprocess.run(sys.argv[1:], timeout=360, check=True)' xcrun simctl bootstatus "$device" -b
+  printf '%s Apple simulator bootstatus completed\n' "$(date -u +%FT%TZ)"
   if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
     HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
   fi
@@ -63,7 +64,8 @@ ffmpeg -version > "$evidence/ffmpeg-version.txt"
 if [[ "$host" == ubuntu ]]; then
   X86SIM_APP_AOT=0 timeout 180 x86sim --phone "$device" install "$work/Qualification.app"
 else
-  xcrun simctl install "$device" "$work/Qualification.app"
+  python3 -c 'import subprocess, sys; subprocess.run(sys.argv[1:], timeout=160, check=True)' \
+    xcrun simctl install "$device" "$work/Qualification.app"
 fi
 
 if [[ "${GRAPHICS_INPUT_TRIAL:-false}" == true ]]; then
@@ -94,5 +96,7 @@ if [[ "$host" == ubuntu ]]; then
   fi
   python3 scripts/qualification/run-graphics-workload.py ubuntu "$device" "$evidence" --ring "$ring" --modes "${modes[@]}"
 else
-  python3 scripts/qualification/run-graphics-workload.py macos "$device" "$evidence"
+  modes=(compose swiftui uikit)
+  if [[ ${GRAPHICS_MODE:-all} != all ]]; then modes=("$GRAPHICS_MODE"); fi
+  python3 scripts/qualification/run-graphics-workload.py macos "$device" "$evidence" --modes "${modes[@]}"
 fi
