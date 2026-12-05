@@ -7,6 +7,11 @@ on:
         description: Use direct pixel taps after native AX target resolution
         type: boolean
         default: true
+      mesa_driver:
+        description: Software Vulkan driver to use (bundled Mesa 26.2.5 vs Ubuntu system Mesa 25.2.8)
+        type: choice
+        options: [bundled, system]
+        default: bundled
 
 permissions: {}
 
@@ -67,13 +72,18 @@ jobs:
           version: 1.4.0
 
       - name: Prepare the Ubuntu runtime runner
+        env:
+          MESA_DRIVER: ${{ inputs.mesa_driver }}
         run: |
           test "$(uname -m)" = x86_64
           mkdir -p "$RUNNER_TEMP/runtime-evidence"
           sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/x86sim
           sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends \
-            clang-18 llvm-18 mesa-vulkan-drivers wireguard-tools
+          pkgs=(clang-18 llvm-18 wireguard-tools)
+          if [[ "$MESA_DRIVER" == system ]]; then
+            pkgs+=(mesa-vulkan-drivers)
+          fi
+          sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends "${pkgs[@]}"
           bash scripts/setup/x86sim-userns.sh
 
       - name: Resolve and install the checksum-verified main AppImage
