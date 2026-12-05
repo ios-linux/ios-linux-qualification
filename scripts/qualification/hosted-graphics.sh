@@ -32,6 +32,7 @@ if [[ "$host" == ubuntu ]]; then
   fixture="$work"
   ring="${SIMFB_RING_LINUX:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/x86sim-a64-$device-simfb.ring}"
   test -s "$ring"
+  export SIMFB_RING_LINUX="$ring"
   if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
     sudo apt-get -o Acquire::Retries=3 update -qq
     sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg

@@ -7,9 +7,10 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic_ns, sleep
 
+from runpy import run_path
 host, device, root = sys.argv[1:]
 root = Path(root)
 sim = ["x86sim", "--phone", device] if host == "ubuntu" else ["xcrun", "simctl"]
@@ -65,14 +66,25 @@ def probe(mode):
                     else ["launch", "--terminate-running-process", device, bundle])
     call(launch, env=env, timeout=42)
     prior = evidence / "before-tap.png"
-    for _ in range(10):
-        sample = shot(prior)
-        before_color = color(prior)
-        if before_color[0] > 45 and before_color[1] < 30:
-            break
-        sleep(.4)
-    else:
-        raise RuntimeError(f"Could not verify red input witness: {before_color}")
+    deadline = monotonic_ns() + 95_000_000_000
+    before_color = None
+    with (evidence / "readiness-samples.csv").open("w") as output:
+        writer = csv.writer(output)
+        writer.writerow(["capture_request_ns", "capture_complete_ns", "red_pixels", "green_pixels"])
+        while monotonic_ns() < deadline:
+            sample = shot(prior)
+            before_color = color(prior)
+            writer.writerow([sample[0], sample[1], *before_color])
+            if before_color[0] > 45 and before_color[1] < 30:
+                break
+            sleep(.5)
+        else:
+            if host == "ubuntu":
+                try:
+                    (evidence / "native-readiness.json").write_bytes(call(sim + ["snapshot", "--json"], timeout=12))
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            raise RuntimeError(f"Could not verify red input witness: {before_color}")
     request = monotonic_ns()
     failure = []
     def send():
@@ -123,15 +135,30 @@ def probe(mode):
 if __name__ == "__main__":
     root.mkdir(parents=True, exist_ok=True)
     failures = {}
-    for scene in ("compose", "swiftui", "uikit"):
-        try:
-            probe(scene)
-        except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as err:
-            print(f"{scene}: {err}", flush=True)
-            failures[scene] = str(err)
-        finally:
-            if host == "ubuntu":
-                subprocess.run(sim + ["orientation", "portrait"], timeout=10, check=False)
+    stop = Event()
+    observer = None
+    if host == "ubuntu":
+        metrics = run_path(str(Path(__file__).with_name("run-graphics-workload.py")))
+        ring = Path(os.environ["SIMFB_RING_LINUX"])
+        with ring.open("rb") as header:
+            if struct.unpack("<4sI", header.read(8)) != (b"SFBR", 3):
+                sys.exit("Expected the pinned x86Sim SIMFB v3 header for readiness sampling")
+        observer = Thread(target=metrics["sample_ring"], args=(ring, root / "input-live-ring.csv", stop), daemon=True)
+        observer.start()
+    try:
+        for scene in ("compose", "swiftui", "uikit"):
+            try:
+                probe(scene)
+            except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as err:
+                print(f"{scene}: {err}", flush=True)
+                failures[scene] = str(err)
+            finally:
+                if host == "ubuntu":
+                    subprocess.run(sim + ["orientation", "portrait"], timeout=10, check=False)
+    finally:
+        stop.set()
+        if observer:
+            observer.join(5)
     (root / "input-errors.json").write_text(json.dumps(failures, indent=2) + "\n")
     if failures:
         sys.exit(1)
