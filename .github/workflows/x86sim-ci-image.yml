@@ -290,7 +290,7 @@ jobs:
         if: inputs.enable_surface_diag && steps.plan.outputs.mtlvk == 'true'
         working-directory: linux/mtlvk
         run: |
-          CARGO_TARGET_DIR="$OUT/cargo-mtlvk" cargo build --release --locked -q --features surface-diag
+          CARGO_TARGET_DIR="$OUT/cargo-mtlvk" cargo build --release --locked -q --features surface-diag,metal2vulkan-runtime/surface-diag
           # The capabilities and over events come from metal2vulkan-runtime's own surface-diag
           # feature. Refuse to publish a surface-diag image whose renderer cannot emit them.
           for event in mtlvk_surface_capabilities mtlvk_surface_over mtlvk_surface_bridge; do
