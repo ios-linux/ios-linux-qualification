@@ -491,6 +491,8 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 386. The [authenticated switch toggle with the expanded Maven mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639) consumes the signed private package from publisher `47475753092`. Remove the temporary identity, registry reference and package after the run verifies its signed receipt.
 
+387. The expanded-mirror toggle run verified the signed private package from publisher `47475753092`. Its ephemeral identity and reference were deleted. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475963548) passed and the package endpoint returned HTTP 404. The separate secure-to-plain fixture-control and native switch toggle runs remain active.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
