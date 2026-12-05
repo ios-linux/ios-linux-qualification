@@ -43,7 +43,8 @@ let package = Package(
     name: "DeviceReleaseProbe",
     platforms: [.iOS(.v17)],
     products: [.library(name: "DeviceReleaseProbe", targets: ["DeviceReleaseProbe"])],
-    targets: [.target(name: "DeviceReleaseProbe", linkerSettings: [.linkedFramework("UIKit")])]
+    targets: [.target(name: "DeviceReleaseProbe", swiftSettings: [.unsafeFlags(["-g"])],
+                      linkerSettings: [.linkedFramework("UIKit")])]
 )
 SWIFT
     cat > "$project/Sources/DeviceReleaseProbe/ProbeApp.swift" <<'SWIFT'
@@ -55,6 +56,14 @@ import UIKit
 #if !os(iOS) || targetEnvironment(simulator) || !arch(arm64)
 #error("This fixture must be compiled for ARM64 iPhoneOS.")
 #endif
+
+// Use a stable linkage name for the address lookup in the optimized image.
+@MainActor
+@inline(never)
+@_silgen_name("qualificationWindowReady")
+public func qualificationWindowReady(_ window: UIWindow) -> Bool {
+    return !window.isHidden
+}
 
 @main
 final class ProbeDelegate: UIResponder, UIApplicationDelegate {
@@ -68,7 +77,7 @@ final class ProbeDelegate: UIResponder, UIApplicationDelegate {
         window.rootViewController = UIViewController()
         window.makeKeyAndVisible()
         self.window = window
-        return true
+        return qualificationWindowReady(window)
     }
 }
 SWIFT
@@ -89,6 +98,12 @@ YAML
 
     app="$work/DeviceReleaseProbe.app"
     cp -a "$project/xtool/DeviceReleaseProbe.app" "$app"
+    # Link DWARF while the original object files and Swift modules still exist.
+    mkdir -m 700 "$work/symbols"
+    (
+      cd "$project"
+      /usr/lib/llvm-18/bin/dsymutil "$app/DeviceReleaseProbe" -o "$work/symbols/DeviceReleaseProbe.dSYM"
+    )
     (
       cd "$project"
       "$xtool" dev build --configuration release --triple arm64-apple-ios --ipa
@@ -106,12 +121,16 @@ YAML
     linker="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle/toolset/bin/ld64.lld"
     [[ -x "$linker" ]] || { echo "::error::Installed xtool SDK linker is missing"; exit 1; }
     (
-      clang-18 -target arm64-apple-ios17.0 -O2 -c "$stage/SealProbe.c" -o "$stage/SealProbe.o"
+      clang-18 -target arm64-apple-ios17.0 -O2 -g -c "$stage/SealProbe.c" -o "$stage/SealProbe.o"
       "$linker" -arch arm64 -dylib -platform_version ios 17.0 27.2 \
         -syslibroot "$sdk" -lSystem -install_name @rpath/SealProbe.framework/SealProbe \
         -o "$framework/SealProbe" "$stage/SealProbe.o"
     ) > "$stage/framework.log" 2>&1 || { echo "::error::ARM64 device framework build failed"; exit 1; }
+    /usr/lib/llvm-18/bin/dsymutil "$framework/SealProbe" -o "$work/symbols/SealProbe.dSYM"
     python3 "$scripts/verify-xtool-ipa.py" prepare "$work" "$evidence"
+    ;;
+  symbolicate)
+    python3 "$scripts/verify-xtool-ipa.py" symbolicate "$work" "$evidence"
     ;;
   verify)
     cp "$scripts/SyntheticIPAContracts.swift" "$source/Tests/XToolTests/"

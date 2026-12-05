@@ -11,6 +11,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import uuid
 import zipfile
 
@@ -43,26 +44,34 @@ def unpack(fmt, data, offset):
     return struct.unpack_from(fmt, data, offset)
 
 
-def read_macho(executable, expected_type):
-    data = executable.read_bytes()
+def load_commands(data, expected_type):
     magic, cpu, _, kind, commands, size, _, _ = unpack("<8I", data, 0)
     require(magic == 0xFEEDFACF and cpu == 0x0100000C and kind == expected_type, "thin ARM64 Mach-O type")
     end = 32 + size
     require(end <= len(data), "load command envelope")
     offset = 32
-    platforms = []
-    signatures = []
     for _ in range(commands):
         command, command_size = unpack("<2I", data, offset)
         require(command_size >= 8 and offset + command_size <= end, "load command bounds")
+        yield command, command_size, offset
+        offset += command_size
+    require(offset == end, "load command size total")
+
+
+def read_macho(executable, expected_type):
+    data = executable.read_bytes()
+    platforms = []
+    signatures = []
+    end = 32
+    for command, command_size, offset in load_commands(data, expected_type):
+        end = offset + command_size
         if command == 0x32:  # LC_BUILD_VERSION
             require(command_size >= 24, "LC_BUILD_VERSION size")
             platforms.append(unpack("<I", data, offset + 8)[0])
         if command == 0x1D:  # LC_CODE_SIGNATURE
             require(command_size == 16, "LC_CODE_SIGNATURE size")
             signatures.append(unpack("<2I", data, offset + 8))
-        offset += command_size
-    require(offset == end and platforms == [2], "LC_BUILD_VERSION iPhoneOS platform 2")
+    require(platforms == [2], "LC_BUILD_VERSION iPhoneOS platform 2")
     require(len(signatures) <= 1, "unique LC_CODE_SIGNATURE")
     if not signatures:
         return data, None, {}
@@ -313,6 +322,67 @@ def write_evidence(evidence, name, result):
     (evidence / name).write_text(json.dumps(result, indent=2) + "\n")
 
 
+def image_uuid(path, kind):
+    data = path.read_bytes()
+    offsets = []
+    for command, size, offset in load_commands(data, kind):
+        if command == 0x1B:  # LC_UUID
+            require(size == 24, "LC_UUID size")
+            offsets.append(offset + 8)
+    require(len(offsets) == 1, "unique LC_UUID")
+    pos = offsets[0]
+    return data[pos:pos + 16], pos
+
+
+def match_uuid(image, kind, dwarf):
+    identifier, _ = image_uuid(image, kind)
+    debug_id, offset = image_uuid(dwarf, 0xA)  # MH_DSYM
+    require(identifier == debug_id, "dSYM UUID mismatch")
+    return identifier.hex(), offset
+
+
+def reject_uuid_mutation(binary, dwarf, offset, work):
+    with tempfile.TemporaryDirectory(dir=work) as scratch:
+        mutant = Path(scratch) / binary.name
+        shutil.copyfile(dwarf, mutant)
+        flip(mutant, offset)
+        try:
+            match_uuid(binary, 2, mutant)
+        except ContractError as error:
+            require(str(error) == "dSYM UUID mismatch", "UUID rejection reason")
+        else:
+            raise ContractError("accepted a one-byte UUID mutation")
+
+
+def symbolicate(work):
+    app = work / APP
+    name = "DeviceReleaseProbe"
+    probe = "qualificationWindowReady"
+    symbols = work / "symbols"
+    app_dwarf = symbols / (name + ".dSYM") / "Contents/Resources/DWARF" / name
+    framework_dwarf = symbols / "SealProbe.dSYM/Contents/Resources/DWARF/SealProbe"
+    app_uuid, offset = match_uuid(app / name, 2, app_dwarf)
+    framework_uuid, _ = match_uuid(app / FRAMEWORK / "SealProbe", 6, framework_dwarf)
+    reject_uuid_mutation(app / name, app_dwarf, offset, work)
+
+    table = subprocess.check_output(["llvm-nm-18", "--defined-only", app / name], text=True)
+    addresses = re.findall(rf"^([0-9a-fA-F]+) [Tt] _{probe}$", table, re.M)
+    require(len(addresses) == 1, "unique Swift probe text symbol")
+    address = hex(int(addresses[0], 16))
+    frames = subprocess.check_output([
+        "llvm-symbolizer-18", "--no-inlines", "--functions=linkage", "--no-demangle",
+        "--obj", app_dwarf, address,
+    ], text=True).strip().splitlines()
+    require(len(frames) == 2 and frames[0] in (probe, "_" + probe), "Swift probe linkage name")
+    location = re.fullmatch(r"(?:.*/)?(ProbeApp[.]swift):([1-9][0-9]*):[0-9]+", frames[1])
+    require(location is not None, "Swift probe source line")
+    write_evidence(work, "symbolication.json", {
+        "matched_uuids": {name: app_uuid, "SealProbe": framework_uuid},
+        "function": probe, "address": address,
+        "file": location[1], "line": int(location[2]), "one_byte_uuid_mutation": "rejected",
+    })
+
+
 def cli(work, evidence):
     archive = work / "cli-device.ipa"
     product = extract(archive, work / "cli-extracted")
@@ -379,12 +449,17 @@ def signed(work, evidence):
     extracted = extract(archive, work / "signed-extracted")
     require(tree_manifest(before) == tree_manifest(extracted), "post-extract bytes and file permissions")
     require(verify_signed(extracted, work) == original_seal, "post-extract nested seal")
+    symbols = json.loads((work / "symbolication.json").read_text())
+    for binary, kind in ((extracted / "DeviceReleaseProbe", 2), (extracted / FRAMEWORK / "SealProbe", 6)):
+        require(image_uuid(binary, kind)[0].hex() == symbols["matched_uuids"][binary.name],
+                "signed IPA retains symbolicated UUID")
     negatives = reject_tampering(extracted, work)
     write_evidence(evidence, "signed-ipa-contracts.json", {
         "synthetic_profile_cms_and_xkit_digest": "passed",
         "certificate_backed_app_and_framework_signatures": "passed",
         "xml_entitlements": "exact",
         "der_entitlements": "present and CodeDirectory-bound",
+        "dsym_symbolication": symbols,
         "parent_seal": original_seal,
         "post_extract_integrity": "passed",
         "ipa_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
@@ -398,6 +473,8 @@ if __name__ == "__main__":
     work, evidence = map(Path, sys.argv[2:])
     if command == "cli":
         cli(work, evidence)
+    elif command == "symbolicate":
+        symbolicate(work)
     elif command == "prepare":
         prepare(work)
     elif command == "profile":

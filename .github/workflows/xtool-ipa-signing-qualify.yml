@@ -83,6 +83,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/qualification/xtool-ipa-signing-qualify.sh build
 
+      - name: Match Release dSYMs and resolve the Swift probe on Ubuntu
+        run: bash scripts/qualification/xtool-ipa-signing-qualify.sh symbolicate
+
       - name: Exercise offline XKit signing and verify positive and tampered IPAs
         timeout-minutes: 52
         run: bash scripts/qualification/xtool-ipa-signing-qualify.sh verify

@@ -32,8 +32,11 @@ struct SyntheticIPAContracts {
         try #require(digest.creationDate <= now && now < digest.expirationDate)
         try #require(digest.devices == [String(repeating: "0", count: 40)])
         try #require(digest.certificates.count == 1)
-        try #require(digest.certificates[0].data() == certificate.data())
-        try #require(certificate.teamID() == Self.team)
+        let profileCertData = try digest.certificates[0].data()
+        let expectedCertData = try certificate.data()
+        try #require(profileCertData == expectedCertData)
+        let certTeamID = try certificate.teamID()
+        try #require(certTeamID == Self.team)
         try #require(Set(decodedNames) == [
             "application-identifier", "com.apple.developer.team-identifier",
             "get-task-allow", "keychain-access-groups"
@@ -65,8 +68,10 @@ struct SyntheticIPAContracts {
     }
 
     private func requireSameEntitlements(_ expected: Data, _ observed: Data) throws {
-        let lhs = try #require(PropertyListSerialization.propertyList(from: expected, format: nil) as? NSDictionary)
-        let rhs = try #require(PropertyListSerialization.propertyList(from: observed, format: nil) as? NSDictionary)
+        let lhsObj = try PropertyListSerialization.propertyList(from: expected, format: nil)
+        let rhsObj = try PropertyListSerialization.propertyList(from: observed, format: nil)
+        let lhs = try #require(lhsObj as? NSDictionary)
+        let rhs = try #require(rhsObj as? NSDictionary)
         try #require(lhs == rhs)
     }
 
@@ -87,8 +92,12 @@ struct SyntheticIPAContracts {
             return try #require(Data(base64Encoded: base64 + padding))
         }
 
-        let header = try #require(JSONSerialization.jsonObject(with: decode(parts[0])) as? [String: String])
-        let claims = try #require(JSONSerialization.jsonObject(with: decode(parts[1])) as? [String: Any])
+        let headerData = try decode(parts[0])
+        let claimsData = try decode(parts[1])
+        let headerObj = try JSONSerialization.jsonObject(with: headerData)
+        let claimsObj = try JSONSerialization.jsonObject(with: claimsData)
+        let header = try #require(headerObj as? [String: String])
+        let claims = try #require(claimsObj as? [String: Any])
         try #require(header == ["alg": "ES256", "typ": "JWT", "kid": "SYNTHKEY01"])
         try #require(claims["aud"] as? String == "appstoreconnect-v1")
         try #require(claims["iss"] as? String == issuer)
