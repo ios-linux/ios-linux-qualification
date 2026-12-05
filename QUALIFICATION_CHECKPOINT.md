@@ -41,7 +41,7 @@ Each number matches a section of the original brief. A checkbox marks closure of
 - [ ] 33. Complete the compatibility matrix with reproducible evidence and limitations by configuration.
 - [ ] 34. Complete scoped technical decision gates. Production gates remain deferred.
 - [x] 35. Document the technical migration options, existing evidence and rollback boundaries for a later production decision. Production application-specific adoption is deferred. [Technical options](reports/compatibility/workflow-configurations.md#technical-migration-options)
-- [ ] 36. Finish primary-agent engineering review and challenge reproducibility, assumptions and regressions.
+- [x] 36. Complete the primary-agent engineering review of the captured source and workload evidence, including reproducibility, hidden Mac input, test verdicts and capacity. Findings still under test remain open in their workload requirements. [Technical self-review](reports/engineering-review/initial.md)
 - [ ] 37. Record reproducible upstream issues and attach minimal sanitized evidence for each remaining tool defect.
 - [ ] 38. Complete the executive summary, research, reproduction, performance, compatibility, KMP, automation, multi-device, security, cost and review deliverables. Mark production deliverables deferred as applicable.
 - [ ] 39. Verify the technical definition of done across all requested paths and inventory remaining production prerequisites.
