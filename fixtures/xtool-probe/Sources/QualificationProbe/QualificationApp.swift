@@ -8,6 +8,7 @@ struct QualificationApp: App {
     @State private var count = 0
     @State private var samplePassword = ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_SAMPLE"] ?? ""
     @State private var plainInput = "fixture-visible-text"
+    @FocusState private var plainHasFocus: Bool
 
     var body: some Scene {
         WindowGroup {
@@ -33,7 +34,12 @@ struct QualificationApp: App {
                     .accessibilityIdentifier("reference-password")
                 if ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_FOCUS_COMPARISON"] == "1" {
                     TextField("Synthetic plain text", text: $plainInput)
+                        .focused($plainHasFocus)
                         .accessibilityIdentifier("reference-plain")
+                    if ProcessInfo.processInfo.environment["QUALIFICATION_SECURE_PLAIN_CONTROL"] == "1" {
+                        Button("Focus plain field") { plainHasFocus = true }
+                            .accessibilityIdentifier("reference-focus-plain")
+                    }
                 }
             }
             .padding()

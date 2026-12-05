@@ -17,6 +17,7 @@ app = {"id": os.environ["UI_TEST_APP_IDS"]}
 native_only = not os.environ.get("UI_TEST_IOS_SECURE_FIELD_IDS")
 focus_probe = os.environ.get("UI_TEST_VERIFY_NATIVE_SECURE_FOCUS") == "true"
 classify_focus = os.environ.get("UI_TEST_IOS_X86SIM_SECURE_FOCUS") == "1"
+focus_control = os.environ.get("UI_TEST_SECURE_FOCUS_CONTROL") == "true"
 record = evidence / "secure-field.json"
 
 
@@ -123,9 +124,11 @@ def verify_authenticated_classification(ui, active, pid):
     classification = evidence / "secure-focus-classification.json"
     classification.write_text(json.dumps(result, indent=2) + "\n")
     started = monotonic()
+    target = "reference-focus-plain" if focus_control else plain_id
     action = ui.action("element.click", {
-        "selector": {"accessibility_id": plain_id, "owner_app": app["id"]}, "settle": "off",
+        "selector": {"accessibility_id": target, "owner_app": app["id"]}, "settle": "off",
     })["result"]
+    result["plain_focus_used_fixture_control"] = focus_control
     result["plain_action_used_native_element"] = action.get("source") == "x86sim-native-element"
     classification.write_text(json.dumps(result, indent=2) + "\n")
     if not result["plain_action_used_native_element"]:
@@ -149,6 +152,10 @@ def verify_authenticated_classification(ui, active, pid):
                     raise RuntimeError("The sibling field did not become a native plain-text responder")
                 result.update(plain_native_kind="textfield", plain_focus_verified=True)
                 classification.write_text(json.dumps(result, indent=2) + "\n")
+                if focus_control:
+                    verify_plain_insertion(ui, plain_id)
+                    result["plain_insertion_verified"] = True
+                    classification.write_text(json.dumps(result, indent=2) + "\n")
                 (evidence / "secure-field.png").write_bytes(ui.screenshot())
                 return
         sleep(0.5)
@@ -161,6 +168,29 @@ def verify_authenticated_classification(ui, active, pid):
     finally:
         classification.write_text(json.dumps(result, indent=2) + "\n")
     raise TimeoutError("The original plain-text control did not obtain authenticated focus")
+
+
+def verify_plain_insertion(ui, identifier):
+    ui.action("text.insert", {"text": "Z", "method": "native", "settle": "off"})
+    deadline = monotonic() + 30
+    while monotonic() < deadline:
+        try:
+            current = ui.action("tree.snapshot", {"scope": "active"})["result"]
+        except ClientError as error:
+            if error.status not in (503, 504):
+                raise
+        else:
+            if secret in json.dumps(current):
+                raise RuntimeError("The authenticated tree exposed the synthetic secure value")
+            plain = [node for node in current["nodes"] if node.get("owner_app") == app["id"]
+                     and node.get("accessibility_id") == identifier and node.get("focused")
+                     and not node.get("password")]
+            if len(plain) == 1:
+                value = plain[0].get("value", "")
+                if value.count("Z") == 1 and value.replace("Z", "") == "fixture-visible-text":
+                    return
+        sleep(0.5)
+    raise TimeoutError("The native plain field did not show exactly one synthetic insertion")
 
 
 def verify_focused_field(ui, candidate):

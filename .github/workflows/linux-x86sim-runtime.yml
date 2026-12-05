@@ -35,7 +35,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native interactions, recovery, stability, or session control
         type: choice
-        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 3-soak-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, 6-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, accessibility, accessibility-detailed, mcp-native, runtime-download-recovery, install-recovery, app-crash-recovery, secure-focus, secure-focus-classify, secure-role, location, notifications, biometric, background, recording, soak, soak-30m, session-control, session-recovery, lifecycle-api, private-remote]
+        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 3-soak-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, 6-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, accessibility, accessibility-detailed, mcp-native, runtime-download-recovery, install-recovery, app-crash-recovery, secure-focus, secure-focus-classify, secure-focus-transition, secure-role, location, notifications, biometric, background, recording, soak, soak-30m, session-control, session-recovery, lifecycle-api, private-remote]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -1334,7 +1334,8 @@ jobs:
           DEVICE: ${{ steps.sim.outputs.device }}
           UI_TEST_USE_NATIVE_SECURE_ROLE: ${{ startsWith(inputs.ui_latency, 'secure-') }}
           UI_TEST_VERIFY_NATIVE_SECURE_FOCUS: ${{ startsWith(inputs.ui_latency, 'secure-focus') }}
-          UI_TEST_IOS_X86SIM_SECURE_FOCUS: ${{ inputs.ui_latency == 'secure-focus-classify' && '1' || '0' }}
+          UI_TEST_IOS_X86SIM_SECURE_FOCUS: ${{ (inputs.ui_latency == 'secure-focus-classify' || inputs.ui_latency == 'secure-focus-transition') && '1' || '0' }}
+          UI_TEST_SECURE_FOCUS_CONTROL: ${{ inputs.ui_latency == 'secure-focus-transition' }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence/secure-field" "$(command -v x86sim)" secure-field

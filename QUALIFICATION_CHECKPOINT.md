@@ -479,6 +479,8 @@ Each number matches a section of the original brief. A checkbox marks closure of
 379. The [Ubuntu focused secure-field attempt](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473100040/artifacts/15913059831) verified the exact masked responder, one redacted password node, denied native text insertion and preserved the visible plain sibling value. The following element click to move focus returned HTTP 422. UIA-030 records the verified redaction acceptance and UIA-031 records the separate focus failure. [Scoped observations](evidence/results/ubuntu-swiftui-secure-focus-with-visible-plain-sibling.json)
 380. The Compose switch toggle replay verified private receipt from publisher `47474625127`. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474883556) passed and the package endpoint returned HTTP 404. The [Ubuntu driver contract job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474791691) passed the downstream patch checks.
 
+381. The `secure-focus-transition` trial uses an explicit fixture button to ask SwiftUI to transfer focus to the plain sibling after secure insertion is denied. Then the authenticated client must verify the native plain first responder and observe exactly one successful synthetic insertion. Direct clicks on the plain text field remain tracked under UIA-031.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
