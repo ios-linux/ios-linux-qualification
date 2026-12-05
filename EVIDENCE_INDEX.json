@@ -4964,6 +4964,23 @@
       "qualification": "partial",
       "repository_evidence": "evidence/results/macos-27-2-graphics-uikit-input-bound.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489548896/artifacts/15920181919"]
+    },
+    {
+      "name": "matched-continuous-ios-graphics-benchmark",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47490926832",
+      "requirements": ["PERF-024", "PERF-026"],
+      "qualification": "partial",
+      "verified_requirements": ["PERF-024"],
+      "repository_evidence": "evidence/results/ios-27-2-matched-graphics.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47490926832/artifacts/15920342927"]
+    },
+    {
+      "name": "ubuntu-three-graphics-coordinate-taps-and-rotation",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489873751",
+      "requirements": ["PERF-027"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-27-2-graphics-coordinate-input.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489873751/artifacts/15920690518"]
     }
   ]
 }

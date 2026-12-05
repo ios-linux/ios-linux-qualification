@@ -1,5 +1,7 @@
 # Qualification status
 
+The source-matched hosted graphics trial verified SwiftUI, UIKit and Compose videos on Ubuntu and Apple ARM64. Recorded Compose frame-clock cadence was 18.16 Hz on Ubuntu system Mesa and 44.00 Hz on Apple. UIKit came closest to Apple. The Metal-disabled Compose guest produced no app timing exports and failed the visual activity check. [Matched timings, movies and screenshots](reports/performance/continuous-graphics.md)
+
 x86Sim v0.11.0 also booted the general iOS 27.0 runtime on a standard Ubuntu runner. The original UIKit app installed in 27.05 seconds. The direct CLI and authenticated `ui-test-actions` each verified the native counter changing from zero to one. iOS 27.2 remains the primary qualification baseline. [Logs and frames](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47414475348/artifacts/15884521683) · [UIKit screenshot](evidence/screenshots/x86sim-linux-ios-27-0-uikit-after.png)
 
 Standard Ubuntu built and ran native UIKit, SwiftUI and the xcross Compose scene host on iOS 27.2 with privately staged Xcode components. It verified native automation, SwiftPM tests and two-guest TCP. The checkpoint tracks the remaining reliability, test coverage, framework and concurrency experiments. [Checklist](QUALIFICATION_CHECKPOINT.md) · [Compatibility matrix](reports/compatibility/initial.md)
