@@ -23,8 +23,6 @@ if [[ $APP == kirabot ]]; then
   : "${XTOOL_INPUT_DIGEST:?digest of pinned SDK and native toolchain inputs}"
   python3 "$KOTLIN_LINUX_APPLE/scripts/kira-sqlite3mc.py" . > .option-a/sqlite.patch
   git apply .option-a/sqlite.patch
-elif [[ $APP == passvault ]]; then
-  "$OPTION_A/passvault/build-sodium"
 fi
 if [[ $phase == framework ]]; then
   exec xtool dev build --configuration debug --triple arm64-apple-ios-simulator --framework-only

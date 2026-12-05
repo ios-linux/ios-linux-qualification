@@ -37,8 +37,10 @@ def check_map(app):
         live = link.split("# Dead Stripped Symbols:")[0]
         owners = re.findall(r"(?m)^0x\w+\s+0x\w+\s+\[\s*(\d+)\]\s+_crypto_pwhash\s*$", live)
         need(len(owners) == 1, "Expected exactly one live crypto_pwhash provider")
-        need(re.search(r"(?m)^\[\s*" + owners[0] + r"\]\s+.*\.option-a/sodium/lib/libsodium\.a\(", live),
-             "Selected libsodium archive did not provide crypto_pwhash")
+        provider = (r"(?m)^\[\s*" + owners[0] + r"\]\s+"
+                    r"(?:.*/)?PassVaultShared\.framework/PassVaultShared"
+                    r"\(libsodium_la-crypto_pwhash\.o\)\s*$")
+        need(re.search(provider, live), "PassVaultShared's libsodium did not provide crypto_pwhash")
 
 
 def compiled_resources(app, bundle, plist):

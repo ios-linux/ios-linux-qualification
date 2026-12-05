@@ -13,7 +13,7 @@ host:
   appIcon: "AppIcon"
   storyboards: ["iosApp/iosApp/PassVaultLaunchScreen.storyboard"]
   entitlementsPath: ".option-a/simulator.entitlements"
-  extraLinkerFlags: [".option-a/sodium/lib/libsodium.a", "-map", ".option-a/host-link.map"]
+  extraLinkerFlags: ["-map", ".option-a/host-link.map"]
 frameworks:
   - producer: "gradle"
     wrapper: ".option-a/gradle"
