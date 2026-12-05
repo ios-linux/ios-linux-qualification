@@ -326,9 +326,19 @@ class Journey:
     def tap(self, label, target, *, scroll=False):
         with self.timed(label):
             matcher = target.match if isinstance(target, Target) else target
-            node, _ = self.find(label, matcher, scroll=scroll)
-            self.command(label + "-tap", "tap", "@" + node["ref"], "--after", "none")
-            sleep(0.8)
+            for attempt in range(3):
+                node, _ = self.find(label, matcher, scroll=scroll)
+                try:
+                    self.command(label + "-tap", "tap", "@" + node["ref"], "--after", "none")
+                    sleep(0.8)
+                    return
+                except QualificationError as error:
+                    stderr_files = sorted(self.evidence.glob(f"*-{label}-tap.stderr.txt"))
+                    stderr_text = stderr_files[-1].read_text(encoding="utf-8", errors="replace") if stderr_files else ""
+                    if "no element @" in stderr_text and attempt < 2:
+                        sleep(0.8)
+                        continue
+                    raise error
 
     def type_into(self, label, target, text, *, scroll=False):
         with self.timed(label):
