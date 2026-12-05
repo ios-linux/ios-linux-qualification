@@ -466,7 +466,9 @@ class Journey:
             with self.timed("install"):
                 self.command("install", "install", str(args.app_bundle), timeout=180)
             apps = self.command("listapps", "listapps", "--json", timeout=35, extension="json")
-            if self.bundle not in json.loads(apps.read_text(encoding="utf-8")):
+            listed = json.loads(apps.read_text(encoding="utf-8"))
+            app_map = listed.get("apps") if isinstance(listed, dict) and isinstance(listed.get("apps"), dict) else listed
+            if not isinstance(app_map, dict) or self.bundle not in app_map:
                 raise QualificationError("The pinned bundle ID is missing from listapps")
 
             launch_started = monotonic()
