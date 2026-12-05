@@ -55,7 +55,8 @@ fi
 if [[ "${UI_TEST_FANOUT_RECOVERY_ATTEMPTS:-1}" == 2 ]]; then
   export UI_TEST_DURATION=5
 fi
-if [[ "$mode" == compose-counter || "$mode" == compose-uikit-interop ]]; then
+if [[ "$mode" == compose-counter || "$mode" == compose-uikit-interop ||
+      "${UI_TEST_VERIFY_NATIVE_SECURE_FOCUS:-false}" == true ]]; then
   export UI_TEST_DURATION=5
 fi
 if [[ "${UI_TEST_MEASURE_TAPS:-false}" == true || "${UI_TEST_MEASURE_LAUNCHES:-false}" == true ||

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 from time import monotonic, sleep
 
@@ -12,7 +13,70 @@ control, evidence = map(Path, sys.argv[1:])
 secret = os.environ["SIMCTL_CHILD_QUALIFICATION_SECURE_SAMPLE"]
 app = {"id": os.environ["UI_TEST_APP_IDS"]}
 native_only = not os.environ.get("UI_TEST_IOS_SECURE_FIELD_IDS")
+focus_probe = os.environ.get("UI_TEST_VERIFY_NATIVE_SECURE_FOCUS") == "true"
 record = evidence / "secure-field.json"
+
+
+def native_focus(pid):
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    endpoints = list(runtime.glob(f"x86sim-ax-*-{pid}.sock"))
+    if len(endpoints) != 1 or not endpoints[0].is_socket():
+        raise RuntimeError("Expected one SIMAX endpoint for the synthetic app's running process")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(5)
+        client.connect(str(endpoints[0]))
+        client.sendall(b'{"op":"focus"}\n')
+        with client.makefile("rb") as response:
+            focus = json.loads(response.readline(65536))
+    if focus.get("bundle") != app["id"] or focus.get("pid") != pid or focus.get("error"):
+        raise RuntimeError("SIMAX did not return a focus result for the synthetic app")
+    return focus
+
+
+def verify_focused_field(ui, candidate):
+    status = ui.action("app.status", app)["result"]
+    pids = status["process_ids"]
+    if not status["running"] or len(pids) != 1 or type(pids[0]) is not int or pids[0] <= 0:
+        raise RuntimeError("Expected exactly one running original SwiftUI process")
+    pid = pids[0]
+    before = native_focus(pid)
+    if before.get("text_input"):
+        raise RuntimeError("A text field already had focus before the native tap")
+    bounds = candidate["bounds"]
+    if bounds["width"] <= 0 or bounds["height"] <= 0:
+        raise RuntimeError("The original secure field did not have visible bounds")
+    ui.screenshot()
+    started = monotonic()
+    ui.action("pointer.click", {"x": bounds["x"] + bounds["width"] // 2,
+                                "y": bounds["y"] + bounds["height"] // 2, "settle": "off"})
+    while monotonic() - started < 30:
+        focus = native_focus(pid)
+        if focus.get("focused") is True and focus.get("text_input") is True:
+            break
+        sleep(0.5)
+    else:
+        raise RuntimeError("The original secure field did not become the native first responder")
+
+    focus_ms = round((monotonic() - started) * 1000, 3)
+    masked = focus.get("value")
+    native_value_is_masked = isinstance(masked, str) and masked == "•" * len(secret)
+    active = ui.action("tree.snapshot", {"scope": "active"})["result"]
+    value_absent = secret not in json.dumps(active)
+    (evidence / "secure-focus.json").write_text(json.dumps({
+        "native_before_text_input": bool(before.get("text_input")),
+        "native_focused_kind": focus.get("kind") if focus.get("kind") in ("securefield", "textfield", "searchfield") else "other",
+        "tap_to_native_focus_ms": focus_ms,
+        "native_value_is_masked": native_value_is_masked,
+        "seeded_utf8_byte_count": len(secret.encode("utf-8")),
+        "authenticated_tree_value_absent": value_absent,
+        "authenticated_password_nodes_after_focus": sum(
+            node.get("owner_app") == app["id"] and bool(node.get("password")) for node in active["nodes"]
+        ),
+    }, indent=2) + "\n")
+    if focus.get("kind") != "securefield" or not native_value_is_masked or not value_absent:
+        raise RuntimeError("Native focus did not identify and mask the seeded secure field")
+
+
 with LiveUI.open(control / "connection.json", control / "token", timeout=40, retries=0) as ui:
     ui.action("app.terminate", app)
     ui.action("app.launch", {**app, "timeout_ms": 60000}, timeout=65)
@@ -40,6 +104,9 @@ with LiveUI.open(control / "connection.json", control / "token", timeout=40, ret
             }, indent=2) + "\n")
         if exposed:
             raise RuntimeError("The authenticated tree exposed the synthetic credential")
+        if focus_probe and result.get("foreground_app") == app["id"] and len(candidates) == 1:
+            verify_focused_field(ui, candidates[0])
+            break
         if redacted and result.get("foreground_app") == app["id"] and (not native_only or not candidates):
             (evidence / "secure-field.png").write_bytes(ui.screenshot())
             break

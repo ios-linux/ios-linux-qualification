@@ -35,7 +35,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, location, recording, stability, or session control
         type: choice
-        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, 6-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, accessibility, accessibility-detailed, mcp-native, runtime-download-recovery, secure-role, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
+        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, 6-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, accessibility, accessibility-detailed, mcp-native, runtime-download-recovery, secure-focus, secure-role, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -326,7 +326,7 @@ jobs:
           PACKAGE_AGE_IDENTITY: ${{ inputs.component_package == 'registry' && secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY || '' }}
           GH_TOKEN: ${{ inputs.component_package == 'registry' && github.token || '' }}
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
-          STAGE_SDK: ${{ inputs.xtool_app != 'false' || inputs.ui_secure_field || inputs.ui_latency == 'secure-role' || inputs.xcross_app != 'false' || inputs.swiftpm_tests != 'false' }}
+          STAGE_SDK: ${{ inputs.xtool_app != 'false' || inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.xcross_app != 'false' || inputs.swiftpm_tests != 'false' }}
         run: |
           umask 077
           mkdir -p "$RUNNER_TEMP/simulator-input"
@@ -754,7 +754,7 @@ jobs:
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
           CLONE_ERASE_ONLY: ${{ inputs.clone_erase_only }}
-          UI_SECURE_FIELD: ${{ inputs.ui_secure_field || inputs.ui_latency == 'secure-role' }}
+          UI_SECURE_FIELD: ${{ inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') }}
           X86SIM_PROJECT_RUNTIME: ${{ startsWith(inputs.swiftpm_tests, 'xcode-') || startsWith(inputs.swiftpm_tests, 'kmp-') || inputs.swiftpm_tests == 'cancellation' || startsWith(inputs.swiftpm_tests, 'xcuitest-') || inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           COMPOSE_KEYBOARD_TEST: ${{ inputs.xcross_app != 'false' && startsWith(inputs.compose_app_jit, 'keyboard') }}
@@ -802,7 +802,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && inputs.ui_latency != 'secure-role' && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && !startsWith(inputs.swiftpm_tests, 'xcuitest-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && inputs.compose_app_jit != 'hybrid-two-runners' && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.ui_latency, 'secure-') && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && !startsWith(inputs.swiftpm_tests, 'xcuitest-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && inputs.compose_app_jit != 'hybrid-two-runners' && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -884,7 +884,7 @@ jobs:
           XCODE_SHARE_EXTENSION: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') }}
         run: bash scripts/qualification/x86sim-project-runtime.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/x86sim-project"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || inputs.ui_latency == 'secure-role' || inputs.compose_app_jit == 'hybrid-two-runners' || (inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))) && steps.sim.outcome == 'success'))"
+        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.compose_app_jit == 'hybrid-two-runners' || (inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))) && steps.sim.outcome == 'success'))"
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
@@ -1204,7 +1204,7 @@ jobs:
             bash scripts/qualification/kmp-native-test.sh "$evidence" \
             timeout 150 x86sim --phone "$DEVICE" spawn --timeout 120 "$file"
       - name: Select Swift for the combined xtool and x86Sim workflow
-        if: "!cancelled() && (inputs.xtool_app != 'false' || inputs.ui_secure_field || inputs.ui_latency == 'secure-role') && inputs.xtool_app != 'network-before-boot' && steps.sim.outcome == 'success'"
+        if: "!cancelled() && (inputs.xtool_app != 'false' || inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-')) && inputs.xtool_app != 'network-before-boot' && steps.sim.outcome == 'success'"
         id: xtool-swift
         run: bash scripts/setup/swift-linux.sh
       - name: Build with xtool and verify SwiftUI accessibility in x86Sim
@@ -1212,7 +1212,7 @@ jobs:
         if: "!cancelled() && steps.sim.outcome == 'success' && (steps.xtool-swift.outcome == 'success' || steps.xtool-network-build.outcome == 'success')"
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          UI_SECURE_FIELD: ${{ inputs.ui_secure_field || inputs.ui_latency == 'secure-role' }}
+          UI_SECURE_FIELD: ${{ inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') }}
           QUALIFICATION_MIXED_SOURCE: ${{ inputs.xtool_app == 'mixed' }}
           QUALIFICATION_STORAGE_SOURCE: ${{ startsWith(inputs.xtool_app, 'storage') }}
           QUALIFICATION_CORE_DATA_SOURCE: ${{ inputs.xtool_app == 'storage-core-data' }}
@@ -1242,11 +1242,12 @@ jobs:
           unset GH_TOKEN
           bash scripts/qualification/xtool-x86sim.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence"
       - name: Verify the seeded secure field through the patched native client
-        if: "!cancelled() && (inputs.ui_secure_field || inputs.ui_latency == 'secure-role') && steps.xtool-app-runtime.outcome == 'success'"
+        if: "!cancelled() && (inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-')) && steps.xtool-app-runtime.outcome == 'success'"
         timeout-minutes: 8
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          UI_TEST_USE_NATIVE_SECURE_ROLE: ${{ inputs.ui_latency == 'secure-role' }}
+          UI_TEST_USE_NATIVE_SECURE_ROLE: ${{ startsWith(inputs.ui_latency, 'secure-') }}
+          UI_TEST_VERIFY_NATIVE_SECURE_FOCUS: ${{ inputs.ui_latency == 'secure-focus' }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence/secure-field" "$(command -v x86sim)" secure-field
