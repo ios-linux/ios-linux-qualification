@@ -89,6 +89,7 @@ jobs:
             tests::draw::on_device::unpublished_iosurface_sample_and_render_match_staging
             tests::draw::on_device::every_device_reuses_index_bindings_across_render_passes
             tests::draw::on_device::every_device_reuses_viewport_and_scissor_across_render_passes
+            tests::draw::on_device::every_device_reuses_triangle_facing_across_render_passes
           )
           extra_cargo_args=()
           if grep -q '^experimental-gpu-tests[[:space:]]*=' crates/metal2vulkan-runtime/Cargo.toml; then
