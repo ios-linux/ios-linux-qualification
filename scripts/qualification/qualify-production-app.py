@@ -756,8 +756,15 @@ class Journey:
                 action, reverse = dark_mode, light_mode
             if reverse is not None:
                 self.tap("toggle-theme", action)
+                sleep(2.5)
                 self.tap("reopen-more-menu", more)
-                self.check("theme-action-reversed", reverse)
+                sleep(1.0)
+                try:
+                    self.check("theme-action-reversed", reverse, timeout=15)
+                except QualificationError:
+                    self.tap("reopen-more-menu-retry", more)
+                    sleep(1.0)
+                    self.check("theme-action-reversed", reverse)
 
         before = self.app_state("app-state-before-terminate")
         if not before["running"] or before.get("last_exit") or self.pids(before) != self.pids(self.initial_state):

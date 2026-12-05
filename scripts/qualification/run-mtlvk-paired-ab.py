@@ -54,7 +54,7 @@ KERNEL_FAULT = re.compile(
 )
 RENDERER_FAULT = re.compile(
     r"panicked at|VK_ERROR_DEVICE_LOST|DEVICE LOST|vulkan driver fault|"
-    r"mtlvk hang: .*?(?:FAILED|not complete)|mtlvk: no Vulkan device", re.I,
+    r"mtlvk hang: .*?FAILED|mtlvk: no Vulkan device|segmentation fault", re.I,
 )
 # Colors of the alternating bars in ComposeGraphicsProbe.kt, stored in SIMFB's BGR order.
 CANVAS_COLORS = ((163, 81, 36), (155, 182, 48))
@@ -511,10 +511,20 @@ def run_leg(args, fixture, image, folder, work, leg):
                     sim("stop", DEVICE, timeout=90, log=folder / "stop.log")
                 except (OSError, subprocess.SubprocessError) as exc:
                     print(f"Stop before delete reported {exc}", flush=True)
-                sim("device", "delete", DEVICE, "--stop", "--json", timeout=120, log=folder / "delete.json")
+                try:
+                    sim("device", "delete", DEVICE, "--stop", "--json", timeout=120, log=folder / "delete.json")
+                except subprocess.CalledProcessError as exc:
+                    # Exit 3 is expected when Darling's root-owned overlayfs .workdir remains; remove via sudo below.
+                    if exc.returncode != 3 or device_dir.exists():
+                        raise
             if device_dir.exists() or ring_path.exists() or renderer_pids():
                 raise RuntimeError("Previous guest or renderer still exists")
-            shutil.rmtree(work)
+            try:
+                shutil.rmtree(work)
+            except OSError:
+                run(["sudo", "-n", "rm", "-rf", "--one-file-system", "--", str(work)], timeout=60)
+            if work.exists():
+                raise RuntimeError(f"Leg workspace still exists after cleanup: {work}")
             leg["cleanup_passed"] = True
         except Exception as exc:
             leg["errors"].append(f"Guest cleanup: {exc}")

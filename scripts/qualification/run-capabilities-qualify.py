@@ -136,7 +136,14 @@ class Device:
 
     def launch(self, **settings):
         args = [part for key, value in settings.items() for part in ("--env", f"{key}={value}")]
-        self.run("launch", "--terminate-running-process", *args, BUNDLE)
+        for attempt in range(3):
+            try:
+                self.run("launch", "--terminate-running-process", *args, BUNDLE, timeout=90)
+                return
+            except Failure:
+                if attempt == 2:
+                    raise
+                time.sleep(3)
 
     def snapshot(self, *, label="snapshot", fast=True, timing=False):
         args = ["snapshot", "--json"]
@@ -155,13 +162,22 @@ class Device:
 
     def wait(self, label, predicate, seconds=100):
         deadline = time.monotonic() + seconds
+        last_error = None
         while time.monotonic() < deadline:
-            snapshot, _ = self.snapshot(label=f"{label}-last")
+            try:
+                snapshot, _ = self.snapshot(label=f"{label}-last")
+            except Failure as error:
+                if "Secure canary fragment" in str(error):
+                    raise
+                last_error = error
+                time.sleep(1.5)
+                continue
             if is_front(snapshot) and predicate(snapshot):
                 (self.out / f"{label}.json").write_bytes((self.out / f"{label}-last.json").read_bytes())
                 return snapshot
             time.sleep(1)
-        raise Failure(f"{self.name} did not reach {label}; see its last snapshot")
+        detail = f" (last error: {last_error})" if last_error else ""
+        raise Failure(f"{self.name} did not reach {label}; see its last snapshot{detail}")
 
     def stop(self):
         self.run("stop", self.name, phone=False, timeout=30, check=False)
@@ -363,12 +379,12 @@ def broker_auth(address, token, service, out):
     raise Failure("Authenticated client did not receive the qualified service")
 
 
-def network_device(name, address, advertise, token, args, stack):
+def network_device(name, address, advertise, token, args, stack, extra_env=None):
     settings = {
         "X86SIM_MDNS_BROKER": f"{address[0]}:{address[1]}",
         "X86SIM_MDNS_TOKEN": token, "X86SIM_MDNS_ADVERTISE_IP": advertise,
         "X86SIM_MDNS_NODE": name, "X86SIM_LOG": "x86sim_core::services::mdns=debug",
-    }
+    } | (extra_env or {})
     device = Device(name, args.out, args.app, settings)
     stack.callback(device.stop)
     device.boot()
@@ -407,8 +423,15 @@ def same_host(args):
     token, run = secrets.token_hex(32), secrets.token_hex(8)
     with ExitStack() as stack:
         address = stack.enter_context(broker("127.0.0.1", token, args.out))
-        a = network_device("dev-a", address, ip, token, args, stack)
-        b = network_device("dev-b", address, ip, token, args, stack)
+        dual_env = {
+            "LP_NUM_THREADS": "1",
+            "X86SIM_MAX_DEVICES": "2",
+            "X86SIM_TOTAL_MEM_MAX": "13G",
+            "X86SIM_MIN_FREE_MEM": "4G",
+            "X86SIM_MAX_LOAD": "4x",
+        }
+        a = network_device("dev-a", address, ip, token, args, stack, dual_env)
+        b = network_device("dev-b", address, ip, token, args, stack, dual_env)
         launch_network(a, b.name, run)
         launch_network(b, a.name, run)
         discovery(a, b.name, run, ip, "init")
