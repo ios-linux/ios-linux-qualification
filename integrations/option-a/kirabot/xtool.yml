@@ -9,7 +9,8 @@ host:
   sources: ["app/ios/Kira/KiraIOSApp.swift"]
   swiftDefines: ["DEBUG", "UI_TEST"]
   infoPath: ".option-a/Info.plist"
-  processedResourcesDirectory: ".option-a/resources"
+  assetCatalogs: ["app/ios/Kira/Assets.xcassets"]
+  appIcon: "AppIcon"
   entitlementsPath: "testing/ci/ios-uitest.entitlements"
 frameworks:
   - producer: "gradle"

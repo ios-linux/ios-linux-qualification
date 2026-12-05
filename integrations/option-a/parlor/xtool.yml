@@ -9,7 +9,8 @@ host:
   sources: ["iosApp/iosApp/iOSApp.swift", "iosApp/iosApp/ContentView.swift", "iosApp/iosApp/ComposeContainerViewController.swift"]
   swiftDefines: ["DEBUG"]
   infoPath: ".option-a/Info.plist"
-  processedResourcesDirectory: ".option-a/resources"
+  assetCatalogs: ["iosApp/iosApp/Assets.xcassets"]
+  appIcon: "AppIcon"
 frameworks:
   - producer: "gradle"
     wrapper: ".option-a/gradle"
@@ -21,4 +22,6 @@ frameworks:
     composeResourcesTask: ":composeApp:iosSimulatorArm64AggregateResources"
     composeResourcesPath: "composeApp/build/kotlin-multiplatform-resources/aggregated-resources/iosSimulatorArm64"
 resources:
+  - .option-a/resources/en.lproj
+  - .option-a/resources/ar.lproj
   - iosApp/iosApp/PrivacyInfo.xcprivacy

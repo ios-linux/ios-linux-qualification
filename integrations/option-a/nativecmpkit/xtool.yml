@@ -9,7 +9,6 @@ host:
   sources: ["sample/ios/NativeCmpKit/NativeCmpKitApp.swift", "sample/ios/NativeCmpKit/ContentView.swift"]
   swiftDefines: ["DEBUG"]
   infoPath: ".option-a/Info.plist"
-  processedResourcesDirectory: ".option-a/resources"
   entitlementsPath: "sample/ios/NativeCmpKit/NativeCmpKit-Unentitled.entitlements"
 frameworks:
   - producer: "gradle"

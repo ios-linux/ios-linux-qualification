@@ -4,7 +4,7 @@ import os
 import plistlib
 import re
 from tempfile import TemporaryDirectory
-from catalog_resources import compile_resources, publish
+from catalog_resources import merge_plist, publish, verify_inputs
 from pathlib import Path
 
 if os.environ.get("GITHUB_ACTIONS") != "true":
@@ -14,8 +14,7 @@ src = Path({"kirabot": "app/ios/Kira", "nativecmpkit": "sample/ios/NativeCmpKit"
 
 
 def prepare(work):
-    resources = work / "resources"
-    resources.mkdir()
+    verify_inputs(app, src)
     if app == "kirabot":
         import yaml  # PyYAML in the Actions tool environment
         spec = yaml.safe_load(Path("app/ios/project.yml").read_text())
@@ -25,6 +24,8 @@ def prepare(work):
 
     if app == "parlor":
         info["CFBundleDisplayName"] = "Parlor Debug"
+        resources = work / "resources"
+        resources.mkdir()
         # Linux equivalent of the pinned Debug copy_localized_metadata phase.
         for locale in ("en", "ar"):
             relative = Path(locale + ".lproj") / "InfoPlist.strings"
@@ -38,6 +39,7 @@ def prepare(work):
             (resources / relative.parent).mkdir()
             (resources / relative).write_bytes(plistlib.dumps(entries, fmt=plistlib.FMT_BINARY))
     if app == "nativecmpkit":
+        info = merge_plist(info, {"UILaunchScreen": {}})
         info["NCKPhysicalApnsVariant"] = "Unentitled Control Build"
         info.setdefault("UIApplicationSceneManifest", {"UIApplicationSupportsMultipleScenes": False})
     if app in ("passvault", "nativecmpkit"):
@@ -51,7 +53,6 @@ def prepare(work):
         ent.update({"application-identifier": identifier, "keychain-access-groups": [identifier]})
         (work / "simulator.entitlements").write_bytes(plistlib.dumps(ent))
 
-    info = compile_resources(app, src, resources, info)
     (work / "Info.plist").write_bytes(plistlib.dumps(info))
 
 # The existing Option A runner allocates a separate .option-a per Actions job.

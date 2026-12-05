@@ -243,6 +243,10 @@ class ResourceTests(unittest.TestCase):
                                env={**os.environ, "APP": app, "IOS_MIN": minimum}, check=True)
                 bundle = work / "resources"
                 info = plistlib.loads((work / "Info.plist").read_bytes())
+                # Exercise the standalone Linux resource tools in this SDK-free workflow.
+                bundle.mkdir(exist_ok=True)
+                with mock.patch.dict(os.environ, IOS_MIN=minimum):
+                    info = compile_resources(app, src, bundle, info)
                 if app == "nativecmpkit":
                     self.assertEqual(list(bundle.iterdir()), [])
                     self.assertNotIn("CFBundleIcons", info)

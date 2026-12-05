@@ -9,7 +9,9 @@ host:
   sources: ["iosApp/iosApp/PassVaultApp.swift", "iosApp/iosApp/ContentView.swift"]
   swiftDefines: ["DEBUG"]
   infoPath: ".option-a/Info.plist"
-  processedResourcesDirectory: ".option-a/resources"
+  assetCatalogs: ["iosApp/iosApp/Assets.xcassets"]
+  appIcon: "AppIcon"
+  storyboards: ["iosApp/iosApp/PassVaultLaunchScreen.storyboard"]
   entitlementsPath: ".option-a/simulator.entitlements"
   extraLinkerFlags: [".option-a/sodium/lib/libsodium.a", "-map", ".option-a/host-link.map"]
 frameworks:

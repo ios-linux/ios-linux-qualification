@@ -20,7 +20,7 @@ xtool=$(resolve xtool "$XTOOL_IMAGE")
 sim=$(resolve x86sim "$X86SIM_IMAGE")
 oras manifest fetch "$xtool" > "$tools/manifest.json"
 revision=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/manifest.json")
-[[ $revision =~ ^[a-f0-9]{40}$ ]]
+[[ $revision == f9bbb995ee15da73ab7b25dd9ac9ec5438d119e5 ]]
 # Guard against :main still pointing at the pre-hardening builder.
 while read -r digest path; do
   curl -fsSL --retry 3 "https://raw.githubusercontent.com/ios-linux/xtool/$revision/$path" -o "$tools/source"
@@ -45,11 +45,24 @@ chmod 755 "$tools/bin/xtool"
 export X86SIM_CI_DIR="$tools/simulator"
 python3 scripts/qualification/run-capabilities-qualify.py install --image "$sim" \
   --installer "$GITHUB_WORKSPACE/.deps/x86sim/ci/x86sim-ci.sh" --out "$tools/install"
+# Resource children run outside xtool's AppImage library environment.
+wrap_host_tool() {
+  local name=$1 target=$2
+  [[ -x $target ]]
+  {
+    echo '#!/usr/bin/env bash'
+    echo 'if [[ -v OPTION_A_HOST_LD_LIBRARY_PATH ]]; then export LD_LIBRARY_PATH="$OPTION_A_HOST_LD_LIBRARY_PATH"; fi'
+    printf 'exec %q "$@"\n' "$target"
+  } > "$tools/bin/$name"
+  chmod 755 "$tools/bin/$name"
+}
+wrap_host_tool x86sim "$X86SIM_CI_DIR/bin/x86sim"
 if [[ $PHASE == app && $APP != veyra && $APP != nativecmpkit ]]; then
   pkg="$GITHUB_WORKSPACE/.deps/x86sim/tools/dev/actool"
   swift build --package-path "$pkg" --only-use-versions-from-resolved-file -c release --product actool
   bin=$(swift build --package-path "$pkg" -c release --show-bin-path)
-  install -m755 "$bin/actool" "$tools/bin/actool"
+  install -m755 "$bin/actool" "$tools/actool"
+  wrap_host_tool actool "$tools/actool"
 fi
 printf '%s\n' "$tools/bin" >> "$GITHUB_PATH"
 printf 'X86SIM=%s/bin/x86sim\nACTOOL=%s/bin/actool\nXTOOL_REF=%s\nSIM_REF=%s\n' \

@@ -47,6 +47,7 @@ git init -q "$root/app"
 cd "$root/app"
 git fetch --quiet --depth=1 "https://github.com/$SOURCE_REPOSITORY.git" "$SOURCE_COMMIT"
 git checkout -q --detach FETCH_HEAD
+unset XTOOL_ACTOOL XTOOL_IBTOOL
 "$here/run" "$APP" "$PHASE"
 export PACKAGE_SDK_TREE="$root/Xcode.app"
 export EXPORT_DIR="$RUNNER_TEMP/option-a-export"
