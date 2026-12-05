@@ -9,7 +9,7 @@ from agent import ClientError
 from PIL import Image
 
 
-def verify_uikit_interop(ui, evidence):
+def verify_uikit_interop(ui, evidence, *, physical_hold_ms=None):
     bundle = "org.ioslinuxqualification.compose"
     switch_id = "embedded-uikit-switch"
 
@@ -54,12 +54,18 @@ def verify_uikit_interop(ui, evidence):
             bounds = previous_control["bounds"]
             if bounds["width"] <= 0 or bounds["height"] <= 0:
                 raise RuntimeError(f"The native switch did not have actionable bounds: {bounds}")
-            ui.action("pointer.click", {"x": bounds["x"] + bounds["width"] // 2,
-                                        "y": bounds["y"] + bounds["height"] // 2, "settle": "off"})
+            click = {"x": bounds["x"] + bounds["width"] // 2,
+                     "y": bounds["y"] + bounds["height"] // 2, "settle": "off"}
+            if physical_hold_ms is not None:
+                click["hold_ms"] = physical_hold_ms
+            ui.action("pointer.click", click)
         label = f"Compose switch state {phase}, UIKit events {event}"
         previous_control = observe(label, stage)
+        if physical_hold_ms is not None and previous_control.get("value") != str(int(phase == "on")):
+            raise RuntimeError(f"The Apple accessibility value disagreed with Compose in state {stage}")
         observation_ms = round((monotonic() - started) * 1000, 3)
         screenshot = capture(stage, (197, 235, 201) if phase == "on" else (223, 231, 250))
         samples.append({"label": label, "native_control": previous_control,
-                        "action_to_native_state_ms": observation_ms, "screenshot": screenshot})
+                        "action_to_native_state_ms": observation_ms, "screenshot": screenshot,
+                        "pointer_hold_ms": physical_hold_ms if event else None})
         (evidence / "interop-results.json").write_text(json.dumps(samples, indent=2) + "\n")

@@ -218,7 +218,7 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
     if os.environ.get("UI_TEST_FIXTURE") == "compose-uikit-interop":
         from compose_uikit_interop import verify_uikit_interop
 
-        verify_uikit_interop(ui, evidence)
+        verify_uikit_interop(ui, evidence, physical_hold_ms=110)
         ui.close_session()
         sys.exit(0)
     if os.environ.get("UI_TEST_FIXTURE") == "compose-sheet":
