@@ -25,7 +25,10 @@ is_transient_repository_failure() {
       previous_indent = indent
       seen = 1
     }
-    END { exit !(sections == 1 && responses && !bad && (transient || duplicate)) }
+    in_failure && /Plugin Repositories \(could not resolve plugin artifact \047[^\047]+\047\)/ {
+      plugin_repo_fail = 1
+    }
+    END { exit !(sections == 1 && ((responses && !bad && (transient || duplicate)) || (plugin_repo_fail && !seen))) }
   ' "$1"
 }
 
