@@ -45,14 +45,32 @@ HZ = os.sysconf("SC_CLK_TCK")
 PAGE_KIB = os.sysconf("SC_PAGE_SIZE") // 1024
 
 
-def command(*argv, timeout=30, log=None, cwd=None):
-    result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=timeout)
+def command(*argv, timeout=30, log=None, cwd=None, capture=None):
+    try:
+        result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        if capture is not None:
+            # subprocess carries partial timeout output as bytes even with text=True.
+            capture.update(stdout=exc.stdout.decode("utf-8", errors="replace") if exc.stdout else None,
+                           stderr=exc.stderr.decode("utf-8", errors="replace") if exc.stderr else None)
+        raise
+    if capture is not None:
+        capture.update(returncode=result.returncode, stdout=result.stdout, stderr=result.stderr)
     if log:
         log.write_text(result.stdout + result.stderr)
     if result.returncode:
         detail = result.stderr.strip() or result.stdout.strip()
         raise RuntimeError(f"{' '.join(map(str, argv[:5]))} exited {result.returncode}: {detail[-350:]}")
     return result.stdout.strip()
+
+
+def command_timeout(maximum, deadline):
+    if deadline is None:
+        return maximum
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("AX confirmation exceeded its checkpoint deadline")
+    return min(maximum, remaining)
 
 
 def read(path):
@@ -151,11 +169,12 @@ class Device:
             raise ValueError("Compose clock has no complete frame-clock batch")
         return {"inode": file.st_ino, "bytes": file.st_size, "frame_clock_ns": int(tail[-1])}
 
-    def probe(self, *, startup_record=None):
+    def probe(self, *, startup_record=None, deadline=None, expected_identity=None):
         start = time.monotonic()
         result = {"started_monotonic_s": start}
         try:
-            app, = json.loads(self.phone("app-state", BUNDLE, "--json", timeout=6))["apps"]
+            app, = json.loads(self.phone("app-state", BUNDLE, "--json",
+                                        timeout=command_timeout(6, deadline)))["apps"]
             if startup_record is not None:
                 startup_record["last_app_state"] = app
             entries = app.get("processes", [])
@@ -165,20 +184,64 @@ class Device:
             process = proc_stat(pid)
             if process is None:
                 raise ValueError("Compose host process is missing")
-            result.update(app_identity=process_identity(process), app_ready_monotonic_s=time.monotonic())
-            tree = json.loads(self.phone("snapshot", "--json", timeout=7))
-            visible = [e.get("label") or "" for e in tree["elements"]
-                       if e.get("app") == BUNDLE and not (e.get("offscreen") or e.get("covered") or e.get("ocr"))]
-            labels = sorted({label for label in visible if FIXTURE_LABEL.match(label)})
-            if not labels:
-                raise ValueError("No visible native AX label from the Compose graphics workload")
+            identity = process_identity(process)
+            result.update(app_identity=identity, app_ready_monotonic_s=time.monotonic())
+            if expected_identity is not None and identity != expected_identity:
+                raise ValueError("Compose PID/start-time changed during AX confirmation")
+            labels = self.snapshot_labels(app, result, deadline)
             result.update(labels=labels, ax_ready_monotonic_s=time.monotonic())
             result["clock"] = self.clock_tail()
-        except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as exc:
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             result["error"] = str(exc)
         finish = time.monotonic()
         result.update(finished_monotonic_s=finish, latency_ms=(finish - start) * 1000)
         return result
+
+    def snapshot_labels(self, app, probe, deadline):
+        started = time.monotonic_ns()
+        capture = {"stdout": None, "stderr": None, "returncode": None}
+        try:
+            capture["timeout_s"] = command_timeout(7, deadline)
+            tree = json.loads(self.phone("snapshot", "--json", timeout=capture["timeout_s"], capture=capture))
+            elements = tree["elements"]
+            if not isinstance(elements, list) or any(not isinstance(e, dict) for e in elements):
+                raise ValueError("AX snapshot elements must be an array of objects")
+            visible = [e.get("label") or "" for e in elements
+                       if e.get("app") == BUNDLE and not (e.get("offscreen") or e.get("covered") or e.get("ocr"))]
+            labels = sorted({label for label in visible if FIXTURE_LABEL.match(label)})
+            if not labels:
+                probe["ax_label_missing"] = True
+                raise ValueError("No visible native AX label from the Compose graphics workload")
+            return labels
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            capture.update(argv=["x86sim", "--phone", self.name, "snapshot", "--json"],
+                           started_monotonic_ns=started, finished_monotonic_ns=time.monotonic_ns(),
+                           app_state=app, app_identity=probe["app_identity"],
+                           error=str(exc), error_type=type(exc).__name__)
+            path = self.evidence / f"ax-miss-{started}.json"
+            try:
+                path.write_text(json.dumps(capture, indent=2) + "\n", encoding="utf-8")
+            except OSError as write_error:
+                raise RuntimeError(f"{exc}. Could not retain AX snapshot {path.name}: {write_error}") from write_error
+            probe["ax_snapshot_evidence"] = str(path.relative_to(self.evidence.parent))
+            raise
+
+    def checkpoint_probe(self, deadline):
+        first = self.probe()
+        first["ax_retry_count"] = 0
+        if not first.get("ax_label_missing") or "ax_snapshot_evidence" not in first:
+            return first
+        if time.monotonic() >= deadline:
+            first["ax_confirmation_skipped"] = "Checkpoint deadline elapsed"
+            return first
+        # Recheck foreground state and identity before requiring a fresh native AX label and clock.
+        confirmed = self.probe(deadline=deadline, expected_identity=first["app_identity"])
+        if "error" not in confirmed and confirmed["finished_monotonic_s"] > deadline:
+            confirmed["error"] = "AX confirmation exceeded its checkpoint deadline"
+        confirmed.update(ax_retry_count=1, ax_initial_miss=first,
+                         checkpoint_latency_ms=(confirmed["finished_monotonic_s"]
+                                                - first["started_monotonic_s"]) * 1000)
+        return confirmed
 
     def start_app(self, seconds, label, record):
         record["started_monotonic_s"] = time.monotonic()
@@ -198,6 +261,8 @@ class Device:
             problem = "No probe completed"
             while not stop.is_set() and time.monotonic() < deadline:
                 probe = self.probe(startup_record=record)
+                if "ax_snapshot_evidence" in probe:
+                    record["last_ax_snapshot_miss"] = probe
                 identity = probe.get("app_identity")
                 if prior and identity == prior["app_identity"]:
                     problem = "Previous app process is still present"
@@ -738,7 +803,8 @@ def active_run(args, devices, report, diagnostics, output, stop):
                         restart_job = pool.submit(restart_device, target, args.seconds,
                                                   baseline_probes[target.name], stop, restart)
                     pending = restart_job is not None and not restart_job.done()
-                    jobs = {d.name: pool.submit(d.probe) for d in devices if d != target or not pending}
+                    jobs = {d.name: pool.submit(d.checkpoint_probe, hi + INTERVAL)
+                            for d in devices if d != target or not pending}
                     last_owners = {p["app_identity"]: name for name, p in previous_probe.items()}
                     host, procs, prior_resources = resources(devices, last_owners, prior_resources)
                     timing = pool.submit(renderer_timings, procs, renderer_baselines)
@@ -918,9 +984,14 @@ def write_metrics(report, devices, samples, frame_intervals, frame_ages, visible
             resource[f"{key}_growth_sample_count"] = resource[key]["n"]
         report["devices"][name].update(
             probe_attempts=len(probes), probe_failures=failed, probe_failure_rate=failed / len(probes) if probes else None,
+            ax_first_attempt_label_misses=sum(p.get("ax_initial_miss", p).get("ax_label_missing", False)
+                                              for p in probes),
+            ax_confirmation_attempts=sum(p.get("ax_retry_count", 0) for p in probes),
+            ax_confirmation_successes=sum(p.get("ax_retry_count", 0) and "error" not in p for p in probes),
             failed_checkpoints=sum(bool(w["errors"]) for w in all_windows),
             total_checkpoints=len(all_windows),
-            ax_app_probe_ms=measured(p["latency_ms"] if "error" not in p else None for p in probes),
+            ax_app_probe_ms=measured(p.get("checkpoint_latency_ms", p["latency_ms"])
+                                     if "error" not in p else None for p in probes),
             resources=resource,
             visible_frame_interval_ms={
                 **distribution(visible_intervals.get(name, [])), "window_attempts": len(active_windows),
@@ -1000,6 +1071,9 @@ def render(report, evidence):
                   f"Renderer fault lines **{fault('renderer_log_fault_lines')}**. "
                   f"Kernel fault lines **{fault('kernel_fault_lines')}**. OOM kills **{fault('oom_kills')}**.",
                   "", "Visible frame intervals use changes in the sampled viewport pixels.", ""])
+    for name, d in report["devices"].items():
+        lines.append(f"- {name} AX first-attempt label misses **{d['ax_first_attempt_label_misses']}**. "
+                     f"Successful confirmations **{d['ax_confirmation_successes']} / {d['ax_confirmation_attempts']}**.")
     lines.extend(f"- {error.replace(chr(10), ' ')}" for error in report["errors"][:30])
     if len(report["errors"]) > 30:
         lines.append(f"- {len(report['errors']) - 30} additional errors in summary.json.")

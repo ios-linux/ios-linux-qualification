@@ -6,6 +6,7 @@ from pathlib import Path
 import plistlib
 import re
 import subprocess
+import sys
 import tarfile
 
 import yaml
@@ -159,6 +160,13 @@ def check_app(app, spec, fw, built, result):
     if app in ("kirabot", "parlor", "passvault"):
         need((bundle / "Assets.car").read_bytes()[:8] == b"BOMStore", "Missing compiled catalog")
     if app == "passvault":
+        need(str(plist["CFBundleVersion"]) == spec["host"]["buildVersion"], "Wrong PassVault baseline build")
+        verifier = Path(__file__).resolve().parents[2] / "scripts/qualification/check-storage-entitlements.py"
+        verified = subprocess.run(
+            [sys.executable, str(verifier), str(bundle / product), ".option-a/simulator.entitlements", "signature"],
+            capture_output=True,
+        )
+        need(verified.returncode == 0, "PassVault simulator signing entitlements mismatch")
         need(plist["UILaunchStoryboardName"] == "PassVaultLaunchScreen" and "UILaunchScreen" not in plist, "Wrong launch storyboard")
         story = bundle / "PassVaultLaunchScreen.storyboardc"
         need(len(list(story.glob("*.nib"))) == 2, "Missing compiled launch scene")

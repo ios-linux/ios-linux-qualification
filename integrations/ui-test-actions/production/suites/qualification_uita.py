@@ -202,11 +202,11 @@ class Device:
 UITA_PIN = os.environ.get("QUALIFICATION_UITA_EXPECTED_SHA") or "bdb80c8cb288f839b4ca06f45271f320b7fff1f4"
 
 
-def data_container(device, app_id):
+def data_container(device, app_id, *, timeout=25):
     """Read-only runner diagnostic. The returned guest path stays on the runner."""
     response = subprocess.run(
         ["x86sim", "--phone", device, "get_app_container", app_id, "data"],
-        capture_output=True, text=True, timeout=25,
+        capture_output=True, text=True, timeout=timeout,
     )
     path = Path(response.stdout.strip())
     if response.returncode or not path.is_absolute() or not path.is_dir():

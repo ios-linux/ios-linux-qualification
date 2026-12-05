@@ -22,6 +22,8 @@ from qualification_uita import Blocked, data_container, dump, gate_summary
 
 
 BUNDLE = "com.passvault.ios.debug"
+CONTAINER_TIMEOUT = 70  # The x86Sim container lookup can wait up to 60 s.
+INSTALL_TIMEOUT = 230  # x86Sim allows 145 s for install and 70 s for installed-state verification.
 PINNED_COMMIT = "78fd0144ea9b73001c2f23109f682447f0408b38"
 MACHO_MAGICS = {bytes.fromhex(value) for value in (
     "feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca",
@@ -80,7 +82,7 @@ def simulator_gap(reason):
 
 def installed_app(device):
     result = subprocess.run(["x86sim", "--phone", device, "get_app_container", BUNDLE, "app"],
-                            capture_output=True, text=True, timeout=25, check=True)
+                            capture_output=True, text=True, timeout=CONTAINER_TIMEOUT, check=True)
     product = Path(result.stdout.strip())
     if not product.is_absolute() or not product.is_dir():
         raise Blocked("Installed app bundle path unavailable")
@@ -119,6 +121,7 @@ def inspect_storage_linkage(product):
         "sqlite_codec_api_defined": False,
         "sqlite3_defined_symbol": False,
         "bundled_sqlite_driver_marker": False,
+        "bundled_sqlite_cinterop_marker": False,
         "raw_sodium_marker": False,
         "libsodium_load_command": False,
         "libsodium_defined_symbol": False,
@@ -140,6 +143,9 @@ def inspect_storage_linkage(product):
         evidence["sqlite3_defined_symbol"] |= b"_sqlite3_open_v2" in symbols
         evidence["bundled_sqlite_driver_marker"] |= (
             b"bundledsqlitedriver" in strings or any(b"bundledsqlitedriver" in name for name in symbols)
+        )
+        evidence["bundled_sqlite_cinterop_marker"] |= (
+            b"__konan_init_androidx.sqlite:sqlite-bundled-cinterop-androidxbundledsqlite" in symbols
         )
         evidence["raw_sodium_marker"] |= b"rawsodium" in strings or any(b"rawsodium" in name for name in symbols)
         evidence["libsodium_load_command"] |= any(SODIUM_DYLIB.search(name) for name in dependencies)
@@ -177,7 +183,8 @@ class Suite:
                 raise LeakFound("Plaintext canary in a session response, screenshot, or diagnostic file")
 
     def call(self, command, params=None):
-        response = self.ui.action(command, params or {}, timeout=80)
+        timeout = INSTALL_TIMEOUT if command == "app.install" else 80
+        response = self.ui.action(command, params or {}, timeout=timeout)
         self.reject_leaks(json.dumps(response, ensure_ascii=False).encode())
         require(response.get("ok", True), "Session command failed")
         return response["result"]
@@ -420,7 +427,7 @@ class Suite:
         self.back()
 
     def assert_locked(self):
-        self.find(named("unlock.submit", "Unlock vault", "Unlock"), visible=False)
+        self.find(named("unlock.submit", "Unlock vault", "Unlock"))
         require(not any(node.get("label") == TITLE or
                         node.get("accessibility_id", "").startswith("vault.row.")
                         for node in self.tree()), "Credential data was available while locked")
@@ -449,8 +456,7 @@ class Suite:
     def lock_and_recover(self):
         self.lock()
         self.button("unlock.forgot", "Forgot password?", "Forgot master password?")
-        self.find(lambda node: RECOVERY in node.get("label", "") or
-                  node.get("accessibility_id") == "unlock.recoveryInfo")
+        self.find(lambda node: RECOVERY in node.get("label", "") or RECOVERY in node.get("value", ""))
         self.button("dialog.close", "Close")
         self.unlock(wrong=True)
         self.unlock(evidence=True)
@@ -458,7 +464,11 @@ class Suite:
         self.back()
 
     def lifecycle(self, command):
-        return self.call(command, {"id": BUNDLE})
+        params = {"id": BUNDLE}
+        if command == "app.launch":
+            # Allow the full 50-second bridge request within UITA's 60-second command limit.
+            params["timeout_ms"] = 60000
+        return self.call(command, params)
 
     def terminated(self):
         previous = self.lifecycle("app.status")
@@ -492,6 +502,11 @@ class Suite:
         evidence = inspect_storage_linkage(installed_app(self.device["device_id"]))
         receipt = json.loads(self.args.build_receipt.read_text()) if self.args.build_receipt else {}
         pinned = receipt.get("commit") == PINNED_COMMIT and receipt.get("bundle_id") == BUNDLE
+        # Kotlin/Native can inline the driver class. Its bundled SQLite cinterop
+        # initializer and a defined SQLite entry point corroborate the static build.
+        bundled_sqlite = evidence["bundled_sqlite_driver_marker"] or (
+            evidence["bundled_sqlite_cinterop_marker"] and evidence["sqlite3_defined_symbol"]
+        )
         result = {"evidence": evidence, "expected_source_commit": PINNED_COMMIT,
                   "receipt_matches_source_pin": pinned}
         if evidence["sqlcipher_load_command"] or evidence["sqlcipher_defined_symbol"]:
@@ -505,34 +520,36 @@ class Suite:
         elif not pinned:
             result.update(status="verification-error",
                           reason="A matching producer receipt is required for a pinned-source coverage classification.")
-        elif not (evidence["bundled_sqlite_driver_marker"] and
+        elif not (bundled_sqlite and
                   (evidence["libsodium_load_command"] or evidence["libsodium_defined_symbol"])):
             result.update(status="verification-error",
                           reason="Binary inspection did not corroborate both BundledSQLiteDriver and the libsodium backend.")
         else:
             result.update(status="not-shipped-at-pinned-commit",
                           reason="The pin uses Room BundledSQLiteDriver with rawSodium/libsodium encrypted records. "
-                                 "Inspection found the driver marker and libsodium linkage, with no SQLCipher markers.")
+                                 "Inspection corroborated bundled SQLite and libsodium linkage and found no SQLCipher markers.")
         self.results["sqlcipher"] = result
 
     def check_database(self):
-        database = self.args.database or (data_container(self.device["device_id"], BUNDLE)
-                                          / "Library/Application Support/PassVault/passvault.db")
+        database = self.args.database
+        if database is None:
+            container = data_container(self.device["device_id"], BUNDLE, timeout=CONTAINER_TIMEOUT)
+            database = container / "Library/Application Support/PassVault/passvault.db"
         if not database.is_file():
             raise Blocked("App-owned Room database file unavailable")
         for suffix in ("", "-wal", "-shm", "-journal"):
             file = database.with_name(database.name + suffix)
             if file.is_file():
                 data = file.read_bytes()
-                self.reject_leaks(data)
-                require(all(item.encode() not in data for item in (TITLE, USER, EDITED)),
-                        "Expected encrypted credential metadata found in database files")
+                self.reject_leaks(data, extra=(TITLE, USER, EDITED))
         with sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True) as connection:
             cols = connection.execute(
                 "SELECT count(*) FROM credential_records WHERE typeof(summary_payload)='blob' "
                 "AND length(summary_payload)>0 AND typeof(secret_payload)='blob' AND length(secret_payload)>0"
             ).fetchone()
-            require(cols == (1,), "Expected one encrypted credential payload in Room")
+            require(cols == (1,) and
+                    connection.execute("SELECT count(*) FROM credential_records").fetchone() == (1,),
+                    "Expected exactly one credential with encrypted payloads in Room")
             require(connection.execute("SELECT count(*) FROM vault_metadata").fetchone() == (1,),
                     "Expected one vault metadata row")
             cipher = connection.execute("PRAGMA cipher_version").fetchone()
@@ -570,7 +587,8 @@ class Suite:
         backup = self.args.backup_file
         previous_digest = None
         if backup is None:
-            documents = data_container(self.device["device_id"], BUNDLE) / "Documents"
+            container = data_container(self.device["device_id"], BUNDLE, timeout=CONTAINER_TIMEOUT)
+            documents = container / "Documents"
             existing = set(documents.rglob("*.pvault"))
         elif backup.is_file():
             previous_digest = hashlib.sha256(backup.read_bytes()).digest()
@@ -663,6 +681,7 @@ class Suite:
         self.ui = self.resources.enter_context(
             LiveUI.open(self.args.upgrade_connection, self.args.upgrade_token_file, timeout=80)
         )
+        self.capture_ready = False
         require(self.call("device.info").get("device_id") == self.device.get("device_id"),
                 "Upgrade session selected a different device")
         require(self.lifecycle("app.install")["installed"], "Upgrade installation was not verified")
@@ -868,7 +887,7 @@ def main():
                 "master-focused", "master-keyboard-dismiss", "master-unfocused", "confirmation-focused",
                 "confirmation-keyboard-dismiss", "confirmation-unfocused", "credential-focused",
                 "credential-keyboard-dismiss", "credential-unfocused",
-                "lock-invalid-password-and-recovery-copy", "unlock-focused", "unlock-unfocused",
+                "lock-invalid-password-and-recovery-copy", "unlock-focused", "unlock-keyboard-dismiss", "unlock-unfocused",
                 "cold-restart", "encrypted-room-database", "same-container-upgrade", "biometric-simulator",
                 "keychain", "export-import-and-restore", "credential-delete", "canary-log-scan")
     if args.biometric == "unavailable":
@@ -891,7 +910,7 @@ def main():
     except Exception as error:
         cases["session"] = {"status": "verification-error", "reason": type(error).__name__}
     for parent, children in (
-        ("export-import-and-restore", ("backup-export-canaries", "backup-wrong-password")),
+        ("export-import-and-restore", ("export-passphrase-focused", "backup-export-canaries", "backup-wrong-password")),
         ("biometric-simulator", ("biometric-reject", "biometric-match")),
     ):
         disposition = cases.get(parent, {})

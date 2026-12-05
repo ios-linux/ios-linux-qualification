@@ -651,7 +651,7 @@ class X86Sim:
                                       timeout=params.get("timeout_ms", 15000) / 1000)
             if params.get("wait_ready"):
                 raise CommandError("invalid_arguments", "Use a separate native observation to verify app readiness.")
-            timeout = 55 if command == "app.terminate" else params.get("timeout_ms", 30000) / 1000
+            timeout = 70 if command == "app.terminate" else params.get("timeout_ms", 30000) / 1000
             self._run(command.split(".")[1], app_id, timeout=timeout)
             return {"ok": True, "id": app_id}
         raise CommandError("unsupported_command", "This command is unavailable on the x86Sim backend.")
