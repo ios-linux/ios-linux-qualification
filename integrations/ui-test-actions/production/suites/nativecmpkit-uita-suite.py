@@ -201,17 +201,44 @@ def functional(args, report):
                    and any(isinstance(target, ast.Name) and target.id == "FLOW_ROWS"
                            for target in node.targets))
     rows = json.loads((source / "showcase" / "coverage.json").read_text())["rows"]
+    def evidence_path(value):
+        if not value:
+            return None
+        path = Path(value).resolve()
+        if not path.is_relative_to(output) or not path.is_file() or not path.stat().st_size:
+            return None
+        return str(path.relative_to(args.output.resolve()))
+
     report["inventory"] = {}
     for row in rows:
         key = row["id"]
+        if key in report["inventory"]:
+            raise ValueError("Duplicate Showcase inventory row")
         support = row["support"][args.platform]
-        evidence = [{field: flow[field] for field in ("id", "status", "before", "after")}
+        evidence = [{"id": flow["id"], "status": flow["status"],
+                     "before": evidence_path(flow.get("before")), "after": evidence_path(flow.get("after"))}
                     for flow in outcomes if key in mapping.get(flow["id"], [])]
+        passed = any(flow["status"] == "passed" and flow["before"] and flow["after"] for flow in evidence)
         report["inventory"][key] = {"component": row["component"], "variant": row["variant"],
                                     "support": support,
-                                    "status": "flow-evidence" if evidence else "unrun",
+                                    "status": "unsupported" if support == "unsupported" else
+                                    "passed" if passed else "unverified" if evidence else "unrun",
                                     "flows": evidence}
-    return launch.returncode or int(not outcomes)
+    # The upstream recorder can exit successfully when a selected flow is
+    # blocked. Preserve selection mode but surface attempted blocked flows.
+    return launch.returncode or int(not outcomes or any(
+        flow["status"] not in {"passed", "not-applicable"} for flow in outcomes
+    ))
+
+
+def check_inventory(report):
+    inventory = report.get("inventory", {})
+    outstanding = sorted(key for key, row in inventory.items()
+                         if row["status"] not in {"passed", "unsupported"})
+    required = sum(row["support"] != "unsupported" for row in inventory.values())
+    report["inventory_summary"] = {"required": required, "unverified_rows": outstanding,
+                                   "complete": bool(required) and not outstanding}
+    return report["inventory_summary"]["complete"]
 
 
 def main():
@@ -261,6 +288,7 @@ def main():
         for name in args.case or CASES:
             route, steps, fixture = CASES[name]
             recording = profile.get("cases", {}).get(name, {})
+            covers = recording.get("covers", [])
             row = {"status": "running", "route": route}
             report["cases"][name] = row
             if fixture == "out-of-scope":
@@ -283,6 +311,17 @@ def main():
                         row.setdefault("checkpoint_errors", {})[label] = errors
 
                 active_steps = recording.get("steps", steps)
+                if covers and args.mode == "all":
+                    if (not isinstance(covers, list)
+                            or any(not isinstance(key, str) or key not in report["inventory"] for key in covers)
+                            or not recording.get("steps")):
+                        raise ValueError("Coverage attribution must reference pinned inventory rows and recorded steps")
+                    actions = tuple(step[0] for step in active_steps if step)
+                    if not any(action in {"tap", "scope-tap", "text", "command", "lifecycle"}
+                               and any(check in {"visible", "gone"} for check in actions[index + 1:])
+                               for index, action in enumerate(actions)):
+                        raise ValueError("Coverage attribution needs a recorded action followed by an assertion")
+                    checkpoint("before")
                 if recording.get("steps") and not any(
                     isinstance(step, (list, tuple)) and step and step[0] in {"visible", "gone"}
                     for step in active_steps
@@ -300,9 +339,18 @@ def main():
                 row["evidence_errors"] = device.capture(directory)
                 if row["status"] == "passed" and (row["evidence_errors"] or row.get("checkpoint_errors")):
                     row["status"] = "failed"
+                if row["status"] == "passed" and args.mode == "all":
+                    for key in covers:
+                        covered = report["inventory"][key]
+                        if covered["support"] != "unsupported":
+                            covered["status"] = "passed"
+                            covered.setdefault("supplemental_cases", []).append(name)
                 dump(args.output / "report.json", report)
+    full = args.mode == "all" and not args.flows and not args.case
+    incomplete = full and not check_inventory(report)
     dump(args.output / "report.json", report)
-    return status or int(any(r["status"] in {"failed", "blocked"} for r in report["cases"].values()))
+    return status or int(incomplete or any(r["status"] in {"failed", "blocked"}
+                                          for r in report["cases"].values()))
 
 
 if __name__ == "__main__":

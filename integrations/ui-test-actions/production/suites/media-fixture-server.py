@@ -16,7 +16,8 @@ from threading import Lock
 import time
 from urllib.parse import urlsplit
 
-FIXTURES = {"tone.mp3": "audio/mpeg", "tone.m4a": "audio/mp4", "motion.mp4": "video/mp4"}
+FIXTURES = {"tone.mp3": "audio/mpeg", "tone.m4a": "audio/mp4",
+            "offline-tone.m4a": "audio/mp4", "motion.mp4": "video/mp4"}
 DURATION = 120
 CHUNK = 8192
 
@@ -41,6 +42,7 @@ def generate(root):
         ],
     }
     manifest = {}
+    encoders["offline-tone.m4a"] = encoders["tone.m4a"]
     for name, options in encoders.items():
         staged = root / f"generating-{name}"
         subprocess.run([*common, *options, str(staged)], check=True)
@@ -79,6 +81,7 @@ def abort(connection):
 class FixtureServer(ThreadingHTTPServer):
     def __init__(self, addr, root, token, rate):
         self.root, self.token, self.rate = root, token, rate
+        self.assets = json.loads((root / "manifest.json").read_text())
         self.lock = Lock()
         self.active = set()
         self.dropped = False
@@ -93,7 +96,7 @@ class FixtureServer(ThreadingHTTPServer):
 
     def snapshot(self):
         return {"dropped": self.dropped, "seq": self.sequence, "active": len(self.active),
-                "events": list(self.events)}
+                "events": list(self.events), "assets": self.assets}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -164,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
                 abort(self.connection)
                 return
             self.server.active.add(self.connection)
-        sent, expected, start, code = 0, 0, None, None
+        sent, expected, start, code, request_seq = 0, 0, None, None, None
         try:
             item = self.server.root / name
             size = item.stat().st_size
@@ -194,6 +197,7 @@ class Handler(BaseHTTPRequestHandler):
             with self.server.lock:
                 self.server.record("request", name=name, method=method, code=code,
                                    start=start, end=end)
+                request_seq = self.server.sequence
             if send_body:
                 begin = time.monotonic()
                 with item.open("rb") as source:
@@ -209,9 +213,9 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             with self.server.lock:
                 self.server.active.discard(self.connection)
-                self.server.record("complete" if code in (200, 206) and sent == expected else "incomplete",
+                self.server.record("complete" if request_seq is not None and sent == expected else "incomplete",
                                    name=name, method=method, code=code, start=start,
-                                   sent=sent, expected=expected)
+                                   sent=sent, expected=expected, request_seq=request_seq)
 
 
 def main():

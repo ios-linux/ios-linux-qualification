@@ -410,6 +410,11 @@ class Suite:
         if wrong:
             self.find(named("unlock.error", "Incorrect master password. Check it and try again."))
             self.assert_locked()
+            # The pinned view model clears the field on rejection and canUnlock
+            # then disables this button. Verify without reading the secure value.
+            submit = named("unlock.submit", "Unlock vault", "Unlock")
+            self.find(lambda node: submit(node) and node.get("role") == "button"
+                      and node.get("enabled") is False)
         else:
             self.find(named("nav.lock", "Lock vault", "Lock"))
 
@@ -433,21 +438,27 @@ class Suite:
 
     def terminated(self):
         previous = self.lifecycle("app.status")
-        require(previous.get("running") is True, "Expected PassVault to be running")
+        pids = set(previous["process_ids"])
+        require(previous.get("running") is True and pids, "Expected a live PassVault process")
         self.lifecycle("app.terminate")
         until = monotonic() + 30
         while monotonic() < until:
             status = self.lifecycle("app.status")
-            if status.get("running") is False:
-                return
+            if status.get("running") is False and not status["process_ids"]:
+                return pids
             sleep(0.5)
         raise CheckFailed("PassVault was still running after termination")
 
-    def cold_restart(self):
-        self.terminated()
-        self.stage("encrypted-room-database", self.check_database)
+    def relaunch_locked(self, previous):
         self.lifecycle("app.launch")
+        current = set(self.lifecycle("app.status")["process_ids"])
+        require(current and not previous.intersection(current), "Expected a fresh PassVault process")
         self.assert_locked()
+
+    def cold_restart(self):
+        previous = self.terminated()
+        self.stage("encrypted-room-database", self.check_database)
+        self.relaunch_locked(previous)
         self.unlock()
         self.detail(EDITED)
         self.back()
@@ -519,6 +530,12 @@ class Suite:
         self.detail(EDITED)
         self.button("credential.delete", "Delete credential", "Delete")
         self.button("dialog.confirm", "Delete", "Delete credential")
+        self.assert_empty_vault()
+        self.relaunch_locked(self.terminated())
+        self.unlock()
+        self.assert_empty_vault()
+
+    def assert_empty_vault(self):
         self.find(named("vault.empty", "Add credential"))
         require(not any(node.get("label") == TITLE or
                         node.get("accessibility_id", "").startswith("vault.row.")

@@ -287,7 +287,8 @@ def qualify(report, temp, evidence):
     suite = load_module("parlor_uita_journeys", Path(__file__).with_name("parlor-uita-suite.py"))
     role = os.environ["ROLE"]
     count = int(os.environ["COUNT"])
-    require(count in {2, 3, 4, 6} and role in {"solo", "host", "peer"}, "Invalid topology or roster")
+    require(count in {2, 3, 4, 6, 8} and role in {"solo", "host", "peer"}, "Invalid topology or roster")
+    require(count != 8 or role != "solo", "Eight-seat exploration requires two runners")
     game = os.environ["GAME"]
     if game != "all":
         lower, upper = suite.RANGES[game]

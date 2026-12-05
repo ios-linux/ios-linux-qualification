@@ -82,6 +82,7 @@ def sessions(group, topology, names, seat_type):
 
 
 def recover(host, peer, wait_marker, lobbies, away):
+    host.absent_until_stable(away)
     old_pid = peer.tag()
     peer.action("app.terminate", id=peer.app_id)
     if not old_pid or peer.action("app.status", id=peer.app_id)["running"]:
@@ -200,6 +201,7 @@ def main():
                         node.get("owner_app") == self.app_id and node.get("visible", False)
                         for node in self.tree("full", scope="active")["nodes"]
                     ):
+                        self.ui.screenshot()  # Establish the capture geometry for UITA swipes.
                         return
                 except ClientError as error:
                     if not error.retryable:
@@ -228,13 +230,21 @@ def main():
                 if not result.get("verified"):
                     raise RuntimeError("Text replacement was not verified")
                 return result
+            if name == "app.terminate":
+                reply = self.ui.action(name, params, timeout=80)
+                if not reply["ok"]:
+                    raise RuntimeError("Parlor termination failed")
+                return reply["result"]
             return super().action(name, **params)
 
     names = list(json.loads(args.devices.read_text()))
     count = len(names)
     expected = ["host", *(f"p{i}" for i in range(2, count + 1))]
-    if count not in {2, 3, 4, 6} or set(names) != set(expected):
-        parser.error("Expected host plus p2 through pN for N = 2, 3, 4 or 6")
+    allowed_counts = {2, 3, 4, 6}
+    if args.topology == "cross-runner-wireguard":
+        allowed_counts.add(8)
+    if count not in allowed_counts or set(names) != set(expected):
+        parser.error("Expected host plus p2 through pN for N = 2, 3, 4 or 6 (or 8 across runners)")
     args.out.mkdir(parents=True, exist_ok=False)
     report = {"source": SOURCE, "uita": UI_ACTIONS_PIN, "topology": args.topology, "devices": count, "games": {}}
     for game, (low, high) in RANGES.items():

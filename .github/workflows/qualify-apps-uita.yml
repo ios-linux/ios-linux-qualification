@@ -236,9 +236,23 @@ jobs:
               executable = info["CFBundleExecutable"]
               if Path(executable).name != executable or not (Path(product) / executable).is_file():
                   raise ValueError
+              if source == "ubuntu-option-a" and bundle == "dev.kira.app.uitest":
+                  identity = "KIRATEST00." + bundle
+                  Path("expected-kira-entitlements.plist").write_bytes(plistlib.dumps({
+                      "application-identifier": identity,
+                      "keychain-access-groups": [identity],
+                  }))
+                  Path("kira-executable").write_text(str(Path(product) / executable))
           except (OSError, ValueError, KeyError, TypeError, tarfile.TarError) as error:
               raise SystemExit("App handoff verification failed: " + type(error).__name__) from None
           PY
+          if [[ "$BUILD_SOURCE" == ubuntu-option-a && "$APP" == kirabot ]]; then
+            if ! python3 "$GITHUB_WORKSPACE/scripts/qualification/check-storage-entitlements.py" \
+              "$(cat kira-executable)" expected-kira-entitlements.plist signature >/dev/null 2>&1; then
+              echo "::error::KiraBot UI-test signing entitlements do not match the pinned identity"
+              exit 1
+            fi
+          fi
           jq -n --arg app "$APP" --arg source "$BUILD_SOURCE" --arg commit "$COMMIT" \
             --arg sha256 "$(cut -d ' ' -f 1 app.sha256)" \
             '{app:$app,build_source:$source,source_commit:$commit,simulator_app_sha256:$sha256}' \

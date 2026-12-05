@@ -5,6 +5,7 @@
     "fixtures": {
       "tone.mp3": {"url": "{fixture_origin}/media/tone.mp3", "duration_ms": 120000, "frequency_hz": 440},
       "tone.m4a": {"url": "{fixture_origin}/media/tone.m4a", "duration_ms": 120000, "frequency_hz": 440},
+      "offline-tone.m4a": {"url": "{fixture_origin}/media/offline-tone.m4a", "duration_ms": 120000, "frequency_hz": 440},
       "motion.mp4": {"url": "{fixture_origin}/media/motion.mp4", "duration_ms": 120000, "frequency_hz": 440, "marker_cycle": "red for 2 s, blue for 2 s"}
     },
     "case_fields": {
@@ -13,7 +14,8 @@
       "background": ["title", "open", "visible"],
       "now_playing": ["title", "open", "visible", "open_os_surface", "os_title", "os_pause", "os_play", "close_os_surface"],
       "interruption": ["title", "open", "visible", "begin_os_interruption", "end_os_interruption_resume", "end_os_interruption_hold"],
-      "network": ["title", "open", "visible", "fixture", "seek_unbuffered", "retry", "expected_resume_ms"]
+      "network": ["title", "open", "visible", "fixture", "seek_unbuffered", "retry", "expected_resume_ms"],
+      "download": ["title", "open", "save", "downloaded", "open_saved", "play_saved"]
     }
   }
 }

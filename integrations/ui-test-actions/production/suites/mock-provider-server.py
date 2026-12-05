@@ -38,6 +38,7 @@ class Fixture(ThreadingHTTPServer):
         self.lock = Lock()
         self.stream_release = Event()
         self.kill_release = Event()
+        self.reconnected = set()
 
     def record(self, key):
         with self.lock:
@@ -100,6 +101,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        reconnect = {"/fixture/reconnect-retry": "KIRA-QA-RETRY",
+                     "/fixture/reconnect-drop": "KIRA-QA-DROP"}
+        if path in reconnect:
+            if not self.runner_request():
+                self.error(403, "runner_only")
+                return
+            with self.server.lock:
+                case = reconnect[path]
+                self.server.reconnected.add(case)
+                self.server.counts[case + ".reconnected"] = self.server.counts[case]
+                baseline = self.server.counts[case]
+            self.send_json({"attempts_before_reconnect": baseline})
+            return
         if path in ("/fixture/release", "/fixture/release-kill"):
             if not self.runner_request():
                 self.error(403, "runner_only")
@@ -198,14 +212,21 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.reply(body, f"Fixture received {name} result")
             return
-        attempt = self.server.record(case)
-        if case == "KIRA-QA-RETRY" and attempt == 1:
-            self.error(503, "overloaded_error")
-        elif case == "KIRA-QA-DROP" and attempt == 1:
-            self.start_sse()
-            self.chunk({"content": "Fixture interrupted prefix"})
-            self.server.record(case + ".dropped")
-            # Deliberately no terminal finish_reason / [DONE].
+        with self.server.lock:
+            self.server.counts[case] += 1
+            online = case in self.server.reconnected
+        if case in ("KIRA-QA-RETRY", "KIRA-QA-DROP") and not online:
+            if case == "KIRA-QA-DROP":
+                self.start_sse()
+                self.chunk({"content": "Fixture interrupted prefix"})
+                self.server.record(case + ".dropped")
+                # Deliberately no terminal finish_reason / [DONE].
+            else:
+                self.server.record(case + ".unavailable")
+                self.error(503, "overloaded_error")
+        elif case in ("KIRA-QA-RETRY", "KIRA-QA-DROP"):
+            self.reply(body, f"Fixture complete {case}")
+            self.server.record(case + ".completed")
         elif case in ("KIRA-QA-STREAM", "KIRA-QA-KILL"):
             gate = self.server.stream_release if case.endswith("STREAM") else self.server.kill_release
             self.start_sse()

@@ -11,7 +11,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from qualification_uita import Blocked, UITA_PIN, ci_only, dump, restart_app, wait_app
+from qualification_uita import Blocked, UITA_PIN, ci_only, dump, reply_result, restart_app, wait_app
 
 SOURCE = "719926cb872267b2f7be3c07d2da12114bef465f"
 APPS = {"ios": "me.parlor.ios.debug", "android": "me.parlor.android.debug"}
@@ -62,7 +62,8 @@ def sessions(group, topology, names, seat_type):
     return [device for _, device in devices]
 
 
-def recover(host, peer, game, wait_marker, lobbies, away):
+def recover(host, peer, wait_marker, lobbies, away):
+    host.absent_until_stable(away)
     old_pid = peer.tag()
     peer.action("app.terminate", id=peer.app_id)
     if not old_pid or peer.action("app.status", id=peer.app_id)["running"]:
@@ -81,6 +82,7 @@ def recover(host, peer, game, wait_marker, lobbies, away):
         time.sleep(0.3)
     peer.wait(wait_marker, scroll=4, timeout=35)
     lobbies.assert_covered([peer])
+    host.absent_until_stable(away)
 
 
 def leave(devices, game):
@@ -100,12 +102,16 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     if prior_code is not None and code == prior_code:
         # Room codes are short and random. A collision here is inconclusive.
         raise Blocked("Fresh-room check needs another room code")
+    if prior_code is not None:
+        record["fresh_room_verified"] = True
     if args.verify_qr:
         lobbies.invitation(host, code, game)
+        record["invitation_verified"] = True
     record["phase"] = "admission"
     for peer in devices[1:]:
         lobbies.join(host, peer, game, code)
     lobbies.assert_covered(devices)
+    record["admitted_seats"] = len(devices)
 
     # Explicit rule fixtures for reproducible, bounded matches. Teams are also
     # exercised on the four-peer Dominoes repeat.
@@ -122,9 +128,11 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     marker = scenarios.STARTED[game.id]
     parallel(devices, lambda device: device.wait(marker, scroll=4))
     record["phase"] = "peer-reconnect"
-    recover(host, devices[1], game, marker, lobbies, scenarios.AWAY)
+    recover(host, devices[1], marker, lobbies, scenarios.AWAY)
+    record["peer_rejoined"] = True
     record["phase"] = "play-and-compare-terminal-state"
     scenarios.play(devices, game, args.source)
+    record["terminal_state_verified"] = True
     record["phase"] = "close-room"
     leave(devices, game.id)
     record["status"] = "passed"
@@ -160,7 +168,13 @@ def main():
     class Seat(Device):
         def action(self, name, **params):
             if name == "app.terminate":
-                return self.ui.action(name, params, timeout=80)["result"]
+                return reply_result(self.ui.action(name, params, timeout=80), name)
+            if name == "text.insert" and self.platform == "ios":
+                params.pop("replace", None)
+                result = super().action("text.replace", method="native", verify_text=True, **params)
+                if not result.get("verified"):
+                    raise RuntimeError("Text replacement was not verified")
+                return result
             if name == "text.insert" and params.pop("replace", False):
                 name = "text.replace"
             return super().action(name, **params)
@@ -220,12 +234,14 @@ def main():
                     if heartbeat_lost.is_set():
                         raise Blocked("Lost a live session heartbeat")
                     code = run_game(devices[:row["roster"]], lobbies.BY_ID[game], record, code, args, lobbies, scenarios)
+                    if heartbeat_lost.is_set():
+                        raise Blocked("Lost a live session heartbeat")
                     dump(args.output / "report.json", report)
                 row["status"] = "passed"
             except Blocked as error:
                 row.update(status="blocked", reason=str(error))
                 record["status"] = "blocked"
-                continue
+                break
             except Exception as error:
                 # Source journeys may include hidden-role values and invitations
                 # in exceptions. Publish only type, phase and per-lane lifecycle.
@@ -237,7 +253,7 @@ def main():
                         record[f"seat_{index}_running"] = state.get("running")
                     except Exception:
                         record[f"seat_{index}_running"] = None
-                continue
+                break
     except Blocked as error:
         report["blocked"] = str(error)
     finally:

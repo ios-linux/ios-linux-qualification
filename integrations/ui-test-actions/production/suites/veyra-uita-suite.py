@@ -142,13 +142,46 @@ class Journey:
         require(self.status()["running"], "App lacks a running process")
 
     def stop(self):
-        if self.status()["running"]:
+        previous = self.status()
+        if previous["running"]:
             self.command("app.terminate", {"id": APP})
         until(lambda: not self.status()["running"], description="process termination")
+        return set(previous["process_ids"])
+
+    def assert_new_process(self, previous):
+        current = set(self.status()["process_ids"])
+        require(current and not previous.intersection(current), "Expected a fresh Veyra process")
 
     def restart(self):
-        self.stop()
+        previous = self.stop()
         self.launch()
+        self.assert_new_process(previous)
+
+    def move(self, *, foreground, pids):
+        verb = "foreground" if foreground else "background"
+        params = {"id": APP, "wait_ready": True} if foreground else {"id": APP}
+        result = self.command("app." + verb, params)
+        require(result["verified"] and set(result["process_ids"]) == pids
+                and result["foreground"] is foreground
+                and result["ready" if foreground else "backgrounded"],
+                f"App lifecycle was not verified for {verb}")
+
+    def playlist_lifecycle(self):
+        if not self.playlist_ready:
+            raise Blocked("Need passing playlist CRUD before checking lifecycle")
+        self.restart()
+        self.tap(identifier="home-new-playlist")
+        self.submit_playlist_name(TITLE + " Lifecycle", "Create")
+        self.seen(label=TITLE + " Lifecycle", role="heading")
+        pids = set(self.status()["process_ids"])
+        self.move(foreground=False, pids=pids)
+        away = self.tree()
+        require(away.get("foreground_app") == "com.apple.springboard" and not away.get("truncated")
+                and not any(node.get("owner_app") == APP for node in away["nodes"]),
+                "Expected SpringBoard without active Veyra nodes")
+        self.move(foreground=True, pids=pids)
+        self.seen(label=TITLE + " Lifecycle", role="heading")
+        self.seen(label="This playlist is empty")
 
     def install(self):
         app_receipt(self.args)
@@ -374,18 +407,21 @@ class Journey:
         config = self.media_config("background")
         title = config["title"]
         first = self.open_media("background", config)
-        self.command("app.background", {"id": APP})
+        pids = set(self.status()["process_ids"])
+        self.move(foreground=False, pids=pids)
         away = self.native("background-entered", after=first["sample_seq"], accept=lambda s:
                            s["lifecycle"] == "background" and s["phase"] == "PLAYING" and s["source_title"] == title)
         advanced = self.native("background-advanced", after=away["sample_seq"], accept=lambda s:
             s["lifecycle"] == "background" and s["generation"] == away["generation"]
             and s["phase"] == "PLAYING" and s["source_title"] == title and s["rate"] > 0
             and s["position_ms"] >= away["position_ms"] + 2000)
-        self.command("app.foreground", {"id": APP, "wait_ready": True})
+        self.move(foreground=True, pids=pids)
         self.seen(**config["visible"])
-        front = self.playing("foreground-resumed", title, after=advanced["sample_seq"],
-                             generation=advanced["generation"], position=lambda ms: ms >= advanced["position_ms"])
-        require(front["pid"] == first["pid"], "Foreground transition relaunched the process")
+        self.native("foreground-resumed", after=advanced["sample_seq"], accept=lambda s:
+                    s["lifecycle"] == "foreground" and s["pid"] == first["pid"]
+                    and s["source_title"] == title and s["phase"] == "PLAYING" and s["rate"] > 0
+                    and s["generation"] == advanced["generation"]
+                    and s["position_ms"] >= advanced["position_ms"])
 
     def now_playing(self):
         config = self.media_config("now_playing")
@@ -443,7 +479,7 @@ class Journey:
         title, name = config["title"], config["fixture"]
         baseline = self.fixture("restore")["seq"]
         first = self.open_media("network", config)
-        self.advances("network-before-drop", title, first)
+        advancing = self.advances("network-before-drop", title, first)
 
         def origin_event(after, predicate):
             status = self.fixture("status")
@@ -456,10 +492,10 @@ class Journey:
         try:
             # Force an unbuffered seek via the real UI. A cached-only run cannot pass this case.
             self.steps(config["seek_unbuffered"])
-            failed = self.native("network-stalled", after=first["sample_seq"], seconds=65, accept=lambda s:
+            failed = self.native("network-stalled", after=advancing["sample_seq"], seconds=65, accept=lambda s:
                 s["phase"] in ("BUFFERING", "ERROR") and s["source_title"] == title and s["rate"] == 0)
             time.sleep(2)
-            self.native("network-stalled-hold", after=failed["sample_seq"], accept=lambda s:
+            stalled = self.native("network-stalled-hold", after=failed["sample_seq"], accept=lambda s:
                 s["phase"] in ("BUFFERING", "ERROR") and s["source_title"] == title and s["rate"] == 0
                 and abs(s["position_ms"] - failed["position_ms"]) <= 400)
             until(lambda: origin_event(drop, lambda e: e["method"] == "GET" and
@@ -467,9 +503,9 @@ class Journey:
                   description="a guest media request interrupted by the origin")
         finally:
             restore = self.fixture("restore")["seq"]
-        if failed["phase"] == "ERROR":
+        if stalled["phase"] == "ERROR":
             self.steps(config["retry"])
-        recovered = self.playing("network-recovered", title, after=failed["sample_seq"], seconds=65)
+        recovered = self.playing("network-recovered", title, after=stalled["sample_seq"], seconds=65)
         require(abs(recovered["position_ms"] - config["expected_resume_ms"]) <= 6000,
                 "Unexpected position after network recovery")
         self.advances("network-recovered-advanced", title, recovered)
@@ -478,13 +514,52 @@ class Journey:
               description="new nonzero HTTP 206 after restore")
         (self.output / "network-origin-events.json").write_text(json.dumps(self.fixture("status"), indent=2) + "\n")
 
+    def download(self):
+        config = self.media_config("download")
+        title = config["title"]
+        name = "offline-tone.m4a"
+        self.restart()
+        self.steps(config["open"])
+        self.absent(**config["downloaded"])
+        baseline = self.fixture("restore")["seq"]
+        self.steps(config["save"])
+
+        def completed_transfer():
+            state = self.fixture("status")
+            size = state["assets"][name]["bytes"]
+            return any(event["event"] == "complete" and event["request_seq"] > baseline
+                       and event.get("name") == name and event["method"] == "GET"
+                       and event["start"] == 0 and event["sent"] == event["expected"] == size
+                       for event in state["events"])
+
+        until(completed_transfer, seconds=100, description="complete transfer of the dedicated download fixture")
+        self.seen(**config["downloaded"])
+        previous = self.stop()
+        require(previous, "Download completed without a live Veyra process")
+        self.fixture("drop")
+        try:
+            self.launch()
+            self.assert_new_process(previous)
+            self.steps(config["open_saved"])
+            self.seen(**config["downloaded"])
+            self.steps(config["play_saved"])
+            start = self.playing("download-offline-playing", title)
+            decoded = self.advances("download-offline-advanced", title, start)
+            require(decoded["decoded_audio_frames"] > start["decoded_audio_frames"]
+                    and abs(decoded["audio_peak_hz"] - 440) <= 10 and decoded["audio_rms"] > 0.005,
+                    "No decoded signal from the saved fixture after cold launch")
+            require(self.fixture("status")["dropped"], "Fixture origin was restored during offline playback")
+        finally:
+            self.fixture("restore")
+
     def run(self):
         for name, case in (
             ("original-install-launch", self.install), ("playlist-crud-cold-restart", self.playlist),
+            ("playlist-background-foreground", self.playlist_lifecycle),
             ("audio-seek-pause-resume", self.audio), ("video-visible-frame-progression", self.video),
             ("background-and-foreground", self.background), ("now-playing-and-remote-commands", self.now_playing),
             ("av-audio-session-interruption", self.interruption), ("network-interruption-recovery", self.outage),
-            ("room-recovery", self.recovery),
+            ("download-offline-cold-restart", self.download), ("room-recovery", self.recovery),
         ):
             try:
                 details = case() or {}

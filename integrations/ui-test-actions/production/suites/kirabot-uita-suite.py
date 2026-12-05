@@ -236,6 +236,9 @@ class Suite:
         self.found("shell.more", "More options")
         self.reopen_menu()
         self.found(label=self.theme_action)
+        self.restart()
+        self.reopen_menu()
+        self.found(label=self.theme_action)
         self.tap("nav.settings", "Settings")
         self.found("settings.dark", "Dark mode")
         self.tap("shell.back", "Back")
@@ -273,14 +276,23 @@ class Suite:
 
     def retry(self):
         self.need_provider()
-        for case in ("KIRA-QA-RETRY", "KIRA-QA-DROP"):
+        for case, event, control in (
+            ("KIRA-QA-RETRY", ".unavailable", "reconnect-retry"),
+            ("KIRA-QA-DROP", ".dropped", "reconnect-drop"),
+        ):
             self.new_chat()
             self.send(case)
+            self.count(case + event, 1)
             if case == "KIRA-QA-DROP":
                 self.contains("Fixture interrupted prefix")
-                self.count(case + ".dropped", 1)
+            self.found("chat.error.retry", "Retry", enabled=True)
+            self.absent(label="Fixture complete " + case, contains=True)
+            if self.fixture().get(case + ".completed"):
+                raise AssertionError("Fixture completed before reconnection")
+            baseline = self.fixture(control, write=True)["attempts_before_reconnect"]
             self.tap("chat.error.retry", "Retry")
-            self.count(case, 2)
+            self.count(case, baseline + 1)
+            self.count(case + ".completed", 1)
             self.contains("Fixture complete " + case)
             self.absent("chat.error.retry", "Retry")
 
