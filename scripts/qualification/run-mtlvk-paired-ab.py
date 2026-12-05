@@ -56,8 +56,12 @@ RENDERER_FAULT = re.compile(
     r"panicked at|VK_ERROR_DEVICE_LOST|DEVICE LOST|vulkan driver fault|"
     r"mtlvk hang: .*?FAILED|mtlvk: no Vulkan device|segmentation fault", re.I,
 )
-# Colors of the alternating bars in ComposeGraphicsProbe.kt, stored in SIMFB's BGR order.
-CANVAS_COLORS = ((163, 81, 36), (155, 182, 48))
+# Colors of the alternating bars in ComposeGraphicsProbe.kt, stored in SIMFB's BGR order
+# (both full brightness and dimmed behind the modal Filter sheet scrim).
+CANVAS_PALETTES = (
+    ((163, 81, 36), (155, 182, 48)),
+    ((111, 55, 25), (105, 124, 33)),
+)
 
 
 def write_json(path, value):
@@ -172,18 +176,19 @@ def sampled_pixels(ring, base, width, height, stride, columns, rows, x_percent, 
 
 def canvas_signature(grid):
     # A row crossing the upper edge of the fixture's canvas contains regularly
-    # alternating blue and green bars across the viewport. Modals can obscure it.
+    # alternating blue and green bars across the viewport (bright or sheet-dimmed).
     candidates = []
-    for row_index, row in enumerate(grid):
-        samples = [[], []]
-        mask = set()
-        for x, pixel in enumerate(row):
-            for color_index, color in enumerate(CANVAS_COLORS):
-                if max(abs(value - target) for value, target in zip(pixel, color)) <= 20:
-                    samples[color_index].append(pixel)
-                    mask.add(x)
-        if all(len(group) >= 16 for group in samples) and max(mask) - min(mask) >= .75 * len(row):
-            candidates.append((len(mask), row_index, min(mask), max(mask), samples))
+    for palette in CANVAS_PALETTES:
+        for row_index, row in enumerate(grid):
+            samples = [[], []]
+            mask = set()
+            for x, pixel in enumerate(row):
+                for color_index, color in enumerate(palette):
+                    if max(abs(value - target) for value, target in zip(pixel, color)) <= 24:
+                        samples[color_index].append(pixel)
+                        mask.add(x)
+            if all(len(group) >= 16 for group in samples) and max(mask) - min(mask) >= .75 * len(row):
+                candidates.append((len(mask), row_index, min(mask), max(mask), samples))
     if not candidates:
         return None
     _, y, left, right, samples = max(candidates, key=lambda candidate: candidate[0])
@@ -522,7 +527,7 @@ def run_leg(args, fixture, image, folder, work, leg):
             try:
                 shutil.rmtree(work)
             except OSError:
-                run(["sudo", "-n", "rm", "-rf", "--one-file-system", "--", str(work)], timeout=60)
+                subprocess.run(["sudo", "-n", "rm", "-rf", "--one-file-system", "--", str(work)], check=True, timeout=60)
             if work.exists():
                 raise RuntimeError(f"Leg workspace still exists after cleanup: {work}")
             leg["cleanup_passed"] = True
