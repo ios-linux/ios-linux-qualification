@@ -1,0 +1,562 @@
+#!/usr/bin/env python3
+"""Hosted x86Sim capability probes. This harness expects an Actions runner."""
+import argparse
+from contextlib import ExitStack, contextmanager
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+BUNDLE = "org.ioslinuxqualification.capabilities"
+REGISTRY_RE = r"ghcr\.io/ios-linux/(?:qualification-)?x86sim-ci"
+BUILD = "24B8117"
+FIELDS = {"swiftui-secure": "CanarySecret#7721", "uikit-secure": "CanaryUIKit#8832"}
+PLAIN = "VisibleProbe2468"
+WG_HOST, WG_PEER, CONTROL_PORT = "10.204.0.1", "10.204.0.2", 15354
+# Check overlapping canary fragments and the unique numbered tails. Shorter
+# generic fragments include ordinary strings such as "UIKit" and "Secret".
+MIN_FRAGMENT = 7
+FRAGMENTS = {
+    value[i:i + MIN_FRAGMENT].encode()
+    for value in FIELDS.values()
+    for i in range(len(value) - MIN_FRAGMENT + 1)
+} | {b"#7721", b"#8832"}
+UNICODE_ESCAPE = re.compile(rb"\\u00([0-9a-fA-F]{2})")
+
+
+class Failure(Exception):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise Failure(message)
+
+
+def guarded(data, surface):
+    decoded = UNICODE_ESCAPE.sub(lambda match: bytes.fromhex(match[1].decode()), data)
+    require(not any(part in data or part in decoded for part in FRAGMENTS),
+            f"Secure canary fragment detected on {surface}")
+
+
+def command(args, *, label=None, env=None, timeout=60, evidence=None, check=True):
+    label = label or args[0]
+    try:
+        result = subprocess.run(args, env=env, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        guarded(exc.stdout or b"", label)
+        guarded(exc.stderr or b"", label)
+        if evidence:
+            save_streams(evidence, exc.stdout or b"", exc.stderr or b"")
+        raise Failure(f"{label} timed out after {timeout}s") from None
+    guarded(result.stdout, label)
+    guarded(result.stderr, label)
+    if evidence:
+        save_streams(evidence, result.stdout, result.stderr)
+    if check:
+        require(result.returncode == 0, f"{label} exited {result.returncode}")
+    return result
+
+
+def save_streams(path, stdout, stderr):
+    path.with_suffix(".stdout").write_bytes(stdout)
+    path.with_suffix(".stderr").write_bytes(stderr)
+
+
+def report(path, data):
+    path.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def install(args):
+    require(re.fullmatch(REGISTRY_RE + r"@sha256:[0-9a-f]{64}", args.image),
+            "Expected a resolved CI image digest")
+    with tempfile.TemporaryDirectory(dir=Path(os.environ["X86SIM_CI_DIR"]).parent) as directory:
+        root = Path(directory)
+        command(["oras", "pull", "--output", directory, args.image], timeout=600,
+                evidence=args.out / "oras")
+        images = list(root.glob("*-x86_64.AppImage"))
+        require(len(images) == 1 and images[0].is_file(), "Expected one x86_64 AppImage")
+        sums = root / "SHA256SUMS"
+        require(sums.is_file(), "The CI package is missing SHA256SUMS")
+        entries = {}
+        for line in sums.read_text().splitlines():
+            match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](?:\./)?([A-Za-z0-9_.+-]+)", line)
+            require(match and match[2] not in (".", "..") and match[2] not in entries,
+                    "Invalid or duplicate entry in SHA256SUMS")
+            entries[match[2]] = match[1].lower()
+        require(images[0].name in entries, "SHA256SUMS does not cover the AppImage")
+        expected = entries[images[0].name]
+        with images[0].open("rb") as payload:
+            require(hashlib.file_digest(payload, "sha256").hexdigest() == expected,
+                    f"SHA256 mismatch for {images[0].name}")
+        report(args.out / "image.json", {"image": args.image, "sha256": expected})
+        command(["bash", str(args.installer), "install", str(images[0])],
+                label="upstream AppImage installer", timeout=240, evidence=args.out / "install")
+
+
+class Device:
+    def __init__(self, name, out, app, settings=None):
+        self.name = name
+        self.out = out / name
+        self.out.mkdir()
+        self.app = app
+        self.env = os.environ | {"UI_TEST_IOS_SECURE_FIELD_IDS": ""} | (settings or {})
+        self.state = Path(os.environ["X86SIM_DATA"]) / "var" / f"run-a64-{name}"
+        self.data = None
+        self.counter = 0
+
+    def run(self, *args, label=None, timeout=60, env=None, check=True, phone=True, evidence=True):
+        self.counter += 1
+        label = label or args[0]
+        prefix = ["x86sim", "--phone", self.name] if phone else ["x86sim"]
+        return command(
+            [*prefix, *map(str, args)], env=self.env | (env or {}), timeout=timeout, check=check,
+            label=f"{self.name}/{label}",
+            evidence=self.out / f"{self.counter:03d}-{label}" if evidence else None,
+        )
+
+    def boot(self):
+        self.run("device", "create", "--model", "iPhone 17 Pro", "--ios", BUILD, self.name,
+                 phone=False, label="create")
+        result = self.run("device", "path", self.name, phone=False, label="path")
+        self.data = Path(result.stdout.decode().strip()) / "data"
+        self.run("fidelity", self.name, "fast", phone=False)
+        boot_env = {"X86SIM_MAX_LOAD": "4x"} if self.name == "dev-b" else None
+        self.run("start", self.name, "--wait", "120", phone=False, timeout=300, env=boot_env)
+        self.run("wait", "home", "360", timeout=390, label="home")
+        self.run("install", self.app, timeout=150)
+
+    def launch(self, **settings):
+        args = [part for key, value in settings.items() for part in ("--env", f"{key}={value}")]
+        self.run("launch", "--terminate-running-process", *args, BUNDLE)
+
+    def snapshot(self, *, label="snapshot", fast=True, timing=False):
+        args = ["snapshot", "--json"]
+        if fast:
+            args.append("--no-ocr")
+        result = self.run(*args, label=label, env={"X86SIM_AX_TIMING": "1"} if timing else None)
+        # Save the original JSON bytes under an explicit evidence name as well.
+        (self.out / f"{label}.json").write_bytes(result.stdout)
+        try:
+            return json.loads(result.stdout), result.stderr
+        except (UnicodeError, ValueError):
+            raise Failure(f"{self.name}/{label} did not return valid JSON") from None
+
+    def tap(self, identifier, check=True):
+        return self.run("tap", f"id:{identifier}", "--after", "none", label=f"tap-{identifier}", check=check)
+
+    def wait(self, label, predicate, seconds=100):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            snapshot, _ = self.snapshot(label=f"{label}-last")
+            if snapshot.get("front", [])[:1] == [BUNDLE] and predicate(snapshot):
+                (self.out / f"{label}.json").write_bytes((self.out / f"{label}-last.json").read_bytes())
+                return snapshot
+            time.sleep(1)
+        raise Failure(f"{self.name} did not reach {label}; see its last snapshot")
+
+    def stop(self):
+        self.run("stop", self.name, phone=False, timeout=30, check=False)
+
+
+def element(snapshot, identifier):
+    found = [el for el in snapshot["elements"] if el.get("app") == BUNDLE and el.get("id") == identifier]
+    require(len(found) <= 1, f"Duplicate AX identifier {identifier}")
+    return found[0] if found else {}
+
+
+def has_label(snapshot, identifier, label):
+    return element(snapshot, identifier).get("label") == label
+
+
+def scan_logs(device):
+    roots = [device.state, device.data / "var/log", device.data / "Library/Logs"]
+    cache = Path(os.environ["X86SIM_CACHE"])
+    roots.extend([cache / f"a64prefix-{device.name}/private/var/log",
+                  cache / f"a64prefix-{device.name}/private/var/tmp"])
+    candidates = set(cache.glob(f"*boot*{device.name}*.log"))
+    for root in roots:
+        candidates.update(path for path in root.rglob("*") if
+                          path.suffix in {".log", ".out", ".err", ".txt", ".ips", ".json", ".stderr", ".stdout"})
+    scanned = 0
+    for path in sorted(candidates):
+        if not path.is_file() or path.is_symlink():
+            continue
+        with path.open("rb") as stream:
+            previous = b""
+            while chunk := stream.read(256 * 1024):
+                guarded(previous + chunk, "host/guest runtime logs")
+                previous = chunk[-64:]
+        scanned += 1
+    require(scanned > 0, "No host or guest runtime logs could be checked")
+    return scanned
+
+
+def secure(device):
+    device.launch(UI_TEST_IOS_SECURE_FIELD_IDS="")
+    device.wait("secure-ready", lambda s: has_label(s, "entry-status", "ENTRY:0:0"))
+    device.run("keyboard", "hardware", "connect", label="connect-hardware-keyboard")
+    for identifier, value in FIELDS.items():
+        device.run("type", value, "--into", f"id:{identifier}", label=f"type-{identifier}")
+        entered = "ENTRY:1:0" if identifier == "swiftui-secure" else "ENTRY:1:1"
+        focus = "swiftui" if identifier == "swiftui-secure" else "uikit"
+        device.wait(f"typed-{focus}", lambda s: has_label(s, "entry-status", entered)
+                    and has_label(s, "focus-status", f"FOCUS:{focus}"))
+
+    def capture(stage, focus):
+        device.wait(f"focus-{stage}", lambda s: has_label(s, "focus-status", f"FOCUS:{focus}"))
+        snapshot, _ = device.snapshot(label=f"secure-{stage}", fast=False)
+        require(snapshot.get("front", [])[:1] == [BUNDLE], "Fixture lost the foreground")
+        require(has_label(snapshot, "focus-status", f"FOCUS:{focus}"), f"Focus changed at {stage}")
+        require(has_label(snapshot, "entry-status", "ENTRY:1:1"), "Fixture could not confirm both canaries")
+        require(element(snapshot, "plain-field").get("value") == PLAIN, "Plain AX value was unavailable")
+        refs = (device.state / "ax-refs.json").read_bytes()
+        guarded(refs, "AX refs")
+        require(bool(json.loads(refs)), "AX refs file was empty")
+        (device.out / f"secure-{stage}-ax-refs.json").write_bytes(refs)
+        for identifier in FIELDS:
+            field = element(snapshot, identifier)
+            require(field.get("role") == "securefield", f"{stage}/{identifier} is missing or has the wrong role")
+            require(field.get("value") is None, f"{stage}/{identifier} emitted an AX value")
+            result = device.run("ax-inspect", field["ref"], "--json", label=f"inspect-{stage}-{identifier}")
+            inspected = json.loads(result.stdout)
+            require(inspected.get("id") == identifier and inspected.get("role") == "securefield"
+                    and inspected.get("value") is None, f"{stage}/{identifier} was not redacted by the inspector")
+
+    # UIKit is already focused with both fields populated. SwiftUI is checked via a fresh focus.
+    capture("uikit-focused", "uikit")
+    device.tap("swiftui-secure")
+    capture("swiftui-focused", "swiftui")
+    device.tap("blur-secure")
+    capture("unfocused", "plain")
+
+
+def video(device, min_fps):
+    snapshot, stderr = device.snapshot(label="ax-timing", timing=True)
+    require(snapshot.get("front", [])[:1] == [BUNDLE] and snapshot.get("elements"), "Empty timing snapshot")
+    require(snapshot.get("ocr") is None, "--no-ocr returned OCR data")
+    require(re.search(rb"\[ax-timing\].*total=\d+ms.*ask_fg=\d+ms.*ocr=0ms.*refs=\d+ms", stderr),
+            "Missing AX timing diagnostics or nonzero OCR time")
+
+    # Ubuntu's FFmpeg may list NVENC even without a GPU. Hide only the NVENC
+    # advertisement and log the actual encoding argv, leaving x86Sim's defaults intact.
+    wrapper = device.out / "ffmpeg"
+    wrapper.write_text("""#!/usr/bin/python3
+import json, os, subprocess, sys
+args = sys.argv[1:]
+if args == ["-hide_banner", "-encoders"]:
+    probe = subprocess.run(["/usr/bin/ffmpeg", *args], stdout=subprocess.PIPE)
+    sys.stdout.buffer.writelines(line for line in probe.stdout.splitlines(keepends=True)
+                                 if b"_nvenc" not in line)
+    sys.exit(probe.returncode)
+with open(os.environ["QUAL_FFMPEG_ARGV"], "w") as trace:
+    json.dump(args, trace)
+os.execv("/usr/bin/ffmpeg", ["/usr/bin/ffmpeg", *args])
+""")
+    wrapper.chmod(0o755)
+    trace = device.out / "ffmpeg-argv.json"
+    output = device.out / "recording.mp4"
+    cpu = device.out / "recording-time.txt"
+    env = {key: value for key, value in os.environ.items() if not key.startswith("X86SIM_RECORD_")}
+    env.update(PATH=f"{device.out}:{env['PATH']}", QUAL_FFMPEG_ARGV=str(trace), LC_ALL="C")
+    result = command(
+        ["/usr/bin/time", "-o", str(cpu), "-f", "%U %S %e %P", "x86sim", "--phone", device.name,
+         "io", "recordVideo", "--codec", "h264", "--secs", "10", "--fps", "30", str(output)],
+        env=env, label="recordVideo", timeout=65, evidence=device.out / "record-video",
+    )
+    require(trace.is_file() and b"frames" in result.stdout + result.stderr, "Encoder invocation was not captured")
+    argv = json.loads(trace.read_text())
+    for option, expected in [("-c:v", "libx264"), ("-preset", "superfast"),
+                             ("-tune", "zerolatency"), ("-threads", "2")]:
+        require(option in argv and argv[argv.index(option) + 1] == expected,
+                f"Unexpected software encoder argument {option}")
+    probe = command(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+                     "-show_entries", "stream=codec_name,nb_read_frames,duration,avg_frame_rate",
+                     "-of", "json", str(output)], evidence=device.out / "ffprobe")
+    streams = json.loads(probe.stdout)["streams"]
+    require(len(streams) == 1 and streams[0]["codec_name"] == "h264", "Missing H.264 stream")
+    stream = streams[0]
+    frames = int(stream["nb_read_frames"])
+    duration = float(stream["duration"])
+    user, system, elapsed, cpu_pct = cpu.read_text().split()
+    user, system, elapsed = map(float, (user, system, elapsed))
+    require(elapsed >= 9.8 and frames > 0 and duration > 0, "Incomplete recording")
+    metrics = {
+        "target_fps": 30, "decoded_frames": frames, "encoded_fps_wall": frames / elapsed,
+        "avg_frame_rate_stream": stream["avg_frame_rate"], "media_seconds": duration,
+        "elapsed_seconds": elapsed, "recorder_and_encoder_user_seconds": user,
+        "recorder_and_encoder_system_seconds": system, "recorder_and_encoder_cpu_percent": cpu_pct,
+    }
+    report(device.out / "recording-metrics.json", metrics)
+    print(json.dumps(metrics), flush=True)
+    require(metrics["encoded_fps_wall"] >= min_fps, f"Software recording fell below {min_fps:g} fps")
+
+
+def await_socket(listener, ip):
+    # The current broker logs the requested :0, so read the assigned port from ss.
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and listener.poll() is None:
+        sockets = command(["ss", "-H", "-ltnp"], timeout=5).stdout.decode()
+        for row in sockets.splitlines():
+            address = row.split()[3]
+            if address.startswith(f"{ip}:") and f"pid={listener.pid}," in row:
+                return ip, int(address.rsplit(":", 1)[1])
+        time.sleep(0.2)
+    raise Failure("Could not find the broker's TCP listener")
+
+
+@contextmanager
+def broker(ip, token, out):
+    with (out / "broker.log").open("wb") as log:
+        listener = subprocess.Popen(
+            ["x86sim", "ctl", "mdnsbroker", "--listen", f"{ip}:0", "--token-env", "X86SIM_MDNS_TOKEN"],
+            env=os.environ | {"X86SIM_MDNS_TOKEN": token},
+            stdout=log, stderr=subprocess.STDOUT,
+        )
+        try:
+            yield await_socket(listener, ip)
+        finally:
+            if listener.poll() is None:
+                listener.terminate()
+                try:
+                    listener.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    listener.kill()
+                    listener.wait()
+
+
+def broker_auth(address, token, service, out):
+    def hello(connection, credential):
+        message = {"type": "Hello", "peer_id": f"qual-check-{secrets.token_hex(6)}", "token": credential}
+        connection.sendall(json.dumps(message).encode() + b"\n")
+
+    with socket.create_connection(address, timeout=5) as connection:
+        hello(connection, secrets.token_hex(32))
+        try:
+            closed = connection.recv(1) == b""
+        except ConnectionResetError:
+            closed = True
+        require(closed, "Broker did not reject the wrong token")
+    with socket.create_connection(address, timeout=10) as connection, connection.makefile("rb") as stream:
+        hello(connection, token)
+        # The authenticated counterpart must receive real fixture state, proving the endpoint is live.
+        for _ in range(128):
+            line = stream.readline(1024 * 1024)
+            require(bool(line), "Broker closed the authenticated connection")
+            record = json.loads(line)
+            if record.get("type") in {"Snapshot", "Upsert"} and service.encode() in line:
+                report(out / "broker-auth.json", {"wrong_token_rejected": True, "valid_token_received_service": service})
+                return
+    raise Failure("Authenticated client did not receive the qualified service")
+
+
+def network_device(name, address, advertise, token, args, stack):
+    settings = {
+        "X86SIM_MDNS_BROKER": f"{address[0]}:{address[1]}",
+        "X86SIM_MDNS_TOKEN": token, "X86SIM_MDNS_ADVERTISE_IP": advertise,
+        "X86SIM_MDNS_NODE": name, "X86SIM_LOG": "x86sim_core::services::mdns=debug",
+    }
+    device = Device(name, args.out, args.app, settings)
+    stack.callback(device.stop)
+    device.boot()
+    return device
+
+
+def launch_network(device, other, run):
+    device.launch(QUAL_PEER=device.name, QUAL_OTHER=other, QUAL_RUN=run)
+    device.wait("published-init", lambda s: has_label(s, "publisher-status", "PUBLISH:init"))
+
+
+def discovery(device, other, run, ip, phase):
+    label = f"BONJOUR:{other}-{run}:{ip}:phase={phase}"
+    device.wait(f"bonjour-{phase}", lambda s: has_label(s, "bonjour-status", label))
+
+
+def update(device):
+    log = device.state / "mdnsresponder.log"
+    marker = b"update_record reg_index="
+    count = log.read_bytes().count(marker) if log.exists() else 0
+    device.tap("update-txt")
+    device.wait("published-updated", lambda s: has_label(s, "publisher-status", "PUBLISH:updated"))
+    require(log.is_file() and log.read_bytes().count(marker) > count, "No new broker-side UPDATE_RECORD request")
+    lines = [line for line in log.read_bytes().splitlines() if marker in line]
+    (device.out / "mdns-update.log").write_bytes(b"\n".join(lines[count:]) + b"\n")
+
+
+def mc_result(device, other, run, payload):
+    label = f"MC_CONNECTED:{other}-{run}:{payload}-{run}"
+    device.wait("mc-payload", lambda s: has_label(s, "mc-status", label), seconds=150)
+
+
+def same_host(args):
+    route = json.loads(command(["ip", "-j", "-4", "route", "get", "192.0.2.1"]).stdout)
+    ip = route[0]["prefsrc"]
+    token, run = secrets.token_hex(32), secrets.token_hex(8)
+    with ExitStack() as stack:
+        address = stack.enter_context(broker("127.0.0.1", token, args.out))
+        a = network_device("dev-a", address, ip, token, args, stack)
+        b = network_device("dev-b", address, ip, token, args, stack)
+        launch_network(a, b.name, run)
+        launch_network(b, a.name, run)
+        discovery(a, b.name, run, ip, "init")
+        discovery(b, a.name, run, ip, "init")
+        broker_auth(address, token, f"{a.name}-{run}", args.out)
+        update(a)
+        discovery(b, a.name, run, ip, "updated")
+        update(b)
+        discovery(a, b.name, run, ip, "updated")
+        a.tap("start-mc")
+        b.tap("start-mc")
+        mc_result(a, b.name, run, "ping")
+        mc_result(b, a.name, run, "pong")
+    print("Same-host Bonjour TXT mutation and Multipeer ping/pong passed.")
+
+
+@contextmanager
+def wireguard_channel(host):
+    # Route through the repo's WireGuard interface, even if the runner image
+    # changes its default routes. Run coordination stays on the private link.
+    ip, remote = (WG_HOST, WG_PEER) if host else (WG_PEER, WG_HOST)
+    route = command(["ip", "-j", "route", "get", remote, "from", ip]).stdout
+    require(json.loads(route)[0]["dev"] == "ui-wg", "Peer route does not use WireGuard")
+    if host:
+        with socket.create_server((ip, CONTROL_PORT)) as server:
+            server.settimeout(260)
+            connection, peer = server.accept()
+        require(peer[0] == remote, "Unexpected WireGuard control peer")
+    else:
+        deadline = time.monotonic() + 240
+        while True:
+            try:
+                connection = socket.create_connection((remote, CONTROL_PORT), timeout=5, source_address=(ip, 0))
+                break
+            except OSError:
+                require(time.monotonic() < deadline, "WireGuard control endpoint did not become ready")
+                time.sleep(2)
+    with connection, connection.makefile("rb") as stream:
+        connection.settimeout(900)
+
+        def exchange(stage, **payload):
+            connection.sendall(json.dumps({"stage": stage, **payload}).encode() + b"\n")
+            line = stream.readline(8192)
+            require(bool(line), f"WireGuard peer disconnected at {stage}")
+            message = json.loads(line)
+            require(message.get("stage") == stage, f"WireGuard peer disagreed at {stage}")
+            return message
+
+        yield exchange
+
+
+def wireguard(args, host):
+    local, remote = (WG_HOST, WG_PEER) if host else (WG_PEER, WG_HOST)
+    name, other = ("dev-a", "dev-b") if host else ("dev-b", "dev-a")
+    # A separate kernel boot ID proves the two matrix cells are on different VMs.
+    identity = hashlib.sha256(Path("/proc/sys/kernel/random/boot_id").read_bytes()).hexdigest()
+    with ExitStack() as stack:
+        exchange = stack.enter_context(wireguard_channel(host))
+        peer = exchange("identity", identity=identity, image=args.image)
+        require(peer["identity"] != identity and peer["image"] == args.image,
+                "Expected separate VMs with an identical CI AppImage digest")
+        report(args.out / "runner-pair.json", {"local": identity, "peer": peer["identity"], "image": args.image})
+        if host:
+            token, run = secrets.token_hex(32), secrets.token_hex(8)
+            address = stack.enter_context(broker(local, token, args.out))
+            exchange("broker", token=token, run=run, port=address[1])
+        else:
+            details = exchange("broker")
+            token, run = details["token"], details["run"]
+            address = remote, details["port"]
+        device = network_device(name, address, local, token, args, stack)
+        launch_network(device, other, run)
+        discovery(device, other, run, remote, "init")
+        exchange("both-observed-init")
+        update(device)
+        discovery(device, other, run, remote, "updated")
+        exchange("both-observed-updated")
+        device.tap("start-mc")
+        mc_result(device, other, run, "ping" if host else "pong")
+        exchange("both-received-mc-payload")
+        handshake = command(["sudo", "wg", "show", "ui-wg", "latest-handshakes"]).stdout.split()
+        transfers = command(["sudo", "wg", "show", "ui-wg", "transfer"]).stdout.split()
+        require(len(handshake) == 2 and len(transfers) == 3
+                and min(int(handshake[1]), int(transfers[1]), int(transfers[2])) > 0,
+                "WireGuard did not report a handshake and bidirectional traffic")
+        report(args.out / "wireguard.json", {"handshake": int(handshake[1]), "rx_bytes": int(transfers[1]),
+                                             "tx_bytes": int(transfers[2])})
+    print(f"{name}: cross-runner Bonjour TXT mutation and Multipeer ping/pong passed.")
+
+
+def local(args):
+    device = Device("dev-secure", args.out, args.app)
+    try:
+        device.boot()
+        secure_error = None
+        try:
+            secure(device)
+        except Failure as error:
+            secure_error = error
+            print(f"Secure fields: {error}", file=sys.stderr)
+        finally:
+            scanned = scan_logs(device)
+            report(device.out / "secure-log-scan.json", {
+                "files_scanned": scanned, "min_fragment_length": MIN_FRAGMENT,
+                "checks_numbered_suffixes": True,
+            })
+        if secure_error is None:
+            print("Both secure fields passed focused and unfocused AX redaction.")
+        # Give the recorder the same clean screen even if the secure-field test failed.
+        device.launch()
+        device.wait("recording-ready", lambda s: has_label(s, "entry-status", "ENTRY:0:0"))
+        video(device, args.min_fps)
+        if secure_error:
+            raise secure_error
+    finally:
+        device.stop()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["install", "local", "same-host", "wg-host", "wg-peer"])
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--image")
+    parser.add_argument("--installer", type=Path)
+    parser.add_argument("--app", type=Path)
+    parser.add_argument("--min-fps", type=float, default=0, help="Optional wall-clock encoded FPS floor")
+    args = parser.parse_args()
+    require(os.environ.get("GITHUB_ACTIONS") == "true" and os.uname().machine == "x86_64",
+            "Run on the GitHub-hosted Ubuntu x86_64 runner")
+    require(math.isfinite(args.min_fps) and 0 <= args.min_fps <= 30, "--min-fps must be between 0 and 30")
+    args.out = args.out.resolve()
+    args.out.mkdir(parents=True, exist_ok=True)
+    if args.mode == "install":
+        require(args.installer is not None and args.image is not None, "Installation needs --image and --installer")
+        install(args)
+        return
+    require(args.app is not None and args.app.is_dir(), "Missing fixture app directory")
+    args.app = args.app.resolve()
+    if args.mode == "local":
+        local(args)
+    elif args.mode == "same-host":
+        same_host(args)
+    else:
+        wireguard(args, host=args.mode == "wg-host")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Failure as error:
+        print(f"qualification failed: {error}", file=sys.stderr)
+        sys.exit(1)
+    except (OSError, ValueError, KeyError) as error:
+        # Error representations can contain a command, a broker token, or raw AX.
+        print(f"qualification failed: {type(error).__name__}; inspect the captured evidence", file=sys.stderr)
+        sys.exit(1)

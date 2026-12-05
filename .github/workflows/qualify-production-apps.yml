@@ -479,19 +479,21 @@ jobs:
           .deps/x86sim/ci/x86sim-ci.sh install "$RUNNER_TEMP/$asset"
           rm -f "$RUNNER_TEMP/$asset"
 
-      - name: Install the public GHCR AppImage
+      - name: Install the GHCR CI AppImage
         if: inputs.x86sim_source == 'ios-linux-ci-ghcr'
         env:
-          X86SIM_GHCR_REF: ${{ inputs.x86sim_ghcr_ref || 'ghcr.io/ios-linux/x86sim-ci:main' }}
+          X86SIM_GHCR_REF: ${{ inputs.x86sim_ghcr_ref || 'ghcr.io/ios-linux/qualification-x86sim-ci:main' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          package=ghcr.io/ios-linux/x86sim-ci
-          [[ "$X86SIM_GHCR_REF" =~ ^ghcr[.]io/ios-linux/x86sim-ci(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[0-9a-f]{64})$ ]]
+          [[ "$X86SIM_GHCR_REF" =~ ^ghcr[.]io/ios-linux/(qualification-)?x86sim-ci(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[0-9a-f]{64})$ ]]
+          package="${X86SIM_GHCR_REF%%[:@]*}"
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           digest=$(oras resolve "$X86SIM_GHCR_REF")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           evidence="$RUNNER_TEMP/production-evidence"
           printf '%s@%s\n' "$package" "$digest" > "$evidence/x86sim-ghcr-digest.txt"
           dl=$(mktemp -d "$RUNNER_TEMP/x86sim-ghcr.XXXXXX")
-          trap 'rm -rf "$dl"' EXIT
+          trap 'oras logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$dl"' EXIT
           oras pull --output "$dl" "$package@$digest"
 
           shopt -s nullglob

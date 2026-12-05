@@ -27,9 +27,13 @@ if [[ "$mode" == install ]]; then
       sha=$release_sha
       ;;
     ios-linux-ci-ghcr)
-      ref=${X86SIM_GHCR_REF:-ghcr.io/ios-linux/x86sim-ci:main}
-      [[ "$ref" == ghcr.io/ios-linux/x86sim-ci* ]] || { echo "Ref must point to ghcr.io/ios-linux/x86sim-ci: $ref" >&2; exit 2; }
+      ref=${X86SIM_GHCR_REF:-ghcr.io/ios-linux/qualification-x86sim-ci:main}
+      [[ "$ref" =~ ^ghcr[.]io/ios-linux/(qualification-)?x86sim-ci ]] || { echo "Unsupported GHCR ref: $ref" >&2; exit 2; }
+      if [[ -n "${GH_TOKEN:-}" && -n "${GITHUB_ACTOR:-}" ]]; then
+        printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      fi
       oras pull "$ref" --output "$work"
+      oras logout ghcr.io >/dev/null 2>&1 || true
       mapfile -d '' -t images < <(find "$work" -type f -name '*x86_64.AppImage' -print0)
       [[ ${#images[@]} == 1 && -s "${images[0]}" ]]
       appimage=${images[0]}

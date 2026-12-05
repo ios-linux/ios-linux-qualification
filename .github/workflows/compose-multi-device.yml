@@ -9,9 +9,9 @@ on:
         options: [v0.11.0, ios-linux-ci-ghcr, ios-linux-ci]
         default: v0.11.0
       x86sim_ghcr_ref:
-        description: Public GHCR OCI ref for ios-linux-ci-ghcr
+        description: GHCR OCI ref for ios-linux-ci-ghcr
         type: string
-        default: ghcr.io/ios-linux/x86sim-ci:main
+        default: ghcr.io/ios-linux/qualification-x86sim-ci:main
       x86sim_ci_run:
         description: Successful ios-linux/x86sim ci.yml run ID for ios-linux-ci
         type: string

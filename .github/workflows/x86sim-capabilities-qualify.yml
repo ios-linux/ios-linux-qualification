@@ -1,0 +1,241 @@
+name: Qualify merged x86Sim capabilities
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_ref:
+        description: GHCR CI AppImage ref (e.g. ghcr.io/ios-linux/qualification-x86sim-ci:main)
+        required: true
+        type: string
+        default: ghcr.io/ios-linux/qualification-x86sim-ci:main
+      minimum_recording_fps:
+        description: Minimum wall-clock encoded FPS for the 30 FPS workload (0 reports only)
+        type: string
+        default: '0'
+
+permissions: {}
+
+env:
+  FIXTURE_SOURCE: fixtures/capabilities/CapabilitiesProbeApp.swift
+  FIXTURE_BUILDER: scripts/qualification/build-capabilities-fixture.sh
+  QUAL_HARNESS: scripts/qualification/run-capabilities-qualify.py
+  QUALIFICATION_IOS_BUILD: '24B8117'
+  X86SIM_SOURCE_REF: ed085f4bf07781b0d4c0d6e206703770bf591919
+
+jobs:
+  resolve-image:
+    if: github.ref == 'refs/heads/main'
+    name: Resolve CI AppImage digest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      packages: read
+    outputs:
+      ref: ${{ steps.resolve.outputs.ref }}
+    steps:
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+      - name: Resolve one digest for all Ubuntu jobs
+        id: resolve
+        env:
+          IMAGE_REF: ${{ inputs.image_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$IMAGE_REF" =~ ^ghcr[.]io/ios-linux/(qualification-)?x86sim-ci(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[0-9a-f]{64})$ ]]
+          package="${IMAGE_REF%%[:@]*}"
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          digest=$(oras resolve "$IMAGE_REF")
+          oras logout ghcr.io || true
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'ref=%s@%s\n' "$package" "$digest" >> "$GITHUB_OUTPUT"
+
+  fixture:
+    if: github.ref == 'refs/heads/main'
+    name: Build the arm64 iOS Simulator fixture
+    runs-on: xcode-27
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - run: bash "$FIXTURE_BUILDER" "$FIXTURE_SOURCE" "$RUNNER_TEMP/capabilities-fixture"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: capabilities-fixture-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/capabilities-fixture/capabilities-fixture.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  runtime:
+    name: Qualify (${{ matrix.mode }})
+    needs: [resolve-image, fixture]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: local
+            wireguard: false
+          - mode: same-host
+            wireguard: false
+          - mode: wg-host
+            wireguard: true
+            role: host
+          - mode: wg-peer
+            wireguard: true
+            role: peer
+    env:
+      CI_IMAGE: ${{ needs.resolve-image.outputs.ref }}
+      WIREGUARD_ROLE: ${{ matrix.role }}
+      UI_TEST_IOS_SECURE_FIELD_IDS: ''
+      X86SIM_DATA: /mnt/x86sim/data
+      X86SIM_CACHE: /mnt/x86sim/cache
+      X86SIM_APPLESIM: /mnt/x86sim/data/applesim
+      X86SIM_NO_AUTO_AOT: '1'
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ios-linux/x86sim
+          ref: ${{ env.X86SIM_SOURCE_REF }}
+          path: .deps/x86sim
+          sparse-checkout: ci
+          persist-credentials: false
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        if: matrix.wireguard
+        with:
+          repository: ui-test-actions/ui-test-actions
+          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          path: .deps/ui-test-actions
+          persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: capabilities-fixture-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fixture
+      - name: Prepare Ubuntu host dependencies and paths
+        run: |
+          test "$(uname -m)" = x86_64
+          mkdir -p "$RUNNER_TEMP/capability-evidence"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/x86sim
+          printf 'X86SIM_CI_DIR=/mnt/x86sim/ci\n' >> "$GITHUB_ENV"
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends \
+            ffmpeg mesa-vulkan-drivers wireguard-tools
+          bash scripts/setup/x86sim-userns.sh
+          unzip -q "$RUNNER_TEMP/fixture/capabilities-fixture.zip" -d "$RUNNER_TEMP/fixture"
+          test -x "$RUNNER_TEMP/fixture/CapabilitiesProbeApp.app/CapabilitiesProbeApp"
+          {
+            uname -sm
+            df -h /mnt
+            free -m
+            nproc
+          } > "$RUNNER_TEMP/capability-evidence/runner.txt"
+      - name: Pull, verify, and unpack the CI AppImage
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 "$QUAL_HARNESS" install --out "$RUNNER_TEMP/capability-evidence" \
+            --image "$CI_IMAGE" --installer "$PWD/.deps/x86sim/ci/x86sim-ci.sh"
+          oras logout ghcr.io || true
+          rm -f "$X86SIM_CI_DIR/x86sim.AppImage"
+      - name: Receive the signed Apple simulator input and fetch the iOS runtime
+        timeout-minutes: 35
+        env:
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          stage=$(mktemp -d /mnt/x86sim/apple-input.XXXXXX)
+          trap 'rm -rf "$stage"' EXIT
+          (
+            cd "$stage"
+            bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
+            unset PACKAGE_AGE_IDENTITY GH_TOKEN
+            unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
+            sha256sum --check package.sha256
+            x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM"
+          ) > "$RUNNER_TEMP/capability-evidence/apple-input.log" 2>&1
+          bash scripts/qualification/x86sim-fetch-runtime.sh "$RUNNER_TEMP/capability-evidence" "$QUALIFICATION_IOS_BUILD"
+      - name: Prepare the pinned WireGuard relay identity
+        id: wireguard-identity
+        if: matrix.wireguard
+        run: |
+          python3 -m venv "$RUNNER_TEMP/private-relay-venv"
+          "$RUNNER_TEMP/private-relay-venv/bin/python" -m pip --disable-pip-version-check install websockets==15.0.1
+          cd .deps/ui-test-actions
+          bash verification/transports/cross-host.sh identity "$WIREGUARD_ROLE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.wireguard-identity.outcome == 'success'
+        with:
+          name: wg-identity-${{ env.WIREGUARD_ROLE }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transport-proof/identity/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Configure the private WireGuard carrier
+        id: wireguard-link
+        if: steps.wireguard-identity.outcome == 'success'
+        timeout-minutes: 13
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export PATH="$RUNNER_TEMP/private-relay-venv/bin:$PATH"
+          cd .deps/ui-test-actions
+          bash verification/transports/cross-host.sh link "$WIREGUARD_ROLE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.wireguard-link.outcome == 'success' && matrix.role == 'host'
+        with:
+          name: wg-relay-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transport-proof/relay/origin
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify the merged capabilities
+        timeout-minutes: 34
+        env:
+          MODE: ${{ matrix.mode }}
+          MIN_FPS: ${{ inputs.minimum_recording_fps }}
+        run: |
+          python3 "$QUAL_HARNESS" "$MODE" --out "$RUNNER_TEMP/capability-evidence" \
+            --app "$RUNNER_TEMP/fixture/CapabilitiesProbeApp.app" --image "$CI_IMAGE" \
+            --min-fps "$MIN_FPS"
+      - name: Stop guests and remove temporary host settings
+        if: always()
+        timeout-minutes: 3
+        run: |
+          if command -v x86sim >/dev/null; then
+            for device in dev-secure dev-a dev-b; do
+              if x86sim device path "$device" >/dev/null 2>&1; then
+                timeout 18 x86sim stop "$device" >/dev/null 2>&1 || true
+              fi
+            done
+          fi
+          if [[ -n "$WIREGUARD_ROLE" && -f .deps/ui-test-actions/verification/transports/cross-host.sh ]]; then
+            (cd .deps/ui-test-actions && bash verification/transports/cross-host.sh cleanup "$WIREGUARD_ROLE")
+          fi
+          if [[ "${X86SIM_RESTORE_USERNS:-}" == 1 ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: x86sim-capabilities-${{ matrix.mode }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/capability-evidence
+          if-no-files-found: warn
+          retention-days: 14

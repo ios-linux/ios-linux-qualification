@@ -1,0 +1,324 @@
+import Darwin
+import Foundation
+import MultipeerConnectivity
+import Network
+import SwiftUI
+import UIKit
+
+@main
+struct CapabilitiesProbeApp: App {
+    @State private var network = ProcessInfo.processInfo.environment["QUAL_PEER"] != nil
+
+    var body: some Scene {
+        WindowGroup {
+            VStack {
+                HStack {
+                    Button("Secure Fields") { network = false }
+                    Button("Networking") { network = true }
+                }
+                .buttonStyle(.bordered)
+                if network { NetworkScreen() } else { SecureScreen() }
+                Spacer(minLength: 0)
+            }
+            .padding()
+        }
+    }
+}
+
+private struct SecureScreen: View {
+    private enum Field: Hashable { case swiftUI, plain }
+    @FocusState private var focus: Field?
+    @State private var swiftText = ""
+    @State private var uiText = ""
+    @State private var uiFocus = false
+    @State private var plain = "VisibleProbe2468"
+
+    var body: some View {
+        VStack(spacing: 10) {
+            SecureField("SwiftUI password", text: $swiftText)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focus, equals: .swiftUI)
+                .accessibilityIdentifier("swiftui-secure")
+            UIKitPassword(text: $uiText, focused: $uiFocus).frame(height: 42)
+            TextField("Plain text", text: $plain)
+                .textFieldStyle(.roundedBorder)
+                .focused($focus, equals: .plain)
+                .accessibilityIdentifier("plain-field")
+            Button("Blur / Focus Plain") {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                to: nil, from: nil, for: nil)
+                focus = .plain
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("blur-secure")
+            Text("FOCUS:" + (uiFocus ? "uikit" : focus == .swiftUI ? "swiftui" : focus == .plain ? "plain" : "none"))
+                .accessibilityIdentifier("focus-status")
+            // Prove the exact insertion without rendering or logging the entered text.
+            Text("ENTRY:\(swiftText == "CanarySecret#7721" ? 1 : 0):\(uiText == "CanaryUIKit#8832" ? 1 : 0)")
+                .accessibilityIdentifier("entry-status")
+        }
+    }
+}
+
+private struct UIKitPassword: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var focused: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.isSecureTextEntry = true
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        field.spellCheckingType = .no
+        field.placeholder = "UIKit password"
+        field.borderStyle = .roundedRect
+        field.accessibilityIdentifier = "uikit-secure"
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) { context.coordinator.parent = self }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: UIKitPassword
+        init(_ parent: UIKitPassword) { self.parent = parent }
+        @objc func changed(_ field: UITextField) { parent.text = field.text ?? "" }
+        func textFieldDidBeginEditing(_ field: UITextField) { parent.focused = true }
+        func textFieldDidEndEditing(_ field: UITextField) { parent.focused = false }
+    }
+}
+
+private struct NetworkScreen: View {
+    @StateObject private var probe = NetworkProbe()
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(probe.publisherStatus).accessibilityIdentifier("publisher-status")
+            Text(probe.bonjourStatus).accessibilityIdentifier("bonjour-status")
+            Text(probe.mcStatus).accessibilityIdentifier("mc-status")
+            Button("Update TXT") { probe.updateTXT() }.accessibilityIdentifier("update-txt")
+            Button("Start Multipeer") { probe.startMultipeer() }.accessibilityIdentifier("start-mc")
+        }
+        .buttonStyle(.bordered)
+        .onAppear { probe.startBonjour() }
+        .onDisappear { probe.stop() }
+    }
+}
+
+// Bonjour callbacks run on main. MPC callbacks hop to main before touching state.
+private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate,
+                                  MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDelegate,
+                                  MCSessionDelegate {
+    private let type = "_x86simqual._tcp."
+    private let mcType = "x86sim-mc"
+    private let own = ProcessInfo.processInfo.environment["QUAL_PEER"] ?? "dev-a"
+    private let other = ProcessInfo.processInfo.environment["QUAL_OTHER"] ?? "dev-b"
+    private let run = ProcessInfo.processInfo.environment["QUAL_RUN"] ?? "manual"
+    private var name: String { "\(own)-\(run)" }
+    private var remote: String { "\(other)-\(run)" }
+    private var host: Bool { own == "dev-a" }
+
+    @Published var publisherStatus = "PUBLISH:waiting"
+    @Published var bonjourStatus = "BONJOUR:waiting"
+    @Published var mcStatus = "MC:waiting"
+
+    private var publisher: NetService?
+    private var browser: NWBrowser?
+    private var resolver: NetService?
+    private var address: String?
+    private var phase: String?
+    private var session: MCSession?
+    private var advertiser: MCNearbyServiceAdvertiser?
+    private var peerBrowser: MCNearbyServiceBrowser?
+    private var invited = false
+    private var connected = false
+
+    func startBonjour() {
+        guard publisher == nil else { return }
+        let service = NetService(domain: "local.", type: type, name: name, port: 0)
+        publisher = service
+        service.delegate = self
+        guard service.setTXTRecord(Self.txt("init")) else {
+            publisherStatus = "PUBLISH_ERROR:initial-txt"
+            return
+        }
+        service.publish(options: [.listenForConnections, .noAutoRename])
+
+        let browse = NWBrowser(for: .bonjourWithTXTRecord(type: String(type.dropLast()), domain: "local."), using: .tcp)
+        browser = browse
+        browse.stateUpdateHandler = { [weak self] state in
+            if case .failed(let error) = state { self?.bonjourStatus = "BONJOUR_ERROR:\(error)" }
+            if case .waiting(let error) = state { self?.bonjourStatus = "BONJOUR_WAITING:\(error)" }
+        }
+        browse.browseResultsChangedHandler = { [weak self] results, _ in self?.observe(results) }
+        browse.start(queue: .main)
+    }
+
+    private static func txt(_ phase: String) -> Data {
+        NetService.data(fromTXTRecord: ["phase": Data(phase.utf8)])
+    }
+
+    func updateTXT() {
+        publisherStatus = publisher?.setTXTRecord(Self.txt("updated")) == true
+            ? "PUBLISH:updated" : "PUBLISH_ERROR:update-txt"
+    }
+
+    private func observe(_ results: Set<NWBrowser.Result>) {
+        for result in results {
+            guard case .service(let name, let type, let domain, _) = result.endpoint, name == remote else { continue }
+            if case .bonjour(let record) = result.metadata, let phase = record.dictionary["phase"] {
+                self.phase = phase
+            }
+            if resolver == nil {
+                let service = NetService(domain: domain, type: type.hasSuffix(".") ? type : "\(type).", name: name)
+                resolver = service
+                service.delegate = self
+                service.resolve(withTimeout: 20)
+            }
+            showDiscovery()
+        }
+    }
+
+    private func showDiscovery() {
+        if let address, let phase { bonjourStatus = "BONJOUR:\(remote):\(address):phase=\(phase)" }
+    }
+
+    func netServiceDidPublish(_ sender: NetService) { publisherStatus = "PUBLISH:init" }
+
+    func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        publisherStatus = "PUBLISH_ERROR:\(errorDict)"
+    }
+
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        guard sender.port > 0 else { return }
+        address = sender.addresses?.compactMap { data in
+            data.withUnsafeBytes { bytes -> String? in
+                guard bytes.count >= MemoryLayout<sockaddr_in>.size else { return nil }
+                let socket = bytes.loadUnaligned(as: sockaddr_in.self)
+                guard socket.sin_family == sa_family_t(AF_INET) else { return nil }
+                var ip = socket.sin_addr
+                var host = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                return host.withUnsafeMutableBufferPointer { buffer in
+                    guard let base = buffer.baseAddress,
+                          inet_ntop(AF_INET, &ip, base, socklen_t(buffer.count)) != nil else { return nil }
+                    return String(cString: base)
+                }
+            }
+        }.first
+        showDiscovery()
+    }
+
+    func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
+        bonjourStatus = "BONJOUR_ERROR:\(errorDict)"
+    }
+
+    func startMultipeer() {
+        guard session == nil else { return }
+        let identity = MCPeerID(displayName: name)
+        let session = MCSession(peer: identity, securityIdentity: nil, encryptionPreference: .required)
+        self.session = session
+        session.delegate = self
+        if host {
+            let advertiser = MCNearbyServiceAdvertiser(peer: identity, discoveryInfo: ["run": run], serviceType: mcType)
+            self.advertiser = advertiser
+            advertiser.delegate = self
+            mcStatus = "MC:advertising"
+            advertiser.startAdvertisingPeer()
+        } else {
+            let browser = MCNearbyServiceBrowser(peer: identity, serviceType: mcType)
+            peerBrowser = browser
+            browser.delegate = self
+            mcStatus = "MC:browsing"
+            browser.startBrowsingForPeers()
+        }
+    }
+
+    func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID,
+                 withDiscoveryInfo info: [String: String]?) {
+        DispatchQueue.main.async {
+            guard let session = self.session, !self.invited, peerID.displayName == self.remote,
+                  info?["run"] == self.run else { return }
+            self.invited = true
+            self.mcStatus = "MC:inviting"
+            browser.invitePeer(peerID, to: session, withContext: Data(self.run.utf8), timeout: 45)
+        }
+    }
+
+    func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {}
+
+    func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) {
+        DispatchQueue.main.async { self.mcStatus = "MC_ERROR:browse:\(error)" }
+    }
+
+    func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID,
+                    withContext context: Data?, invitationHandler: @escaping (Bool, MCSession?) -> Void) {
+        DispatchQueue.main.async {
+            let accept = self.session != nil && !self.invited && peerID.displayName == self.remote
+                && context == Data(self.run.utf8)
+            if accept {
+                self.invited = true
+                self.mcStatus = "MC:accepted"
+            }
+            invitationHandler(accept, accept ? self.session : nil)
+        }
+    }
+
+    func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didNotStartAdvertisingPeer error: Error) {
+        DispatchQueue.main.async { self.mcStatus = "MC_ERROR:advertise:\(error)" }
+    }
+
+    func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
+        DispatchQueue.main.async {
+            guard peerID.displayName == self.remote else { return }
+            if state == .connected {
+                self.connected = true
+                if !self.host { _ = self.send("ping-\(self.run)", to: peerID, in: session) }
+            } else if state == .notConnected && !self.mcStatus.hasPrefix("MC_CONNECTED:") {
+                self.mcStatus = "MC_ERROR:disconnected"
+            }
+        }
+    }
+
+    private func send(_ message: String, to peer: MCPeerID, in session: MCSession) -> Bool {
+        do {
+            try session.send(Data(message.utf8), toPeers: [peer], with: .reliable)
+            return true
+        } catch {
+            mcStatus = "MC_ERROR:send:\(error)"
+            return false
+        }
+    }
+
+    func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
+        DispatchQueue.main.async {
+            guard self.connected, peerID.displayName == self.remote else { return }
+            let expected = "\(self.host ? "ping" : "pong")-\(self.run)"
+            guard data == Data(expected.utf8) else {
+                self.mcStatus = "MC_ERROR:payload"
+                return
+            }
+            if self.host && !self.send("pong-\(self.run)", to: peerID, in: session) { return }
+            self.mcStatus = "MC_CONNECTED:\(peerID.displayName):\(expected)"
+        }
+    }
+
+    func session(_ session: MCSession, didReceive stream: InputStream, withName name: String, fromPeer peerID: MCPeerID) {}
+    func session(_ session: MCSession, didStartReceivingResourceWithName name: String,
+                 fromPeer peerID: MCPeerID, with progress: Progress) {}
+    func session(_ session: MCSession, didFinishReceivingResourceWithName name: String,
+                 fromPeer peerID: MCPeerID, at localURL: URL?, withError error: Error?) {}
+
+    func stop() {
+        publisher?.stop()
+        resolver?.stop()
+        browser?.cancel()
+        advertiser?.stopAdvertisingPeer()
+        peerBrowser?.stopBrowsingForPeers()
+        session?.disconnect()
+    }
+}
