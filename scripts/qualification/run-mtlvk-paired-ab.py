@@ -1,0 +1,683 @@
+#!/usr/bin/env python3
+"""Run paired, unrecorded Compose graphics legs on one GitHub-hosted Ubuntu runner."""
+
+import argparse
+from collections import Counter
+import csv
+import hashlib
+import json
+import mmap
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import statistics
+import struct
+import subprocess
+import time
+
+from PIL import Image, ImageStat
+
+from graphics_metrics import summary as cadence_summary
+
+
+DEVICE = "mtlvk-paired"
+BUNDLE = "org.ioslinuxqualification.compose"
+RUNTIME_BUILD = "24B8117"
+CLOCK_CSV = "graphics-compose-clock.csv"
+NANOSECONDS = 1_000_000_000
+COUNTERS = (
+    "over_copies", "over_copy_bytes",
+    "over_copies_imported", "over_copy_bytes_imported",
+    "over_copies_imported_in", "over_copy_bytes_imported_in",
+    "over_copies_imported_out", "over_copy_bytes_imported_out",
+    "over_copy_in_elided", "stamp_query_calls", "stamp_pairs_attempted",
+    "stamp_read_round_nanos", "stamps_not_available", "gpu_end_to_handler_nanos",
+)
+RESOURCE_METRICS = (
+    "compose_cpu_pct", "compose_rss_mib", "mtlvk_cpu_pct", "mtlvk_rss_mib", "host_cpu_busy_pct",
+)
+ACTIVE_METRICS = (
+    "compose_clock_hz", "simfb_hz",
+    "compose_frame_p50_ms", "compose_frame_p95_ms", "compose_frame_p99_ms",
+    "unique_frames_sampled", "simfb_publications_observed", "simfb_unobserved_sequences",
+    "bad_simfb_frames", "black_simfb_frames", "corrupt_simfb_frames",
+    "dmesg_renderer_faults", "renderer_log_faults", "guest_crash_reports",
+    *(f"{key}_{stat}" for key in RESOURCE_METRICS for stat in ("median", "peak")),
+)
+DERIVED_METRICS = ("imported_copy_in_bytes_per_simfb_frame", "stamp_query_calls_per_eligible_pair")
+KERNEL_FAULT = re.compile(
+    r"segfault|out of memory|oom.kill|killed process|general protection|vk_error_device_lost|"
+    r"(?:mtlvk|metalhostd|llvmpipe|lavapipe|vulkan|gpu|drm).{0,100}"
+    r"(?:fault|hang|reset|timed out|device lost|trap|error|failed)", re.I,
+)
+RENDERER_FAULT = re.compile(
+    r"panicked at|VK_ERROR_DEVICE_LOST|DEVICE LOST|vulkan driver fault|"
+    r"mtlvk hang: .*?(?:FAILED|not complete)|mtlvk: no Vulkan device", re.I,
+)
+# Colors of the alternating bars in ComposeGraphicsProbe.kt, stored in SIMFB's BGR order.
+CANVAS_COLORS = ((163, 81, 36), (155, 182, 48))
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
+
+
+def command(args, *, timeout=60, env=None, log=None):
+    result = subprocess.run(args, env=env, timeout=timeout, text=True, errors="replace",
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if log is not None:
+        log.write_text(result.stdout)
+        log.with_suffix(log.suffix + ".stderr").write_text(result.stderr)
+    result.check_returncode()
+    return result.stdout.strip()
+
+
+def kernel_faults():
+    return [line for line in command(["sudo", "-n", "dmesg"]).splitlines() if KERNEL_FAULT.search(line)]
+
+
+def renderer_pids():
+    pids = []
+    for comm in Path("/proc").glob("[0-9]*/comm"):
+        try:
+            if comm.read_text().strip() == "mtlvk" and proc_fields(int(comm.parent.name))[0] != "Z":
+                pids.append(int(comm.parent.name))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return pids
+
+
+def proc_fields(pid):
+    return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
+
+
+def process_sample(pid):
+    stat = proc_fields(pid)
+    if stat[0] == "Z":
+        raise ValueError(f"Process {pid} became a zombie")
+    return int(stat[19]), int(stat[11]) + int(stat[12]), int(stat[21])
+
+
+def host_cpu_ticks():
+    with Path("/proc/stat").open() as handle:
+        fields = list(map(int, handle.readline().split()[1:9]))
+    return sum(fields), fields[3] + fields[4]
+
+
+def renderer_log(pid):
+    # mtlvk's launcher sends both descriptor 1 and descriptor 2 to the per-device log.
+    log = Path(os.readlink(f"/proc/{pid}/fd/2"))
+    if not log.is_file() or not log.match("mtlvk*.log"):
+        raise ValueError(f"mtlvk PID {pid} has no renderer log at {log}")
+    return log
+
+
+def request_counters(pid, log):
+    offset = log.stat().st_size
+    requested_at = time.monotonic_ns()
+    os.kill(pid, signal.SIGUSR1)
+    return offset, requested_at
+
+
+def read_counters(log, request, evidence):
+    # Each active connection prints the same device-wide cumulative counters.
+    # Use the first complete dump after the signal and do not sum connection dumps.
+    offset, requested_at = request
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        with log.open("rb") as handle:
+            handle.seek(offset)
+            lines = handle.read().decode(errors="replace").split("\n")[:-1]
+        for line in lines:
+            if "mtlvk metrics:" not in line:
+                continue
+            raw = line.partition("mtlvk metrics:")[2]
+            values = {key: int(value) for key, value in re.findall(
+                r'\b([a-z][a-z0-9_]*)"?\s*[:=]\s*([0-9]+)(?=\s*[,}]|\s*$|\s+[a-z_])', raw
+            )}
+            counters = {name: values.get(name) for name in COUNTERS}
+            write_json(evidence, {"requested_monotonic_ns": requested_at,
+                                  "observed_monotonic_ns": time.monotonic_ns(), "values": counters,
+                                  "log_line": line})
+            return counters
+        time.sleep(.025)
+    raise TimeoutError("No mtlvk metrics dump after SIGUSR1")
+
+
+def screenshot(phone, folder, label):
+    png = folder / f"{label}.png"
+    phone("screenshot", str(png), timeout=25, log=folder / f"{label}-screenshot.log")
+    with Image.open(png) as image:
+        if image.format != "PNG":
+            raise ValueError(f"{label} screenshot is not PNG")
+        width, height = image.size
+        crop = image.convert("RGB").crop((width // 20, height // 10, width * 19 // 20, height * 9 // 10))
+        stat = ImageStat.Stat(crop.resize((96, 160)))
+        if max(stat.stddev) < 3:
+            raise ValueError(f"{label} screenshot content is nearly uniform")
+        return {"width": width, "height": height, "rgb_stddev": stat.stddev}
+
+
+def sampled_pixels(ring, base, width, height, stride, columns, rows, x_percent, y_percent):
+    # Sample native pixels without copying multi-megabyte frames.
+    xs = [4 * (width * (x_percent[0] * columns + (x_percent[1] - x_percent[0]) * i)
+               // (100 * columns)) for i in range(columns)]
+    for j in range(rows):
+        y = height * (y_percent[0] * rows + (y_percent[1] - y_percent[0]) * j) // (100 * rows)
+        offset = base + y * stride
+        yield [ring[offset + x:offset + x + 3] for x in xs]
+
+
+def canvas_signature(grid):
+    # A row crossing the upper edge of the fixture's canvas contains regularly
+    # alternating blue and green bars across the viewport. Modals can obscure it.
+    candidates = []
+    for row_index, row in enumerate(grid):
+        samples = [[], []]
+        mask = set()
+        for x, pixel in enumerate(row):
+            for color_index, color in enumerate(CANVAS_COLORS):
+                if max(abs(value - target) for value, target in zip(pixel, color)) <= 20:
+                    samples[color_index].append(pixel)
+                    mask.add(x)
+        if all(len(group) >= 16 for group in samples) and max(mask) - min(mask) >= .75 * len(row):
+            candidates.append((len(mask), row_index, min(mask), max(mask), samples))
+    if not candidates:
+        return None
+    _, y, left, right, samples = max(candidates, key=lambda candidate: candidate[0])
+    return {"top_row_pct": 5 + 42 * y / len(grid),
+            "left_pct": 100 * left / len(grid[0]), "right_pct": 100 * right / len(grid[0]),
+            "bgr": [[statistics.median(values) for values in zip(*group)] for group in samples]}
+
+
+def measure_active(ring_path, folder, seconds, pids, pid_identity, log):
+    host_hz = os.sysconf("SC_CLK_TCK")
+    page_mib = os.sysconf("SC_PAGE_SIZE") / (1024 * 1024)
+    frames, witnesses, resources = [], [], []
+    fingerprints = set()
+    dimensions = None
+    with ring_path.open("r+b") as f, mmap.mmap(f.fileno(), 0) as ring, \
+            (folder / "compositor-ring.csv").open("w") as output:
+        magic, version, slots, slot_bytes = struct.unpack_from("<4sIII", ring)
+        if magic != b"SFBR" or version != 3 or not 1 <= slots <= 4 or not slot_bytes:
+            raise ValueError("Expected a SIMFB v3 ring")
+        if len(ring) < 4096 + slots * slot_bytes:
+            raise ValueError("Truncated SIMFB ring")
+        inode = os.fstat(f.fileno()).st_ino
+        writer = csv.writer(output)
+        writer.writerow(("sequence", "publish_realtime_ns", "pixel_sha256", "pixel_fault"))
+        baseline_sequence = previous_sequence = struct.unpack_from("<Q", ring, 32)[0]
+        start_wall = time.time_ns()
+        start_guest = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        start = prior = time.monotonic_ns()
+        duration = seconds * NANOSECONDS
+        end = start + duration
+        previous = {name: process_sample(pid) for name, pid in pids.items()}
+        host_previous = host_cpu_ticks()
+        next_stamp = next_canvas = start
+        next_resources = start + NANOSECONDS
+        last_schedule = start
+        while (now := time.monotonic_ns()) < end:
+            if now >= next_stamp:
+                if ring_path.stat().st_ino != inode:
+                    raise ValueError("SIMFB publisher replaced the frame ring")
+                struct.pack_into("<Q", ring, 48, time.time_ns() + 3 * NANOSECONDS)
+                next_stamp = now + NANOSECONDS
+            published = struct.unpack_from("<Q", ring, 32)[0]
+            if published < previous_sequence:
+                raise ValueError("SIMFB sequence regressed")
+            if published > previous_sequence:
+                records = [(struct.unpack_from("<QQIIII", ring, 64 + index * 32), index)
+                           for index in range(slots)]
+                for record, index in sorted(records):
+                    seq, wall, width, height, stride, _ = record
+                    if not previous_sequence < seq <= published or wall >= start_wall + duration:
+                        continue
+                    if wall < start_wall:
+                        baseline_sequence = previous_sequence = seq
+                        continue
+                    base = 4096 + index * slot_bytes
+                    fault, fingerprint, signature = "", "", None
+                    shape = width, height, stride
+                    if not (width >= 160 and height >= 160 and stride >= 4 * width and
+                            stride * height <= slot_bytes and (dimensions is None or dimensions == shape)):
+                        fault = "invalid or changing frame dimensions"
+                    else:
+                        grid = sampled_pixels(ring, base, width, height, stride, 48, 24, (5, 95), (10, 90))
+                        pixels = b"".join(pixel for row in grid for pixel in row)
+                        fingerprint = hashlib.sha256(pixels).hexdigest()
+                        peak = max(pixels)
+                        if peak <= 16:
+                            fault = "black"
+                        elif all(max(channel) - min(channel) < 8 for channel in
+                                 (pixels[offset::3] for offset in range(3))):
+                            fault = "nearly uniform"
+                        elif now >= next_canvas:
+                            signature = canvas_signature(list(sampled_pixels(
+                                ring, base, width, height, stride, 192, 48, (0, 100), (5, 47)
+                            )))
+                    if struct.unpack_from("<QQIIII", ring, 64 + index * 32) != record:
+                        continue  # This slot was reused while being read.
+                    previous_sequence = seq
+                    if not fault:
+                        dimensions = shape
+                        fingerprints.add(fingerprint)
+                        if signature:
+                            witnesses.append(signature)
+                        if now >= next_canvas:
+                            next_canvas = now + NANOSECONDS // 2
+                    frames.append((seq, wall, fault))
+                    writer.writerow((seq, wall, fingerprint, fault))
+
+            if now >= next_resources:
+                sample = {"elapsed_s": (now - start) / NANOSECONDS}
+                elapsed = (now - prior) / NANOSECONDS
+                for name, pid in pids.items():
+                    current = process_sample(pid)
+                    if current[0] != pid_identity[name] or current[1] < previous[name][1]:
+                        raise ValueError(f"{name} process identity changed")
+                    sample[f"{name}_cpu_pct"] = 100 * (current[1] - previous[name][1]) / (host_hz * elapsed)
+                    sample[f"{name}_rss_mib"] = current[2] * page_mib
+                    previous[name] = current
+                total, idle = host_cpu_ticks()
+                sample["host_cpu_busy_pct"] = 100 * (1 - (idle - host_previous[1]) / (total - host_previous[0]))
+                host_previous = total, idle
+                resources.append(sample)
+                prior = now
+                next_resources += NANOSECONDS
+
+            last_schedule += 3_000_000
+            if last_schedule < now:
+                last_schedule = now
+            time.sleep(max(0, (min(last_schedule, end) - time.monotonic_ns()) / NANOSECONDS))
+        if ring_path.stat().st_ino != inode:
+            raise ValueError("SIMFB publisher replaced the frame ring")
+        end_request = request_counters(pids["mtlvk"], log)
+        final_sequence = struct.unpack_from("<Q", ring, 32)[0]
+    write_json(folder / "resource-samples.json", resources)
+    write_json(folder / "canvas-witnesses.json", witnesses)
+    if not frames or len(resources) < seconds - 2:
+        raise ValueError("SIMFB frames missing or insufficient process samples in the active window")
+    # A tail publication after the deadline can enter the header before it is read.
+    # Use the last in-window sequence to count publications and disclose observer gaps.
+    published_count = frames[-1][0] - baseline_sequence
+    if final_sequence < frames[-1][0]:
+        raise ValueError("Final SIMFB sequence predates the active samples")
+    faults = Counter(fault for _, _, fault in frames if fault)
+    metrics = {"simfb_hz": published_count / seconds, "simfb_publications_observed": len(frames),
+               "simfb_unobserved_sequences": published_count - len(frames),
+               "unique_frames_sampled": len(fingerprints), "bad_simfb_frames": sum(faults.values()),
+               "black_simfb_frames": faults["black"],
+               "corrupt_simfb_frames": sum(faults.values()) - faults["black"]}
+    for name in RESOURCE_METRICS:
+        values = [sample[name] for sample in resources]
+        metrics[f"{name}_median"] = statistics.median(values)
+        metrics[f"{name}_peak"] = max(values)
+    return metrics, {"width_height_stride": dimensions, "witnesses": len(witnesses),
+                     "first_canvas_row_pct": min((w["top_row_pct"] for w in witnesses), default=None),
+                     "left_pct": statistics.median([w["left_pct"] for w in witnesses]) if witnesses else None,
+                     "right_pct": statistics.median([w["right_pct"] for w in witnesses]) if witnesses else None,
+                     "bgr": [[statistics.median(w["bgr"][i][c] for w in witnesses) for c in range(3)]
+                             for i in range(2)] if witnesses else None}, start_guest, end_request
+
+
+def compose_clock(documents, folder, start, seconds):
+    # The fixture flushes every 10 seconds. Wait for a batch covering the active
+    # endpoint, then use only frame-clock samples inside the host boot-time window.
+    end = start + seconds * NANOSECONDS
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        source = documents / f"{CLOCK_CSV}.partial"
+        if not source.is_file():
+            source = documents / CLOCK_CSV
+        if not source.is_file():
+            time.sleep(.25)
+            continue
+        data = source.read_text().splitlines(keepends=True)
+        complete = [line for line in data if line.endswith("\n")]
+        stamps = [int(row["frame_clock_ns"]) for row in csv.DictReader(complete)]
+        if stamps and stamps[-1] >= end:
+            (folder / CLOCK_CSV).write_text("".join(complete))
+            if stamps[0] > start or any(b < a for a, b in zip(stamps, stamps[1:])):
+                raise ValueError("Compose frame clock failed to cover the active window monotonically")
+            within = [(t - start) / NANOSECONDS for t in stamps if start <= t < end]
+            stats = cadence_summary(within)
+            return {"compose_clock_hz": stats["average_events_per_second"],
+                    **{f"compose_frame_p{p}_ms": stats[f"p{p}_ms"] for p in (50, 95, 99)}}
+        time.sleep(.25)
+    raise TimeoutError("Compose frame-clock batches did not cover the active endpoint")
+
+
+def check_app(phone, folder, label):
+    result = json.loads(phone("app-state", BUNDLE, "--json", timeout=25, log=folder / f"{label}-app-state.json"))
+    app, = result["apps"]
+    processes = app.get("processes", [])
+    if not app["running"] or not processes or any(p.get("state") in {"background", "suspended"} for p in processes):
+        raise ValueError(f"Compose did not remain running in the foreground ({label})")
+    pid, = {int(process["host_pid"]) for process in processes if process.get("host_pid")}
+    return pid
+
+
+def preserve_diagnostics(folder, device_dir, cache, log, kernel_before, leg):
+    logs = sorted(cache.glob(f"*{DEVICE}*.log"))
+    for path in logs:
+        if path.is_file():
+            shutil.copyfile(path, folder / path.name)
+    faults = []
+    if log is not None and log.is_file():
+        raw = log.read_text(errors="replace")
+        (folder / "mtlvk.log").write_text(raw)
+        (folder / "mtlvk-vulkan.txt").write_text("".join(
+            line + "\n" for line in raw.splitlines() if re.search(r"mtlvk: (?:device |Vulkan driver )", line)
+        ))
+        faults = [line for line in raw.splitlines() if RENDERER_FAULT.search(line)]
+        (folder / "mtlvk-faults.txt").write_text("\n".join(faults) + "\n")
+    kernel = Counter(kernel_faults()) - Counter(kernel_before)
+    (folder / "dmesg-faults.txt").write_text("".join(f"{line}\n" for line in kernel.elements()))
+
+    reports = []
+    if device_dir is not None:
+        for location in (device_dir / "data/Library/Logs", device_dir / "data/var/mobile/Library/Logs"):
+            for name in ("CrashReporter", "DiagnosticReports"):
+                for path in (location / name).rglob("*"):
+                    if path.is_file() and path.suffix in (".ips", ".crash"):
+                        reports.append(str(path.relative_to(device_dir)))
+        (folder / "guest-crash-reports.txt").write_text("".join(f"{report}\n" for report in reports))
+    counts = {"dmesg_renderer_faults": sum(kernel.values()), "renderer_log_faults": len(faults),
+              "guest_crash_reports": len(reports)}
+    leg["metrics"].update(counts)
+    for name, count in counts.items():
+        if count:
+            leg["errors"].append(f"{name}: {count}")
+
+
+def run_leg(args, fixture, image, folder, work, leg):
+    data, cache, install = (work / name for name in ("data", "cache", "ci"))
+    data.mkdir(parents=True)
+    shared_runtimes = Path(os.environ["X86SIM_DATA"]) / "runtimes"
+    (data / "runtimes").symlink_to(os.path.relpath(shared_runtimes, data), target_is_directory=True)
+    env = dict(os.environ, X86SIM_DATA=str(data), X86SIM_CACHE=str(cache),
+               X86SIM_CI_DIR=str(install), X86SIM_MAX_DEVICES="1", X86SIM_OCR="0",
+               X86SIM_NO_AUTO_AOT="1", A64_BOOTWATCH="0",
+               MESA_SHADER_CACHE_DIR=str(cache / "mesa"))
+    for key in ("GITHUB_PATH", "LP_NUM_THREADS", "MTLVK_VRAM_TARGETS", "MTLVK_TIMING", "SIMFB_RING", "SIMFB_RING_LINUX"):
+        env.pop(key, None)
+
+    def sim(*argv, **options):
+        return command([str(install / "bin/x86sim"), *argv], env=env, **options)
+
+    def phone(*argv, **options):
+        return sim("--phone", DEVICE, *argv, **options)
+
+    if renderer_pids():
+        raise ValueError("An mtlvk process was already running before the leg")
+    kernel_before = kernel_faults()
+    device_dir = data / "var" / f"device-a64-{DEVICE}"
+    runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    ring_path = runtime_dir / f"x86sim-a64-{DEVICE}-simfb.ring"
+    if ring_path.exists():
+        raise ValueError("A stale SIMFB ring exists before the leg")
+    log = None
+    create_attempted = False
+    try:
+        command(["bash", str(args.installer), "install", str(image)], timeout=300, env=env,
+                log=folder / "appimage-install.log")
+        create_attempted = True
+        sim("device", "create", "--model", "iPhone 17 Pro", "--ios", RUNTIME_BUILD, DEVICE,
+            timeout=180, log=folder / "create.log")
+        if Path(sim("device", "path", DEVICE)).resolve() != device_dir.resolve():
+            raise ValueError("Device state escaped the leg data directory")
+        sim("fidelity", DEVICE, "fast", log=folder / "fidelity.log")
+        sim("start", DEVICE, "--wait", "120", timeout=300, log=folder / "boot.log")
+        phone("wait", "home", "600", timeout=620, log=folder / "home.log")
+        limits = json.loads(sim("limits", "--json", log=folder / "limits.json"))
+        if limits["usage"]["running"] != [DEVICE]:
+            raise ValueError("Expected only the paired benchmark device to be running")
+        command([str(install / "bin/x86sim"), "--phone", DEVICE, "install", str(fixture)],
+                timeout=180, env=dict(env, X86SIM_APP_AOT="0"), log=folder / "fixture-install.log")
+
+        phone("launch", "--terminate-running-process", "--env", "QUALIFICATION_GRAPHICS_MODE=compose",
+              "--env", f"QUALIFICATION_GRAPHICS_SECONDS={args.seconds + 180}", BUNDLE,
+              timeout=85, log=folder / "launch.log")
+        documents = Path(phone("get_app_container", BUNDLE, "data")).resolve() / "Documents"
+        if not documents.is_relative_to(device_dir.resolve()):
+            raise ValueError("Compose container escaped the fresh device")
+        warmup_end = time.monotonic() + 90
+        clock = documents / f"{CLOCK_CSV}.partial"
+        while not clock.is_file() or clock.stat().st_size < 50:
+            if time.monotonic() >= warmup_end:
+                raise TimeoutError("Initial Compose clock batch did not arrive")
+            time.sleep(.25)
+        app_pid = check_app(phone, folder, "start")
+        renderer_pid, = renderer_pids()
+        log = renderer_log(renderer_pid)
+        pids = {"compose": app_pid, "mtlvk": renderer_pid}
+        identities = {name: process_sample(pid)[0] for name, pid in pids.items()}
+        leg["host_pids"] = pids
+        leg["screenshots"]["start"] = screenshot(phone, folder, "start")
+        before = read_counters(log, request_counters(renderer_pid, log), folder / "mtlvk-start.json")
+        metrics, geometry, start, end_request = measure_active(
+            ring_path, folder, args.seconds, pids, identities, log
+        )
+        leg["metrics"].update(metrics)
+        leg["pixel_geometry"] = geometry
+        for failed, message in (
+            (metrics["bad_simfb_frames"], "Blank or malformed SIMFB frame observed"),
+            (metrics["unique_frames_sampled"] < 10, "Fewer than 10 distinct sampled SIMFB frames"),
+            (not geometry["witnesses"], "No Compose canvas-palette and geometry witness"),
+        ):
+            if failed:
+                leg["errors"].append(message)
+        leg["screenshots"]["end"] = screenshot(phone, folder, "end")
+        after = read_counters(log, end_request, folder / "mtlvk-end.json")
+        for key in COUNTERS:
+            if before[key] is None or after[key] is None:
+                leg["errors"].append(f"Missing mtlvk counter {key}")
+            elif after[key] < before[key]:
+                leg["errors"].append(f"mtlvk counter {key} regressed")
+            else:
+                leg["metrics"][key] = after[key] - before[key]
+        copy_bytes = leg["metrics"].get("over_copy_bytes_imported_in")
+        if copy_bytes is not None:
+            leg["metrics"]["imported_copy_in_bytes_per_simfb_frame"] = copy_bytes / (metrics["simfb_hz"] * args.seconds)
+        pairs = leg["metrics"].get("stamp_pairs_attempted")
+        calls = leg["metrics"].get("stamp_query_calls")
+        if pairs and calls is not None:
+            leg["metrics"]["stamp_query_calls_per_eligible_pair"] = calls / pairs
+        leg["metrics"].update(compose_clock(documents, folder, start, args.seconds))
+        after_app = check_app(phone, folder, "survival")
+        if (after_app != app_pid or renderer_pids() != [renderer_pid] or
+                any(process_sample(pid)[0] != identities[name] for name, pid in pids.items())):
+            leg["errors"].append("Compose or mtlvk restarted during the leg")
+    except Exception as exc:
+        leg["errors"].append(f"{type(exc).__name__}: {exc}")
+    finally:
+        try:
+            if log is None:
+                pids = renderer_pids()
+                if len(pids) == 1:
+                    log = renderer_log(pids[0])
+        except (OSError, ValueError):
+            pass  # Startup could have failed before the renderer opened its log.
+        try:
+            preserve_diagnostics(folder, device_dir if create_attempted else None, cache, log, kernel_before, leg)
+        except Exception as exc:
+            leg["errors"].append(f"Diagnostic capture: {exc}")
+        try:
+            if create_attempted and device_dir.exists():
+                try:
+                    sim("stop", DEVICE, timeout=90, log=folder / "stop.log")
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print(f"Stop before delete reported {exc}", flush=True)
+                sim("device", "delete", DEVICE, "--stop", "--json", timeout=120, log=folder / "delete.json")
+            if device_dir.exists() or ring_path.exists() or renderer_pids():
+                raise RuntimeError("Previous guest or renderer still exists")
+            shutil.rmtree(work)
+            leg["cleanup_passed"] = True
+        except Exception as exc:
+            leg["errors"].append(f"Guest cleanup: {exc}")
+
+
+def compare_pixels(legs):
+    pairs = []
+    for a in (leg for leg in legs if leg["arm"] == "A"):
+        for b in (leg for leg in legs if leg["arm"] == "B"):
+            first, second = a.get("pixel_geometry", {}), b.get("pixel_geometry", {})
+            errors = []
+            if set(a["screenshots"]) != {"start", "end"} or set(b["screenshots"]) != {"start", "end"}:
+                errors.append("Start or end screenshot unavailable")
+            else:
+                sizes = {(s["width"], s["height"]) for leg in (a, b) for s in leg["screenshots"].values()}
+                if len(sizes) != 1:
+                    errors.append("Screenshot dimensions differ")
+            if not first.get("witnesses") or not second.get("witnesses"):
+                errors.append("Canvas geometry or color witness unavailable")
+            else:
+                if first["width_height_stride"][:2] != second["width_height_stride"][:2]:
+                    errors.append("SIMFB dimensions differ")
+                for key, tolerance in (("first_canvas_row_pct", 8), ("left_pct", 5), ("right_pct", 5)):
+                    if abs(first[key] - second[key]) > tolerance:
+                        errors.append(f"Canvas {key} differs by more than {tolerance} percentage points")
+                for left, right in zip(first["bgr"], second["bgr"]):
+                    if max(abs(x - y) for x, y in zip(left, right)) > 20:
+                        errors.append("Canvas palette differs by more than 20 RGB levels")
+            pairs.append({"a_leg": a["index"], "b_leg": b["index"], "errors": errors})
+    return pairs
+
+
+def comparison(legs, order):
+    comparisons = {}
+    for key in DERIVED_METRICS + ACTIVE_METRICS + COUNTERS:
+        means = {}
+        for arm in "AB":
+            values = [leg["metrics"].get(key) for leg in legs if leg["arm"] == arm]
+            means[arm] = statistics.mean(values) if (
+                len(values) == order.count(arm) and all(value is not None for value in values)
+            ) else None
+        a, b = means["A"], means["B"]
+        comparisons[key] = {"arm_a": a, "arm_b": b, "b_minus_a": None if a is None or b is None else b - a}
+    change = comparisons["imported_copy_in_bytes_per_simfb_frame"]["b_minus_a"]
+    return comparisons, None if change is None else -change
+
+
+def render_report(report, evidence):
+    def fmt(value):
+        return "—" if value is None else f"{value:,}" if isinstance(value, int) else f"{value:,.3f}"
+
+    lines = ["### Paired mtlvk graphics benchmark", "",
+             f"**{report['status'].upper()}** · {report['order']} · {report['seconds']} s per leg",
+             "", "| Metric | Arm A | Arm B | B − A |", "| --- | ---: | ---: | ---: |"]
+    if host := report.get("host"):
+        models = ", ".join(host["cpu_models"])
+        lines[3:3] = ["", f"Runner CPU · {models} · {host['logical_cores']} logical CPUs."]
+    for key, values in report["comparison"].items():
+        lines.append(f"| `{key}` | {fmt(values['arm_a'])} | {fmt(values['arm_b'])} | {fmt(values['b_minus_a'])} |")
+    lines.extend(["", f"**Imported copy-in bytes saved per SIMFB publication (A − B)** "
+                       f"{fmt(report['imported_copy_in_bytes_saved_per_simfb_frame'])}.",
+                  "", "Arm values are arithmetic means of equal-duration legs. Process CPU is percent of one "
+                      "logical core. Unique frames are distinct sparse RGB fingerprints of observed publications. "
+                      "Pixel checks cover the captured screenshots and observed SIMFB samples.",
+                  "", "| Leg | Arm | Pixels sampled / not observed | Canvas witnesses | Cleanup |",
+                  "| ---: | --- | ---: | ---: | --- |"])
+    for leg in report["legs"]:
+        m = leg["metrics"]
+        lines.append(f"| {leg['index']} | {leg['arm']} | {fmt(m.get('simfb_publications_observed'))} / "
+                     f"{fmt(m.get('simfb_unobserved_sequences'))} | "
+                     f"{fmt(leg.get('pixel_geometry', {}).get('witnesses'))} | "
+                     f"{'Passed' if leg['cleanup_passed'] else 'Failed'} |")
+    for arm, meta in report["arms"].items():
+        lines.extend(["", f"Arm {arm} resolved to `{meta['resolved_ref']}`.", "",
+                      f"AppImage SHA-256 `{meta['appimage_sha256']}`."])
+    errors = report["errors"] + [f"Leg {leg['index']} ({leg['arm']}) · {error}"
+                                 for leg in report["legs"] for error in leg["errors"]]
+    if errors:
+        lines.extend(["", "#### Findings", ""])
+        lines.extend(f"- {error}" for error in errors)
+    markdown = "\n".join(lines) + "\n"
+    write_json(evidence / "paired-ab-summary.json", report)
+    (evidence / "paired-ab-summary.md").write_text(markdown)
+    if step_summary := os.getenv("GITHUB_STEP_SUMMARY"):
+        with Path(step_summary).open("a") as handle:
+            handle.write(markdown)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--evidence", required=True, type=Path)
+    parser.add_argument("--fixture", required=True, type=Path)
+    parser.add_argument("--installer", required=True, type=Path)
+    parser.add_argument("--seconds", required=True, type=int)
+    parser.add_argument("--order", required=True, choices=("ABBA", "AB", "BA"))
+    args = parser.parse_args()
+    if os.getenv("GITHUB_ACTIONS") != "true":
+        parser.error("Run this entry point in GitHub Actions")
+    if not 30 <= args.seconds <= 600 or (args.order == "ABBA" and args.seconds > 150):
+        parser.error("Use 30–600 seconds for AB or BA, or 30–150 seconds for ABBA")
+
+    evidence = args.evidence
+    report = {"order": args.order, "seconds": args.seconds, "runtime_build": RUNTIME_BUILD,
+              "arms": {}, "legs": [], "errors": []}
+    try:
+        report["host"] = {
+            "cpu_models": (evidence / "cpu-model.txt").read_text().splitlines(),
+            "logical_cores": int((evidence / "logical-cores.txt").read_text()),
+            "uname": (evidence / "uname.txt").read_text().strip(),
+            "mesa": (evidence / "mesa.txt").read_text().strip(),
+            "vulkan_summary": (evidence / "vulkan-summary.txt").read_text().strip(),
+        }
+        images = {}
+        for arm in "AB":
+            meta = report["arms"][arm] = json.loads((evidence / f"arm-{arm.lower()}.json").read_text())
+            images[arm] = Path(os.environ["RUNNER_TEMP"]) / f"arm-{arm.lower()}" / meta["filename"]
+        with (evidence / "fixture-sha256-check.txt").open("w") as checked:
+            subprocess.run(["sha256sum", "--check", "app.sha256"], cwd=args.fixture, check=True,
+                           timeout=60, stdout=checked, stderr=subprocess.STDOUT)
+        subprocess.run(["tar", "-xf", "ComposeQualification.tar"], cwd=args.fixture, check=True, timeout=60)
+        for name in ("app.sha256", "graphics-build-provenance.txt"):
+            source = args.fixture / name
+            if source.is_file():
+                shutil.copyfile(source, evidence / name)
+        fixture = args.fixture.resolve() / "Qualification.app"
+        if not os.access(fixture / "Qualification", os.X_OK):
+            raise ValueError("Compose qualification fixture executable is missing")
+        for index, arm in enumerate(args.order, start=1):
+            print(f"Running leg {index}/{len(args.order)} ({arm}) for {args.seconds}s", flush=True)
+            folder = evidence / f"leg-{index:02d}-{arm}"
+            folder.mkdir()
+            work = Path(os.environ["X86SIM_DATA"]).parent / f"leg-{index:02d}"
+            leg = {"index": index, "arm": arm, "metrics": {}, "screenshots": {},
+                   "errors": [], "cleanup_passed": False}
+            report["legs"].append(leg)
+            run_leg(args, fixture, images[arm], folder, work, leg)
+            write_json(folder / "leg-summary.json", leg)
+            if not leg["cleanup_passed"]:
+                report["errors"].append("Further legs were skipped because guest cleanup failed")
+                break
+    except Exception as exc:
+        report["errors"].append(f"{type(exc).__name__}: {exc}")
+    finally:
+        report["pixel_comparisons"] = compare_pixels(report["legs"])
+        for pair in report["pixel_comparisons"]:
+            report["errors"].extend(f"Pixel comparison, legs {pair['a_leg']} and {pair['b_leg']} · {error}"
+                                    for error in pair["errors"])
+        report["comparison"], report["imported_copy_in_bytes_saved_per_simfb_frame"] = comparison(
+            report["legs"], args.order
+        )
+        complete = len(report["legs"]) == len(args.order)
+        report["status"] = "passed" if complete and not report["errors"] and all(
+            not leg["errors"] and leg["cleanup_passed"] for leg in report["legs"]
+        ) else "failed"
+        render_report(report, evidence)
+    return int(report["status"] != "passed")
+
+
+def cancel(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, cancel)
+    signal.signal(signal.SIGINT, cancel)
+    raise SystemExit(main())

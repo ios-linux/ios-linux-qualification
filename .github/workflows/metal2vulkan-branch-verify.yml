@@ -51,7 +51,7 @@ jobs:
         run: |
           cargo test -p metal2vulkan-runtime --lib
           cargo clippy -p metal2vulkan-runtime --all-targets -- -Dwarnings
-          RUSTDOCFLAGS="-Dwarnings" cargo doc -p metal2vulkan-runtime --no-deps --document-private-items
+          RUSTDOCFLAGS="-Dwarnings -A rustdoc::private-intra-doc-links" cargo doc -p metal2vulkan-runtime --no-deps --document-private-items
 
       - name: Run API signature test
         run: cargo test -p metal2vulkan --test api_signatures

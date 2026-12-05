@@ -1,0 +1,227 @@
+name: Paired mtlvk graphics benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      arm_a_ref:
+        description: Arm A AppImage OCI ref
+        type: string
+        default: ghcr.io/ios-linux/qualification-x86sim-ci:mtlvk-arm-a
+      arm_b_ref:
+        description: Arm B AppImage OCI ref
+        type: string
+        default: ghcr.io/ios-linux/qualification-x86sim-ci:mtlvk-arm-b
+      seconds:
+        description: Active seconds per leg (30–600, at most 150 for ABBA)
+        type: string
+        default: '150'
+      order:
+        description: Serial leg order on one Ubuntu runner
+        type: choice
+        options: [ABBA, AB, BA]
+        default: ABBA
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compose-fixture:
+    if: github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 55
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      REFERENCE_BUNDLE_ID: org.ioslinuxqualification.compose
+      COMPOSE_GRAPHICS_TEST: 'true'
+    steps:
+      - name: Validate inputs
+        env:
+          QUALIFICATION_SECONDS: ${{ inputs.seconds }}
+          ORDER: ${{ inputs.order }}
+          ARM_A_REF: ${{ inputs.arm_a_ref }}
+          ARM_B_REF: ${{ inputs.arm_b_ref }}
+        run: |
+          if ! [[ "$QUALIFICATION_SECONDS" =~ ^[1-9][0-9]{1,2}$ ]] ||
+              (( QUALIFICATION_SECONDS < 30 || QUALIFICATION_SECONDS > 600 )); then
+            echo '::error::Use an integer from 30 through 600 for seconds.'
+            exit 2
+          fi
+          case "$ORDER" in
+            AB|BA) ;;
+            ABBA)
+              if (( QUALIFICATION_SECONDS > 150 )); then
+                echo '::error::Choose AB or BA for durations above 150 seconds.'
+                exit 2
+              fi
+              ;;
+            *) exit 2 ;;
+          esac
+          ref_pattern='^ghcr[.]io/ios-linux/qualification-x86sim-ci(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$'
+          [[ "$ARM_A_REF" =~ $ref_pattern && "$ARM_B_REF" =~ $ref_pattern ]] || {
+            echo '::error::Both arm refs must specify a tag or SHA-256 digest in ios-linux/qualification-x86sim-ci.'
+            exit 2
+          }
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Build the simulator Compose fixture
+        run: REFERENCE_EXPORT_DIR="$RUNNER_TEMP/compose-app" bash scripts/qualification/macos-compose.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-compose-simulator-fixture
+          path: ${{ runner.temp }}/compose-app
+          if-no-files-found: error
+          retention-days: 3
+
+  paired-ab:
+    needs: compose-fixture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: read
+    env:
+      X86SIM_DATA: /mnt/x86sim/data
+      X86SIM_CACHE: /mnt/x86sim/cache
+      X86SIM_APPLESIM: /mnt/x86sim/data/applesim
+      X86SIM_OCR: '0'
+      X86SIM_NO_AUTO_AOT: '1'
+      A64_BOOTWATCH: '0'
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-compose-simulator-fixture
+          path: ${{ runner.temp }}/compose-app
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ios-linux/x86sim
+          ref: fad3d771930c05f526d7c92d43740f1eb3d3cb24
+          path: .deps/x86sim
+          sparse-checkout: ci
+          persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+
+      - name: Install Ubuntu dependencies and record the host
+        run: |
+          EVIDENCE="$RUNNER_TEMP/paired-ab-evidence"
+          printf 'EVIDENCE=%s\nX86SIM_CI_DIR=%s\n' "$EVIDENCE" "$RUNNER_TEMP/paired-ab-bootstrap" >> "$GITHUB_ENV"
+          mkdir -p "$EVIDENCE"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/x86sim
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            mesa-vulkan-drivers vulkan-tools python3-pil
+          bash scripts/setup/x86sim-userns.sh
+          uname -a > "$EVIDENCE/uname.txt"
+          lscpu > "$EVIDENCE/lscpu.txt"
+          nproc > "$EVIDENCE/logical-cores.txt"
+          awk -F ': *' '/^model name[[:blank:]]*:/ {print $2}' /proc/cpuinfo |
+            sort -u > "$EVIDENCE/cpu-model.txt"
+          test -s "$EVIDENCE/cpu-model.txt"
+          dpkg-query -W mesa-vulkan-drivers > "$EVIDENCE/mesa.txt"
+          vulkaninfo --summary > "$EVIDENCE/vulkan-summary.txt" 2> "$EVIDENCE/vulkan-stderr.txt"
+
+      - name: Resolve and verify both AppImages
+        env:
+          ARM_A_REF: ${{ inputs.arm_a_ref }}
+          ARM_B_REF: ${{ inputs.arm_b_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo=ghcr.io/ios-linux/qualification-x86sim-ci
+          trap 'oras logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          digest_a=$(oras resolve "$ARM_A_REF")
+          digest_b=$(oras resolve "$ARM_B_REF")
+          pull_arm() {
+            local arm=$1 ref=$2 digest=$3 dir image filename sum
+            dir="$RUNNER_TEMP/arm-$arm"
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            mkdir "$dir"
+            oras pull "$repo@$digest" --output "$dir"
+            shopt -s nullglob
+            local images=("$dir/"*x86_64.AppImage)
+            [[ ${#images[@]} == 1 ]]
+            image=${images[0]}
+            filename=${image##*/}
+            [[ "$filename" =~ ^[A-Za-z0-9_.+-]+$ && -f "$image" && -s "$image" ]]
+            test -s "$dir/SHA256SUMS"
+            # Require exactly one manifest entry for the AppImage and verify it in place.
+            awk -v name="$filename" '
+              NF == 2 && ($2 == name || $2 == "*" name) &&
+                length($1) == 64 && $1 ~ /^[[:xdigit:]]+$/ {print $1 "  " name; found++}
+              END {if (found != 1) exit 1}
+            ' "$dir/SHA256SUMS" > "$dir/appimage.sha256"
+            (cd "$dir" && sha256sum --check --strict appimage.sha256)
+            read -r sum _ < "$dir/appimage.sha256"
+            jq -n --arg ref "$ref" --arg resolved "$repo@$digest" --arg sha "$sum" \
+              --arg filename "$filename" \
+              '{requested_ref:$ref, resolved_ref:$resolved, appimage_sha256:$sha, filename:$filename}' \
+              > "$EVIDENCE/arm-$arm.json"
+          }
+          pull_arm a "$ARM_A_REF" "$digest_a"
+          pull_arm b "$ARM_B_REF" "$digest_b"
+          oras logout ghcr.io
+          trap - EXIT
+
+      - name: Bootstrap x86Sim for runtime preparation
+        run: |
+          filename=$(jq -er .filename "$EVIDENCE/arm-a.json")
+          bash .deps/x86sim/ci/x86sim-ci.sh install "$RUNNER_TEMP/arm-a/$filename"
+
+      - name: Receive and extract the signed Apple simulator component
+        env:
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          input=$(mktemp -d "$RUNNER_TEMP/paired-ab-simulator-input.XXXXXX")
+          trap 'rm -rf -- "$input"' EXIT
+          cd "$input"
+          bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
+          unset PACKAGE_AGE_IDENTITY GH_TOKEN
+          unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
+          sha256sum --check package.sha256
+          /usr/bin/time -p x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM" \
+            2>&1 | tee "$EVIDENCE/package-extraction.txt"
+
+      - name: Fetch iOS 27.2 once
+        timeout-minutes: 45
+        run: |
+          bash scripts/qualification/x86sim-fetch-runtime.sh "$EVIDENCE" 24B8117
+          test -d "$X86SIM_DATA/runtimes/ios-27.2-24B8117-arm64/RuntimeRoot"
+          rm -rf -- "$X86SIM_CI_DIR" "$X86SIM_DATA/app" "$X86SIM_CACHE"
+
+      - name: Run paired legs on this runner
+        env:
+          QUALIFICATION_SECONDS: ${{ inputs.seconds }}
+          ORDER: ${{ inputs.order }}
+        run: |
+          /usr/bin/python3 scripts/qualification/run-mtlvk-paired-ab.py \
+            --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
+            --installer .deps/x86sim/ci/x86sim-ci.sh --seconds "$QUALIFICATION_SECONDS" --order "$ORDER"
+
+      - name: Restore runner settings
+        if: always()
+        run: |
+          if [[ "${X86SIM_RESTORE_USERNS:-0}" == 1 ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          fi
+
+      - name: Upload paired benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mtlvk-paired-ab-evidence
+          path: ${{ runner.temp }}/paired-ab-evidence
+          if-no-files-found: warn
+          retention-days: 30

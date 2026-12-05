@@ -164,7 +164,7 @@ jobs:
             xcrun nm -arch arm64 -U "$app/$executable" > "$evidence/Kira-defined-symbols.txt"
             grep -E '[[:space:]]_sqlite3_open_v2$' "$evidence/Kira-defined-symbols.txt"
             link_map="$evidence/Kira-LinkMap-arm64.txt"
-            awk '
+            LC_ALL=C awk '
               /^# Object files:/ { objects = 1; next }
               /^# Sections:/ { objects = 0 }
               objects && /([\/(])sqlite3mc[.]o[)]?$/ { print; found = 1 }
