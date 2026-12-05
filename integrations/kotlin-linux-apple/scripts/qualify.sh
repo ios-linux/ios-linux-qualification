@@ -72,6 +72,7 @@ fun main() {
 }
 KOTLIN
 "$PWD/kn/bin/konanc" -target "$XTOOL_KONAN_TARGET" -produce program -o standalone/check \
+  -Xbinary=enableDebugTransparentStepping=false \
   -library standalone/pair.klib -library standalone/apple.klib \
   fixture/native-lib/src/iosMain/kotlin/Binding.kt standalone/Main.kt
 python3 "$base/scripts/macho.py" standalone/check.kexe "$platform"
