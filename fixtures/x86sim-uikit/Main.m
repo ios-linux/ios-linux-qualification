@@ -1,6 +1,11 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
+#if QUALIFICATION_UI_APP_CRASH
+#import <stdlib.h>
+#import <unistd.h>
+#endif
+
 #if QUALIFICATION_UI_BACKGROUND
 #import "BackgroundProbe.h"
 #endif
@@ -177,6 +182,14 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
     [increment setAccessibilityIdentifier:@"qualification-increment"];
     [increment addTarget:self action:@selector(increment:) forControlEvents:1U << 6];
     [content addSubview:increment];
+#if QUALIFICATION_UI_APP_CRASH
+    UIButton *crash = [UIButton buttonWithType:1];
+    [crash setFrame:CGRectMake(24, 278, 250, 60)];
+    [crash setTitle:@"Crash test app" forState:0];
+    [crash setAccessibilityIdentifier:@"qualification-intentional-crash"];
+    [crash addTarget:self action:@selector(crashForQualification:) forControlEvents:1U << 6];
+    [content addSubview:crash];
+#endif
 #if QUALIFICATION_UI_ACCESSIBILITY
     UIView *group = [[UIView alloc] initWithFrame:CGRectMake(24, 290, 280, 155)];
     [group setIsAccessibilityElement:NO];
@@ -348,6 +361,17 @@ extern int UIApplicationMain(int, char **, NSString *, NSString *);
 - (void)pinched:(UIPinchGestureRecognizer *)recognizer {
     if ([recognizer state] == 3 && [recognizer scale] > 1.4) {
         [self.touchStatus setText:@"Pinch spread recognized"];
+    }
+}
+#endif
+
+#if QUALIFICATION_UI_APP_CRASH
+- (void)crashForQualification:(id)sender {
+    NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *marker = [documents stringByAppendingPathComponent:@"qualification-crash.txt"];
+    NSString *process = [NSString stringWithFormat:@"%d\n", (int)getpid()];
+    if ([process writeToFile:marker atomically:YES encoding:NSUTF8StringEncoding error:NULL]) {
+        abort();
     }
 }
 #endif

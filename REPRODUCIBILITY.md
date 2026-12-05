@@ -129,6 +129,10 @@ Dispatch `upstream-packages.yml` with `stable_audit=true` to check release commi
 
 Dispatch the standard Ubuntu runtime workflow with `ui_latency=session-recovery`, `software_vulkan=true` and `boot_experiment=v0.11.0-no-watchdog-software-compositing` after preparing the signed simulator component handoff. The original UIKit fixture advances its native counter before the runner kills the first automation server. The replacement must reclaim the device lease, reject the stale bearer, verify the existing process and counter, and perform a second tap. Retrieve the scoped `session-recovery` folder from the run’s public evidence. [Verified recovery](evidence/results/ubuntu-27-2-ui-test-actions-process-recovery.json)
 
+### Recover after an intentional UIKit app crash
+
+Dispatch the Ubuntu runtime with `ui_latency=app-crash-recovery` and the signed simulator input. The synthetic fixture commits its ordinary counter state, records its guest PID and deliberately aborts when the test selects the crash button. Compare `before-crash.json`, `last-crash-observation.json`, `after-relaunch.json`, and the native recovery screen in `app-crash-recovery/`. [x86Sim app-state schema](https://github.com/x86sim/x86sim/blob/v0.11.0/docs/schema/app-state.json)
+
 ### Metal compute on the matched runtimes
 
 Dispatch the Ubuntu runtime workflow with `xtool_app=frameworks-metal`, software Vulkan enabled, and a signed private component handoff. Select `xtool_app=frameworks-metal-beta` for the prerelease comparison with the exact stable fixture manifest and the additional SDK 27.2 Mach-O assertion. Use `v0.11.0-no-watchdog` to keep x86Sim’s Metal path enabled. On macOS, dispatch `macos-metal-reference.yml`. Match `metal-source.sha256` across the hosted jobs and compare their four exact words, stage, elapsed time and screenshot. [Apple Metal command structure](https://developer.apple.com/documentation/metal/setting-up-a-command-structure) · [x86Sim architecture](https://github.com/x86sim/x86sim/blob/v0.11.0/docs/ARCHITECTURE.md)

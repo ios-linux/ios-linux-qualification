@@ -66,6 +66,9 @@ PY
   if [[ "${UI_TEST_MEASURE_TAPS:-false}" == true ]]; then
     compile_flags+=(-DQUALIFICATION_UI_REPEATED_TAPS=1)
   fi
+  if [[ "${QUALIFICATION_APP_CRASH:-false}" == true ]]; then
+    compile_flags+=(-DQUALIFICATION_UI_APP_CRASH=1)
+  fi
   if [[ "${QUALIFICATION_LOCATION:-false}" == true ]]; then
     compile_flags+=(-DQUALIFICATION_UI_LOCATION=1)
     sources+=(fixtures/x86sim-uikit/LocationProbe.m)
