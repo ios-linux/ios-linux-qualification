@@ -481,12 +481,15 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 381. The `secure-focus-transition` trial uses an explicit fixture button to ask SwiftUI to transfer focus to the plain sibling after secure insertion is denied. Then the authenticated client must verify the native plain first responder and observe exactly one successful synthetic insertion. Direct clicks on the plain text field remain tracked under UIA-031.
 
+382. The [secure-to-plain fixture-control run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354) verified its private package from publisher `47475176116`. The age identity and package reference were removed. The [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475357696) passed and the package endpoint returned HTTP 404.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
 | [Intentional UIKit app crash](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474310150) | Verify a fresh SIGABRT, preserved data and native input after relaunch with a distinct guest PID. |
 | [xtool beta Metal guest run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47473961463) | Verify the exact stable source, SDK 27.2 Mach-O metadata, and completed native Metal readback. |
+| [SwiftUI secure-to-plain fixture-control trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354) | Verify the authenticated secure denial, native plain focus and exact synthetic insertion. |
 | [Authenticated Compose switch toggle](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349) | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
 
 ## Scheduled continuation
