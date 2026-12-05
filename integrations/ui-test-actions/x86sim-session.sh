@@ -31,7 +31,7 @@ git -C "$upstream" apply "$PWD/integrations/ui-test-actions/x86sim-session.patch
 cp integrations/ui-test-actions/ios_x86sim.py "$upstream/"
 python3 -m venv "$work/venv"
 python="$work/venv/bin/python"
-if [[ "$mode" == compose-counter || "$mode" == compose-uikit-interop ]]; then
+if [[ "$mode" == compose-counter || "$mode" == compose-uikit-interop || "$mode" == compose-sheet ]]; then
   "$python" -m pip --disable-pip-version-check install Pillow==12.1.1
 fi
 export PATH="$work/venv/bin:$PATH"
@@ -55,7 +55,7 @@ fi
 if [[ "${UI_TEST_FANOUT_RECOVERY_ATTEMPTS:-1}" == 2 ]]; then
   export UI_TEST_DURATION=5
 fi
-if [[ "$mode" == compose-counter || "$mode" == compose-uikit-interop ||
+if [[ "$mode" == compose-counter || "$mode" == compose-uikit-interop || "$mode" == compose-sheet ||
       "${UI_TEST_VERIFY_NATIVE_SECURE_FOCUS:-false}" == true ]]; then
   export UI_TEST_DURATION=5
 fi

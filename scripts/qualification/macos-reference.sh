@@ -83,6 +83,9 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     if [[ "${REFERENCE_SWIFT_CINTEROP:-false}" == true ]]; then
       swift_args+=(-D QUALIFICATION_CINTEROP_RUNTIME)
     fi
+    if [[ "${COMPOSE_SHEET_TEST:-false}" == true ]]; then
+      swift_args+=(-D QUALIFICATION_COMPOSE_SHEET_RUNTIME)
+    fi
     if [[ "${REFERENCE_SWIFT_STORAGE:-false}" == true ]]; then
       swift_args+=(-D QUALIFICATION_STORAGE "$(dirname "$source_file")/StorageQualification.swift"
                    -framework Security -lsqlite3)
@@ -299,6 +302,8 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
     SIMCTL_CHILD_QUALIFICATION_COMPOSE_KEYBOARD=1 xcrun simctl launch "$device" "$bundle_id"
   elif [[ "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
     SIMCTL_CHILD_QUALIFICATION_COMPOSE_UIKIT_INTEROP=1 xcrun simctl launch "$device" "$bundle_id"
+  elif [[ "${COMPOSE_SHEET_TEST:-false}" == true ]]; then
+    SIMCTL_CHILD_QUALIFICATION_COMPOSE_SHEET=1 xcrun simctl launch "$device" "$bundle_id"
   elif [[ "${COMPOSE_APPEARANCE_TEST:-false}" == true ]]; then
     SIMCTL_CHILD_QUALIFICATION_COMPOSE_APPEARANCE=1 xcrun simctl launch "$device" "$bundle_id"
   elif [[ "${REFERENCE_ASSET_CATALOG:-false}" == true ]]; then
@@ -380,7 +385,8 @@ if [[ "${REFERENCE_WARM_RESTART:-false}" == true ]]; then
   } | tee "$evidence/warm-restart.log"
 fi
 
-if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true || "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
+if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true || "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ||
+      "${COMPOSE_SHEET_TEST:-false}" == true ]]; then
   bash integrations/ui-test-actions/loopback.sh "$device" "$bundle_id" "$evidence"
   exit 0
 fi

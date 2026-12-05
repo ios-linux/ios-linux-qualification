@@ -19,6 +19,8 @@ elif [[ "${COMPOSE_KEYBOARD_TEST:-false}" == true ]]; then
   initial_frame=keyboard
 elif [[ "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
   export SIMCTL_CHILD_QUALIFICATION_COMPOSE_UIKIT_INTEROP=1
+elif [[ "${COMPOSE_SHEET_TEST:-false}" == true ]]; then
+  export SIMCTL_CHILD_QUALIFICATION_COMPOSE_SHEET=1
 elif [[ "${COMPOSE_APPEARANCE_TEST:-false}" == true ]]; then
   export SIMCTL_CHILD_QUALIFICATION_COMPOSE_APPEARANCE=1
 elif [[ "${COMPOSE_INTERACTION:-false}" == true ]]; then
@@ -135,10 +137,13 @@ install_for_benchmark() {
   fi
   /usr/bin/time -p x86sim --phone "$device" launch --oslog "$bundle"
   x86sim --phone "$device" app-state "$bundle" | tee "$evidence/compose-launch-state.txt"
-  if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true || "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
+  if [[ "${COMPOSE_PIPELINE_BENCHMARK:-false}" == true || "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ||
+        "${COMPOSE_SHEET_TEST:-false}" == true ]]; then
     data_root=$(timeout 25 x86sim --phone "$device" get_app_container "$bundle" data)
     if [[ "${COMPOSE_UIKIT_INTEROP_TEST:-false}" == true ]]; then
       check_interaction 'Compose switch state off, UIKit events 0' native-ready 90
+    elif [[ "${COMPOSE_SHEET_TEST:-false}" == true ]]; then
+      check_interaction 'Sheet choices applied 0, dismissed 0' native-ready 90
     else
       timeout 100 x86sim --phone "$device" wait-for 'Compose reference 42' --timeout 90
     fi

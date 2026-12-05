@@ -15,7 +15,7 @@
  }
 --- a/packages/xcross/lib/src/shared/compose/build/swift_runner_builder.dart
 +++ b/packages/xcross/lib/src/shared/compose/build/swift_runner_builder.dart
-@@ -141,4 +141,14 @@
+@@ -141,4 +141,16 @@
        // _findCompilerRtDarwinDir there for the exact layout/rationale).
        if (compilerRt != null) ...['-Xlinker', compilerRt],
 +      if (toolchain.target.host is LinuxHostInterface &&
@@ -28,5 +28,7 @@
 +        ...['-D', 'QUALIFICATION_OBJC_INTEROP_RUNTIME'],
 +      if (toolchain.target.host.environment.values['QUALIFICATION_XXHASH_RUNTIME'] == '1')
 +        ...['-D', 'QUALIFICATION_XXHASH_RUNTIME'],
++      if (toolchain.target.host.environment.values['QUALIFICATION_COMPOSE_SHEET_RUNTIME'] == '1')
++        ...['-D', 'QUALIFICATION_COMPOSE_SHEET_RUNTIME'],
        '-Xlinker',
        '-dead_strip',

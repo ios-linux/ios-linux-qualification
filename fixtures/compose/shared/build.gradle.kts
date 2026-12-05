@@ -11,6 +11,7 @@ val qualificationObjcInterop = providers.gradleProperty("qualificationObjcIntero
 val qualificationThirdPartyInterop = providers.gradleProperty("qualificationThirdPartyInterop").orNull == "true"
 val qualificationComposeUiTest = providers.gradleProperty("qualificationComposeUiTest").orNull == "true"
 val qualificationResources = providers.gradleProperty("qualificationResources").orNull == "true"
+val qualificationComposeSheet = providers.gradleProperty("qualificationComposeSheet").orNull == "true"
 
 kotlin {
     jvm("desktop")
@@ -49,6 +50,12 @@ kotlin {
             }
         }
         getByName("desktopMain").dependencies { implementation(compose.desktop.currentOs) }
+        if (qualificationComposeSheet) {
+            getByName("iosMain").apply {
+                kotlin.srcDir("src/qualificationSheet/kotlin")
+                dependencies { implementation(compose.material3) }
+            }
+        }
         if (qualificationResources) {
             getByName("iosArm64Main").kotlin.srcDir("src/qualificationResources/kotlin")
             getByName("iosSimulatorArm64Main").kotlin.srcDir("src/qualificationResources/kotlin")

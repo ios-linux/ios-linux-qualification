@@ -61,7 +61,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction or a two-runner hybrid test
         type: choice
-        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, benchmark, hybrid-two-runners]
+        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, sheet, benchmark, hybrid-two-runners]
         default: 'false'
       compose_fixture_run:
         description: Reuse the prior run's synthetic Compose app, Kotlin framework, or framework fixture video
@@ -283,6 +283,7 @@ jobs:
     timeout-minutes: ${{ inputs.ui_latency == '6-preinstalled-colocated' && 90 || (inputs.swiftpm_tests != 'false' || startsWith(inputs.ui_latency, '5-')) && 75 || 60 }}
     env:
       COMPOSE_RESOURCE_TEST: ${{ startsWith(inputs.compose_app_jit, 'resources') }}
+      COMPOSE_SHEET_TEST: ${{ inputs.compose_app_jit == 'sheet' }}
       X86SIM_RELEASE: ${{ startsWith(inputs.boot_experiment, 'v0.11.0-') && 'v0.11.0' || 'v0.10.2' }}
       QUALIFICATION_IOS_BUILD: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' && '24A434' || '24B8117' }}
       QUALIFICATION_IOS_RUNTIME_DIR: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' && 'ios-27.0-24A434-arm64' || 'ios-27.2-24B8117-arm64' }}
@@ -609,6 +610,9 @@ jobs:
           if [[ "$COMPOSE_UIKIT_INTEROP_TEST" == true ]]; then
             git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop-source.sha256"
           fi
+          if [[ "$COMPOSE_SHEET_TEST" == true ]]; then
+            git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-sheet-source.sha256"
+          fi
           bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 |
             tee "$RUNNER_TEMP/runtime-evidence/xcross-build.log"
           if [[ "$XCROSS_TARGET" == simulator ]]; then
@@ -788,7 +792,7 @@ jobs:
           x86sim --phone "$DEVICE" screenshot "$evidence/home.png"
           if [[ "$CLONE_ERASE_ONLY" == true || "$UI_SECURE_FIELD" == true || "$X86SIM_PROJECT_RUNTIME" == true ||
                 "$QUALIFICATION_MIXED_SOURCE" == true || "$FRESH_DISTRIBUTED" == true || "$WARM_DISTRIBUTED" == true ||
-                "$COMPOSE_KEYBOARD_TEST" == true || "$QUALIFICATION_FRAMEWORKS_SOURCE" == true ||
+                "$COMPOSE_KEYBOARD_TEST" == true || "$COMPOSE_SHEET_TEST" == true || "$QUALIFICATION_FRAMEWORKS_SOURCE" == true ||
                 "$QUALIFICATION_NETWORK_SOURCE" == true || "$QUALIFICATION_PEER_WORKLOAD" == true || "$UI_PERFORMANCE_ONLY" == true ||
                 "$QUALIFICATION_LOCATION" == true || "$QUALIFICATION_NOTIFICATIONS" == true ||
                 "$QUALIFICATION_BIOMETRIC" == true || "$QUALIFICATION_BACKGROUND" == true ||
@@ -802,7 +806,7 @@ jobs:
           grep -i 'Settings' "$evidence/settings-accessibility.txt"
       - name: Build, install, render and interact with a synthetic UIKit app
         id: uikit
-        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.ui_latency, 'secure-') && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && !startsWith(inputs.swiftpm_tests, 'xcuitest-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && inputs.compose_app_jit != 'hybrid-two-runners' && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))"
+        if: "!cancelled() && steps.sim.outcome == 'success' && !inputs.ui_secure_field && !startsWith(inputs.ui_latency, 'secure-') && !startsWith(inputs.swiftpm_tests, 'xcode-') && !startsWith(inputs.swiftpm_tests, 'kmp-') && inputs.swiftpm_tests != 'cancellation' && !startsWith(inputs.swiftpm_tests, 'xcuitest-') && inputs.xtool_app != 'mixed' && !startsWith(inputs.xtool_app, 'frameworks') && !startsWith(inputs.xtool_app, 'network') && inputs.compose_app_jit != 'hybrid-two-runners' && !(inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark' || inputs.compose_app_jit == 'sheet'))"
         shell: bash
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
@@ -884,7 +888,7 @@ jobs:
           XCODE_SHARE_EXTENSION: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') }}
         run: bash scripts/qualification/x86sim-project-runtime.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/x86sim-project"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.compose_app_jit == 'hybrid-two-runners' || (inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark'))) && steps.sim.outcome == 'success'))"
+        if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.compose_app_jit == 'hybrid-two-runners' || (inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || inputs.compose_app_jit == 'benchmark' || inputs.compose_app_jit == 'sheet'))) && steps.sim.outcome == 'success'))"
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
@@ -1088,6 +1092,14 @@ jobs:
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop" "$(command -v x86sim)" compose-uikit-interop
+      - name: Open, apply and dismiss the Compose Material 3 sheet through the patched native client
+        if: "!cancelled() && inputs.compose_app_jit == 'sheet' && steps.xcross-runtime.outcome == 'success'"
+        timeout-minutes: 8
+        env:
+          DEVICE: ${{ steps.sim.outputs.device }}
+        run: |
+          bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
+            "$RUNNER_TEMP/runtime-evidence/compose-sheet" "$(command -v x86sim)" compose-sheet
       - name: Verify the matched Compose native tap, frames and timing samples
         if: "!cancelled() && inputs.compose_app_jit == 'benchmark' && steps.xcross-runtime.outcome == 'success'"
         timeout-minutes: 8

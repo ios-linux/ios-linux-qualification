@@ -52,6 +52,10 @@ case "$TOOL" in
       bash scripts/qualification/prepare-compose-resources.sh
       export ORG_GRADLE_PROJECT_qualificationResources=true
     fi
+    if [[ "${COMPOSE_SHEET_TEST:-false}" == true ]]; then
+      [[ "$XCROSS_TARGET" == simulator && "${XCROSS_SWIFT_HOST:-false}" == true ]]
+      export ORG_GRADLE_PROJECT_qualificationComposeSheet=true QUALIFICATION_COMPOSE_SHEET_RUNTIME=1
+    fi
     cd fixtures/compose
     if [[ "${XCROSS_SWIFT_HOST:-false}" == true ]]; then
       [[ "$XCROSS_PRODUCT" == app ]]

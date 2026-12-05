@@ -221,6 +221,12 @@ with LiveUI.open(connection, control / "token", timeout=25, retries=0) as ui:
         verify_uikit_interop(ui, evidence)
         ui.close_session()
         sys.exit(0)
+    if os.environ.get("UI_TEST_FIXTURE") == "compose-sheet":
+        from compose_sheet import verify_compose_sheet
+
+        verify_compose_sheet(ui, evidence)
+        ui.close_session()
+        sys.exit(0)
     if os.environ.get("UI_TEST_FIXTURE") == "compose-keyboard":
         exercise_compose_keyboard(ui)
         ui.close_session()

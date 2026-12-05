@@ -30,6 +30,10 @@ on:
         description: Verify an embedded UIKit control and Compose state transitions on iOS 27.2
         type: boolean
         default: false
+      sheet:
+        description: Verify the Compose Material 3 bottom sheet on iOS 27.2
+        type: boolean
+        default: false
       framework_only:
         description: Export the original Kotlin simulator framework for the Ubuntu Swift link trial
         type: boolean
@@ -52,21 +56,21 @@ permissions:
 
 jobs:
   compose:
-    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.appearance || inputs.uikit_interop || inputs.framework_only || inputs.benchmark || inputs.ios_x64) && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.appearance || inputs.uikit_interop || inputs.sheet || inputs.framework_only || inputs.benchmark || inputs.ios_x64) && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.uikit_interop || inputs.benchmark
+        if: inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.uikit_interop || inputs.sheet || inputs.benchmark
         with:
           repository: ui-test-actions/ui-test-actions
           ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
           path: .deps/ui-test-actions
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.uikit_interop || inputs.benchmark
+        if: inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.uikit_interop || inputs.sheet || inputs.benchmark
         with:
           python-version: '3.13.17'
           architecture: arm64
@@ -82,13 +86,14 @@ jobs:
           COMPOSE_KEYBOARD_TEST: ${{ inputs.keyboard || inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut }}
           COMPOSE_APPEARANCE_TEST: ${{ inputs.appearance }}
           COMPOSE_UIKIT_INTEROP_TEST: ${{ inputs.uikit_interop }}
+          COMPOSE_SHEET_TEST: ${{ inputs.sheet }}
           COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.benchmark }}
           UI_TEST_KEYBOARD_UNICODE: ${{ inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut }}
           UI_TEST_KEYBOARD_METHOD: ${{ inputs.keyboard_unicode_paste_shortcut && 'paste-shortcut' || inputs.keyboard_unicode_paste_menu && 'paste-menu' || inputs.keyboard_unicode_clipboard && 'clipboard' || 'native' }}
-          UI_TEST_AXE_SERVE: ${{ (inputs.uikit_interop || inputs.benchmark || (inputs.keyboard_unicode && !inputs.keyboard_unicode_clipboard)) && '0' || '1' }}
-          UI_TEST_SESSION_MINUTES: ${{ (inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.uikit_interop || inputs.benchmark) && '8' || '3' }}
+          UI_TEST_AXE_SERVE: ${{ (inputs.uikit_interop || inputs.sheet || inputs.benchmark || (inputs.keyboard_unicode && !inputs.keyboard_unicode_clipboard)) && '0' || '1' }}
+          UI_TEST_SESSION_MINUTES: ${{ (inputs.keyboard_unicode || inputs.keyboard_unicode_clipboard || inputs.keyboard_unicode_paste_menu || inputs.keyboard_unicode_paste_shortcut || inputs.uikit_interop || inputs.sheet || inputs.benchmark) && '8' || '3' }}
         run: |
-          if [[ "$COMPOSE_KEYBOARD_TEST" == true || "$COMPOSE_APPEARANCE_TEST" == true || "$COMPOSE_UIKIT_INTEROP_TEST" == true || "$COMPOSE_PIPELINE_BENCHMARK" == true ]]; then
+          if [[ "$COMPOSE_KEYBOARD_TEST" == true || "$COMPOSE_APPEARANCE_TEST" == true || "$COMPOSE_UIKIT_INTEROP_TEST" == true || "$COMPOSE_SHEET_TEST" == true || "$COMPOSE_PIPELINE_BENCHMARK" == true ]]; then
             export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
             export REFERENCE_RUNTIME_BUILD=24B8117
             export REFERENCE_DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
@@ -100,6 +105,9 @@ jobs:
             export PIP_ONLY_BINARY=Pillow
           elif [[ "$COMPOSE_UIKIT_INTEROP_TEST" == true ]]; then
             export REFERENCE_RUN_UI_TEST_ACTIONS=1 UI_TEST_FIXTURE=compose-uikit-interop
+            export PIP_ONLY_BINARY=Pillow
+          elif [[ "$COMPOSE_SHEET_TEST" == true ]]; then
+            export REFERENCE_RUN_UI_TEST_ACTIONS=1 UI_TEST_FIXTURE=compose-sheet
             export PIP_ONLY_BINARY=Pillow
           elif [[ "$COMPOSE_PIPELINE_BENCHMARK" == true ]]; then
             export REFERENCE_RUN_UI_TEST_ACTIONS=1 UI_TEST_FIXTURE=compose-counter
