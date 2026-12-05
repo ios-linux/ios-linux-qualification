@@ -489,12 +489,14 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 385. The [first authenticated toggle run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47474810349/artifacts/15913627048) stopped before compiling Compose. Both attempts returned Maven Central HTTP 429 on Gson 2.11.0, a dependency of Kotlin build statistics outside the previous JetBrains-only mirror scope. The updated fixture-only init script also mirrors transitive Maven Central dependencies. The exact Compose fixture manifest remains required. [Dependency evidence](evidence/results/ubuntu-xcross-compose-toggle-gson-rate-limit.json)
 
+386. The [authenticated switch toggle with the expanded Maven mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639) consumes the signed private package from publisher `47475753092`. Remove the temporary identity, registry reference and package after the run verifies its signed receipt.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
 | [SwiftUI secure-to-plain fixture-control trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475301354) | Verify the authenticated secure denial, native plain focus and exact synthetic insertion. |
-| Authenticated Compose switch toggle with transitive dependency mirror | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
+| [Authenticated Compose switch toggle with transitive dependency mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47475887639) | Verify both native states, matching Compose events, screenshots, and an idempotent request in the desired state. |
 
 ## Scheduled continuation
 
