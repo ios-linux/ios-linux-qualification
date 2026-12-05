@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import ctypes
 import json
 import mmap
 import os
@@ -54,10 +55,40 @@ def sample_ring(path, dest, stop):
             stop.wait(.003)
 
 
+def host_cpu_clock():
+    if sys.platform == "linux":
+        def linux_ticks():
+            with open("/proc/stat") as f:
+                # user, nice, system, idle, iowait, irq, softirq, steal.
+                # Guest counters are already included in user and nice.
+                ticks = [int(v) for v in f.readline().split()[1:9]]
+            return sum(ticks), ticks[3] + ticks[4]
+        return linux_ticks
+
+    library = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    library.mach_host_self.restype = ctypes.c_uint
+    library.host_statistics.argtypes = [
+        ctypes.c_uint, ctypes.c_int, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_uint)]
+    library.host_statistics.restype = ctypes.c_int
+    host = library.mach_host_self()
+
+    def apple_ticks():
+        # HOST_CPU_LOAD_INFO returns user, system, idle and nice.
+        ticks = (ctypes.c_uint * 4)()
+        size = ctypes.c_uint(len(ticks))
+        status = library.host_statistics(host, 3, ctypes.cast(ticks, ctypes.POINTER(ctypes.c_int)), ctypes.byref(size))
+        if status != 0 or size.value != 4:
+            raise OSError(f"host_statistics HOST_CPU_LOAD_INFO: {status}, size {size.value}")
+        return sum(ticks), ticks[2]
+    return apple_ticks
+
+
 def sample_resources(dest, stop):
     with dest.open("w") as out:
         w = csv.writer(out)
-        w.writerow(["host_monotonic_ns", "load_1m", "cpu_pct_reported_sum", "rss_kib_sum", "matching_processes"])
+        w.writerow(["host_monotonic_ns", "load_1m", "cpu_pct_reported_sum", "rss_kib_sum", "matching_processes", "host_cpu_busy_pct"])
+        cpu = host_cpu_clock()
+        previous = cpu()
         while not stop.is_set():
             entries = call(["ps", "-A", "-o", "pcpu=,rss=,comm="], timeout=10)
             processes = []
@@ -68,8 +99,13 @@ def sample_resources(dest, stop):
                         processes.append((float(fields[0]), int(fields[1])))
                     except ValueError:
                         continue
+            current = cpu()
+            total = current[0] - previous[0]
+            idle = current[1] - previous[1]
+            host_busy = 100 * (1 - idle / total) if total > 0 and 0 <= idle <= total else ""
+            previous = current
             w.writerow([time.monotonic_ns(), os.getloadavg()[0], sum(p[0] for p in processes),
-                        sum(p[1] for p in processes), len(processes)])
+                        sum(p[1] for p in processes), len(processes), host_busy])
             out.flush()
             stop.wait(2)
 
@@ -101,7 +137,7 @@ def summary(timestamps, callback_reference=False):
 
 def read_series(path, key, scale=1):
     with path.open() as f:
-        return [float(r[key]) / scale for r in csv.DictReader(f)]
+        return [float(r[key]) / scale for r in csv.DictReader(f) if r.get(key)]
 
 
 def assess_video(trial):
@@ -126,8 +162,9 @@ def assess_video(trial):
     return {"encoded_stream": stream, "distinct_one_hz_samples": len(unique), "video_pts": summary(list(map(float, timestamps)))}
 
 
-def trial(args, mode, recorded):
-    folder = args.evidence / f"{mode}-{'video' if recorded else 'baseline'}"
+def trial(args, mode, recorded, encode_rate=60):
+    name = "baseline" if not recorded else "video" if encode_rate == 60 else "video-30"
+    folder = args.evidence / f"{mode}-{name}"
     folder.mkdir(exist_ok=True)
     linux = args.host == "ubuntu"
     sim = ["x86sim", "--phone", args.device] if linux else ["xcrun", "simctl"]
@@ -151,7 +188,7 @@ def trial(args, mode, recorded):
             if recorded:
                 video = str(folder / "usage.mp4")
                 record_cmd = (["x86sim", "ctl", "simctl", "io", "recordVideo", "--codec", "h264",
-                               "--secs", "205", video] if linux else
+                               "--secs", "205", "--fps", str(encode_rate), video] if linux else
                               sim + ["io", args.device, "recordVideo", "--codec=h264", video])
                 env = dict(os.environ)
                 if linux:
@@ -198,7 +235,7 @@ def trial(args, mode, recorded):
 
     measurements = {"mode": mode, "recorded": recorded, "host": args.host,
                     "display_link_callback_cadence": summary(read_series(folder / "graphics-display-link.csv", "callback_uptime_s"), callback_reference=True)}
-    for key in ("cpu_pct_reported_sum", "rss_kib_sum", "load_1m"):
+    for key in ("cpu_pct_reported_sum", "rss_kib_sum", "load_1m", "host_cpu_busy_pct"):
         resources = read_series(folder / "host-samples.csv", key)
         if resources:
             measurements.setdefault("host_process_samples", {})[key] = {
@@ -232,13 +269,23 @@ def main():
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
     errors = []
+    retries = []
     for mode in args.modes:
         for recorded in (True, False):
             try:
                 trial(args, mode, recorded)
             except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
                 print(f"{mode} recorded={recorded}: {error}", flush=True)
+                if args.host == "ubuntu" and recorded:
+                    retries.append(f"{mode} 60 fps setting failed: {error}")
+                    try:
+                        trial(args, mode, True, encode_rate=30)
+                        continue
+                    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as retry_error:
+                        print(f"{mode} 30 fps fallback: {retry_error}", flush=True)
+                        errors.append(f"{mode} 30 fps fallback: {retry_error}")
                 errors.append(f"{mode} recorded={recorded}: {error}")
+    (args.evidence / "recording-retries.json").write_text(json.dumps(retries, indent=2) + "\n")
     (args.evidence / "errors.json").write_text(json.dumps(errors, indent=2) + "\n")
     if errors:
         raise SystemExit(1)
