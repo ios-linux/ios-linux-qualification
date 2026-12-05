@@ -75,7 +75,7 @@ for triple in arm64-apple-ios arm64-apple-ios-simulator x86_64-apple-ios-simulat
   echo 'int probe_value(void);' > "$fw/Headers/Probe.h"
   echo 'framework module Probe { umbrella header "Probe.h" export * }' > "$fw/Modules/module.modulemap"
   echo 'int probe_value(void) { return 42; }' > probe.c
-  /usr/lib/llvm-20/bin/clang -target "$target" -isysroot "$sdk" -dynamiclib -fuse-ld=lld --ld-path=/usr/lib/llvm-20/bin/ld64.lld \
+  /usr/lib/llvm-20/bin/clang -target "$target" -isysroot "$sdk" -dynamiclib -fuse-ld=lld --ld-path="$bundle/toolset/bin/ld64.lld" \
     -Wl,-install_name,@rpath/Probe.framework/Probe probe.c -o "$fw/Probe"
 done
 

@@ -31,7 +31,6 @@ kotlin {
             implementation(compose.components.resources)
         }
         getByName("iosSimulatorArm64Main").apply {
-            kotlin.srcDir("src/iosMain/kotlin")
             if (cInterop) kotlin.srcDir("src/qualificationInterop/kotlin")
             if (graphics) {
                 kotlin.srcDir("src/qualificationSheet/kotlin")
