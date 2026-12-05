@@ -10,6 +10,10 @@ destination=$1
 mkdir -p "$destination"
 archive="$destination/toolset.tar.gz"
 url="https://github.com/xtool-org/darwin-tools-linux-llvm/releases/download/v1.2.0/toolset-$arch_suffix.tar.gz"
-/usr/bin/time -v curl -fsSL --retry 2 --max-time 120 "$url" -o "$archive"
+if [[ -x /usr/bin/time ]]; then
+  /usr/bin/time -v curl -fsSL --retry 2 --max-time 120 "$url" -o "$archive"
+else
+  curl -fsSL --retry 2 --max-time 120 "$url" -o "$archive"
+fi
 printf '%s  %s\n' "$digest" "$archive" | sha256sum -c
 python3 -m tarfile --extract "$archive" "$destination" --filter data

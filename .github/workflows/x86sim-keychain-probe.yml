@@ -138,11 +138,15 @@ jobs:
               echo '{"install_failed": true}' > "$out/keychain.json"
               continue
             fi
-            timeout 60 x86sim --phone kc-dev launch --terminate-running-process --oslog org.ioslinuxqualification.xtool >"$out/launch.log" 2>&1 || true
+            timeout 25 x86sim --phone kc-dev launch --terminate-running-process --oslog org.ioslinuxqualification.xtool >"$out/launch.log" 2>&1 || true
             container=$(timeout 20 x86sim --phone kc-dev get_app_container org.ioslinuxqualification.xtool data 2>/dev/null || true)
             for _ in $(seq 1 30); do
               if [[ -n "$container" && -s "$container/Documents/keychain.json" ]]; then
                 cp "$container/Documents/keychain.json" "$out/keychain.json"
+                break
+              fi
+              if grep -q 'KEYCHAIN_PROBE_JSON=' "$out/launch.log" 2>/dev/null; then
+                sed -n 's/.*KEYCHAIN_PROBE_JSON=//p' "$out/launch.log" | tail -1 > "$out/keychain.json"
                 break
               fi
               sleep 1
@@ -152,6 +156,7 @@ jobs:
               cat "$out/keychain.json"
             else
               echo "MISSING keychain.json for variant=$variant (container=$container)"
+              tail -n 40 "$out/launch.log" || true
             fi
           done
 

@@ -44,6 +44,7 @@ for driver in "${order[@]}"; do
       echo "missing populated pipeline cache" > "$leg/invalid.txt"; failed=1; continue
     fi
     if pgrep -x mtlvk >/dev/null; then echo "previous renderer still active"; exit 1; fi
+    cp "$RUNNER_TEMP/compose-evidence/x86sim-build.json" "$leg/x86sim-build.json"
     marker=$(mktemp)
     bash scripts/qualification/x86sim-compose-qualification.sh run "$leg" "$RUNNER_TEMP/compose-app" 1 "$QUALIFICATION_SECONDS" || failed=1
     find "$X86SIM_CACHE" "$X86SIM_DATA" -newer "$marker" -name 'mtlvk*.log' -exec grep -hE '^mtlvk (diag|progress):' {} + > "$leg/renderer.txt" || true
@@ -51,8 +52,11 @@ for driver in "${order[@]}"; do
     [[ "$THREADS" == unset ]] || expected_threads="Some(\"$THREADS\")"
     grep -F "mapped=$(realpath "$dso") build_id=$id" "$leg/renderer.txt" >/dev/null &&
       grep -F "manifest=Some(\"$VK_DRIVER_FILES\")" "$leg/renderer.txt" | grep -F "threads=$expected_threads" | grep -F "$ver" >/dev/null || failed=1
-    # Only one device exists on this disposable runner.
-    timeout 120 x86sim device delete compose-1 --stop
+    # Only one device exists on this disposable runner. Exit 3 can occur on root-owned Darling overlay workdir.
+    timeout 60 x86sim stop compose-1 >/dev/null 2>&1 || true
+    timeout 120 x86sim device delete compose-1 --stop || {
+      sudo rm -rf "$X86SIM_DATA"/var/device-*-compose-1 "$X86SIM_DATA"/devices/compose-1
+    }
     sudo find /mnt/mesa-faults -name '*.stack' -exec mv -t "$leg" {} +
     sudo chown -R "$(id -u):$(id -g)" "$leg"
     stacks=("$leg"/*.stack); (( ${#stacks[@]} == 0 )) || failed=1

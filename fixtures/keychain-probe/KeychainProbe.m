@@ -6,14 +6,7 @@
 @end
 
 @implementation Delegate
-- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    self.window.rootViewController = [UIViewController new];
-    [self.window makeKeyAndVisible];
-    return YES;
-}
-
-- (void)applicationDidBecomeActive:(UIApplication *)app {
+- (void)runProbe:(UIApplication *)app {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSMutableArray *cases = [NSMutableArray array];
@@ -47,10 +40,25 @@
             @"protectedData": @(app.protectedDataAvailable),
             @"cases": cases,
         };
+        NSData *json = [NSJSONSerialization dataWithJSONObject:report options:0 error:nil];
         NSURL *dir = [[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
-        [[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:nil]
-            writeToURL:[dir URLByAppendingPathComponent:@"keychain.json"] atomically:YES];
+        [[NSFileManager defaultManager] createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        [json writeToURL:[dir URLByAppendingPathComponent:@"keychain.json"] atomically:YES];
+        NSString *line = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+        NSLog(@"KEYCHAIN_PROBE_JSON=%@", line);
     });
+}
+
+- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
+    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.window.rootViewController = [UIViewController new];
+    [self.window makeKeyAndVisible];
+    [self runProbe:app];
+    return YES;
+}
+
+- (void)applicationDidBecomeActive:(UIApplication *)app {
+    [self runProbe:app];
 }
 @end
 
