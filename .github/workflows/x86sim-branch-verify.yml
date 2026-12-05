@@ -49,6 +49,44 @@ jobs:
           cargo test --lib -- --nocapture
           cargo check --bins
 
+  rust-mtlvk-tests:
+    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    name: Rust mtlvk unit tests (${{ inputs.x86sim_ref }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout ios-linux/x86sim
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ios-linux/x86sim
+          ref: ${{ inputs.x86sim_ref }}
+          persist-credentials: false
+
+      - name: Initialize metal2vulkan submodule over HTTPS
+        run: |
+          git config url."https://github.com/".insteadOf git@github.com:
+          git submodule update --init --depth 1 external/metal2vulkan
+
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Restore mtlvk Cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            linux/mtlvk/target
+          key: x86sim-mtlvk-cargo-${{ runner.os }}-${{ hashFiles('linux/mtlvk/Cargo.lock') }}
+          restore-keys: x86sim-mtlvk-cargo-${{ runner.os }}-
+
+      - name: Run mtlvk unit tests
+        run: |
+          cd linux/mtlvk
+          cargo test --bin mtlvk -- --nocapture
+
   build-simax-linux:
     if: inputs.build_simax == true && github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
     name: Cross-compile arm64 libsimax.dylib on Ubuntu (${{ inputs.x86sim_ref }})
