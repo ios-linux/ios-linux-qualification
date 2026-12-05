@@ -8,6 +8,15 @@ on:
         required: true
         type: string
         default: ghcr.io/ios-linux/qualification-x86sim-ci:main
+      build_platform:
+        description: Fixture build platform (Ubuntu xtool primary; macOS optional reference)
+        type: choice
+        options: [ubuntu, macos-reference]
+        default: ubuntu
+      xtool_ref:
+        description: Cached ios-linux/xtool AppImage OCI ref for Ubuntu fixture builds
+        type: string
+        default: ghcr.io/ios-linux/qualification-xtool-ci:main
       minimum_recording_fps:
         description: Minimum wall-clock encoded FPS for the 30 FPS workload (0 reports only)
         type: string
@@ -50,9 +59,65 @@ jobs:
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           printf 'ref=%s@%s\n' "$package" "$digest" >> "$GITHUB_OUTPUT"
 
-  fixture:
-    if: github.ref == 'refs/heads/main'
-    name: Build the arm64 iOS Simulator fixture
+  fixture-ubuntu:
+    if: github.ref == 'refs/heads/main' && (inputs.build_platform || 'ubuntu') == 'ubuntu'
+    name: Build arm64 iOS Simulator fixture (Ubuntu xtool)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+      - name: Install Ubuntu Swift & build dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends \
+            llvm-18 squashfs-tools zstd zip unzip
+          bash scripts/setup/swift-linux.sh
+      - name: Build CapabilitiesProbeApp.app with ios-linux/xtool using persistent encrypted SDK store
+        env:
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+          XTOOL_REF: ${{ inputs.xtool_ref || 'ghcr.io/ios-linux/qualification-xtool-ci:main' }}
+        run: |
+          umask 077
+          stage=$(mktemp -d "$RUNNER_TEMP/cap-sdk.XXXXXX")
+          xcode_dir=$(mktemp -d "$RUNNER_TEMP/cap-xcode.XXXXXX")
+          trap 'rm -rf "$stage" "$xcode_dir"' EXIT
+          (
+            cd "$stage"
+            bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
+            unset PACKAGE_AGE_IDENTITY GH_TOKEN
+            unzip -q artifact.zip xcode-sdk-input.tar.zst sdk.sha256
+            sha256sum --check sdk.sha256
+            mkdir -m 700 "$xcode_dir/Xcode.app"
+            tar --warning=no-unknown-keyword --zstd -xf xcode-sdk-input.tar.zst -C "$xcode_dir/Xcode.app"
+          )
+          rm -rf "$stage"
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'oras logout ghcr.io || true; rm -rf "$stage" "$xcode_dir"' EXIT
+          bash scripts/qualification/build-capabilities-fixture-ubuntu.sh \
+            fixtures/capabilities "$RUNNER_TEMP/capabilities-fixture" "$xcode_dir/Xcode.app" "$XTOOL_REF"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: capabilities-fixture-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/capabilities-fixture/capabilities-fixture.zip
+            ${{ runner.temp }}/capabilities-fixture/fixture-macho.txt
+            ${{ runner.temp }}/capabilities-fixture/build-timing.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  fixture-macos:
+    if: github.ref == 'refs/heads/main' && inputs.build_platform == 'macos-reference'
+    name: Build arm64 iOS Simulator fixture (optional macOS reference)
     runs-on: xcode-27
     timeout-minutes: 15
     permissions:
@@ -73,7 +138,11 @@ jobs:
 
   runtime:
     name: Qualify (${{ matrix.mode }})
-    needs: [resolve-image, fixture]
+    needs: [resolve-image, fixture-ubuntu, fixture-macos]
+    if: >-
+      always() &&
+      needs.resolve-image.result == 'success' &&
+      (needs.fixture-ubuntu.result == 'success' || needs.fixture-macos.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 85
     permissions:

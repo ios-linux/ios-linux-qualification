@@ -1,0 +1,95 @@
+name: Build & publish cached ios-linux/xtool CI AppImage
+
+on:
+  workflow_dispatch:
+    inputs:
+      xtool_ref:
+        description: Branch, tag, or commit SHA of ios-linux/xtool to package
+        type: string
+        default: main
+      tag:
+        description: OCI tag under ghcr.io/ios-linux/qualification-xtool-ci
+        type: string
+        default: main
+
+concurrency:
+  group: xtool-ci-image-${{ inputs.tag || 'main' }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build-appimage:
+    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    name: Build xtool AppImage (${{ inputs.xtool_ref || 'main' }} -> :${{ inputs.tag || 'main' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ios-linux/xtool
+          ref: ${{ inputs.xtool_ref || 'main' }}
+          path: xtool-src
+          persist-credentials: false
+
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+
+      - name: Restore Docker build cache for xtool
+        uses: actions/cache@v4
+        with:
+          path: xtool-src/.build
+          key: xtool-linux-x86_64-${{ hashFiles('xtool-src/Package.resolved', 'xtool-src/Package.swift') }}
+          restore-keys: |
+            xtool-linux-x86_64-
+
+      - name: Build xtool x86_64 AppImage
+        id: build
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || 'main' }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]
+          start_epoch=$(date +%s)
+          rev=$(git -C xtool-src rev-parse HEAD)
+          short_rev=$(git -C xtool-src rev-parse --short=12 HEAD)
+          printf 'rev=%s\nshort_rev=%s\n' "$rev" "$short_rev" >> "$GITHUB_OUTPUT"
+          cd xtool-src
+          docker compose run --build \
+            -e XTOOL_VERSION="ios-linux-${short_rev}" \
+            -e XTL_CI=1 \
+            --rm xtool Linux/build.sh
+          end_epoch=$(date +%s)
+          printf 'build_seconds=%d\n' "$((end_epoch - start_epoch))"
+          test -s Linux/packages/xtool-x86_64.AppImage
+
+      - name: Push checksum-verified AppImage to GHCR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || 'main' }}
+          REV: ${{ steps.build.outputs.rev }}
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d "$RUNNER_TEMP/xtool-oci.XXXXXX")
+          trap 'rm -rf "$out"' EXIT
+          cp xtool-src/Linux/packages/xtool-x86_64.AppImage "$out/"
+          cd "$out"
+          sha256sum xtool-x86_64.AppImage > SHA256SUMS
+          cat SHA256SUMS
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'oras logout ghcr.io || true; rm -rf "$out"' EXIT
+          ref="ghcr.io/ios-linux/qualification-xtool-ci:${TAG}"
+          oras push "$ref" \
+            --artifact-type application/vnd.ios-linux.xtool.appimage.v1 \
+            --annotation "org.opencontainers.image.revision=${REV}" \
+            --annotation "org.opencontainers.image.source=https://github.com/ios-linux/xtool" \
+            xtool-x86_64.AppImage:application/octet-stream \
+            SHA256SUMS:text/plain
+          digest=$(oras resolve "$ref")
+          printf 'published_xtool_ref=ghcr.io/ios-linux/qualification-xtool-ci@%s\n' "$digest"
