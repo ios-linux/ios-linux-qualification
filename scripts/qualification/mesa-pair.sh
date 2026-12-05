@@ -67,11 +67,18 @@ for driver in "${order[@]}"; do
     export X86SIM_CACHE=$RUNNER_TEMP/cache-$driver-$phase
     mkdir "$X86SIM_CACHE"
     cache_files > "$leg/cache-before.txt"
+    if [[ "$phase" == warm ]] && (( ! disable_mesa_cache )); then
+      payload=$(find "$MESA_SHADER_CACHE_DIR" -type f -size +0c ! -name index -print -quit)
+      if [[ -z "$payload" ]]; then
+        echo "no Mesa shader cache payload from cold; collecting warm leg without a Mesa disk seed" >> "$leg/invalid.txt"
+        failed=1
+      fi
+    fi
     if [[ "$phase" == warm ]] && (( ! disable_mtlvk_cache )); then
       payload=$(find "$pipeline_dir" -type f -size +0c \
         \( -path '*/translations/*' -o -path '*/renders/*' -o -regex '.*/pipelines-[0-9a-f]+' \) -print -quit)
       if [[ -z "$payload" ]]; then
-        echo "no Metal2Vulkan cache artifacts from cold; collecting warm leg without a runtime disk seed" > "$leg/invalid.txt"
+        echo "no Metal2Vulkan cache artifacts from cold; collecting warm leg without a runtime disk seed" >> "$leg/invalid.txt"
         failed=1
       fi
     fi

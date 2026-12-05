@@ -7,10 +7,6 @@ on:
         description: 'JSON array of LP_NUM_THREADS values to benchmark (e.g. ["1","2","3","4","6","8","default"])'
         type: string
         default: '["1","2","3","4","6","8","default"]'
-      compose_fixture_run:
-        description: Run ID providing synthetic-compose-simulator-fixture
-        type: string
-        default: '47486072408'
       x86sim_source:
         description: Which x86Sim build to benchmark
         type: choice
@@ -42,8 +38,17 @@ on:
 permissions: {}
 
 jobs:
-  bench:
+  compose-fixture:
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/compose-graphics-fixture-ubuntu.yml
+    secrets:
+      QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+
+  bench:
+    needs: compose-fixture
     name: Compose Mesa (LP_NUM_THREADS=${{ matrix.threads }}, vram=${{ inputs.mtlvk_vram_targets }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -59,6 +64,11 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-compose-simulator-fixture
+          path: ${{ runner.temp }}/compose-app
 
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
         with:
@@ -233,8 +243,6 @@ jobs:
       - name: Run unrecorded Compose graphics benchmark and collect mtlvk/fault telemetry
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          FIXTURE_RUN: ${{ inputs.compose_fixture_run }}
           THREADS: ${{ matrix.threads }}
           RENDERER: ${{ inputs.renderer }}
           VRAM_TARGETS: ${{ inputs.mtlvk_vram_targets }}
@@ -255,10 +263,11 @@ jobs:
             kill -USR1 "$mtlvk_pid" || true
           fi
 
-          gh run download "$FIXTURE_RUN" --repo "$GITHUB_REPOSITORY" \
-            --name synthetic-compose-simulator-fixture --dir "$work"
-          (cd "$work" && sha256sum -c app.sha256 && tar -xf ComposeQualification.tar)
-          cp "$work/app.sha256" "$cell/compose-fixture.sha256"
+          fixture="$RUNNER_TEMP/compose-app"
+          (cd "$fixture" && sha256sum -c app.sha256)
+          tar -xf "$fixture/ComposeQualification.tar" -C "$work"
+          cp "$fixture/app.sha256" "$cell/compose-fixture.sha256"
+          cp "$fixture/graphics-build-provenance.txt" "$cell/"
 
           X86SIM_APP_AOT=0 /usr/bin/time -p timeout 180 x86sim --phone "$DEVICE" install "$work/Qualification.app" \
             2>&1 | tee "$cell/install.txt"

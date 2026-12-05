@@ -3,17 +3,13 @@ name: Mesa paired root-cause diagnosis (system 25.2.8 vs bundled 26.2.5 vs custo
 on:
   workflow_dispatch:
     inputs:
-      fixture_run:
-        description: Qualification run ID with synthetic-compose-simulator-fixture artifact
-        required: true
-        type: string
       renderer_ref:
         description: GHCR OCI ref for diagnostic x86Sim AppImage (e.g. ghcr.io/ios-linux/qualification-x86sim-ci:mtlvk-diag)
         required: true
         type: string
         default: ghcr.io/ios-linux/qualification-x86sim-ci:mtlvk-diag
       seconds:
-        description: Active Compose measurement seconds per leg (60-1800)
+        description: Active Compose measurement seconds per leg (30-1800)
         type: string
         default: '300'
       threads_list:
@@ -25,10 +21,10 @@ on:
         type: string
         default: '[1]'
       cache_mode:
-        description: Disk caches used in each cold/warm pair
+        description: Disk caches used in each cold/warm pair (all runs the four cache modes)
         type: choice
-        options: [shared, mesa-disabled, mtlvk-disabled, both-disabled]
-        default: shared
+        options: [all, mesa-nocache, mtlvk-nocache, both-nocache, both-warm, shared, mesa-disabled, mtlvk-disabled, both-disabled]
+        default: both-warm
       mesa_ver:
         description: Optional custom Mesa version (e.g. 26.0.4) to compile and include as third arm
         type: string
@@ -41,21 +37,31 @@ on:
 permissions: {}
 
 jobs:
-  pair:
+  compose-fixture:
     if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
-    name: Mesa pair (LP=${{ matrix.threads }}, rep ${{ matrix.rep }})
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/compose-graphics-fixture-ubuntu.yml
+    secrets:
+      QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+
+  pair:
+    needs: compose-fixture
+    name: Mesa pair (${{ matrix.cache_mode }}, LP=${{ matrix.threads }}, rep ${{ matrix.rep }})
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:
       contents: read
-      actions: read
       packages: read
     strategy:
       fail-fast: false
       matrix:
+        cache_mode: ${{ fromJSON(inputs.cache_mode == 'all' && '["mesa-nocache","mtlvk-nocache","both-nocache","both-warm"]' || format('[{0}]', toJSON(inputs.cache_mode || 'both-warm'))) }}
         threads: ${{ fromJSON(inputs.threads_list || '["unset","1"]') }}
         rep: ${{ fromJSON(inputs.reps || '[1]') }}
     env:
+      CACHE_MODE: ${{ matrix.cache_mode }}
       THREADS: ${{ matrix.threads }}
       REP: ${{ matrix.rep }}
       X86SIM_SOURCE: ios-linux-ci-ghcr
@@ -78,9 +84,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: synthetic-compose-simulator-fixture
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.fixture_run }}
           path: ${{ runner.temp }}/compose-app
+      - name: Record runner and fixture provenance
+        shell: bash
+        run: |
+          cell="$RUNNER_TEMP/compose-evidence"
+          cp "$RUNNER_TEMP/compose-app/graphics-build-provenance.txt" "$cell/"
+          {
+            printf 'cache_mode=%s\nthreads=%s\nrep=%s\nimage=%s\n' \
+              "$CACHE_MODE" "$THREADS" "$REP" "${ImageVersion:-unknown}"
+            lscpu
+          } > "$cell/runner.txt"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
@@ -129,14 +143,13 @@ jobs:
         env:
           MESA_VER: ${{ inputs.mesa_ver }}
           MESA_SHA: ${{ inputs.mesa_sha }}
-          CACHE_MODE: ${{ inputs.cache_mode }}
         run: |
           args=()
           case "$CACHE_MODE" in
-            shared) ;;
-            mesa-disabled) args+=(--disable-mesa-cache) ;;
-            mtlvk-disabled) args+=(--disable-mtlvk-cache) ;;
-            both-disabled) args+=(--disable-mesa-cache --disable-mtlvk-cache) ;;
+            both-warm|shared) ;;
+            mesa-nocache|mesa-disabled) args+=(--disable-mesa-cache) ;;
+            mtlvk-nocache|mtlvk-disabled) args+=(--disable-mtlvk-cache) ;;
+            both-nocache|both-disabled) args+=(--disable-mesa-cache --disable-mtlvk-cache) ;;
             *) printf 'Unknown cache mode: %s\n' "$CACHE_MODE" >&2; exit 2 ;;
           esac
           bash scripts/qualification/mesa-pair.sh "${args[@]}"
@@ -152,7 +165,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: mesa-diag-${{ matrix.threads }}-rep${{ matrix.rep }}
+          name: mesa-diag-${{ matrix.cache_mode }}-${{ matrix.threads }}-rep${{ matrix.rep }}
           retention-days: 14
           path: |
             ${{ runner.temp }}/mesa-results/*/summary.json
@@ -164,3 +177,5 @@ jobs:
             ${{ runner.temp }}/mesa-results/*/invalid.txt
             ${{ runner.temp }}/mesa-results/*/compose-fixture.sha256
             ${{ runner.temp }}/compose-evidence/x86sim-build.json
+            ${{ runner.temp }}/compose-evidence/graphics-build-provenance.txt
+            ${{ runner.temp }}/compose-evidence/runner.txt
