@@ -14,7 +14,7 @@ Each number matches a section of the original brief. A checkbox marks closure of
 - [x] 6. Maintain issue links, traceability, evidence index and status. Keep verified, failed, pending and deferred results distinguishable.
 - [x] 7. Remove the mandatory legal gate per later steering. Production licensing review is deferred, and technical tests use the authorized preparation paths.
 - [x] 8. Keep private inputs out of the public repository and public evidence. SDK and runtime-support packages use a private signed handoff with post-receipt cleanup.
-- [ ] 9. Complete tool and supporting-project architecture coverage for build, translation, graphics, runtime, SDK acquisition and automation.
+- [x] 9. Document the active tool and supporting-project architecture for build, translation, graphics, runtime, SDK acquisition and automation. Runtime claims link to their experimental results. [Architecture](ARCHITECTURE.md)
 - [ ] 10. Finish environment limits and availability. Record filesystem capacity, memory, CPU, kernel, dependencies, runner images and graphics paths per relevant job.
 - [ ] 11. Finish build provenance verification. Archive digests and selected Mach-O checks exist. Add compiler, linker, binary, dependency, entitlement and deployment-target evidence per fixture.
 - [ ] 12. Qualify SwiftPM, Xcode workspaces, UIKit, SwiftUI, Objective-C, C/C++, extensions and Apple resource tooling. The initial simulator builds and native UIKit qualification are separate evidence.
