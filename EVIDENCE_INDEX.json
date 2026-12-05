@@ -4426,8 +4426,7 @@
       "qualification": "verified",
       "repository_evidence": "evidence/results/ios-27-2-matched-xcuitest-plan-selection-and-retry.json",
       "artifacts": [
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47457364809/artifacts/15906876584",
-        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47453588460/artifacts/15903178371"
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47457364809/artifacts/15906876584"
       ]
     }
   ]
