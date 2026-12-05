@@ -89,7 +89,6 @@ jobs:
       X86SIM_DATA: /mnt/x86sim/data
       X86SIM_CACHE: /mnt/x86sim/cache
       X86SIM_APPLESIM: /mnt/x86sim/data/applesim
-      X86SIM_CI_DIR: ${{ runner.temp }}/x86sim-ci
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -97,6 +96,7 @@ jobs:
       - name: Validate qualification inputs
         shell: bash
         run: |
+          echo "X86SIM_CI_DIR=$RUNNER_TEMP/x86sim-ci" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/compose-evidence"
           [[ "$QUALIFICATION_SECONDS" =~ ^[1-9][0-9]{1,3}$ ]]
           (( QUALIFICATION_SECONDS >= 30 && QUALIFICATION_SECONDS <= 1800 ))
