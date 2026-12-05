@@ -61,7 +61,7 @@ on:
       compose_app_jit:
         description: Skip the Compose AOT-cache update, with optional interaction or a two-runner hybrid test
         type: choice
-        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, uikit-interop-drag, uikit-subclass-matched-kotlin, sheet, benchmark, hybrid-two-runners]
+        options: ['false', 'true', interaction, appearance, resources, resources-ubuntu, keyboard, keyboard-software, keyboard-targeted, keyboard-unicode, uikit-interop, uikit-interop-drag, uikit-interop-selector, uikit-subclass-matched-kotlin, sheet, benchmark, hybrid-two-runners]
         default: 'false'
       compose_fixture_run:
         description: Reuse the prior run's synthetic Compose app, Kotlin framework, or framework fixture video
@@ -608,7 +608,7 @@ jobs:
           COMPOSE_PIPELINE_BENCHMARK: ${{ inputs.compose_app_jit == 'benchmark' }}
           COMPOSE_UIKIT_INTEROP_TEST: ${{ startsWith(inputs.compose_app_jit, 'uikit-') }}
           MATCH_UIKIT_SUBCLASS_KOTLIN: ${{ inputs.compose_app_jit == 'uikit-subclass-matched-kotlin' }}
-          COMPOSE_SWITCH_DRAG: ${{ inputs.compose_app_jit == 'uikit-interop-drag' }}
+          MATCH_COMPOSE_SWITCH_SOURCE: ${{ inputs.compose_app_jit == 'uikit-interop-drag' || inputs.compose_app_jit == 'uikit-interop-selector' }}
           XCROSS_SWIFT_HOST: ${{ inputs.xcross_swift_host || startsWith(inputs.xcross_app, 'simulator') || startsWith(inputs.compose_app_jit, 'resources') || startsWith(inputs.compose_app_jit, 'keyboard') }}
           XCROSS_SIMULATOR_LINKER_SIGNING: ${{ startsWith(inputs.xcross_app, 'simulator') && '1' || '0' }}
           XCROSS_LOCAL_SIMULATOR_CINTEROP: ${{ endsWith(inputs.xcross_app, 'interop') }}
@@ -644,7 +644,7 @@ jobs:
           if [[ "$COMPOSE_SHEET_TEST" == true ]]; then
             git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-sheet-source.sha256"
           fi
-          if [[ "$COMPOSE_SWITCH_DRAG" == true ]]; then
+          if [[ "$MATCH_COMPOSE_SWITCH_SOURCE" == true ]]; then
             printf '%s  %s\n' '07ef8a168eb3caf6c09536b30852b520639cd1a3d2ef2af678a69be9856d572e' \
               "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop-source.sha256" | sha256sum -c
             gradle_init="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
@@ -1135,7 +1135,7 @@ jobs:
         timeout-minutes: 8
         env:
           DEVICE: ${{ steps.sim.outputs.device }}
-          UI_TEST_COMPOSE_SWITCH_DRAG: ${{ inputs.compose_app_jit == 'uikit-interop-drag' }}
+          UI_TEST_COMPOSE_SWITCH_ACTION: ${{ inputs.compose_app_jit == 'uikit-interop-drag' && 'pointer.drag' || inputs.compose_app_jit == 'uikit-interop-selector' && 'element.click' || 'pointer.long_press' }}
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh "$DEVICE" \
             "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop" "$(command -v x86sim)" compose-uikit-interop

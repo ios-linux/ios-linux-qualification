@@ -444,13 +444,15 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 359. The mirror drag and Ubuntu Metal jobs each verified the signed package from publisher `47471345645`. The temporary age secret and package reference are gone, the [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471954747) passed, and the package endpoint returned HTTP 404. The [Apple Metal reference](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847) uses Xcode 27.2 on the standard hosted ARM64 runner.
 
+360. The [automation-process recovery trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470794527/artifacts/15911844684) passed. The runner killed its automation server, observed the original listener close, and the new owner reclaimed the lease with a higher fence. The old bearer received HTTP 401. The replacement recovered the same app process and native state in 1.477 seconds, advanced the counter from one to two, and shut down with no reservation left. [Durable result](evidence/results/ubuntu-27-2-ui-test-actions-process-recovery.json)
+361. The `uikit-interop-selector` mode requires the authenticated x86Sim native element route for both switch actions. It uses the Apple-matched source manifest and the same dependency mirror as the drag test. The verifier requires the resulting native value, Compose callback count and distinct screenshot colors.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
 | --- | --- |
 | [Ubuntu UIKit switch drag with Maven Central mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642) | Preserve the matched manifest, complete the build and verify whether dragging changes the native switch value, Compose event count and frame colors. |
 | [Ubuntu focused secure-field classification retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470694947) | Require the denied text entry and the unredacted plain sibling after the first redacted tree. |
-| [Authenticated automation-process recovery](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470794527) | Require automatic dead-owner recovery, increased fence, rejected stale bearer and the same UIKit app process advancing twice. |
 | [Matched Metal compute](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847) | Compare the [Ubuntu result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707) to the Apple source manifest, four exact readback words, runtime timing and screenshots. |
 
 ## Scheduled continuation

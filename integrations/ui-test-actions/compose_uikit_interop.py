@@ -55,7 +55,15 @@ def verify_uikit_interop(ui, evidence, *, touch_command):
     for event, phase in enumerate(("off", "on", "off")):
         stage = f"{event}-{phase}"
         started = monotonic()
-        if previous_control is not None:
+        if previous_control is not None and touch_command == "element.click":
+            arguments = {"selector": {"accessibility_id": switch_id, "role": "switch", "owner_app": bundle},
+                         "settle": "off"}
+            result = ui.action(touch_command, arguments)["result"]
+            (evidence / f"interop-{stage}-action.json").write_text(
+                json.dumps({"command": touch_command, "arguments": arguments, "result": result}, indent=2) + "\n")
+            if not result.get("ok") or result.get("source") != "x86sim-native-element":
+                raise RuntimeError(f"The switch action missed the native element route: {result}")
+        elif previous_control is not None:
             bounds = previous_control["bounds"]
             if bounds["width"] <= 0 or bounds["height"] <= 0:
                 raise RuntimeError(f"The native switch did not have actionable bounds: {bounds}")
@@ -81,6 +89,7 @@ def verify_uikit_interop(ui, evidence, *, touch_command):
         screenshot = capture(stage, (197, 235, 201) if phase == "on" else (223, 231, 250))
         samples.append({"label": label, "native_control": previous_control,
                         "action_to_native_state_ms": observation_ms, "screenshot": screenshot,
-                        "pointer_action": touch_command if event else None,
-                        "pointer_hold_ms": hold_ms if event else None})
+                        "pointer_action": touch_command if event and touch_command.startswith("pointer.") else None,
+                        "pointer_hold_ms": hold_ms if event and touch_command.startswith("pointer.") else None,
+                        "action_source": "x86sim-native-element" if event and touch_command == "element.click" else None})
         (evidence / "interop-results.json").write_text(json.dumps(samples, indent=2) + "\n")

@@ -4660,6 +4660,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470176377/artifacts/15911742569"
       ]
+    },
+    {
+      "name": "ubuntu-27-2-ui-test-actions-process-recovery",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470794527",
+      "requirements": [
+        "REL-020"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-27-2-ui-test-actions-process-recovery.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470794527/artifacts/15911844684"
+      ]
     }
   ]
 }
