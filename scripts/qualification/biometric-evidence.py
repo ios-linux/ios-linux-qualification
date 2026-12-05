@@ -54,14 +54,17 @@ def read_state(name, seconds=25):
     raise TimeoutError(f"The app did not report the Face ID {name} observation")
 
 
-simulate_face_id("unenroll")
-simulator("launch", bundle)
-data = Path(simulator("get_app_container", bundle, "data")) / "Documents"
+controls = {"unavailable": "unobserved", "reject": "not-exercised", "match": "unobserved"}
+data = None
 try:
+    simulate_face_id("unenroll")
+    simulator("launch", bundle)
+    data = Path(simulator("get_app_container", bundle, "data")) / "Documents"
     unenrolled = read_state("available")
     (evidence / "unenrolled.json").write_text(json.dumps(unenrolled, indent=2) + "\n")
     assert not unenrolled["available"] and unenrolled["error_code"] == -7, unenrolled
     assert not (data / "biometric-requested.json").is_file()
+    controls["unavailable"] = "pass"
     screenshot("unenrolled")
     simulate_face_id("enroll")
 
@@ -89,6 +92,7 @@ try:
             **result, "seconds_from_request_observed": round(monotonic() - started, 4),
         }, indent=2) + "\n")
         if result["matched"]:
+            controls["match"] = "pass"
             screenshot("matched")
             break
         if result["error_code"] not in (-4, -1000):
@@ -102,6 +106,11 @@ except Exception:
         pass
     raise
 finally:
-    for path in data.glob("biometric-*.json"):
-        (evidence / path.name).write_bytes(path.read_bytes())
+    (evidence / "disposition.json").write_text(json.dumps({
+        "scope": "simulator-probe", "bundle": bundle, "controls": controls,
+        "hardware_secure_enclave": "physical-device-external",
+    }, indent=2) + "\n")
+    if data is not None:
+        for path in data.glob("biometric-*.json"):
+            (evidence / path.name).write_bytes(path.read_bytes())
     simulate_face_id("unenroll")

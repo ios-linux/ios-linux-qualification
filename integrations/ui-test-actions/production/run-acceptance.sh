@@ -209,6 +209,9 @@ case "$app" in
     ) &
     children+=("$!")
     options=()
+    if timeout 40 x86sim --phone qualification biometric unenroll face >> "$work/provision.log" 2>&1; then
+      options+=(--biometric unavailable)
+    fi
     if [[ -f "$inputs/picker.json" ]]; then
       options+=(--picker-profile "$inputs/picker.json")
     fi

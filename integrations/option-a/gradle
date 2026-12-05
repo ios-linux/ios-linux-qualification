@@ -32,10 +32,19 @@ is_transient_repository_failure() {
 retry_dir=$(mktemp -d "${RUNNER_TEMP:?}/option-a-gradle.XXXXXXXX")
 trap 'rm -rf -- "$retry_dir"' EXIT
 run_gradle() {
-  local attempt delay
-  local -a statuses
+  local attempt delay arg has_console=0
+  local -a statuses console_args=()
+  for arg in "$@"; do
+    if [[ $arg == --console || $arg == --console=* ]]; then
+      has_console=1
+      break
+    fi
+  done
+  if (( ! has_console )); then
+    console_args=(--console=plain)
+  fi
   for attempt in 1 2 3; do
-    if "$XTOOL_NATIVE_TOOL" gradle "$PWD/gradlew" --console=plain "$@" 2>&1 |
+    if "$XTOOL_NATIVE_TOOL" gradle "$PWD/gradlew" "${console_args[@]}" "$@" 2>&1 |
         tee "$retry_dir/gradle.log"; then
       return 0
     else

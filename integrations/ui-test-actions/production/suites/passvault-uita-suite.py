@@ -4,6 +4,7 @@
 import argparse
 from contextlib import ExitStack
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -167,8 +168,8 @@ class Suite:
         require(self.device.get("driver", {}).get("name") == "ios_x86sim",
                 "Expected the x86Sim adapter")
 
-    def reject_leaks(self, data):
-        for secret in self.canaries:
+    def reject_leaks(self, data, *, extra=()):
+        for secret in (*self.canaries, *extra):
             raw = secret.encode()
             variants = (raw, secret.encode("utf-16le"), secret.encode("utf-16be"),
                         raw.hex().encode(), base64.b64encode(raw).rstrip(b"="))
@@ -482,6 +483,7 @@ class Suite:
         previous = self.terminated()
         self.stage("encrypted-room-database", self.check_database)
         self.relaunch_locked(previous)
+        self.unlock(wrong=True)
         self.unlock()
         self.detail(EDITED)
         self.back()
@@ -565,27 +567,33 @@ class Suite:
                         for node in self.tree()), "Deleted credential remains in the vault")
 
     def backup_restore(self):
+        backup = self.args.backup_file
+        previous_digest = None
+        if backup is None:
+            documents = data_container(self.device["device_id"], BUNDLE) / "Documents"
+            existing = set(documents.rglob("*.pvault"))
+        elif backup.is_file():
+            previous_digest = hashlib.sha256(backup.read_bytes()).digest()
         self.settings_backup("export")
         self.secure("export-passphrase", self.backup, check_blur=False)
         self.dismiss_if_present()
         self.button("backup.pickDestination", "Save encrypted backup", scroll=True)
         self.pick("export")
         self.find(named("backup.success"), timeout=90)
-        backup = self.args.backup_file
         if backup is None:
-            documents = data_container(self.device["device_id"], BUNDLE) / "Documents"
-            exports = list(documents.rglob("*.pvault"))
+            exports = sorted(set(documents.rglob("*.pvault")) - existing)
             if len(exports) != 1:
                 raise Blocked("Expected one .pvault in the app-owned Documents export location")
             backup = exports[0]
         if not backup.is_file():
             raise Blocked("Exported .pvault file unavailable for byte inspection")
         content = backup.read_bytes()
+        require(previous_digest is None or hashlib.sha256(content).digest() != previous_digest,
+                "Export did not replace the previous backup contents")
         require(len(content) > 32 and content[:8] in (b"PVBACK\x02\x00", b"PVBACK\x03\x00"),
                 "Exported backup has an invalid header or is truncated")
-        self.reject_leaks(content)
-        require(TITLE.encode() not in content and EDITED.encode() not in content,
-                "Credential data visible in encrypted backup bytes")
+        self.reject_leaks(content, extra=(TITLE, USER, EDITED))
+        self.results["backup-export-canaries"] = {"status": "pass", "plaintext_matches": 0}
         self.back()
         self.button("nav.vault", "Vault")
         self.delete()
@@ -601,7 +609,14 @@ class Suite:
         self.find(named("backup.error"), timeout=65)
         require(not any(node.get("accessibility_id") == "backup.restore" and node.get("enabled", True)
                         for node in self.tree()), "Wrong backup passphrase enabled restore")
-        self.enter_secret(self.backup, erase=len(self.wrong))
+        self.relaunch_locked(self.terminated())
+        self.unlock()
+        self.assert_empty_vault()
+        self.results["backup-wrong-password"] = {"status": "pass"}
+        self.settings_backup("import")
+        self.button("backup.pickSource", "Choose encrypted backup")
+        self.pick("import")
+        self.enter_secret(self.backup)
         self.dismiss_if_present()
         if any(named("backup.validate")(node) and node.get("enabled", True)
                for node in self.tree()):
@@ -701,9 +716,11 @@ class Suite:
         self.assert_locked()
         self.find(lambda node: node.get("accessibility_id") == "unlock.biometric" and
                   node.get("enabled", True))
+        self.results["biometric-reject"] = {"status": "pass"}
         self.button("unlock.biometric", "Unlock with Face ID", "Unlock with Touch ID")
         stimulus("match")
         self.detail(EDITED)
+        self.results["biometric-match"] = {"status": "pass"}
         self.back()
         self.button("nav.settings", "Settings")
         self.button("settings.security", "Security")
@@ -873,6 +890,15 @@ def main():
         cases["session"] = {"status": "fail", "reason": str(error)}
     except Exception as error:
         cases["session"] = {"status": "verification-error", "reason": type(error).__name__}
+    for parent, children in (
+        ("export-import-and-restore", ("backup-export-canaries", "backup-wrong-password")),
+        ("biometric-simulator", ("biometric-reject", "biometric-match")),
+    ):
+        disposition = cases.get(parent, {})
+        if disposition.get("status") == "simulator-prerequisite-missing":
+            for child in children:
+                cases.setdefault(child, disposition.copy())
+        expected += children
     for name in expected:
         cases.setdefault(name, {"status": "blocked", "reason": "Required upstream state or capability was not established."})
     summary = gate_summary(cases, strict_all_gates=args.strict_all_gates,
@@ -880,6 +906,7 @@ def main():
     report = {"bundle_id": BUNDLE, "simulator_only": True, "status": summary["status"],
               "canary_detected": "canary-leak" in cases, "ocr_frames_checked": suite.frames_checked if suite else 0,
               "keyboard_transitions": suite.keyboard_transitions if suite else {},
+              "sqlcipher_product_requirement": "external-owner-ruling",
               "cases": cases, "summary": summary}
     dump(args.output, report)
     return int(summary["status"] == "failed")
