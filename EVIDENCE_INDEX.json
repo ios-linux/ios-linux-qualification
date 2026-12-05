@@ -4306,6 +4306,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47449364212/artifacts/15901813830"
       ]
+    },
+    {
+      "name": "ubuntu-x86sim-six-guest-preinstalled-native-interaction",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47449369166",
+      "requirements": [
+        "MULTI-026"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-x86sim-six-guest-preinstalled-native-interaction.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47449369166/artifacts/15902976894"
+      ]
     }
   ]
 }

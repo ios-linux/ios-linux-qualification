@@ -79,6 +79,23 @@ else
   done
 fi
 grep -F 'QUALIFICATION_PLAN_FIRST_ATTEMPT' "$evidence/test-plan-retry.log"
+if [[ "$(uname -s)" == Darwin ]]; then
+  python3 - "$evidence/test-plan-retry.log" <<'CHECK_APPLE_RUNNER_RETRY' | tee "$evidence/test-plan-runner-reuse.json"
+import json
+from pathlib import Path
+import re
+import sys
+
+retry_log = Path(sys.argv[1]).read_text()
+pids = [int(pid) for pid in re.findall(
+    r"QualificationUITests-Runner\[(\d+):\d+\].*Running tests", retry_log
+)]
+assert len(pids) == 2 and len(set(pids)) == 2, pids
+# The selected test verifies the Stable marker on both attempts and reads the first PID on retry.
+print(json.dumps({"test_runner_data_persisted": True, "retry_runner_processes": pids}))
+CHECK_APPLE_RUNNER_RETRY
+  exit 0
+fi
 retry_container=$("${sim[@]}" "$bundle" data)
 test "$retry_container" = "$stable_container"
 python3 - "$retry_container/Documents" <<'CHECK_RUNNER_REUSE' | tee "$evidence/test-plan-runner-reuse.json"

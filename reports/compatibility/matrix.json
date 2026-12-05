@@ -1201,6 +1201,79 @@
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47426191877"
       ]
+    },
+    {
+      "configuration": "Matched XCUITest failure attachment on standard Ubuntu and macOS ARM64",
+      "capability": "Build the original native SwiftUI testcase and retain its named screenshot after the expected assertion",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 Swift Build on Ubuntu and Xcode 27.2 on macOS",
+      "runtime": "iOS 27.2 build 24B8117",
+      "dependencies": "Private SDK and XCTRunner template for Ubuntu; hosted Xcode for macOS",
+      "modifications": "Select the named synthetic failure case and validate its actual PNG and digest",
+      "limitations": "The Ubuntu trial checks the XCResult root and reads the attachment from x86Sim's native result. Apple xcresulttool export was verified only on macOS in this trial.",
+      "performance": "Ubuntu build 46.27 s, selected case 20.178 s",
+      "reliability": "Both hosted jobs used byte-identical fixture manifests and verified the expected failed assertion",
+      "security": "Public evidence includes synthetic screenshots, results and hashes",
+      "recommendation": "Scoped native screenshot-on-failure pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47448114086/artifacts/15902424396",
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447862892/artifacts/15901835906"
+      ]
+    },
+    {
+      "configuration": "Opt-in native traits and ancestry through ui-test-actions on Ubuntu",
+      "capability": "Return the original native disabled button's UIKit trait and group identity through the authenticated tree",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 and patched ui-test-actions",
+      "runtime": "iOS 27.2 build 24B8117",
+      "dependencies": "Private simulator support and a running Linux iOS guest",
+      "modifications": "Opt into ax-inspect with UI_TEST_IOS_X86SIM_NATIVE_DETAILS=1",
+      "limitations": "One UIKit fixture. Settings accessibility independently failed in the same job.",
+      "performance": "5.769 s for the initial detailed snapshot",
+      "reliability": "The disabled node and group matched. The hidden child was omitted and the native counter advanced.",
+      "security": "Authenticated loopback and native metadata restricted to the app allowlist",
+      "recommendation": "Scoped native metadata and interaction pass",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47449364212/artifacts/15901813830"
+      ]
+    },
+    {
+      "configuration": "Cold x86Sim composite with bounded Ubuntu pool admission wait",
+      "capability": "Prepare its own runtime and saved base, boot the native guest and verify an original UIKit tap",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 composite Action with versioned downstream patch",
+      "runtime": "iOS 27.2 build 24B8117 on iPhone 17 Pro",
+      "dependencies": "Private Apple simulator support, direct Apple runtime catalogue and standard hosted Ubuntu",
+      "modifications": "Wait for the normal load threshold before invoking the original pool command",
+      "limitations": "One cold hosted pass with the patched composite. Prior unchanged cold action exceeded load admission.",
+      "performance": "70.088 s to reach the admission limit and 1,133 s occupied in the hosted job",
+      "reliability": "Guest ci-1 reached Home and verified the UIKit counter changing from zero to one",
+      "security": "Private signed inputs and synthetic runtime evidence",
+      "recommendation": "Scoped cold-pool pass with the bounded wait",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47447188368/artifacts/15902510329"
+      ]
+    },
+    {
+      "configuration": "Six preinstalled iOS guests on one standard Ubuntu runner",
+      "capability": "Verify six independent UIKit containers, authenticated actions and screenshots",
+      "qualification": "verified",
+      "toolchain": "x86Sim v0.11.0 software compositor and patched ui-test-actions",
+      "runtime": "iOS 27.2 build 24B8117 on iPhone 17 Pro",
+      "dependencies": "One four-vCPU standard Ubuntu runner with signed simulator components",
+      "modifications": "Restore one preinstalled saved device, keep the 13 GiB slice and 5 GiB admission floor, and use bounded zram",
+      "limitations": "One passing run. The slice reached 95.6 percent of the cap. The systemd scope-stop fallback did not execute.",
+      "performance": "946.347 ms shared tap-to-state interval and 29m 33s hosted occupancy",
+      "reliability": "All six native state changes and screenshots passed. Cleanup removed the swap device.",
+      "security": "Authenticated loopback and independent app containers",
+      "recommendation": "Scoped six-guest native UIKit feasibility",
+      "licensing": "Formal production assessment deferred",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47449369166/artifacts/15902976894"
+      ]
     }
   ]
 }
