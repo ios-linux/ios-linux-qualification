@@ -618,6 +618,8 @@ jobs:
             old_fixture="$PWD/.deps/original-uikit-subclass"
             (cd "$old_fixture" && git ls-files -z fixtures/compose | xargs -0 sha256sum) \
               > "$RUNNER_TEMP/runtime-evidence/original-uikit-subclass-source.sha256"
+            printf '40f9fa5726fb1da65ea7c68b23041bbfd19c00849d1bdbcb413e8f5315097f19  %s\n' \
+              "$RUNNER_TEMP/runtime-evidence/original-uikit-subclass-source.sha256" | sha256sum -c
             mv fixtures/compose "$(mktemp -d "$RUNNER_TEMP/current-compose.XXXXXX")/"
             cp -R "$old_fixture/fixtures/compose" fixtures/
             gradle_file=fixtures/compose/shared/build.gradle.kts
@@ -631,7 +633,12 @@ jobs:
             git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-pipeline-source.sha256"
           fi
           if [[ "$COMPOSE_UIKIT_INTEROP_TEST" == true ]]; then
-            git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop-source.sha256"
+            fixture_index="$PWD"
+            if [[ "$MATCH_UIKIT_SUBCLASS_KOTLIN" == true ]]; then
+              fixture_index="$old_fixture"
+            fi
+            git -C "$fixture_index" ls-files -z fixtures/compose |
+              xargs -0 sha256sum > "$RUNNER_TEMP/runtime-evidence/compose-uikit-interop-source.sha256"
           fi
           if [[ "$COMPOSE_SHEET_TEST" == true ]]; then
             git ls-files -z fixtures/compose | xargs -0 shasum -a 256 > "$RUNNER_TEMP/runtime-evidence/compose-sheet-source.sha256"

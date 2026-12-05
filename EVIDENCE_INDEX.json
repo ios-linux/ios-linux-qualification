@@ -4548,6 +4548,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47465486238/artifacts/15909707018"
       ]
+    },
+    {
+      "name": "ubuntu-xcross-uikit-subclass-aligned-manifest-failure",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47466907456",
+      "requirements": [
+        "CMP-035"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/ubuntu-xcross-uikit-subclass-aligned-manifest-failure.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47466907456/artifacts/15908919072"
+      ]
     }
   ]
 }
