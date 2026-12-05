@@ -41,10 +41,10 @@ on:
   workflow_dispatch:
     inputs:
       component_package:
-        description: Import signed components from a short-lived private artifact or encrypted private registry package
+        description: Auto uses the encrypted registry on main; true uses a short-lived handoff; false selects the archive path
         type: choice
-        options: ['false', 'true', registry]
-        default: 'false'
+        options: [auto, registry, 'true', 'false']
+        default: auto
       pretranslate:
         description: Prepare an AOT image before the device boots
         type: boolean
@@ -365,6 +365,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.ui_latency == '6-preinstalled-colocated' || inputs.ui_latency == '3-soak-colocated') && 90 || (inputs.swiftpm_tests != 'false' || startsWith(inputs.ui_latency, '5-')) && 75 || 60 }}
     env:
+      COMPONENT_PACKAGE: ${{ inputs.component_package == 'auto' && (github.ref == 'refs/heads/main' && 'registry' || 'false') || inputs.component_package }}
       X86SIM_RELEASE: ${{ startsWith(inputs.boot_experiment, 'v0.11.0-') && 'v0.11.0' || 'v0.10.2' }}
       QUALIFICATION_IOS_BUILD: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' && '24A434' || '24B8117' }}
       QUALIFICATION_IOS_RUNTIME_DIR: ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' && 'ios-27.0-24A434-arm64' || 'ios-27.2-24B8117-arm64' }}
@@ -390,7 +391,7 @@ jobs:
       - name: Require the pinned runtime and registry for the iOS-only candidate
         if: inputs.swiftpm_tests == 'ios-only-xctest'
         env:
-          HANDOFF: ${{ inputs.component_package }}
+          HANDOFF: ${{ env.COMPONENT_PACKAGE }}
         run: |
           test "$GITHUB_REF" = refs/heads/main
           test "$X86SIM_RELEASE" = v0.11.0
@@ -407,24 +408,24 @@ jobs:
           echo '::error::A fresh Ubuntu Compose fixture requires refs/heads/main. Supply compose_fixture_run to reuse an artifact or select macos-reference.'
           exit 2
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: inputs.component_package == 'registry' && github.ref == 'refs/heads/main'
+        if: env.COMPONENT_PACKAGE == 'registry' && github.ref == 'refs/heads/main'
         with:
           persist-credentials: false
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
-        if: inputs.component_package == 'registry' && github.ref == 'refs/heads/main'
+        if: env.COMPONENT_PACKAGE == 'registry' && github.ref == 'refs/heads/main'
         with:
           version: 1.4.0
       - name: Fetch and verify the signed component package handoff
-        if: inputs.component_package != 'false' && github.ref == 'refs/heads/main'
+        if: env.COMPONENT_PACKAGE != 'false' && github.ref == 'refs/heads/main'
         shell: bash
         env:
-          HANDOFF_KIND: ${{ inputs.component_package }}
+          HANDOFF_KIND: ${{ env.COMPONENT_PACKAGE }}
           PACKAGE_HANDOFF_URL: ${{ secrets.XCODE_SIMULATOR_HANDOFF_URL }}
           PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
           IOS_ONLY_TEST: ${{ inputs.swiftpm_tests == 'ios-only-xctest' }}
           CANDIDATE_REF: ${{ vars.QUALIFICATION_IOS_TEST_CANDIDATE_REF }}
-          PACKAGE_AGE_IDENTITY: ${{ inputs.component_package == 'registry' && secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY || '' }}
-          GH_TOKEN: ${{ inputs.component_package == 'registry' && github.token || '' }}
+          PACKAGE_AGE_IDENTITY: ${{ env.COMPONENT_PACKAGE == 'registry' && secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY || '' }}
+          GH_TOKEN: ${{ env.COMPONENT_PACKAGE == 'registry' && github.token || '' }}
           HYBRID_XCUITEST: ${{ inputs.hybrid_xcuitest }}
           STAGE_SDK: ${{ inputs.xtool_app != 'false' || inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.swiftpm_tests != 'false' }}
         run: |
@@ -478,7 +479,7 @@ jobs:
             /usr/bin/time -p tar --warning=no-unknown-keyword --zstd -xf xcode-sdk-input.tar.zst -C /mnt/qualification/Xcode.app
           fi
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-        if: inputs.component_package != 'registry'
+        if: env.COMPONENT_PACKAGE != 'registry'
         with:
           persist-credentials: false
       - name: Record available runner capacity
@@ -701,7 +702,7 @@ jobs:
         timeout-minutes: 18
         run: bash scripts/qualification/x86sim-kmp-tests-build.sh
       - name: Extract the signed package with x86Sim
-        if: inputs.component_package != 'false'
+        if: env.COMPONENT_PACKAGE != 'false'
         shell: bash
         run: |
           sampler="$GITHUB_WORKSPACE/scripts/qualification/observe-runner-resources.py"
@@ -719,7 +720,7 @@ jobs:
               x86sim-package "$PWD/XcodeSystemResources.pkg" 2>&1 | tee "$evidence/package-extraction.txt"
           fi
       - name: Supply Xcode simulator components when the archive is available
-        if: inputs.component_package == 'false' && github.ref == 'refs/heads/main'
+        if: env.COMPONENT_PACKAGE == 'false' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           XCODE_XIP_URL: ${{ secrets.XCODE_XIP_URL }}

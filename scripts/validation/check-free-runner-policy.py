@@ -18,8 +18,8 @@ APPLE = {"macos-15", "macos-26", "xcode-27"}
 # qualification lanes and docs/UPSTREAM_MAINTENANCE_AND_CI.md for the fork lanes.
 APPLE_SCHEDULING = {
     ("qualification", "compose-soak-30m.yml"): "879dea81f2be729fd121e09273abb71b081f108d6ba3da43509921ddde708f42",
-    ("qualification", "linux-hosted-xcode-sdk.yml"): "5f88dc5b5a3a3c9c6d39e03dd7925e30d7f176dc13a51eecb23fbd25c84ec260",
-    ("qualification", "linux-x86sim-runtime.yml"): "3a2ec70e539b56c5bb5a22aa0e212dbdab81630b58559af08f93a8113d222267",
+    ("qualification", "linux-hosted-xcode-sdk.yml"): "11bf26cebe0a494a90ae0e5afefd28da26a9f667ed56666f31224c3c609b0ea0",
+    ("qualification", "linux-x86sim-runtime.yml"): "0c4ab53992956f747eee91ee30939d75244c43e65cc8962e2358d747bda567b3",
     ("qualification", "macos-compose.yml"): "a09cfe5e6749dacb83ee3383103510a0d0f901eb4796adc56431a8606ac55201",
     ("qualification", "macos-graphics-replay.yml"): "4254cf2f04fa3ca3133145dc30d8f121d5bcc7fda2b5aa18719ded5ff03bd63b",
     ("qualification", "macos-interface-builder.yml"): "0b8e7ce89577e9403f9f1df1d9d71da8b9d44bf5bf62b84fcbe0832fbeb497c0",
@@ -33,7 +33,7 @@ APPLE_SCHEDULING = {
     ("qualification", "mtlvk-paired-ab.yml"): "c8f8c6c7f193c6bd0b01bc1dd63bbc8f13789b0e1fe8ef57d6089eeb65a4b56a",
     ("qualification", "private-container-transfer-probe.yml"): "a657a44e682cd45f908afa77b02c129e96be339871e671cc83ff7c78f9c7e149",
     ("qualification", "private-xcode-registry-handoff.yml"): "cb6adfef89b62006c707999f063009583d602b3fcc46cdd8c241d05d92d09df2",
-    ("qualification", "qualify-production-apps.yml"): "7aeed23954d389b79dbbf9f4a339e7000da8aa2d5d1135d108ffd47ae1d76cd8",
+    ("qualification", "qualify-production-apps.yml"): "517155ea7a11c56efb5139b2632988055bb3853bdefa510ca820bce68e317b3f",
     ("qualification", "release-crash-symbolication.yml"): "465c5459ae0823b4b475b2fb9a3de71ef6d8f4b88b895fbc7e58768b4fdab636",
     ("qualification", "runner-inventory.yml"): "4e8becf247dc2f0afb2ce506a86f450f2d19b2db7e2e7ae26d42f82e713a57bd",
     ("qualification", "ui-test-actions-reference.yml"): "9973500c2019135deb6f1f09e89c815d9549a504a48bec90daf39f2e0dc826f5",

@@ -1,8 +1,15 @@
 name: Ubuntu xtool Apple SDK build
 on:
   workflow_dispatch:
+    inputs:
+      sdk_input:
+        description: Reuse the encrypted SDK store or explicitly test cold XIP intake on Ubuntu
+        type: choice
+        options: [registry, xip]
+        default: registry
 permissions:
   contents: read
+  packages: read
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
@@ -12,7 +19,24 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        if: inputs.sdk_input == 'registry'
+        with:
+          version: 1.4.0
+      - name: Stage the verified SDK from the encrypted store
+        if: inputs.sdk_input == 'registry'
+        shell: bash
+        env:
+          SDK_INPUT: registry
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          evidence="$RUNNER_TEMP/apple-build-evidence"
+          mkdir -p "$evidence"
+          bash scripts/setup/stage-hosted-xcode-sdk.sh 2>&1 | tee "$evidence/sdk-input.txt"
       - name: Fetch the authorized archive onto the ephemeral runner
+        if: inputs.sdk_input == 'xip'
         env:
           XCODE_XIP_URL: ${{ secrets.XCODE_XIP_URL }}
         shell: bash
@@ -39,6 +63,8 @@ jobs:
           sha256sum "$archive" | tee "$evidence/archive-sha256.txt"
       - name: Run the documented build pipeline
         shell: bash
+        env:
+          SDK_INPUT: ${{ inputs.sdk_input }}
         run: bash scripts/qualification/linux-apple-sdk-build.sh
       - name: Remove private Xcode archive and installed SDKs
         if: always()

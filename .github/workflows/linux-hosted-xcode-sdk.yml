@@ -16,6 +16,15 @@ on:
         type: choice
         options: ['false', 'true', workspace, incremental]
         default: 'false'
+      sdk_input:
+        description: Use the encrypted store by default or select an existing short-lived SDK handoff
+        type: choice
+        options: [registry, handoff]
+        default: registry
+      include_macos_reference:
+        description: Include the native baseline for the selected workspace, UIKit, or incremental probe
+        type: boolean
+        default: false
       incremental_reference_only:
         description: Run the macOS half of the incremental benchmark without SDK staging
         type: boolean
@@ -25,6 +34,10 @@ permissions:
   actions: read
 jobs:
   build:
+    permissions:
+      contents: read
+      actions: read
+      packages: read
     if: github.ref == 'refs/heads/main' && !inputs.incremental_reference_only
     runs-on: ${{ matrix.tool == 'xtool-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.x86sim_project != 'false' && 60 || 45 }}
@@ -35,28 +48,22 @@ jobs:
     env:
       TOOL: ${{ matrix.tool == 'xtool-arm64' && 'xtool' || matrix.tool }}
     steps:
-      - name: Fetch and verify the short-lived SDK handoff
-        shell: bash
-        env:
-          SDK_HANDOFF_URL: ${{ secrets.XCODE_SDK_HANDOFF_URL }}
-        run: |
-          : "${SDK_HANDOFF_URL:?No short-lived SDK handoff configured}"
-          umask 077
-          input=$(mktemp -d "$RUNNER_TEMP/sdk-input.XXXXXX")
-          trap 'rm -rf -- "$input"' EXIT
-          trap 'exit 130' INT
-          trap 'exit 143' TERM
-          curl --silent --show-error --fail --proto '=https' --max-time 120 \
-            --output "$input/artifact.zip" --url "$SDK_HANDOFF_URL"
-          cd "$input"
-          unzip -q artifact.zip xcode-sdk-input.tar.zst sdk.sha256
-          sha256sum --check sdk.sha256
-          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /mnt/qualification
-          mkdir /mnt/qualification/Xcode.app
-          /usr/bin/time -p tar --warning=no-unknown-keyword --zstd -xf xcode-sdk-input.tar.zst -C /mnt/qualification/Xcode.app
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        if: inputs.sdk_input == 'registry'
+        with:
+          version: 1.4.0
+      - name: Stage the verified SDK input
+        shell: bash
+        env:
+          SDK_INPUT: ${{ inputs.sdk_input }}
+          SDK_HANDOFF_URL: ${{ inputs.sdk_input == 'handoff' && secrets.XCODE_SDK_HANDOFF_URL || '' }}
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ inputs.sdk_input == 'registry' && secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY || '' }}
+          GH_TOKEN: ${{ inputs.sdk_input == 'registry' && github.token || '' }}
+        run: bash scripts/setup/stage-hosted-xcode-sdk.sh
       - name: Select Swift 6.4.3 for Linux
         shell: bash
         run: bash scripts/setup/swift-linux.sh
@@ -222,7 +229,7 @@ jobs:
             "$config"/xtool "$HOME/.config/xtool" \
             "${XDG_CACHE_HOME:-$HOME/.cache}/xtool" "$HOME/.cache/xtool" "$RUNNER_TEMP"/sdk-input.* "$RUNNER_TEMP"/xtool-beta.*
   macos-workspace-reference:
-    if: github.ref == 'refs/heads/main' && inputs.tool == 'x86sim-dev' && inputs.x86sim_project == 'workspace'
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.tool == 'x86sim-dev' && inputs.x86sim_project == 'workspace'
     runs-on: xcode-27
     timeout-minutes: 15
     env:
@@ -253,7 +260,7 @@ jobs:
           path: ${{ runner.temp }}/workspace-reference
           if-no-files-found: warn
   macos-reference:
-    if: github.ref == 'refs/heads/main' && inputs.tool == 'uikit-benchmark'
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.tool == 'uikit-benchmark'
     runs-on: xcode-27
     timeout-minutes: 8
     env:
@@ -272,7 +279,7 @@ jobs:
           path: ${{ runner.temp }}/uikit-build-timings
           if-no-files-found: warn
   macos-incremental-reference:
-    if: github.ref == 'refs/heads/main' && inputs.tool == 'x86sim-dev' && inputs.x86sim_project == 'incremental'
+    if: github.ref == 'refs/heads/main' && (inputs.include_macos_reference || inputs.incremental_reference_only) && inputs.tool == 'x86sim-dev' && inputs.x86sim_project == 'incremental'
     runs-on: xcode-27
     timeout-minutes: 18
     env:

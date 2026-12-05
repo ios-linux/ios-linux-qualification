@@ -19,7 +19,7 @@ on:
         options: [ubuntu-option-a, macos-reference]
         default: ubuntu-option-a
       app_run_id:
-        description: Option A app-phase producer run ID (optional when using the configured handoff)
+        description: Completed Option A app producer run ID (optional when using the configured handoff)
         type: string
         required: false
       fixture_sha256s:
@@ -30,6 +30,35 @@ on:
         description: Require passing evidence for every simulator-applicable gate
         type: boolean
         default: false
+
+  workflow_call:
+    inputs:
+      nativecmpkit_devices:
+        description: NativeCmpKit simulator lanes for the calling workflow
+        type: string
+        default: phone
+      app:
+        type: string
+        required: true
+      producer_sha:
+        description: Same-run Option A producer workflow revision
+        type: string
+        required: true
+      build_source:
+        type: string
+        default: ubuntu-option-a
+      strict_all_gates:
+        type: boolean
+        default: false
+    secrets:
+      QUALIFICATION_COMPONENT_AGE_IDENTITY:
+        required: true
+      QUALIFICATION_UITA_PARLOR_REPOSITORY:
+        required: false
+      QUALIFICATION_UITA_NATIVECMPKIT_REPOSITORY:
+        required: false
+      QUALIFICATION_UITA_SOURCE_TOKEN:
+        required: false
 
 permissions: {}
 
@@ -72,11 +101,13 @@ jobs:
     env:
       APP: ${{ matrix.app }}
       BUILD_SOURCE: ${{ inputs.build_source }}
+      SAME_RUN: ${{ github.workflow_ref == format('{0}/.github/workflows/qualify-production-apps.yml@refs/heads/main', github.repository) }}
 
     steps:
       - name: Resolve the matching app handoff
         id: handoff
         env:
+          EXPECTED_PRODUCER_SHA: ${{ inputs.producer_sha }}
           HANDOFFS: ${{ vars.QUALIFICATION_UITA_HANDOFFS }}
           APP_RUN_ID: ${{ inputs.app_run_id }}
         run: |
@@ -88,6 +119,7 @@ jobs:
             nativecmpkit) spec='io.github.apdelrahman1911.nativecmpkit.sample NativeCmpKit.app 8e12f50ca9902290c211dd0908575dfc9bb5ac34' ;;
             passvault) spec='com.passvault.ios.debug PassVault.app 78fd0144ea9b73001c2f23109f682447f0408b38' ;;
             kirabot) spec='dev.kira.app Kira.app ce0b2cd2f69efad4aed53ba64cd792ac94e72978' ;;
+            *) echo "::error::Unknown app selection"; exit 1 ;;
           esac
           read -r bundle product commit <<< "$spec"
           artifact_name="$APP-ubuntu-sim-app"
@@ -95,7 +127,14 @@ jobs:
             bundle=dev.kira.app.uitest
           fi
           HANDOFFS=${HANDOFFS:-'{}'}
-          if [[ -n "$APP_RUN_ID" ]]; then
+          if [[ "$SAME_RUN" == true ]]; then
+            if [[ "$BUILD_SOURCE" != ubuntu-option-a || "$EXPECTED_PRODUCER_SHA" != "$GITHUB_SHA" ]]; then
+              echo "::error::Same-run UITA requires the Option A producer at the current revision"
+              exit 1
+            fi
+            run_id="$GITHUB_RUN_ID"
+            artifact="$artifact_name"
+          elif [[ -n "$APP_RUN_ID" ]]; then
             if [[ "$BUILD_SOURCE" != ubuntu-option-a || ! "$APP_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
               echo "::error::app_run_id requires a numeric Option A producer run ID"
               exit 1
@@ -124,28 +163,43 @@ jobs:
             echo "artifact=$artifact"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Verify the producer run is a completed main-branch run
+      - name: Verify the producer run and resolve the immutable artifact ID
+        id: producer
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ steps.handoff.outputs.run_id }}
           ARTIFACT: ${{ steps.handoff.outputs.artifact }}
         run: |
-          expected_wf=".github/workflows/qualify-production-apps.yml"
-          if [[ "$BUILD_SOURCE" == ubuntu-option-a ]]; then
-            expected_wf=".github/workflows/qualify-option-a-apps.yml"
-          fi
-          if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" 2>/dev/null | \
-              jq -er --arg wf "$expected_wf" 'select(.status == "completed" and .head_branch == "main" and .head_repository.full_name == .repository.full_name and .path == $wf) | .id') \
-              || [[ "$run" != "$RUN_ID" ]]; then
-            echo "::error::The configured producer must be a completed same-repo main-branch run of $expected_wf"
+          production=".github/workflows/qualify-production-apps.yml"
+          option_a=".github/workflows/qualify-option-a-apps.yml"
+          if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -ce \
+              --arg run "$RUN_ID" --arg repo "$GITHUB_REPOSITORY" --arg lane "$BUILD_SOURCE" \
+              --arg production "$production" --arg option_a "$option_a" \
+              --arg same_run "$SAME_RUN" --arg sha "$GITHUB_SHA" '
+                select((.id | tostring) == $run and .head_branch == "main"
+                  and .head_repository.full_name == $repo and .repository.full_name == $repo
+                  and .event == "workflow_dispatch" and (.head_sha | test("^[0-9a-f]{40}$"))
+                  and ($same_run == "true" or .status == "completed")
+                  and (if $same_run == "true" then .path == $production and .head_sha == $sha
+                       elif $lane == "ubuntu-option-a" then (.path == $option_a or .path == $production)
+                       else $lane == "macos-reference" and .path == $production end))
+                | {path, head_sha}'); then
+            echo "::error::The handoff does not match a trusted main-branch producer run"
             exit 1
           fi
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" \
-            | jq -r --arg name "$ARTIFACT" '.artifacts[] | select(.name == $name and (.expired | not)) | .id' \
-            | awk 'END {exit (NR != 1)}' || {
-              echo "::error::The producer run does not have exactly one unexpired $ARTIFACT artifact"
-              exit 1
-            }
+          if ! artifact=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" \
+              | jq -ces --arg name "$ARTIFACT" '
+                [.[] | .artifacts[] | select(.name == $name and (.expired | not))]
+                | select(length == 1) | .[0] | select(.id | type == "number")'); then
+            echo "::error::The producer run must have exactly one unexpired $ARTIFACT artifact"
+            exit 1
+          fi
+          {
+            printf 'artifact_id=%s\n' "$(jq -r .id <<< "$artifact")"
+            printf 'artifact_digest=%s\n' "$(jq -r '.digest // ""' <<< "$artifact")"
+            printf 'head_sha=%s\n' "$(jq -r .head_sha <<< "$run")"
+            printf 'workflow=%s\n' "$(jq -r .path <<< "$run")"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -202,15 +256,21 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.handoff.outputs.run_id }}
-          name: ${{ steps.handoff.outputs.artifact }}
+          artifact-ids: ${{ steps.producer.outputs.artifact_id }}
+          merge-multiple: true
           path: ${{ runner.temp }}/uita-handoff
 
       - name: Verify the app archive and producer receipt
         env:
+          PRODUCER_RUN_ID: ${{ steps.handoff.outputs.run_id }}
+          PRODUCER_SHA: ${{ steps.producer.outputs.head_sha }}
+          PRODUCER_WORKFLOW: ${{ steps.producer.outputs.workflow }}
+          ARTIFACT_NAME: ${{ steps.handoff.outputs.artifact }}
+          ARTIFACT_ID: ${{ steps.producer.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ steps.producer.outputs.artifact_digest }}
           BUNDLE: ${{ steps.handoff.outputs.bundle }}
           PRODUCT: ${{ steps.handoff.outputs.product }}
           COMMIT: ${{ steps.handoff.outputs.commit }}
-          PRODUCER_RUN: ${{ steps.handoff.outputs.run_id }}
           WINDOW_CLASS: ${{ matrix.device }}
         run: |
           cd "$RUNNER_TEMP/uita-handoff"
@@ -241,12 +301,20 @@ jobs:
                   raise ValueError
               if receipt.get("build_source", source) != source:
                   raise ValueError
+              run_fields = {"producer_workflow_sha": os.environ["PRODUCER_SHA"],
+                            "producer_run_id": os.environ["PRODUCER_RUN_ID"]}
+              require_run_fields = (source == "ubuntu-option-a" and
+                                    os.environ["PRODUCER_WORKFLOW"].endswith("/qualify-production-apps.yml"))
+              if any((require_run_fields or key in receipt) and receipt.get(key) != value
+                     for key, value in run_fields.items()):
+                  raise ValueError
               if source == "ubuntu-option-a":
-                  if (receipt.get("build_host") != "ubuntu-24.04" or receipt.get("build_source") != source
+                  if (receipt.get("build_host") != "ubuntu-24.04" or receipt.get("phase") != "app"
                           or receipt.get("appArchiveSHA256") != match[1]):
                       raise ValueError
               elif (source != "macos-reference" or receipt.get("xcode_build") != "27B52"
-                    or receipt.get("build_host", "").startswith("ubuntu")):
+                    or receipt.get("build_host", "").startswith("ubuntu")
+                    or ("appArchiveSHA256" in receipt and receipt["appArchiveSHA256"] != match[1])):
                   raise ValueError
               with tarfile.open(archive, "r:") as app:
                   def app_member(member, destination):
@@ -282,10 +350,17 @@ jobs:
             fi
           fi
           jq -n --arg app "$APP" --arg source "$BUILD_SOURCE" --arg commit "$COMMIT" \
-            --arg sha256 "$(cut -d ' ' -f 1 app.sha256)" --arg producer_run "$PRODUCER_RUN" \
+            --arg sha256 "$(cut -d ' ' -f 1 app.sha256)" \
+            --arg build_host "$(jq -r .build_host build-receipt.json)" \
+            --arg workflow "$PRODUCER_WORKFLOW" --arg producer_sha "$PRODUCER_SHA" \
+            --arg run_id "$PRODUCER_RUN_ID" --arg artifact "$ARTIFACT_NAME" \
             --arg runtime "$QUALIFICATION_IOS_BUILD" \
-            '{app:$app,build_source:$source,source_commit:$commit,simulator_app_sha256:$sha256,
-              producer_run:$producer_run,runtime:$runtime}' \
+            --arg artifact_id "$ARTIFACT_ID" --arg artifact_digest "$ARTIFACT_DIGEST" \
+            '{app:$app,build_source:$source,build_host:$build_host,source_commit:$commit,
+              simulator_app_sha256:$sha256,producer_workflow:$workflow,producer_workflow_sha:$producer_sha,
+              producer_run_id:$run_id,artifact_name:$artifact,artifact_id:$artifact_id,
+              producer_run:$run_id,runtime:$runtime,artifact_digest:$artifact_digest,
+              consumer_runner:"ubuntu-24.04"}' \
             > "$RUNNER_TEMP/uita-reports/provenance.json"
 
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128

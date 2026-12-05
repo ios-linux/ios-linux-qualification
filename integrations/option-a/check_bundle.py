@@ -194,6 +194,8 @@ def check_app(app, spec, fw, built, result):
         "architecture": "arm64",
         "build_source": "ubuntu-option-a",
         "build_host": "ubuntu-24.04",
+        "producer_workflow_sha": os.environ["GITHUB_SHA"],
+        "producer_run_id": os.environ["GITHUB_RUN_ID"],
         "sdk_xcode_build": os.environ["SDK_XCODE_BUILD"],
         "hostSources": sources,
     }

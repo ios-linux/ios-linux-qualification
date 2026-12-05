@@ -20,6 +20,29 @@ on:
         type: string
         description: Qualification x86sim GHCR tag or digest
         default: ghcr.io/ios-linux/qualification-x86sim-ci:main
+  workflow_call:
+    inputs:
+      apps:
+        description: JSON array of pinned applications
+        type: string
+        required: true
+      phase:
+        description: Build framework or complete original host
+        type: string
+        default: app
+      xtool_image:
+        type: string
+        default: ghcr.io/ios-linux/qualification-xtool-ci:main
+      x86sim_image:
+        type: string
+        default: ghcr.io/ios-linux/qualification-x86sim-ci:main
+    secrets:
+      QUALIFICATION_COMPONENT_AGE_IDENTITY:
+        required: true
+    outputs:
+      producer_sha:
+        description: Qualification workflow revision used to build the selected apps
+        value: ${{ jobs.select.outputs.producer_sha }}
 permissions: {}
 jobs:
   select:
@@ -27,13 +50,16 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       apps: ${{ steps.matrix.outputs.apps }}
+      producer_sha: ${{ steps.matrix.outputs.producer_sha }}
     steps:
       - id: matrix
         env:
           APPS: ${{ inputs.apps }}
+          PHASE: ${{ inputs.phase }}
         run: |
+          [[ "$PHASE" == app || "$PHASE" == framework ]]
           apps=$(jq -ce 'select(type=="array" and length>0 and length<=5 and length==(unique|length) and all(.[]; . as $app | ["veyra","parlor","nativecmpkit","passvault","kirabot"] | index($app)!=null))' <<<"$APPS")
-          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+          printf 'apps=%s\nproducer_sha=%s\n' "$apps" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
   qualify:
     needs: select
     runs-on: ubuntu-24.04
@@ -111,6 +137,7 @@ jobs:
             ${{ runner.temp }}/option-a-export/build-receipt.json
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
       - name: Upload the framework receipt
         if: inputs.phase == 'framework'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -119,3 +146,4 @@ jobs:
           path: ${{ runner.temp }}/option-a-export/receipt.json
           retention-days: 1
           if-no-files-found: error
+          overwrite: true

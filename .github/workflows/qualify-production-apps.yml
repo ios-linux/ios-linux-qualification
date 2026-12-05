@@ -8,18 +8,26 @@ on:
         type: choice
         options: [parlor, nativecmpkit, passvault, veyra, kira, all]
         default: parlor
+      include_macos_reference:
+        description: Also build and exercise the native Xcode reference for each selected app
+        type: boolean
+        default: false
+      strict_all_gates:
+        description: Require passing evidence for every simulator-applicable UITA gate
+        type: boolean
+        default: false
       x86sim_source:
-        description: x86Sim AppImage source
+        description: x86Sim AppImage source for the opt-in reference guest
         type: choice
         options: [v0.11.0, ios-linux-ci-ghcr, ios-linux-ci]
         default: v0.11.0
       x86sim_ghcr_ref:
-        description: Tag or digest of the repo-owned qualification-x86sim-ci GHCR package
+        description: GHCR AppImage tag or digest for the opt-in reference guest
         type: string
         required: false
         default: ghcr.io/ios-linux/qualification-x86sim-ci:main
       x86sim_ci_run:
-        description: Successful main-branch ios-linux/x86sim ci.yml run ID
+        description: Successful main-branch ios-linux/x86sim CI run ID for the opt-in reference guest
         type: string
         default: ""
 
@@ -31,11 +39,46 @@ defaults:
 
 env:
   QUALIFICATION_IOS_BUILD: '24B8117'
+  REFERENCE_RUNNER: xcode-27
   X86SIM_OCR: '0'
 
 jobs:
+  option-a-build:
+    name: Option A producer (Ubuntu 24.04)
+    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/qualify-option-a-apps.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      apps: >-
+        ${{ inputs.app == 'all' && '["veyra","parlor","nativecmpkit","passvault","kirabot"]' ||
+            format('["{0}"]', inputs.app == 'kira' && 'kirabot' || inputs.app) }}
+      phase: app
+    secrets:
+      QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+
+  option-a-acceptance:
+    name: UITA acceptance (Ubuntu 24.04)
+    needs: option-a-build
+    uses: ./.github/workflows/qualify-apps-uita.yml
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    with:
+      app: ${{ inputs.app == 'kira' && 'kirabot' || inputs.app }}
+      producer_sha: ${{ needs.option-a-build.outputs.producer_sha }}
+      strict_all_gates: ${{ inputs.strict_all_gates }}
+    secrets:
+      QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+      QUALIFICATION_UITA_PARLOR_REPOSITORY: ${{ secrets.QUALIFICATION_UITA_PARLOR_REPOSITORY }}
+      QUALIFICATION_UITA_NATIVECMPKIT_REPOSITORY: ${{ secrets.QUALIFICATION_UITA_NATIVECMPKIT_REPOSITORY }}
+      QUALIFICATION_UITA_SOURCE_TOKEN: ${{ secrets.QUALIFICATION_UITA_SOURCE_TOKEN }}
+
+  # Reference jobs use their own artifact namespace and legacy AX guest.
   parlor-build-macos:
-    if: github.ref == 'refs/heads/main' && (inputs.app == 'parlor' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && (inputs.app == 'parlor' || inputs.app == 'all')
     runs-on: xcode-27
     timeout-minutes: 70
     permissions:
@@ -202,10 +245,14 @@ jobs:
           build_seconds=$(awk '$1 == "real" { print $2 }' "$evidence/build.time")
           cd "$handoff"
           shasum -a 256 simulator-app.tar > app.sha256
+          app_sha256=$(cut -d ' ' -f 1 app.sha256)
           jq -n --arg repository "$SOURCE_REPOSITORY" --arg commit "$SOURCE_COMMIT" \
             --arg bundle_id "$APP_BUNDLE_ID" --arg product "$APP_PRODUCT" \
-            --argjson build_seconds "$build_seconds" \
+            --argjson build_seconds "$build_seconds" --arg archive_sha "$app_sha256" \
+            --arg host "$REFERENCE_RUNNER" --arg workflow_sha "$GITHUB_SHA" --arg run_id "$GITHUB_RUN_ID" \
             '{repository:$repository,commit:$commit,bundle_id:$bundle_id,product:$product,
+              build_source:"macos-reference",build_host:$host,appArchiveSHA256:$archive_sha,
+              producer_workflow_sha:$workflow_sha,producer_run_id:$run_id,
               build_seconds:$build_seconds,xcode_build:"27B52",architecture:"arm64",platform:"iOS Simulator"}' \
             > build-receipt.json
 
@@ -228,7 +275,7 @@ jobs:
           retention-days: 14
 
   parlor-qualify-ubuntu:
-    if: github.ref == 'refs/heads/main' && inputs.x86sim_source != 'ios-linux-ci' && (inputs.app == 'parlor' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.x86sim_source != 'ios-linux-ci' && (inputs.app == 'parlor' || inputs.app == 'all')
     needs: [parlor-build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -265,8 +312,13 @@ jobs:
           cd "$RUNNER_TEMP/app-handoff"
           sha256sum --check app.sha256
           jq -e --arg repo "$SOURCE_REPOSITORY" --arg commit "$SOURCE_COMMIT" \
-            --arg bundle "$APP_BUNDLE_ID" --arg product "$APP_PRODUCT" '
-            .repository == $repo and .commit == $commit and .bundle_id == $bundle and .product == $product
+            --arg bundle "$APP_BUNDLE_ID" --arg product "$APP_PRODUCT" \
+            --arg host "$REFERENCE_RUNNER" --arg workflow_sha "$GITHUB_SHA" --arg run_id "$GITHUB_RUN_ID" \
+            --arg archive_sha "$(cut -d ' ' -f 1 app.sha256)" '
+            .build_host == $host and .build_source == "macos-reference"
+            and .producer_workflow_sha == $workflow_sha and .producer_run_id == $run_id
+            and .appArchiveSHA256 == $archive_sha
+            and .repository == $repo and .commit == $commit and .bundle_id == $bundle and .product == $product
             and .xcode_build == "27B52"
             and .architecture == "arm64" and .platform == "iOS Simulator"
             and (.build_seconds | type == "number" and . >= 0)' build-receipt.json >/dev/null
@@ -471,7 +523,7 @@ jobs:
 
   # Static job permissions require a separate variant for the cross-run artifact source.
   parlor-qualify-ubuntu-ci:
-    if: github.ref == 'refs/heads/main' && inputs.x86sim_source == 'ios-linux-ci' && (inputs.app == 'parlor' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.x86sim_source == 'ios-linux-ci' && (inputs.app == 'parlor' || inputs.app == 'all')
     needs: [parlor-build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -483,7 +535,7 @@ jobs:
     steps: *guest-qualification
 
   nativecmpkit-build-macos:
-    if: github.ref == 'refs/heads/main' && (inputs.app == 'nativecmpkit' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && (inputs.app == 'nativecmpkit' || inputs.app == 'all')
     runs-on: xcode-27
     timeout-minutes: 70
     permissions:
@@ -502,7 +554,7 @@ jobs:
     steps: *macos-build
 
   nativecmpkit-qualify-ubuntu:
-    if: github.ref == 'refs/heads/main' && inputs.x86sim_source != 'ios-linux-ci' && (inputs.app == 'nativecmpkit' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.x86sim_source != 'ios-linux-ci' && (inputs.app == 'nativecmpkit' || inputs.app == 'all')
     needs: [nativecmpkit-build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -520,7 +572,7 @@ jobs:
     steps: *guest-qualification
 
   nativecmpkit-qualify-ubuntu-ci:
-    if: github.ref == 'refs/heads/main' && inputs.x86sim_source == 'ios-linux-ci' && (inputs.app == 'nativecmpkit' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.x86sim_source == 'ios-linux-ci' && (inputs.app == 'nativecmpkit' || inputs.app == 'all')
     needs: [nativecmpkit-build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -529,7 +581,7 @@ jobs:
     steps: *guest-qualification
 
   passvault-build-macos:
-    if: github.ref == 'refs/heads/main' && (inputs.app == 'passvault' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && (inputs.app == 'passvault' || inputs.app == 'all')
     runs-on: xcode-27
     timeout-minutes: 70
     permissions:
@@ -548,7 +600,7 @@ jobs:
     steps: *macos-build
 
   passvault-qualify-ubuntu:
-    if: github.ref == 'refs/heads/main' && inputs.x86sim_source != 'ios-linux-ci' && (inputs.app == 'passvault' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.x86sim_source != 'ios-linux-ci' && (inputs.app == 'passvault' || inputs.app == 'all')
     needs: [passvault-build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -566,7 +618,7 @@ jobs:
     steps: *guest-qualification
 
   passvault-qualify-ubuntu-ci:
-    if: github.ref == 'refs/heads/main' && inputs.x86sim_source == 'ios-linux-ci' && (inputs.app == 'passvault' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.x86sim_source == 'ios-linux-ci' && (inputs.app == 'passvault' || inputs.app == 'all')
     needs: [passvault-build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -575,7 +627,7 @@ jobs:
     steps: *guest-qualification
 
   veyra-build-macos:
-    if: github.ref == 'refs/heads/main' && (inputs.app == 'veyra' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && (inputs.app == 'veyra' || inputs.app == 'all')
     runs-on: xcode-27
     timeout-minutes: 70
     permissions:
@@ -594,7 +646,7 @@ jobs:
     steps: *macos-build
 
   veyra-qualify-ubuntu:
-    if: github.ref == 'refs/heads/main' && inputs.x86sim_source != 'ios-linux-ci' && (inputs.app == 'veyra' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.x86sim_source != 'ios-linux-ci' && (inputs.app == 'veyra' || inputs.app == 'all')
     needs: [veyra-build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -612,7 +664,7 @@ jobs:
     steps: *guest-qualification
 
   veyra-qualify-ubuntu-ci:
-    if: github.ref == 'refs/heads/main' && inputs.x86sim_source == 'ios-linux-ci' && (inputs.app == 'veyra' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.x86sim_source == 'ios-linux-ci' && (inputs.app == 'veyra' || inputs.app == 'all')
     needs: [veyra-build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -621,7 +673,7 @@ jobs:
     steps: *guest-qualification
 
   kira-build-macos:
-    if: github.ref == 'refs/heads/main' && (inputs.app == 'kira' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && (inputs.app == 'kira' || inputs.app == 'all')
     runs-on: xcode-27
     timeout-minutes: 70
     permissions:
@@ -640,7 +692,7 @@ jobs:
     steps: *macos-build
 
   kira-qualify-ubuntu:
-    if: github.ref == 'refs/heads/main' && inputs.x86sim_source != 'ios-linux-ci' && (inputs.app == 'kira' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.x86sim_source != 'ios-linux-ci' && (inputs.app == 'kira' || inputs.app == 'all')
     needs: [kira-build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -658,7 +710,7 @@ jobs:
     steps: *guest-qualification
 
   kira-qualify-ubuntu-ci:
-    if: github.ref == 'refs/heads/main' && inputs.x86sim_source == 'ios-linux-ci' && (inputs.app == 'kira' || inputs.app == 'all')
+    if: github.ref == 'refs/heads/main' && inputs.include_macos_reference && inputs.x86sim_source == 'ios-linux-ci' && (inputs.app == 'kira' || inputs.app == 'all')
     needs: [kira-build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 55

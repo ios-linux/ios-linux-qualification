@@ -28,8 +28,12 @@ unsquashfs -offset "$offset" -d "$work/tool" "$asset"
 xtool="$work/tool/usr/bin/xtool"
 export LD_LIBRARY_PATH="$work/tool/usr/lib"
 "$xtool" --version
-/usr/bin/time -v "$xtool" sdk install "$archive"
-rm -f "$archive"
+if [[ "${SDK_INPUT:-xip}" == registry ]]; then
+  /usr/bin/time -v "$xtool" sdk install --slim "$work/Xcode.app"
+else
+  /usr/bin/time -v "$xtool" sdk install "$archive"
+  rm -f "$archive"
+fi
 cd fixtures/xtool-probe
 /usr/bin/time -v "$xtool" dev build --triple arm64-apple-ios-simulator
 find . -type f -name QualificationProbe -print0 |

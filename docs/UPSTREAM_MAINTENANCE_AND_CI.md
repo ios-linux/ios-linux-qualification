@@ -97,7 +97,7 @@ gh workflow run metal2vulkan-branch-verify.yml -R ios-linux/ios-linux-qualificat
 
 **Maintenance and evidence.** Qualification owns pinned cross-project inputs, protected SDK/runtime intake, source-to-image and app validation, and evidence indexing. Pins change through reviewed updates. `047c93d` retired every executable xcross/Dart lane, including the transitional production selectors and upstream-package CLI checks. `upstream-packages.yml` retains xcross release archive and attestation verification without running the tool. Ubuntu original hosts use Option A xtool. The five-app verdict still depends on successful hosted build and guest runs. [DoD](../DOD_STATUS.md) · [Issue and parity ledger](../PARITY_MATRIX.md)
 
-**CI inventory.** There are **60 workflow files**. **38** are Ubuntu-only, **8** default to Ubuntu with an explicit macOS reference path, and **14** have genuinely Apple-required work, including workflows with Ubuntu siblings. There are 59 dispatchable files and three reusable definitions. `evidence.yml`, `linux-sdk-free.yml` and `runner-inventory.yml` also run on scoped pushes. The [workflow census](MACOS_DEPENDENCY_INVENTORY.md) lists and explains every file.
+**CI inventory.** The [qualification workflow census](MACOS_DEPENDENCY_INVENTORY.md) records runner classes, dispatch and reusable entry points, and the inputs that select native references.
 
 **Graphics.** `compose-graphics-fixture-ubuntu.yml` supplies the same-run Option A fixture for both Mesa workflows. `mtlvk-surface-diag.yml` builds its fixture with the shared script and measures one 30-second diagnostic window. Both new workflows run entirely on Ubuntu 24.04 and use protected Apple inputs.
 
@@ -109,8 +109,7 @@ gh workflow run metal2vulkan-branch-verify.yml -R ios-linux/ios-linux-qualificat
 gh workflow run evidence.yml -R ios-linux/ios-linux-qualification --ref main -F check_run_links=true
 gh workflow run runner-inventory.yml -R ios-linux/ios-linux-qualification --ref main
 gh workflow run upstream-packages.yml -R ios-linux/ios-linux-qualification --ref main -f architecture=x64 -F stable_audit=true
-gh workflow run qualify-option-a-apps.yml -R ios-linux/ios-linux-qualification --ref main -f phase=app
-gh workflow run qualify-apps-uita.yml -R ios-linux/ios-linux-qualification --ref main -f app=all -f build_source=ubuntu-option-a -f app_run_id="$OPTION_A_PRODUCER_RUN_ID" -F strict_all_gates=true
+gh workflow run qualify-production-apps.yml -R ios-linux/ios-linux-qualification --ref main -f app=all -F strict_all_gates=true
 ```
 
 Set `OPTION_A_PRODUCER_RUN_ID` to the successful app-phase producer run and retain its actual source SHAs and OCI digests. A default tag may resolve to a newer image.

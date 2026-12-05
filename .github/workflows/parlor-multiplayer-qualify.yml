@@ -56,10 +56,11 @@ jobs:
       actions: read
       packages: read
     outputs:
-      producer_sha: ${{ steps.plan.outputs.producer_sha }}
       roles: ${{ steps.plan.outputs.roles }}
       image: ${{ steps.plan.outputs.image }}
-      artifact_name: ${{ steps.plan.outputs.artifact_name }}
+      artifact_id: ${{ steps.plan.outputs.artifact_id }}
+      producer_sha: ${{ steps.plan.outputs.producer_sha }}
+      producer_workflow: ${{ steps.plan.outputs.producer_workflow }}
     steps:
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
         with:
@@ -79,28 +80,29 @@ jobs:
             echo "::error::Eight-seat exploration requires cross-runner-wireguard"
             exit 1
           fi
+          production=".github/workflows/qualify-production-apps.yml"
+          option_a=".github/workflows/qualify-option-a-apps.yml"
           case "$BUILD_SOURCE" in
-            ubuntu-option-a)
-              expected_wf=".github/workflows/qualify-option-a-apps.yml"
-              artifact_name="parlor-ubuntu-sim-app"
-              ;;
-            macos-reference)
-              expected_wf=".github/workflows/qualify-production-apps.yml"
-              artifact_name="parlor-sim-app"
-              ;;
-            *) echo "::error::Unsupported build_source $BUILD_SOURCE"; exit 1 ;;
+            ubuntu-option-a) artifact_name="parlor-ubuntu-sim-app" ;;
+            macos-reference) artifact_name="parlor-sim-app" ;;
+            *) echo "::error::Unsupported Parlor producer lane"; exit 1 ;;
           esac
-          metadata=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID")
-          jq -e --arg wf "$expected_wf" '
-            .path == $wf and
-            .head_branch == "main" and .head_repository.full_name == .repository.full_name and
-            .status == "completed"' <<< "$metadata" > /dev/null
-          sha=$(jq -er '.head_sha | select(test("^[a-f0-9]{40}$"))' <<< "$metadata")
-          printf 'producer_sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID/artifacts?per_page=100" \
-            | jq -r --arg name "$artifact_name" '.artifacts[] | select(.name == $name and (.expired | not)) | .id' \
-            | awk 'END {exit (NR != 1)}'
-          printf 'artifact_name=%s\n' "$artifact_name" >> "$GITHUB_OUTPUT"
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID" | jq -ce \
+            --arg lane "$BUILD_SOURCE" --arg production "$production" --arg option_a "$option_a" '
+              select(.head_branch == "main" and .head_repository.full_name == .repository.full_name
+                and .status == "completed" and .event == "workflow_dispatch"
+                and (.head_sha | test("^[0-9a-f]{40}$"))
+                and (.path == $production or ($lane == "ubuntu-option-a" and .path == $option_a)))
+              | {path, head_sha}')
+          artifact_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$APP_RUN_ID/artifacts?per_page=100" \
+            | jq -res --arg name "$artifact_name" '
+              [.[] | .artifacts[] | select(.name == $name and (.expired | not))]
+              | select(length == 1) | .[0].id | numbers')
+          {
+            printf 'artifact_id=%s\n' "$artifact_id"
+            printf 'producer_sha=%s\n' "$(jq -r .head_sha <<< "$run")"
+            printf 'producer_workflow=%s\n' "$(jq -r .path <<< "$run")"
+          } >> "$GITHUB_OUTPUT"
 
           registry=ghcr.io/ios-linux/qualification-x86sim-ci
           if [[ -n "$IMAGE_REF" ]]; then
@@ -235,7 +237,8 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ${{ needs.plan.outputs.artifact_name }}
+          artifact-ids: ${{ needs.plan.outputs.artifact_id }}
+          merge-multiple: true
           run-id: ${{ inputs.app_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/parlor-app
@@ -244,11 +247,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_SOURCE: ${{ inputs.build_source }}
+          PRODUCER_WORKFLOW: ${{ needs.plan.outputs.producer_workflow }}
+          PRODUCER_ARTIFACT_ID: ${{ needs.plan.outputs.artifact_id }}
         run: |
           umask 077
           stage="$RUNNER_TEMP/parlor-app"
           cd "$stage"
-          jq -e --arg revision "$PARLOR_REF" --arg lane "$BUILD_SOURCE" '
+          jq -e --arg revision "$PARLOR_REF" --arg lane "$BUILD_SOURCE" \
+            --arg run_id "$PRODUCER_RUN_ID" --arg producer_sha "$PRODUCER_SHA" \
+            --arg workflow "$PRODUCER_WORKFLOW" '
+            (($lane == "ubuntu-option-a" and ($workflow | endswith("/qualify-production-apps.yml"))) as $required
+              | (((has("producer_run_id") or $required) | not) or .producer_run_id == $run_id)
+              and (((has("producer_workflow_sha") or $required) | not) or .producer_workflow_sha == $producer_sha)) and
             .repository == "parlor-game/parlor" and .commit == $revision and .product == "Parlor.app" and
             .bundle_id == "me.parlor.ios.debug" and .platform == "iOS Simulator" and
             .architecture == "arm64" and
@@ -264,6 +274,13 @@ jobs:
             jq -e --arg hash "$hash" '.appArchiveSHA256 == $hash' build-receipt.json >/dev/null
           fi
           printf '%s  simulator-app.tar\n' "$hash" | sha256sum --check --status
+          jq -n --arg source "$BUILD_SOURCE" --arg commit "$PARLOR_REF" --arg sha256 "$hash" \
+            --arg workflow "$PRODUCER_WORKFLOW" --arg producer_sha "$PRODUCER_SHA" \
+            --arg run_id "$PRODUCER_RUN_ID" --arg artifact_id "$PRODUCER_ARTIFACT_ID" \
+            '{build_source:$source,source_commit:$commit,simulator_app_sha256:$sha256,
+              producer_workflow:$workflow,producer_workflow_sha:$producer_sha,
+              producer_run_id:$run_id,artifact_id:$artifact_id,consumer_runner:"ubuntu-24.04"}' \
+            > "$RUNNER_TEMP/parlor-evidence/provenance.json"
           tar -xf simulator-app.tar --no-same-owner --no-same-permissions
           python3 - <<'PYTHON'
           import plistlib

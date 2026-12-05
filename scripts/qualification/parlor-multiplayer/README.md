@@ -18,14 +18,12 @@ hosted contract evidence. The review produced no new runtime evidence for them.
 
 ## Workflow placement and inputs
 
-Place `parlor-multiplayer-qualify.yml` under `.github/workflows/` and both
-Python files under `scripts/qualification/parlor-multiplayer/` in the
-qualification repository. The draft uses its existing component staging,
-controller adapter, x86Sim installer, and paired WireGuard job scripts. Use a
-main-branch `qualify-production-apps.yml` run ID with a current
-`parlor-sim-app` handoff from the original Swift host build. The receipt
-must match the pinned Parlor source, arm64 simulator product, and checksum.
-The app bundle must include Compose resources. The downstream Ubuntu
+Provide a completed main-branch `qualify-production-apps.yml` or
+`qualify-option-a-apps.yml` run ID with the `parlor-ubuntu-sim-app` handoff.
+For a native comparison, select `build_source=macos-reference` and use a
+production run with `include_macos_reference=true` and a `parlor-sim-app`
+handoff. The receipt must match the pinned Parlor source, arm64 simulator
+product, and checksum. The app bundle must include Compose resources. The downstream Ubuntu
 generated-host run ended at launch with a SIGTRAP and had no packaged
 Compose resources. [Observed run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47533233397)
 
