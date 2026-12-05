@@ -1,0 +1,91 @@
+# Live macOS dependency inventory
+
+Scope as of 2026-12-05. The table covers the workflow files in the checked-out `cross-mac` (`194cee819854dcefea6b38ac608d13d7a11c14ac`), `repos/xtool` (`109278c70448ea3a421784dc44e98342c74318d5`) and `repos/x86sim` (`e99fb819b55b4f40b045995797634ecedf572105`). Runner references include conditional expressions and matrix legs. Paths in the job tables are relative to the indicated repository's `.github/workflows/`. Timing and run conclusions come from GitHub Actions. Drafts awaiting promotion are recorded as **Removable next**.
+
+| Repository | Workflow files inspected | Jobs with a macOS runner path |
+| --- | ---: | ---: |
+| `cross-mac` | 46 | 34 |
+| `repos/xtool` | 6 | 3 |
+| `repos/x86sim` | 5 | 0 |
+
+The `compose-multi-device.yml` reusable workflow call inherits the soak fixture's runner selection. Its current caller supplies the age secret and grants `packages: read`. It will inherit the Ubuntu default when the soak draft is promoted. The xtool build, integration, and release host matrices contain Ubuntu x64 and ARM64. The xtool release's external Docker workflow targets Linux images. x86Sim's CI and release reuse the Ubuntu `build.yml` workflow.
+
+## A. Eliminated dependencies
+
+| Scope | Before | After | Evidence |
+| --- | --- | --- | --- |
+| Recurring preparation of the persistent Xcode 27.2 ARM64 component store | First persistent-store provision ran `stage` on `xcode-27`. **91 s** end to end, **79 s** macOS job duration, **68 s** timed preparation in the staging script. | Repeat `ensure` took **10 s** end to end, **7 s** Ubuntu check job duration and **2 s** timed digest/visibility check. `stage` was skipped, for **0 macOS runner minutes**. | Commit [`f487548`](https://github.com/ios-linux/ios-linux-qualification/commit/f4875483f650931d4c6d9ed0214279080398e56b), [initial provision](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47539808916), [warm ensure](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47540319175). The end-to-end interval is run creation through completion. |
+| Default capabilities fixture scheduling | The build was on `xcode-27` in the earlier workflow. | Commit `194cee8` defaults to Ubuntu and gates `fixture-macos` on explicit selection. | [Migration commit](https://github.com/ios-linux/ios-linux-qualification/commit/194cee819854dcefea6b38ac608d13d7a11c14ac). The Actions history queried for this audit contained no post-migration fixture run. Ubuntu prep and total duration remain unmeasured. |
+
+The store timing measures publish versus reuse of the existing digest. A consumer still pulls and decrypts the private blob, then extracts the SDK or simulator components. Track receipt, extraction, fixture build, and runtime separately. The store reference and age secret names are present in repository settings. The graphics producer and the existing runtime consumers require a full variant containing both the SDK archive and the simulator package.
+
+## B. Removable next
+
+| Repository and live workflow job | Current macOS work | Ubuntu migration |
+| --- | --- | --- |
+| cross-mac `compose-soak-30m.yml` L58 `compose-fixture` | Builds and exports the graphics app. The build step was **285 s** in [run 47511432260](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47511432260). | Promote the adjacent script and workflow draft. Verify the Linux artifact, then the active soak and concurrent reusable caller. Measure the Ubuntu build step on the first accepted run. |
+| cross-mac `mtlvk-paired-ab.yml` L33 `compose-fixture` | Produces one shared graphics app for all benchmark legs. The build step was **419 s** in [run 47517171253](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47517171253). | Promote the adjacent workflow draft with the same Ubuntu script. Verify identical fixture digest across all legs and capture the Ubuntu build interval. The linked run supplies the producer baseline. |
+| cross-mac `linux-x86sim-runtime.yml` L258 `compose-fixture` | Exports a Compose app and, only for `graphics*`, records Apple Simulator graphics via `hosted-graphics.sh macos`. | Split the job. Build the graphics artifact with the draft. Wire the existing xcross simulator app path for plain Compose and `simulator-cinterop` for the C variant, with its source/export checks. Retain the current tar/checksum contract and prior-run reuse. Move Apple measurements into an explicit reference dispatch using `macos-graphics-replay.yml`. |
+| cross-mac `linux-hosted-xcode-sdk.yml` L47 `cinterop-fixture` | Opt-in generation of a synthetic `iosArm64` C KLIB via `macos-compose.sh`. The Ubuntu consumer currently polls for it. | Extend the Linux `xcross-simulator-cinterop.sh` path to select `iPhoneOS` and `ios_arm64` for this input. Generate the binding from the same tracked header/def using pinned cinterop and install it via `qualificationCInteropKlib`. Verify the target and exported `qualificationCSeed`, then remove artifact polling. |
+| cross-mac `private-container-transfer-probe.yml` L10 `publish` | ORAS writes a synthetic text payload and validates private visibility and anonymous denial. | Use Ubuntu for the publisher and preserve digest/private checks, receiving, and cleanup. A cross-host macOS interoperability probe can be separately dispatched if needed. |
+| cross-mac `runner-inventory.yml` L21 `inventory` | `macos-15` matrix leg records native capabilities and currently runs on matching pushes. | Keep the automatic matrix Ubuntu-only and gate the native inventory behind an explicit dispatch input. The actual macOS image inventory remains a reference. |
+| cross-mac `qualify-production-apps.yml` L43 `parlor-build-macos` | Supplies the standard Parlor qualification jobs. Ubuntu source build/install exists, with a launch trap after 5.9 s in the documented trial. | Use the real Swift host and Compose resource bundle in the Ubuntu artifact, keep the unique embedded framework ID and compat symbols, then verify all eight reference checkpoints before switching the dependency. [Ubuntu trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47533233397) |
+| cross-mac `qualify-production-apps.yml` L769 `nativecmpkit-build-macos` | Supplies the Ubuntu UI journey. The Linux source trial hits Objective-C `nskeyvalueobserving` cinterop gating. | Generate the simulator binding with the SDK/LLVM overlay, feed it into the Kotlin simulator link, and wire the original Swift host. Promote only after typing, sheet, WebKit navigation and JS checks all pass with the Ubuntu-built app. [Runtime baseline](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47533238568) |
+| cross-mac `qualify-production-apps.yml` L832 `passvault-build-macos` | Supplies the Ubuntu secured-input journey. Stock Linux K/N skips Apple cinterop. | Build the SQLCipher inputs for arm64 simulator and generate the bindings with the Linux overlay. Verify the link and run the original secure-field, redaction and credential flow on the Ubuntu-built bundle. [Qualification run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47517175571) |
+| cross-mac `qualify-production-apps.yml` L896 `veyra-build-macos` | Supplies the existing Ubuntu journey. A pure Ubuntu build already emits a signed, arm64 iOS Simulator app. | Feed the signed Ubuntu artifact to the existing seven-checkpoint journey and verify SQLite/Room creation and reopen on that artifact before switching the default. [Ubuntu packaging trial](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47507512619) |
+| cross-mac `qualify-production-apps.yml` L960 `kira-build-macos` | Supplies the runtime bundle, with a link map proving the bundled SQLite3MC. Linux Gradle skips Apple cinterop. | Build the original arm64 simulator SQLite3MC archive, feed the generated binding into the Linux K/N link and verify `_sqlite3_open_v2` and the archive member. Run the tab, appearance and Keychain checks against that app before rewiring. [Qualification run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47517870556) |
+| xtool `build.yml` L42 `build-ios` | Push/PR `xcodebuild -scheme XKit -destination generic/platform=iOS` checks the generic physical-device target. | Resolve the same package graph using an authorized device SDK on Actions. Compile XKit plus dependencies and macro/plugin pieces for `arm64-apple-ios` with Linux Swift/LLVM. Check target and exported module parity against the existing lane before switching it. Isolate the secret-dependent lane from untrusted PRs. |
+
+## C. Optional reference only
+
+| Repository and live workflow job | Scope and trigger |
+| --- | --- |
+| cross-mac `linux-x86sim-runtime.yml` L123 `macos-overlay-peer` | Explicit `peer_network=overlay-macos`. Boots the Apple iOS 27.2 Simulator peer and verifies replies over WireGuard. Linux-to-Linux choices `overlay` and `overlay-room` already exist. |
+| cross-mac `linux-x86sim-runtime.yml` L232 `compose-resources-reference` | Explicit `compose_app_jit=resources`. Builds and exercises the matched app on Apple Simulator. The Ubuntu-only selector is `resources-ubuntu`. |
+| cross-mac `linux-hosted-xcode-sdk.yml` L303 `macos-workspace-reference` | Explicit `tool=x86sim-dev` and `x86sim_project=workspace`. Matched Xcode workspace baseline. |
+| cross-mac `linux-hosted-xcode-sdk.yml` L334 `macos-reference` | Explicit `tool=uikit-benchmark`. Native UIKit compiler benchmark. |
+| cross-mac `linux-hosted-xcode-sdk.yml` L353 `macos-incremental-reference` | Explicit `tool=x86sim-dev` and `x86sim_project=incremental`. Clean/incremental Xcode container benchmark with a reference-only switch. |
+| cross-mac `macos-compose.yml` L59 `compose` | Manual `xcode-27` or `macos-26` reference for Compose UI, keyboard, appearance, interop, sheet and benchmark cases. The framework-only and x86_64 modes preserve Apple-build artifact/ABI comparisons. Any Ubuntu qualification still pulling those artifacts needs its own equivalent build mode before it can drop that dependency. |
+| cross-mac `macos-graphics-replay.yml` L20 `apple-graphics` | Manual Apple Simulator execution of the source run's graphics artifact. The matrix selects Compose, SwiftUI, UIKit or targeted input/orientation scenes. |
+| cross-mac `macos-interface-builder.yml` L14 `interface-builder` | Manual Apple `ibtool` storyboard/XIB, localization and Apple `atos`/dSYM comparison. These Apple outputs serve as baselines for the Linux trials. |
+| cross-mac `macos-kmp-tests.yml` L22 `kmp-tests` | Manual Apple Kotlin/Native test link and run. Produces the precompiled-reference test executable. Use `swiftpm_tests=kmp-source-tests` for the separate Linux source pipeline. |
+| cross-mac `macos-metal-reference.yml` L16 `metal` | Manual Apple Metal, graphics and related framework reference on Apple Simulator. |
+| cross-mac `macos-reference.yml` L10 `swiftui` | Manual `macos-15` SwiftUI Simulator baseline. |
+| cross-mac `macos-swiftpm-tests.yml` L16 `swiftpm-tests` | Manual Apple SwiftPM/iOS test baseline. Linux SwiftPM guest tests run separately. |
+| cross-mac `macos-two-devices.yml` L20 `two-devices` | Manual two Apple Simulator devices, with the `xcode-27` branch for specifically requested native concurrency and `macos-15` for the basic case. |
+| cross-mac `macos-two-devices.yml` L52 `multipeer` | Explicit `multipeer` for the Apple two-guest Multipeer comparison. |
+| cross-mac `macos-ui-test.yml` L23 `exercise-xcuitest` | Manual Apple XCUITest baseline on `xcode-27` or `macos-15`, including opt-in iOS 27 matching, attachments and plans. |
+| cross-mac `macos-xcode-27-reference.yml` L143 `reference` | Manual UIKit/SwiftUI, lifecycle/input, soak, assets and background baselines on Apple Simulator. |
+| cross-mac `macos-xcode-27-reference.yml` L217 `storage` | Manual Apple storage, hardware/framework, networking, mixed-source and media observations. The synthetic video is generated on Ubuntu. |
+| cross-mac `macos-xcode-27-reference.yml` L260 `share-extension` | Explicit extension/Share Sheet run on Apple Simulator, including native packaging and host/extension behavior. |
+| cross-mac `ui-test-actions-reference.yml` L10 `native-ios` | Manual `macos-15` native iOS transport and UI parity lane. |
+| cross-mac `x86sim-capabilities-qualify.yml` L121 `fixture-macos` | Explicit `build_platform=macos-reference`. The default path selects the Ubuntu xtool build. |
+
+## D. Genuinely blocked or external Apple input
+
+| Repository and live workflow job | Exact dependency and boundary |
+| --- | --- |
+| cross-mac `private-xcode-registry-handoff.yml` L128 `stage` | Initial seed, forced restaging, cache miss or rotation. `stage-xcode-linux-input.sh` checks Xcode **27.2 (27B52)** on arm64, verifies Apple's signature on `Contents/Resources/Packages/XcodeSystemResources.pkg`, and stages the SDK layouts and Swift/Clang support. A warm `ensure` skips it. Linux seeding requires authorized access to Apple's **`Xcode_27.2.xip`** for **27B52**, via an authenticated input such as `XCODE_XIP_URL` or an approved private transfer. Verify archive integrity, extract on Ubuntu, validate version/build and package signature, then emit the same manifest/checksums and publish ciphertext to the verified private registry. If explicitly seeding the optional XCUITest variant, also preserve the runner template/platform inputs and separate the native Xcode-built reference case. |
+| cross-mac `xcode-27-input-probe.yml` L24 `installed-xcode` | Diagnostics for the installed `/Applications/Xcode_27.2.app`, including signed package expansion and SDK inventory. The sibling Ubuntu job probes anonymous access. Replace extraction diagnostics with the same checked Linux ingest once the authorized **27.2 (27B52)** XIP path is available. [Probe run](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47259499769) |
+| cross-mac `release-crash-symbolication.yml` L9 `original-crash` | `macos-release-crash.sh` launches an intentional crash on Apple Simulator, collects Apple's genuine `.ips` report, and resolves the frame with Apple `atos`. The Ubuntu leg requires that reference artifact today. Split replay of a retained, hash-verified synthetic binary/report pair from opt-in fresh Apple capture. [Matched capture and verification](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47478014403) |
+| xtool `build.yml` L30 `build-macos` | Push/PR tests of the Darwin CLI executable and Swift package on the macOS host. Ubuntu already tests its own CLI; a Linux cross-compile can check Darwin linking with the SDK, while execution and verification against the native macOS runtime stay on macOS. |
+| xtool `release.yml` L39 `build-mac` | Tag-triggered native xtool distribution via `macOS/fastlane/Fastfile`, with `xcodegen`, a Developer ID signature, dSYM packaging and Apple notarization/stapling. The aggregate release job waits on it. Linux AppImage packaging is already independent, and Linux distribution could be separately released if the project adopts separate gates. Removing the native lane from the existing release contract requires a proven equivalent for signing, notarization, stapling and verification on macOS. |
+
+For native XCUITest, the external SDK input includes
+`Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app`
+and any staged simulator XCTest support from **27.2 (27B52)**. This is distinct from the iOS runtime **27.2 (24B8117)** fetched by x86Sim on Linux. The optional Apple XCUITest verdict comes from the actual Apple Simulator and Xcode. `linux-x86sim-runtime.yml` consumes the XCUITest input on Ubuntu through `hybrid_xcuitest` or a Linux test build. It has no dedicated macOS XCUITest job.
+
+## Compose migration and Actions acceptance
+
+The two workflow drafts select `ubuntu-24.04` by default and expose `macos-reference` for an explicit comparison. Their shared script uses the existing pinned Linux xcross, Swift and LLVM toolchain and the authenticated, digest-pinned encrypted component store. It enables the original Kotlin graphics and sheet source set with `qualificationComposeSheet=true`, then compiles `ComposeHost.swift` and `GraphicsDashboard.swift` with `-D QUALIFICATION_GRAPHICS_RUNTIME`. It requires static `ComposeProbe.framework`, arm64/iOS Simulator Mach-O metadata, an iOS 17 deployment target, and linker ad-hoc signing.
+
+The workflow artifact preserves `synthetic-compose-simulator-fixture`, containing `ComposeQualification.tar`, `app.sha256` and `graphics-build-provenance.txt`. The tar contains `Qualification.app/Info.plist` and `Qualification.app/Qualification`. The existing macOS exporter starts from `fixtures/swiftui/Info.plist` and adds the Compose bundle ID, refresh-rate opt-in and orientation metadata. The draft uses `SwiftHostInfo.plist` for xcross host discovery and reproduces the exporter plist in the archive. Matching is defined by source, build flags, app metadata, bundle contents and behavior. Compiler and signing bytes can differ across platforms.
+
+Draft promotion targets are `scripts/qualification/build-compose-graphics-fixture-ubuntu.sh` and the two corresponding `.github/workflows/` files. Run acceptance on GitHub Actions.
+
+1. Dispatch each Ubuntu default with a 30-second qualification. Verify the archive hash and provenance, successful install/launch, Compose graphics telemetry and zero Mac jobs. Record SDK receipt/extraction and fixture step durations.
+2. Run the reusable concurrent caller and repeat the paired benchmark on the intended arm refs. Confirm the benchmark uses the single fixture across legs and preserves the existing evidence checks.
+3. When a matched Apple measurement is needed, select `macos-reference` or use `macos-graphics-replay.yml` with the Ubuntu artifact. Compare the bundle contract and workload results against the Ubuntu run.
+4. For the runtime split, line 258 is the migration candidate for fixture production. Lines 123 and 232 are genuine Apple Simulator observations. Retain the Apple graphics measurement from line 258 as a separate reference.
+
+These workflow drafts have been inspected as source. Their Ubuntu build and runtime behavior are pending Actions execution.

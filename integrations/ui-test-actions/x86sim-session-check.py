@@ -1,11 +1,13 @@
 """Exercise the patched session over its authenticated client API."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from io import BytesIO
 import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+import socketserver
 import sys
 import time
 from urllib.error import HTTPError
@@ -161,6 +163,124 @@ def exercise_keyboard(ui, bundle):
         "typed": typed["label"], "return_pressed": submitted["label"], "no_focus_rejected": True,
     }, indent=2) + "\n")
     (evidence / "keyboard-final.png").write_bytes(ui.screenshot())
+
+
+@contextmanager
+def fixture_native_focus(bundle, pid):
+    endpoint = Path(os.environ["XDG_RUNTIME_DIR"]) / f"x86sim-ax-00000000-0000-0000-0000-000000000001-{pid}.sock"
+
+    class FocusHandler(socketserver.StreamRequestHandler):
+        def handle(self):
+            identity = json.loads(self.rfile.readline())
+            assert identity == {"op": "info"}
+            self.wfile.write(json.dumps({"pid": pid, "bundle": bundle}).encode() + b"\n")
+            assert json.loads(self.rfile.readline()) == {"op": "focus"}
+            selected = (control / "fake-keyboard-focus").read_text()
+            secure = selected == "e10"
+            assert secure or selected == "e7"
+            result = {"focused": True, "text_input": True, "kind": "securefield" if secure else "textfield",
+                      "oid": "aa" if secure else "77"}
+            text = control / "fake-text-value"
+            if not secure and text.exists() and text.stat().st_size:
+                result["value"] = text.read_text()
+            self.wfile.write(json.dumps(result).encode() + b"\n")
+
+    with socketserver.UnixStreamServer(str(endpoint), FocusHandler) as server, ThreadPoolExecutor(1) as pool:
+        worker = pool.submit(server.serve_forever, poll_interval=0.05)
+        try:
+            yield
+        finally:
+            server.shutdown()
+            worker.result()
+
+
+def exercise_x86sim_upgrade(ui, app):
+    canaries = ("fixture-secret-value", "fixture-replacement-canary")
+
+    def no_canaries(value):
+        rendered = json.dumps(value)
+        assert all(canary not in rendered for canary in canaries), "Secure canary appeared in an API artifact."
+
+    def denied(command, params, status, code, *, request_id=None):
+        try:
+            ui.action(command, params, request_id=request_id)
+        except ClientError as error:
+            no_canaries(error.payload)
+            assert (error.status, error.code) == (status, code), (error.status, error.code)
+        else:
+            raise AssertionError(f"{command} unexpectedly succeeded")
+
+    capabilities = {"app.install", "app.background", "app.foreground", "text.replace"}
+    assert capabilities <= set(ui.capabilities()["commands"])
+    assert capabilities <= set(ui.device_info()["result"]["capabilities"])
+    denied("app.install", {"id": "org.example.outside"}, 403, "app_not_allowed")
+    denied("app.install", {"id": "org.example.unconfigured"}, 403, "app_not_allowed")
+    denied("app.install", {"id": "org.example.mismatch"}, 422, "invalid_install_artifact")
+    denied("app.install", {**app, "path": "/tmp/unconfigured.app"}, 400, "invalid_arguments")
+    assert not (control / "fake-installed").exists()
+
+    before = ui.action("app.status", app)["result"]
+    sent_home = ui.action("app.background", app)["result"]
+    assert sent_home["backgrounded"] and sent_home["process_ids"] == before["process_ids"]
+    home = ui.inspect(scope="active", force_refresh=True)["result"]
+    assert home["foreground_app"] == "com.apple.springboard"
+    assert all(node.get("owner_app") != app["id"] for node in home["nodes"])
+    assert ui.action("app.background", app)["result"]["verified"]
+    foreground = ui.action("app.foreground", {**app, "wait_ready": True})["result"]
+    assert foreground["foreground"] and foreground["ready"] and foreground["process_ids"] == before["process_ids"]
+    assert ui.action("app.foreground", app)["result"]["verified"]
+    wait_for_fixture_node(ui, app["id"], "gesture-surface", "Gesture long pressed")
+
+    # Exercise a targeted replacement from no focus with seeded text, then clear it.
+    (control / "fake-text-value").write_text("previous value")
+    params = {"selector": {"accessibility_id": "keyboard-input"}, "verify_focus": True,
+              "verify_text": True, "method": "native", "settle": "off"}
+    entry = "Café Ω 中文"
+    result = ui.action("text.replace", {**params, "text": entry})["result"]
+    assert result == {"ok": True, "verified": True, "method": "native"}
+    assert wait_for_fixture_node(ui, app["id"], "keyboard-input", focused=True)["value"] == entry
+    assert ui.action("text.replace", {"text": "", "settle": "off"})["result"]["verified"]
+    assert wait_for_fixture_node(ui, app["id"], "keyboard-input", focused=True)["value"] == ""
+
+    denied("text.replace", {**params, "text": "Force mismatch"}, 422, "text_mismatch")
+    denied("text.replace", {**params, "text": "Force backend failure"}, 503, "backend_failed")
+    denied("text.replace", {**params, "text": "Force focus change"}, 422, "element_not_actionable")
+
+    assert ui.action("trace.start", {"capture_text": True})["result"]["recording"]
+    watched = control / "fake-type-calls"
+    calls_before = watched.read_text().count("\n")
+    for index, ref, x, y in ((1, "e3", 100, 118), (2, "e4", 100, 158), (3, "e10", 100, 482)):
+        ui.action("pointer.click", {"x": x, "y": y, "settle": "off"})
+        tree = ui.inspect(scope="active", force_refresh=True)["result"]
+        no_canaries(tree)
+        node = next(node for node in tree["nodes"] if node["id"] == ref)
+        assert node["password"] and node["value"] == "" and node["accessibility_id"] == ""
+        for scope in ({"id": ref, "snapshot_id": tree["snapshot_id"]}, {}):
+            rid = f"replacement-secure-{index}-{'scoped' if scope else 'focused'}"
+            denied("text.replace", {**scope, "text": canaries[1]}, 422, "element_not_actionable", request_id=rid)
+            no_canaries(ui.action_status(rid))
+    assert watched.read_text().count("\n") == calls_before
+    no_canaries(ui.action("trace.stop")["result"])
+    no_canaries((control / "server.log").read_text())
+
+    ui.action("app.background", app)
+    (control / "fake-change-pid").touch()
+    denied("app.foreground", app, 409, "app_process_changed")
+    (control / "fake-change-pid").unlink()
+
+    ui.action("app.terminate", app)
+    denied("app.foreground", app, 409, "app_not_running")
+    (control / "fake-missing-install").touch()
+    assert ui.action("app.status", app)["result"]["installed"] is False
+    installed = ui.action("app.install", app)["result"]
+    assert installed["installed"] and (control / "fake-installed").exists()
+    assert ui.action("app.status", app)["result"]["installed"] is True
+    ui.action("app.launch", app)
+
+    (evidence / "x86sim-adapter-upgrade.json").write_text(json.dumps({
+        "install_allowlist": "verified", "pid_preserving_round_trip": "verified",
+        "verified_replace_and_clear": True, "secure_canary_checks": "passed",
+    }, indent=2) + "\n")
 
 
 def start_recording(ui, bundle):
@@ -463,7 +583,12 @@ with LiveUI.open(connection, control / "token", timeout=40, retries=0) as ui:
             "swipe": swiped["label"], "long_press": pressed["label"], "source": "native accessibility",
         }, indent=2) + "\n")
         (evidence / "gesture-final.png").write_bytes(ui.screenshot())
-    if mode == "cli-fixture" or os.environ.get("UI_TEST_VERIFY_KEYBOARD") == "true":
+    if mode == "cli-fixture" and os.environ.get("UI_TEST_VERIFY_X86SIM_UPGRADE") == "true":
+        pid, = ui.action("app.status", app)["result"]["process_ids"]
+        with fixture_native_focus(app["id"], pid):
+            exercise_keyboard(ui, app["id"])
+            exercise_x86sim_upgrade(ui, app)
+    elif mode == "cli-fixture" or os.environ.get("UI_TEST_VERIFY_KEYBOARD") == "true":
         exercise_keyboard(ui, app["id"])
     if os.environ.get("UI_TEST_VERIFY_DRAG") == "true":
         drag = wait_for_fixture_node(ui, app["id"], "drag-surface", "Drag ready")

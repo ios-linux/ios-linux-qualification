@@ -3,6 +3,11 @@ name: Paired mtlvk graphics benchmark
 on:
   workflow_dispatch:
     inputs:
+      build_platform:
+        description: Compose fixture build platform
+        type: choice
+        options: [ubuntu, macos-reference]
+        default: ubuntu
       arm_a_ref:
         description: Arm A AppImage OCI ref
         type: string
@@ -30,15 +35,20 @@ defaults:
 jobs:
   compose-fixture:
     if: github.ref == 'refs/heads/main'
-    runs-on: xcode-27
+    runs-on: ${{ inputs.build_platform == 'macos-reference' && 'xcode-27' || 'ubuntu-24.04' }}
     timeout-minutes: 55
     permissions:
       contents: read
+      packages: read
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      REFERENCE_BUNDLE_ID: org.ioslinuxqualification.compose
-      COMPOSE_GRAPHICS_TEST: 'true'
+      BUILD_PLATFORM: ${{ inputs.build_platform || 'ubuntu' }}
     steps:
+      - name: Validate fixture build platform
+        run: |
+          case "$BUILD_PLATFORM" in
+            ubuntu|macos-reference) ;;
+            *) echo '::error::build_platform must be ubuntu or macos-reference.'; exit 2 ;;
+          esac
       - name: Validate inputs
         env:
           QUALIFICATION_SECONDS: ${{ inputs.seconds }}
@@ -69,12 +79,64 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
-      - name: Build the simulator Compose fixture
-        run: REFERENCE_EXPORT_DIR="$RUNNER_TEMP/compose-app" bash scripts/qualification/macos-compose.sh
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        with:
+          repository: arxdeus/xcross
+          ref: d618293e1ac349a82a0002ad67f31392f2980817
+          path: .deps/xcross
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        with:
+          sdk: '3.14.2'
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        with:
+          version: 1.4.0
+      - name: Select Linux Swift and LLVM
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        run: |
+          bash scripts/setup/swift-linux.sh
+          bash scripts/setup/xcross-llvm.sh
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends zstd unzip
+      - name: Build the pinned Linux xcross for the Compose graphics host
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        env:
+          USE_STOCK_KLIB_COMPILER: 'true'
+          USE_SIMULATOR_OVERLAY: 'true'
+          USE_SIMULATOR_LINKER_SIGNING: 'true'
+        run: |
+          bash scripts/qualification/build-compose-graphics-fixture-ubuntu.sh --configure-xcross
+          bash scripts/qualification/build-patched-xcross.sh "$RUNNER_TEMP/compose-xcross"
+      - name: Build the simulator Compose graphics fixture on Ubuntu
+        if: env.BUILD_PLATFORM == 'ubuntu'
+        env:
+          QUALIFICATION_COMPONENT_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/qualification/build-compose-graphics-fixture-ubuntu.sh "$RUNNER_TEMP/compose-app"
+      - name: Build the simulator Compose graphics fixture on macOS for comparison
+        if: env.BUILD_PLATFORM == 'macos-reference'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          REFERENCE_BUNDLE_ID: org.ioslinuxqualification.compose
+          COMPOSE_GRAPHICS_TEST: 'true'
+        run: |
+          xcodebuild -version | grep -Fx 'Build version 27B52'
+          REFERENCE_EXPORT_DIR="$RUNNER_TEMP/compose-app" bash scripts/qualification/macos-compose.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: synthetic-compose-simulator-fixture
-          path: ${{ runner.temp }}/compose-app
+          path: |
+            ${{ runner.temp }}/compose-app/ComposeQualification.tar
+            ${{ runner.temp }}/compose-app/app.sha256
+            ${{ runner.temp }}/compose-app/graphics-build-provenance.txt
           if-no-files-found: error
           retention-days: 3
 

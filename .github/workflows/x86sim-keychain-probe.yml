@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: 525a8f4048a2015cc6c12f38953543a1bc2521fa
+          ref: 525a8f4062a2ec425b11e1e157639d837576c731
           path: .deps/x86sim
           sparse-checkout: ci
           persist-credentials: false

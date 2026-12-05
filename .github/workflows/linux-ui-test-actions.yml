@@ -54,6 +54,8 @@ jobs:
           UI_TEST_IOS_SECURE_FIELD_IDS: reference-password
           UI_TEST_VERIFY_SESSION_CONTROL: 'true'
           UI_TEST_VERIFY_LIFECYCLE_API: 'true'
+          UI_TEST_VERIFY_X86SIM_UPGRADE: 'true'
+          UI_TEST_IOS_X86SIM_SECURE_FOCUS: '1'
         run: |
           bash integrations/ui-test-actions/x86sim-session.sh qualification \
             "$RUNNER_TEMP/uita-contract" "$PWD/fixtures/ui-test-actions/x86sim-cli-fixture" cli-fixture
@@ -78,8 +80,20 @@ jobs:
           grep -F 'requires local loopback or authenticated private HTTPS' \
             "$RUNNER_TEMP/uita-contract/public-transport-rejection.txt"
           test ! -e "$work/control/connection.json"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - name: Check synthetic secure canaries before publishing evidence
+        id: verify-redaction
         if: always()
+        run: |
+          evidence="$RUNNER_TEMP/uita-contract"
+          test -d "$evidence"
+          status=0
+          grep -rFq -e fixture-secret-value -e fixture-replacement-canary "$evidence" || status=$?
+          if test "$status" -ne 1; then
+            echo 'Evidence is unreadable or contains a secure canary.'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.verify-redaction.outcome == 'success'
         with:
           name: ui-test-actions-x86sim-contract
           path: ${{ runner.temp }}/uita-contract

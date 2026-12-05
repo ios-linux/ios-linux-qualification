@@ -74,6 +74,26 @@ export UI_TEST_IOS_X86SIM="$driver" UI_TEST_DEVICE="$device"
 export UI_TEST_DEVICE_ISOLATION=1
 export UI_TEST_APP_IDS=org.ioslinuxqualification.reference
 export QUALIFICATION_X86SIM_FIXTURE_STATE="$work/fake-count"
+if [[ "$mode" == cli-fixture && "${UI_TEST_VERIFY_X86SIM_UPGRADE:-false}" == true ]]; then
+  export UI_TEST_APP_IDS="$UI_TEST_APP_IDS,org.example.unconfigured,org.example.mismatch"
+  export X86SIM_DATA="$work/data" XDG_RUNTIME_DIR="$work/xdg"
+  mkdir -p "$X86SIM_DATA/var/device-a64-$device" "$XDG_RUNTIME_DIR" "$work/Reference.app"
+  printf 'SIMULATOR_UDID=00000000-0000-0000-0000-000000000001\n' > "$X86SIM_DATA/var/device-a64-$device/sim.env"
+  export UI_TEST_APP_INSTALLS
+  UI_TEST_APP_INSTALLS=$("$python" - "$work/Reference.app" <<'PYTHON'
+import json
+from pathlib import Path
+import plistlib
+import sys
+
+artifact = Path(sys.argv[1])
+bundle = "org.ioslinuxqualification.reference"
+with (artifact / "Info.plist").open("wb") as manifest:
+    plistlib.dump({"CFBundleIdentifier": bundle}, manifest)
+print(json.dumps({bundle: str(artifact), "org.example.mismatch": str(artifact)}))
+PYTHON
+)
+fi
 if [[ "$mode" == secure-field ]]; then
   export UI_TEST_APP_IDS=org.ioslinuxqualification.xtool
   if [[ "${UI_TEST_USE_NATIVE_SECURE_ROLE:-false}" == true ]]; then

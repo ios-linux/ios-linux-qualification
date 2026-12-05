@@ -4,6 +4,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import socket
@@ -15,9 +16,11 @@ from contract import CommandError
 
 CAPABILITIES = frozenset((
     "device.info", "tree.snapshot", "pointer.click", "pointer.double_tap", "pointer.swipe",
-    "pointer.long_press", "pointer.drag", "pointer.pinch", "keyboard.press", "text.insert",
-    "app.launch", "app.terminate", "app.status",
+    "pointer.long_press", "pointer.drag", "pointer.pinch", "keyboard.press", "text.insert", "text.replace",
+    "app.launch", "app.terminate", "app.status", "app.background", "app.foreground",
 ))
+TEXT_ROLES = ("textfield", "textview", "searchfield")
+SPRINGBOARD = "com.apple.springboard"
 ANCESTOR_ID = re.compile(r"(?:^|\s)#([A-Za-z0-9_.:-]{1,128})$")
 
 
@@ -58,6 +61,16 @@ class X86Sim:
         self.app_ids = frozenset(item.strip() for item in app_ids.split(",") if item.strip())
         if not all(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", app) for app in self.app_ids):
             raise ValueError("UI_TEST_APP_IDS must contain valid iOS bundle identifiers.")
+        try:
+            install_paths = json.loads(os.environ.get("UI_TEST_APP_INSTALLS") or "{}")
+            if not isinstance(install_paths, dict) or any(
+                app not in self.app_ids or not isinstance(path, str) or not path
+                for app, path in install_paths.items()
+            ):
+                raise ValueError
+        except ValueError:
+            raise ValueError("UI_TEST_APP_INSTALLS must map allowlisted bundle IDs to .app paths.") from None
+        self.install_paths = install_paths
         text_mode = os.environ.get("UI_TEST_IOS_X86SIM_TEXT_MODE", "hardware")
         if text_mode not in ("hardware", "software", "software-targeted"):
             raise ValueError("UI_TEST_IOS_X86SIM_TEXT_MODE must be hardware, software, or software-targeted.")
@@ -74,7 +87,7 @@ class X86Sim:
         self.capture_size = None
 
     def capabilities(self):
-        return CAPABILITIES
+        return CAPABILITIES | {"app.install"} if self.install_paths else CAPABILITIES
 
     def _run(self, *args, timeout=30):
         env = None
@@ -84,7 +97,7 @@ class X86Sim:
             result = subprocess.run(
                 [*self.command, *args], check=True, capture_output=True, text=True, timeout=timeout, env=env,
             )
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, UnicodeError, subprocess.SubprocessError) as error:
             # Guest data and sensitive text may occur in CLI output. Keep it out of HTTP errors.
             failure = type(error).__name__
             details = {"operation": args[0], "failure": failure}
@@ -100,10 +113,10 @@ class X86Sim:
                                details=details) from None
         return result.stdout
 
-    def _snapshot(self, *, native_details=False):
+    def _snapshot(self, *, native_details=False, timeout=30):
         try:
             command = "ax-inspect" if native_details else "snapshot"
-            data = json.loads(self._run(command, "--json"))
+            data = json.loads(self._run(command, "--json", timeout=timeout))
             width, height = data["screen"]
             if (data["schema"] != 1 or data.get("platform", "ios") != "ios"
                     or not isinstance(data["elements"], list)
@@ -140,17 +153,26 @@ class X86Sim:
         fields = [
             item for item in snapshot["elements"]
             if item.get("app") == front[0] and item.get("focused")
-            and item.get("role") in ("textfield", "textview", "searchfield")
+            and item.get("role") in TEXT_ROLES
             and item.get("id") not in self.secure_field_ids
             and not any(item.get(flag) for flag in ("ocr", "covered", "offscreen"))
         ]
         if not fields:
             return None
+        if len(fields) != 1:
+            raise CommandError("backend_failed", "x86Sim could not verify native text focus.", 503)
+        field = fields[0]
+        focus = self._native_focus(snapshot, field)
+        return field["ref"] if self._is_secure_focus(focus) else None
+
+    def _is_secure_focus(self, focus):
+        return focus["kind"] == "securefield" or focus.get("id") in self.secure_field_ids
+
+    def _native_focus(self, snapshot, field):
         stage = "focused-element"
         try:
-            field, = fields
             pid, oid = field["pid"], field["oid"]
-            if snapshot["phone"] != self.device or type(pid) is not int or pid <= 0 or not oid:
+            if snapshot["phone"] != self.device or type(pid) is not int or pid <= 0 or not isinstance(oid, str) or not oid:
                 raise ValueError("invalid focused element")
             stage = "device-profile"
             device_id = f"device-a64-{self.device}"
@@ -169,7 +191,7 @@ class X86Sim:
                     stage = "native-app-identity"
                     connection.sendall(b'{"op":"info"}\n')
                     identity = json.loads(response.readline(65536))
-                    if (identity.get("pid") != pid or identity.get("bundle") != front[0]
+                    if (identity.get("pid") != pid or identity.get("bundle") != field["app"]
                             or identity.get("error")):
                         raise ValueError("SIMAX identity mismatch")
                     stage = "native-focus-identity"
@@ -178,13 +200,14 @@ class X86Sim:
             kind = focus.get("kind")
             if (focus.get("focused") is not True or focus.get("text_input") is not True
                     or focus.get("oid") != oid or focus.get("error")
-                    or kind not in ("securefield", "textfield", "textview", "searchfield")):
+                    or kind not in (*TEXT_ROLES, "securefield")
+                    or (focus.get("id") is not None and not isinstance(focus["id"], str))):
                 raise ValueError("native first responder does not match the focused element")
         except (AttributeError, KeyError, OSError, TypeError, ValueError):
             # A refresh can settle a focus transition. Do not return the unverified field.
             raise CommandError("backend_failed", "x86Sim could not verify native text focus.", 503,
                                details={"operation": "native_focus", "stage": stage}) from None
-        return field["ref"] if kind == "securefield" else None
+        return focus
 
     def _tree(self, params):
         started = monotonic()
@@ -262,9 +285,9 @@ class X86Sim:
         if not (0 <= x < width and 0 <= y < height):
             raise CommandError("invalid_arguments", "The touch lies outside the x86Sim viewport.")
 
-    def _app_status(self, app_id):
+    def _app_status(self, app_id, *, timeout=15):
         try:
-            response = json.loads(self._run("app-state", app_id, "--json", timeout=15))
+            response = json.loads(self._run("app-state", app_id, "--json", timeout=timeout))
             if response["schema"] != 1 or response["phone"] != self.device:
                 raise ValueError("unsupported x86Sim application state envelope")
             status, = response["apps"]
@@ -277,6 +300,75 @@ class X86Sim:
             raise CommandError("backend_failed", "x86Sim returned an invalid application state.", 503,
                                details={"operation": "app-state", "backend_reason": "invalid_app_state"}) from None
         return {"id": app_id, "installed": installed, "running": running, "process_ids": pids}
+
+    def _install(self, app_id):
+        configured = self.install_paths.get(app_id)
+        if configured is None:
+            raise CommandError("app_not_allowed", "No install artifact is configured for this app.", 403)
+        try:
+            artifact = Path(configured).resolve(strict=True)
+            if artifact.suffix.lower() != ".app" or not artifact.name.isprintable() or not artifact.is_dir():
+                raise ValueError
+            with (artifact / "Info.plist").open("rb") as manifest:
+                info = plistlib.load(manifest)
+            if not isinstance(info, dict) or info.get("CFBundleIdentifier") != app_id:
+                raise ValueError
+        except (OSError, ValueError, RuntimeError, TypeError, OverflowError,
+                plistlib.InvalidFileException):
+            raise CommandError("invalid_install_artifact", "The configured .app is invalid or has a different bundle ID.",
+                               422) from None
+        self._run("install", str(artifact), timeout=65)
+        if not self._app_status(app_id, timeout=5)["installed"]:
+            raise CommandError("backend_failed", "x86Sim did not report the app as installed.", 503)
+        return {"ok": True, "id": app_id, "installed": True}
+
+    def _move_app(self, app_id, *, foreground, wait_ready=False, timeout=15):
+        deadline = monotonic() + timeout
+
+        def remaining():
+            time_left = deadline - monotonic()
+            if time_left <= 0:
+                raise CommandError("app_transition_timeout", "x86Sim did not verify the requested app transition.", 504)
+            return min(5, time_left)
+
+        before = self._app_status(app_id, timeout=remaining())
+        pids = set(before["process_ids"])
+        if not before["installed"] or not pids:
+            raise CommandError("app_not_running", "The app must be running to change its foreground state.", 409)
+        observed = self._snapshot(timeout=remaining())
+        active = observed["front"]
+        if observed.get("phone") != self.device or not active or observed.get("locked"):
+            raise CommandError("backend_failed", "x86Sim could not identify the active app.", 503)
+        # If another app is in front while this one is still visible (iPad), avoid sending Home to it.
+        if not foreground and app_id in active and active[0] != app_id:
+            raise CommandError("app_not_foreground", "The app is visible but is not the active app.", 409)
+        moved = active[0] != app_id if foreground else app_id in active
+        if moved:
+            if foreground:
+                # The CLI's bare "open" is the host viewer. "app" queues guest activation.
+                self._run("app", app_id, timeout=remaining())
+            else:
+                self._run("home", timeout=remaining())
+        while True:
+            observed = self._snapshot(timeout=remaining())
+            after = self._app_status(app_id, timeout=remaining())
+            if not after["installed"] or set(after["process_ids"]) != pids:
+                raise CommandError("app_process_changed", "The running app processes changed during the transition.", 409)
+            active = observed["front"]
+            if observed.get("phone") == self.device and active and not observed.get("locked"):
+                if foreground:
+                    ready = not wait_ready or any(
+                        node.get("app") == app_id and node.get("pid") in pids
+                        and not any(node.get(flag) for flag in ("ocr", "covered", "offscreen"))
+                        for node in observed["elements"]
+                    )
+                    if active[0] == app_id and ready:
+                        return {"ok": True, "id": app_id, "foreground": True, "verified": True,
+                                "process_ids": sorted(pids), **({"ready": True} if wait_ready else {})}
+                elif app_id not in active and (not moved or active[0] == SPRINGBOARD):
+                    return {"ok": True, "id": app_id, "foreground": False, "backgrounded": True,
+                            "verified": True, "process_ids": sorted(pids)}
+            sleep(min(0.15, remaining()))
 
     def _pixels(self, x, y):
         self._validate_point(x, y)
@@ -296,6 +388,83 @@ class X86Sim:
                         and element.get("id") not in self.secure_field_ids):
                     return element
         raise CommandError("element_not_actionable", "Focus a visible non-secure field in an allowed app.", 422)
+
+    def replace_text(self, params, *, target=None):
+        entry = params["text"]
+        if (params.get("method", "auto") == "clipboard" or len(entry) > 256
+                or (entry and (not entry.isprintable() or entry.startswith("-")))):
+            raise CommandError("invalid_arguments", "x86Sim replacement requires short printable native text.")
+        if target is None and "snapshot_id" in params:
+            raise CommandError("invalid_arguments", "Provide an element id with the replacement snapshot_id.")
+        denied = "Replacement requires a verified, focused non-secure field in the active app."
+        if params.get("_sensitive") or (target and (
+            target.get("password") or target.get("properties", {}).get("password")
+        )):
+            raise CommandError("element_not_actionable", denied, 422)
+
+        def available(snapshot):
+            front = snapshot.get("front", [])
+            if (snapshot.get("phone") != self.device or not front or front[0] not in self.app_ids
+                    or snapshot.get("locked")):
+                return []
+            return [
+                field for field in snapshot["elements"]
+                if field.get("app") == front[0] and field.get("enabled", True)
+                and not any(field.get(flag) for flag in ("ocr", "covered", "offscreen"))
+                and field.get("id") not in self.secure_field_ids and field.get("role") in TEXT_ROLES
+                and isinstance(field.get("ref"), str) and re.fullmatch(r"e[0-9]+", field["ref"])
+            ]
+
+        snapshot = self._snapshot(timeout=5)
+        candidates = available(snapshot)
+        if target is not None:
+            candidates = [field for field in candidates if field["ref"] == target.get("id")
+                          and field["app"] == target.get("owner_app")]
+        else:
+            candidates = [field for field in candidates if field.get("focused")]
+        if len(candidates) != 1:
+            raise CommandError("element_not_actionable", denied, 422)
+
+        field = candidates[0]
+        reference = f'@{field["ref"]}'
+        identity_keys = ("app", "pid", "oid", "ref")
+        identity = tuple(field.get(key) for key in identity_keys)
+
+        def matching_focus(snapshot):
+            matches = [item for item in available(snapshot) if item.get("focused")
+                       and tuple(item.get(key) for key in identity_keys) == identity]
+            return matches[0] if len(matches) == 1 else None
+
+        if not field.get("focused"):
+            self._run("tap", reference, "--after", "none", timeout=5)
+            deadline = monotonic() + 3
+            while True:
+                snapshot = self._snapshot(timeout=5)
+                field = matching_focus(snapshot)
+                if field is not None:
+                    break
+                if monotonic() >= deadline:
+                    raise CommandError("element_not_actionable", denied, 422)
+                sleep(0.12)
+
+        if self._is_secure_focus(self._native_focus(snapshot, field)):
+            raise CommandError("element_not_actionable", denied, 422)
+
+        # x86Sim's software route clears UIKit text or selects all and deletes before inserting.
+        self._run("type", "--into", reference, "--clear", "--after", "none", entry, timeout=10)
+        deadline = monotonic() + 3
+        while True:
+            snapshot = self._snapshot(timeout=5)
+            observed = matching_focus(snapshot)
+            focus = self._native_focus(snapshot, observed) if observed is not None else None
+            if focus is None or self._is_secure_focus(focus):
+                raise CommandError("element_not_actionable", "The verified text target lost focus or changed.", 422)
+            # The pinned SIMAX serializer omits empty text from both observations.
+            if observed.get("value", "") == entry and focus.get("value", "") == entry:
+                return {"ok": True, "verified": True, "method": "native"}
+            if monotonic() >= deadline:
+                raise CommandError("text_mismatch", "The native field value did not match the replacement.", 422)
+            sleep(0.12)
 
     def try_semantic_toggle(self, node, snapshot):
         application = node.get("owner_app")
@@ -375,7 +544,7 @@ class X86Sim:
             width, height = self.viewport or (0, 0)
             return {"platform": "ios", "device_id": self.device, "form_factor_hardware": "simulator",
                     "driver": {"name": "ios_x86sim"}, "viewport": {"width": width, "height": height},
-                    "capabilities": sorted(CAPABILITIES)}
+                    "capabilities": sorted(self.capabilities())}
         if command == "tree.snapshot":
             return self._tree(params)
         if command in ("pointer.click", "pointer.double_tap"):
@@ -435,6 +604,8 @@ class X86Sim:
             self._validate_point(x, y)
             self._run("long-press", f"{x} {y}", "--ms", str(params.get("duration_ms", 800)), "--after", "none")
             return {"ok": True}
+        if command == "text.replace":
+            return self.replace_text(params)
         if command == "text.insert":
             entry = params["text"]
             if (params.get("_sensitive") or params.get("replace") or params.get("verify_text")
@@ -457,12 +628,19 @@ class X86Sim:
             self._focused_plain_text()
             self._run("key", "40")  # USB HID keyboard usage for Return.
             return {"ok": True}
-        if command in ("app.launch", "app.terminate", "app.status"):
+        if command in ("app.launch", "app.terminate", "app.status", "app.install",
+                       "app.background", "app.foreground"):
             app_id = params["id"]
             if app_id not in self.app_ids:
                 raise CommandError("app_not_allowed", "The app is outside UI_TEST_APP_IDS.", 403)
             if command == "app.status":
                 return self._app_status(app_id)
+            if command == "app.install":
+                return self._install(app_id)
+            if command in ("app.background", "app.foreground"):
+                return self._move_app(app_id, foreground=command == "app.foreground",
+                                      wait_ready=params.get("wait_ready", False),
+                                      timeout=params.get("timeout_ms", 15000) / 1000)
             if params.get("wait_ready"):
                 raise CommandError("invalid_arguments", "Use a separate native observation to verify app readiness.")
             timeout = 55 if command == "app.terminate" else params.get("timeout_ms", 30000) / 1000

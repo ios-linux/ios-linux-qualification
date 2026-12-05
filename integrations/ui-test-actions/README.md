@@ -49,3 +49,25 @@ Select `ui_latency=lifecycle-api` with the private simulator handoff to reproduc
 Use `compose_app_jit=keyboard-unicode` with `xcross_app=simulator` for the exact Unicode sample through the targeted Linux route. The macOS reference exposes native and clipboard input separately as `keyboard_unicode` and `keyboard_unicode_clipboard`. [Ubuntu Unicode evidence](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47339425584/artifacts/15846426593)
 
 Use `compose_app_jit=uikit-interop-toggle` to verify the patched `element.toggle` route for left-to-right UIKit switches on Ubuntu. The workflow opts in with `UI_TEST_IOS_X86SIM_SWITCH_DRAG=1`. The driver resolves a unique visible native switch from the current app, derives the direction from its current value, and verifies the changed state after the drag. The existing click and pointer inputs can be exercised independently.
+
+The Linux session accepts `UI_TEST_APP_INSTALLS` as a runner-side JSON object, for example
+`{"org.ioslinuxqualification.reference":"/path/to/Reference.app"}`. The bundle must also be in
+`UI_TEST_APP_IDS`. The adapter checks the configured directory's `Info.plist` and confirms
+installation with `app.status`. The authenticated `app.install` request takes only an app ID.
+
+`app.background` sends Home to the selected device when the app is active. `app.foreground`
+uses x86Sim's guest app activation command for a running app. Both verify the native
+foreground state and original process IDs. Foreground with `wait_ready: true` also waits for
+a visible app-owned AX element. Use `app.launch` to start a stopped app.
+
+`text.replace` accepts an empty string or up to 256 printable characters with no leading hyphen.
+Pass a selector, reference, or ID with snapshot ID to target a field, or focus the field first. The command
+uses targeted software entry regardless of the session's append mode. It requires an
+app-owned native first responder with a matching process and object identity before
+dispatch, then verifies the same target and value through native AX and SIMAX readback.
+Secure fields and fields without verifiable native focus are rejected. For tree redaction,
+keep the configured secure IDs and enable `UI_TEST_IOS_X86SIM_SECURE_FOCUS=1` where supported.
+
+The Ubuntu synthetic CLI contract exercises fresh install and allowlist rejection,
+background/foreground with PID preservation and PID change detection, scoped Unicode
+replacement, clearing, readback mismatch, focus loss, and secure-field redaction.
