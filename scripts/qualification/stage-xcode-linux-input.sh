@@ -53,3 +53,16 @@ cd "$out"
 shasum -a 256 XcodeSystemResources.pkg > package.sha256
 shasum -a 256 xcode-sdk-input.tar.zst > sdk.sha256
 test "$(stat -f %z xcode-sdk-input.tar.zst)" -le 350000000
+pkg_sha=$(awk '{print $1}' package.sha256)
+sdk_sha=$(awk '{print $1}' sdk.sha256)
+cat > manifest.json <<EOF
+{
+  "xcode_version": "27.2",
+  "xcode_build": "27B52",
+  "host_arch": "$(uname -m)",
+  "xctrunner_included": $([[ "$stage_xctrunner" == true ]] && echo true || echo false),
+  "package_sha256": "$pkg_sha",
+  "sdk_sha256": "$sdk_sha",
+  "staged_at_utc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+}
+EOF
