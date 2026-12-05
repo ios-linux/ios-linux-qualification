@@ -4921,6 +4921,14 @@
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486744637/artifacts/15918868088",
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486744637/artifacts/15919716361"
       ]
+    },
+    {
+      "name": "initial-matched-graphics-and-apple-video-recovery",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489063471",
+      "requirements": ["PERF-024", "PERF-026"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ios-27-2-initial-hosted-graphics-comparison.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489063471/artifacts/15920110316"]
     }
   ]
 }
