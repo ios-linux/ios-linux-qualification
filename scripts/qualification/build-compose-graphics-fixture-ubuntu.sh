@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# GitHub Actions entry point. The workflow installs tools and builds pinned xcross
-# with the existing Linux simulator patches after configuring the graphics host.
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux ]]
 [[ "${RUNNER_ARCH:-}" == X64 ]]
 root=${GITHUB_WORKSPACE:?}
@@ -10,39 +8,7 @@ cd "$root"
 graphics=${COMPOSE_GRAPHICS_TEST:-true}
 cinterop=${COMPOSE_CINTEROP:-false}
 
-if [[ "${1:-}" == --configure-xcross ]]; then
-  # The existing xcross patches supply simulator linking and signing. Add
-  # the graphics define, ObjC archive loading and the Apple export's iOS floor.
-  checkout="$root/.deps/xcross"
-  [[ "$(git -C "$checkout" rev-parse HEAD)" == d618293e1ac349a82a0002ad67f31392f2980817 ]]
-  python3 - "$checkout/packages/xcross/lib/src/shared/compose" "$graphics" <<'PYTHON'
-from pathlib import Path
-import sys
-
-directory = Path(sys.argv[1])
-constants = directory / "compose_ios_constants.dart"
-runner = directory / "build/swift_runner_builder.dart"
-graphics = sys.argv[2] == "true"
-for path, old, new in (
-    (constants, "const composeMinimumIosVersion = '15.0';",
-     "const composeMinimumIosVersion = '17.0';"),
-    (runner, "      '-parse-as-library',\n",
-     "      '-parse-as-library',\n"
-     + ("      '-D',\n      'QUALIFICATION_GRAPHICS_RUNTIME',\n" if graphics else "")
-     + "      '-Xlinker',\n"
-     "      '-ObjC',\n"),
-):
-    text = path.read_text()
-    if text.count(old) != 1:
-        raise SystemExit(f"Unexpected pinned xcross source in {path.name}")
-    path.write_text(text.replace(old, new))
-PYTHON
-  exit 0
-fi
-
 output=$(realpath -m "${1:?specify fixture output directory}")
-xcross=${XCROSS_SOURCE_BINARY:?build the patched xcross first}
-test -x "$xcross"
 umask 077
 work=$(mktemp -d "$RUNNER_TEMP/compose-graphics-build.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
@@ -92,39 +58,64 @@ rm -rf -- "$work/input"
 
 cp -R fixtures/compose "$work/project"
 project="$work/project"
-mkdir -p "$project/iosApp/QualificationHost" "$project/shared/src/iosSimulatorArm64Main/kotlin/qualification"
-cp "$project/ComposeHost.swift" "$project/iosApp/QualificationHost/"
-if [[ "$graphics" == true ]]; then
-  cp "$project/GraphicsDashboard.swift" "$project/iosApp/QualificationHost/"
-fi
-cp "$project/SwiftHostInfo.plist" "$project/iosApp/Info.plist"
-# Mirror hosted-xcode-sdk-build.sh's Swift host discovery for xcross 2.1.3.
-mv "$project/shared/src/iosMain/kotlin/qualification/ComposeReference.kt" \
-  "$project/shared/src/iosSimulatorArm64Main/kotlin/qualification/"
-
-# Scope the installed SDK, Kotlin state, and Swift module caches to the job's
-# temporary working directory. Nothing here enters a GitHub Actions cache.
+option_a="$root/integrations/option-a"
 export HOME="$work/home" TMPDIR="$work/tmp"
 export XDG_CACHE_HOME="$HOME/.cache" XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
-export GRADLE_USER_HOME="$HOME/.gradle" GRADLE_OPTS='-Dorg.gradle.daemon=false'
-export PATH="${JAVA_HOME:?configure Java in the workflow}/bin:$PATH"
-export ORG_GRADLE_PROJECT_qualificationComposeSheet="$graphics" XCROSS_SIMULATOR_LINKER_SIGNING=1
+export GRADLE_USER_HOME="$work/gradle-home" KONAN_DATA_DIR="$work/konan"
+export LLVM_HOME=/usr/lib/llvm-20 APPLE_TOOLCHAIN="$work/toolchain" XTOOL_WORK="$work/native"
+export APP=compose-fixture KOTLIN_VERSION=2.4.20 IOS_MIN=17.0 XTOOL_KONAN_TARGET=ios_simulator_arm64
+overlay="$root/integrations/kotlin-linux-apple/scripts"
+export XTOOL_NATIVE_TOOL="$overlay/native-tool"
+export ORG_GRADLE_PROJECT_qualificationComposeSheet="$graphics" ORG_GRADLE_PROJECT_qualificationCInterop="$cinterop"
+mkdir -p "$XTOOL_WORK" "$project/.option-a"
+
+# Match the pinned Veyra Gradle distribution and route xtool's Gradle child through the overlay.
+run_private gradle_download curl -fsSL --retry 3 https://services.gradle.org/distributions/gradle-9.7.1-bin.zip -o "$work/gradle.zip"
+echo "acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a  $work/gradle.zip" | sha256sum -c --status
+unzip -q "$work/gradle.zip" -d "$work"
+rm "$work/gradle.zip"
+ln -s "$work/gradle-9.7.1/bin/gradle" "$project/gradlew"
+install -m755 "$option_a/gradle" "$project/.option-a/gradle"
+cp "$option_a/$APP/build.gradle.kts" "$project/shared/build.gradle.kts"
+
+/usr/bin/python3 - "$option_a/$APP/xtool.yml" "$project" "$graphics" "$cinterop" <<'PYTHON'
+from pathlib import Path
+import plistlib
+import sys
+import yaml
+
+template, project = map(Path, sys.argv[1:3])
+spec = yaml.safe_load(template.read_text())
+host = spec["host"]
+plist = plistlib.loads((project / "SwiftHostInfo.plist").read_bytes())
+plist["CADisableMinimumFrameDurationOnPhone"] = True
+host["swiftDefines"] = []
+if sys.argv[3] == "true":
+    host["sources"].append("GraphicsDashboard.swift")
+    host["swiftDefines"].append("QUALIFICATION_GRAPHICS_RUNTIME")
+    plist["UISupportedInterfaceOrientations"] = [
+        "UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeRight",
+        "UIInterfaceOrientationLandscapeLeft",
+    ]
+if sys.argv[4] == "true":
+    host["swiftDefines"].append("QUALIFICATION_CINTEROP_RUNTIME")
+(project / "xtool.yml").write_text(yaml.safe_dump(spec, sort_keys=False))
+(project / "Info.plist").write_bytes(plistlib.dumps(plist))
+PYTHON
+usr="$work/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr"
+run_private toolchain bash "$overlay/toolchain.sh" "$APPLE_TOOLCHAIN" "$LLVM_HOME" "$usr"
+run_private sdk_install xtool sdk install --slim "$work/Xcode.app"
+bundle="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"
+sdk=$(jq -er '.targetTriples["arm64-apple-ios-simulator"].sdkRootPath' "$bundle/swift-sdk.json")
+export SDKROOT
+SDKROOT=$(realpath -e "$bundle/$sdk")
+[[ $SDKROOT == "$work/"* ]]
+run_private compiler_overlay "$overlay/build-fast.sh"
+run_private native_prepare "$overlay/prepare.sh"
 (
   cd "$project"
-  run_private sdk_install timeout 180 "$xcross" sdk install "$work/Xcode.app"
-  run_private compose_setup timeout 480 "$xcross" compose setup
-  if [[ "$cinterop" == true ]]; then
-    # This helper restores its temporary xcrun and Konan overrides before Gradle runs.
-    run_private cinterop bash "$root/scripts/qualification/xcross-simulator-cinterop.sh" \
-      "$work/Xcode.app" "$work/qualificationNative"
-    export ORG_GRADLE_PROJECT_qualificationCInteropKlib="$work/qualificationNative.klib"
-    export ORG_GRADLE_PROJECT_qualificationCInteropSourceSet=iosSimulatorArm64Main
-    export QUALIFICATION_CINTEROP_RUNTIME=1
-  fi
-  run_private compose_build timeout 1800 "$xcross" compose build \
-    --configuration debug --app-name ComposeQualification \
-    --bundle-id org.ioslinuxqualification.compose \
-    --target-platform simulator
+  run_private compose_build timeout 1800 xtool dev build --configuration debug \
+    --triple arm64-apple-ios-simulator --receipt .option-a/receipt.json
 )
 
 framework="$project/shared/build/bin/iosSimulatorArm64/debugFramework/ComposeProbe.framework"
@@ -137,7 +128,8 @@ if [[ "$cinterop" == true ]]; then
 fi
 llvm-ar t "$framework/ComposeProbe" > "$work/framework-members.txt"
 test -s "$work/framework-members.txt"
-runner="$project/build/xcross-ios-simulator/swift-runner/Runner"
+payload="$project/xtool"
+runner="$payload/Qualification.app/Qualification"
 test -x "$runner"
 llvm-readobj --file-headers --macho-version-min "$runner" > "$work/macho.txt"
 grep -Eq '^Format: Mach-O arm64[[:space:]]*$' "$work/macho.txt"
@@ -154,44 +146,37 @@ if [[ "$graphics" == true ]]; then
   grep -Fxq graphics-display-link.csv "$work/app-strings.txt"
 fi
 
-# Keep the original exporter contract. The tarball name reflects the fixture,
-# and its two members use the paths consumed by the qualification harnesses.
-payload="$work/export"
-mkdir -p "$payload/Qualification.app"
-install -m 755 "$runner" "$payload/Qualification.app/Qualification"
-python3 - fixtures/swiftui/Info.plist "$payload/Qualification.app/Info.plist" "$graphics" <<'PYTHON'
+# Export the signed host plist verbatim, together with the seal and any Compose resources.
+python3 - "$payload/Qualification.app/Info.plist" <<'PYTHON'
 import plistlib
 import sys
-
 with open(sys.argv[1], "rb") as source:
-    plist = plistlib.load(source)
-plist["CFBundleIdentifier"] = "org.ioslinuxqualification.compose"
-plist["CADisableMinimumFrameDurationOnPhone"] = True
-if sys.argv[3] == "true":
-    plist["UISupportedInterfaceOrientations"] = [
-        "UIInterfaceOrientationPortrait",
-        "UIInterfaceOrientationLandscapeRight",
-        "UIInterfaceOrientationLandscapeLeft",
-    ]
-with open(sys.argv[2], "wb") as destination:
-    plistlib.dump(plist, destination)
+    info = plistlib.load(source)
+assert info["CFBundleIdentifier"] == "org.ioslinuxqualification.compose"
+assert info["CFBundleExecutable"] == "Qualification"
+assert info["CADisableMinimumFrameDurationOnPhone"] is True
+assert isinstance(info["UIApplicationSceneManifest"]["UISceneConfigurations"], dict)
 PYTHON
+members=(Qualification.app/Info.plist Qualification.app/Qualification Qualification.app/_CodeSignature/CodeResources)
+if [[ -d "$payload/Qualification.app/compose-resources" ]]; then
+  members+=(Qualification.app/compose-resources)
+fi
 
 mkdir -p "$output"
 tar -cf "$output/ComposeQualification.tar" -C "$payload" \
-  Qualification.app/Info.plist Qualification.app/Qualification
+  "${members[@]}"
 (cd "$output" && sha256sum ComposeQualification.tar > app.sha256)
 {
   printf 'build_platform=ubuntu\ncommit=%s\nrun_id=%s\nattempt=%s\nimage=%s\n' \
     "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${ImageVersion:-unknown}"
-  printf 'xcode_sdk=27.2-27B52-arm64\nxcross_source=d618293e1ac349a82a0002ad67f31392f2980817\n'
+  printf 'xcode_sdk=27.2-27B52-arm64\nxtool_ref=%s\nkotlin_version=%s\n' "$XTOOL_REF" "$KOTLIN_VERSION"
   printf 'qualificationComposeSheet=%s\ncompose_cinterop=%s\nfixture_build_seconds=%d\n' \
     "$graphics" "$cinterop" "$((SECONDS - start))"
   if [[ "$graphics" == true ]]; then
     printf 'swift_define=QUALIFICATION_GRAPHICS_RUNTIME\n'
   fi
   swift --version
-  git ls-files -z fixtures/compose | xargs -0 sha256sum
+  git ls-files -z fixtures/compose integrations/option-a/compose-fixture | xargs -0 sha256sum
   (
     cd "$payload"
     sha256sum Qualification.app/Info.plist Qualification.app/Qualification

@@ -17,7 +17,6 @@ resolve() {
   printf '%s@%s' "$repo" "$digest"
 }
 xtool=$(resolve xtool "$XTOOL_IMAGE")
-sim=$(resolve x86sim "$X86SIM_IMAGE")
 oras manifest fetch "$xtool" > "$tools/manifest.json"
 revision=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/manifest.json")
 [[ $revision == f9bbb995ee15da73ab7b25dd9ac9ec5438d119e5 ]]
@@ -42,6 +41,12 @@ export LD_LIBRARY_PATH="$root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$root/bin/xtool" "$@"
 WRAPPER
 chmod 755 "$tools/bin/xtool"
+if [[ ${1:-} == --xtool-only ]]; then
+  echo "$tools/bin" >> "$GITHUB_PATH"
+  echo "XTOOL_REF=$xtool" >> "$GITHUB_ENV"
+  exit 0
+fi
+sim=$(resolve x86sim "$X86SIM_IMAGE")
 export X86SIM_CI_DIR="$tools/simulator"
 python3 scripts/qualification/run-capabilities-qualify.py install --image "$sim" \
   --installer "$GITHUB_WORKSPACE/.deps/x86sim/ci/x86sim-ci.sh" --out "$tools/install"
