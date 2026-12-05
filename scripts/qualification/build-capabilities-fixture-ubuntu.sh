@@ -10,8 +10,11 @@ xtool_ref=${4:-ghcr.io/ios-linux/qualification-xtool-ci:main}
 
 start_epoch=$(date +%s)
 work=$(mktemp -d "$RUNNER_TEMP/capabilities-ubuntu-build.XXXXXX")
-trap 'rm -rf "$work"' EXIT
-mkdir -p "$output_dir"
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export XDG_CONFIG_HOME="$work/config" TMPDIR="$work/tmp"
+mkdir -p "$output_dir" "$XDG_CONFIG_HOME" "$TMPDIR"
 
 xtool_bin=""
 if [[ -n "${XTOOL_LOCAL_APPIMAGE:-}" && -s "$XTOOL_LOCAL_APPIMAGE" ]]; then

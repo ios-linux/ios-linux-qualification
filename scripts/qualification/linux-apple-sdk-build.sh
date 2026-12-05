@@ -2,14 +2,19 @@
 set -euo pipefail
 
 work=/mnt/qualification
+trap 'sudo -n rm -rf --one-file-system -- "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 evidence="$RUNNER_TEMP/apple-build-evidence"
 exec > >(tee "$evidence/build.log") 2>&1
 export HOME="$work/home"
+export XDG_CONFIG_HOME="$HOME/.config"
+export TMPDIR="$work/tmp"
 export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CACHE_HOME="$HOME/.cache"
 export JAVA_HOME="$JAVA_HOME_21_X64"
 export PATH="$JAVA_HOME/bin:$PATH"
-mkdir -p "$HOME" "$work/tool"
+mkdir -p "$HOME" "$work/tool" "$TMPDIR"
 archive="$work/Xcode.xip"
 printf 'commit=%s\nimage=%s\n' "$GITHUB_SHA" "${ImageVersion:-unknown}"
 swift --version

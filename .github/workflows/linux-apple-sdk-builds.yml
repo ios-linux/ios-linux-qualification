@@ -29,19 +29,28 @@ jobs:
             echo 'XCODE_XIP_URL is missing' | tee "$evidence/input.txt"
             exit 1
           fi
-          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/qualification
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /mnt/qualification
+          archive=/mnt/qualification/Xcode.xip
+          trap 'if (( $? != 0 )); then rm -f -- "$archive"; fi' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           df -h /mnt | tee "$evidence/capacity.txt"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-            --retry 2 --max-time 900 --output /mnt/qualification/Xcode.xip --url "$XCODE_XIP_URL"
-          if [[ "$(head -c 4 /mnt/qualification/Xcode.xip)" != 'xar!' ]]; then
+            --retry 2 --max-time 900 --output "$archive" --url "$XCODE_XIP_URL"
+          if [[ "$(head -c 4 "$archive")" != 'xar!' ]]; then
             echo 'Download did not return a XAR/XIP archive. Check the URL and authentication.' >&2
             exit 1
           fi
-          stat -c 'archive_bytes=%s' /mnt/qualification/Xcode.xip | tee "$evidence/archive-size.txt"
-          sha256sum /mnt/qualification/Xcode.xip | tee "$evidence/archive-sha256.txt"
+          stat -c 'archive_bytes=%s' "$archive" | tee "$evidence/archive-size.txt"
+          sha256sum "$archive" | tee "$evidence/archive-sha256.txt"
       - name: Run the documented build pipeline
         shell: bash
         run: bash scripts/qualification/linux-apple-sdk-build.sh
+      - name: Remove private Xcode archive and installed SDKs
+        if: always()
+        shell: bash
+        run: |
+          sudo -n rm -rf --one-file-system -- /mnt/qualification
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

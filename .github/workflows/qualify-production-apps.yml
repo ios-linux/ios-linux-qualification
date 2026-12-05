@@ -582,7 +582,16 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/simulator-input"
           cd "$RUNNER_TEMP/simulator-input"
-          trap 'rm -f artifact.zip inputs.zip.age identity.txt registry.json' EXIT
+          cleanup_input() {
+            if (( $? == 0 )); then
+              rm -f -- artifact.zip inputs.zip.age identity.txt registry.json
+            else
+              rm -rf -- "$RUNNER_TEMP/simulator-input"
+            fi
+          }
+          trap cleanup_input EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
           unset PACKAGE_AGE_IDENTITY GH_TOKEN
           unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
@@ -727,7 +736,7 @@ jobs:
               > "$evidence/summary.json"
           fi
 
-      - name: Stop the simulator and remove ephemeral state
+      - name: Stop the simulator and restore runner settings
         if: always()
         run: |
           if command -v x86sim >/dev/null; then
@@ -736,8 +745,15 @@ jobs:
           if [[ "${X86SIM_RESTORE_USERNS:-0}" == 1 ]]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           fi
-          rm -rf "$RUNNER_TEMP/simulator-input" "$RUNNER_TEMP/app-handoff"
 
+      - name: Remove private Apple simulator components
+        if: always()
+        shell: bash
+        run: |
+          applesim="${X86SIM_APPLESIM:-/mnt/x86sim/data/applesim}"
+          sudo -n rm -rf --one-file-system -- \
+            "$applesim" "$applesim.old" "${applesim%/*}"/.applesim.* \
+            "$RUNNER_TEMP/simulator-input" "$RUNNER_TEMP/app-handoff"
       - name: Preserve guest evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

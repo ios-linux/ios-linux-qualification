@@ -2,7 +2,11 @@
 set -euo pipefail
 
 work=$(mktemp -d "$RUNNER_TEMP/xtool-beta.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export XDG_CONFIG_HOME="$work/config" TMPDIR="$work/tmp"
+mkdir -p "$XDG_CONFIG_HOME" "$TMPDIR"
 evidence="$RUNNER_TEMP/xtool-beta-evidence"
 fixtures=(xtool-probe swiftui)
 if [[ "${XTOOL_BETA_RUNTIME:-false}" == true ]]; then

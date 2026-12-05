@@ -52,7 +52,16 @@ jobs:
         run: |
           umask 077
           input="$RUNNER_TEMP/simulator-input"
-          trap 'rm -f "$input/artifact.zip"' EXIT
+          cleanup_input() {
+            if (( $? == 0 )); then
+              rm -f -- "$input/artifact.zip"
+            else
+              rm -rf -- "$input"
+            fi
+          }
+          trap cleanup_input EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           bash scripts/setup/receive-xcode-registry.sh "$input"
           unset PACKAGE_AGE_IDENTITY GH_TOKEN
           cd "$input"
@@ -257,7 +266,7 @@ jobs:
                 and (.ocr | not) and (.offscreen | not) and (.covered | not))
             ' "$evidence/fixture-$state.json"
           done
-      - name: Capture diagnostics and remove private inputs
+      - name: Capture diagnostics
         if: always()
         run: |
           evidence="$RUNNER_TEMP/official-action-evidence"
@@ -267,7 +276,6 @@ jobs:
             observer=$(cat "$RUNNER_TEMP/official-boot-observer.pid")
             timeout 30 bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done' observer "$observer" || true
           fi
-          rm -rf "$RUNNER_TEMP/simulator-input"
           { date -u; df -h /mnt; free -m; } > "$evidence/finish.txt"
           if command -v x86sim >/dev/null; then
             timeout 15 x86sim device list > "$evidence/devices.txt" 2>&1 || true
@@ -295,3 +303,12 @@ jobs:
           if [[ -f "$helper" ]]; then
             sudo -n sh "$helper" uninstall
           fi
+      - name: Remove private Apple simulator components
+        if: always()
+        shell: bash
+        run: |
+          applesim="$X86SIM_APPLESIM"
+          sudo -n rm -rf --one-file-system -- \
+            "$applesim" "$applesim.old" "${applesim%/*}"/.applesim.* \
+            "$RUNNER_TEMP/simulator-input" \
+            "${XDG_DATA_HOME:-$HOME/.local/share}/x86sim"/{applesim,applesim.old,.applesim.*}

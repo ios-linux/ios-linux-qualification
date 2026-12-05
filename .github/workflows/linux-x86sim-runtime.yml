@@ -345,7 +345,16 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/simulator-input"
           cd "$RUNNER_TEMP/simulator-input"
-          trap 'rm -f artifact.zip inputs.zip.age identity.txt registry.json' EXIT
+          cleanup_input() {
+            if (( $? == 0 )); then
+              rm -f -- artifact.zip inputs.zip.age identity.txt registry.json
+            else
+              rm -rf -- "$RUNNER_TEMP/simulator-input"
+            fi
+          }
+          trap cleanup_input EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           if [[ "$HANDOFF_KIND" == registry ]]; then
             bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$PWD"
             unset PACKAGE_AGE_IDENTITY
@@ -450,6 +459,11 @@ jobs:
             mkdir -p "$HOME/xcode-apple-sdk-src"
             ln -s "$SDK_SRC/Xcode.app" "$HOME/xcode-apple-sdk-src/Xcode.app"
           fi
+          export TMPDIR="$RUNNER_TEMP/runtime-sdk-tmp"
+          mkdir -m 700 "$TMPDIR"
+          trap 'rm -rf -- "$TMPDIR"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup toolchain --mode full \
             2>&1 | tee "$RUNNER_TEMP/runtime-evidence/swiftpm-toolchain.log"
       - name: Verify the runner user namespace for Swift Build
@@ -581,7 +595,11 @@ jobs:
             exit 0
           fi
           archive=/mnt/x86sim/Xcode.xip
-          trap 'rm -f "$archive"' EXIT
+          export TMPDIR=/mnt/x86sim/xip-sdk-tmp
+          mkdir -m 700 "$TMPDIR"
+          trap 'rm -rf -- "$archive" "$TMPDIR"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
             --retry 2 --max-time 900 --output "$archive" --url "$XCODE_XIP_URL"
           [[ "$(head -c 4 "$archive")" == 'xar!' ]]
@@ -1527,7 +1545,6 @@ jobs:
           evidence="$RUNNER_TEMP/runtime-evidence"
           mkdir -p "$evidence"
           { date -u; df -h / /mnt; free -m; } > "$evidence/finish.txt"
-          rm -rf "$RUNNER_TEMP/simulator-input" "$RUNNER_TEMP/xctest-input" "$RUNNER_TEMP/xcuitest-development" /mnt/qualification/Xcode.app
           sudo journalctl -k -n 300 --no-pager |
             awk 'tolower($0) ~ /out of memory|oom-kill|segfault|apparmor|killed process/' > "$evidence/kernel-events.txt"
           if command -v x86sim >/dev/null && x86sim device path qualification >/dev/null 2>&1; then
@@ -1592,6 +1609,28 @@ jobs:
           if [[ "${X86SIM_RESTORE_USERNS:-}" == 1 ]]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           fi
+      - name: Remove private Xcode staging and installed SDKs
+        if: always()
+        shell: bash
+        run: |
+          config="${XDG_CONFIG_HOME:-$HOME/.config}"
+          sudo -n rm -rf --one-file-system -- \
+            /mnt/qualification "$HOME/xcode-apple-sdk-src/Xcode.app" \
+            "$HOME"/.swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
+            "$config"/swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
+            "$HOME"/.config/swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
+            "$config"/{xtool,xcross} "$HOME/.config"/{xtool,xcross} \
+            "${XDG_CACHE_HOME:-$HOME/.cache}/xtool" "$HOME/.cache/xtool" \
+            "$RUNNER_TEMP/simulator-input" "$RUNNER_TEMP/xctest-input" "$RUNNER_TEMP/xcuitest-development" \
+            "$RUNNER_TEMP/runtime-sdk-tmp" /mnt/x86sim/Xcode.xip /mnt/x86sim/xip-sdk-tmp
+      - name: Remove private Apple simulator components
+        if: always()
+        shell: bash
+        run: |
+          applesim="${X86SIM_APPLESIM:-/mnt/x86sim/data/applesim}"
+          sudo -n rm -rf --one-file-system -- \
+            "$applesim" "$applesim.old" "${applesim%/*}"/.applesim.* \
+            "${XDG_DATA_HOME:-$HOME/.local/share}/x86sim"/{applesim,applesim.old,.applesim.*,xcrt,devicemodels}
   overlay-room-verification:
     if: "!cancelled() && inputs.peer_network == 'overlay-room' && needs.runtime.result == 'success'"
     needs: runtime

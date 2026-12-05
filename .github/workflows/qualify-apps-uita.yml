@@ -324,11 +324,13 @@ jobs:
       - name: Remove private runner state
         if: always()
         run: |
-          if [[ "${X86SIM_RESTORE_USERNS:-0}" == 1 ]]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
-          fi
-          rm -rf /mnt/x86sim "$RUNNER_TEMP/uita-handoff" "$RUNNER_TEMP/uita-source" \
+          sudo -n rm -rf --one-file-system -- \
+            /mnt/x86sim "$RUNNER_TEMP"/uita-components.* \
+            "$RUNNER_TEMP/uita-handoff" "$RUNNER_TEMP/uita-source" \
             "$RUNNER_TEMP/uita-source.log" "$RUNNER_TEMP/handoff-age"
+      - name: Restore runner user namespace setting
+        if: always() && env.X86SIM_RESTORE_USERNS == '1'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
 
       - name: Finalize the acceptance status
         if: always()

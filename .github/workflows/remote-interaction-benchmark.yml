@@ -255,8 +255,15 @@ jobs:
           if [[ "${X86SIM_RESTORE_USERNS:-0}" == 1 ]]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           fi
-          rm -rf /mnt/x86sim/Xcode.app /mnt/x86sim/apple-input.*
 
+      - name: Remove private Apple simulator components
+        if: always()
+        shell: bash
+        run: |
+          applesim="$X86SIM_APPLESIM"
+          sudo -n rm -rf --one-file-system -- \
+            "$applesim" "$applesim.old" "${applesim%/*}"/.applesim.* \
+            /mnt/x86sim/Xcode.app /mnt/x86sim/apple-input.* "$RUNNER_TEMP"/uikit-fixture.*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

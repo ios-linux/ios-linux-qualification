@@ -7,6 +7,12 @@ if [[ ! -d "$app/Contents/Developer" ]]; then
   printf 'The staged Xcode Developer directory is missing from %s.\n' "$app" >&2
   exit 1
 fi
+state=$(mktemp -d "$work/sdk-install.XXXXXX")
+trap 'rm -rf -- "$state"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export XDG_CONFIG_HOME="$state/config" XDG_CACHE_HOME="$state/cache" XDG_DATA_HOME="$state/data" TMPDIR="$state/tmp"
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$TMPDIR"
 printf 'runner=%s arch=%s image=%s\n' "$RUNNER_OS" "$RUNNER_ARCH" "${ImageVersion:-unknown}"
 swift --version
 

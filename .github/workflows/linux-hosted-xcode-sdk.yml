@@ -83,7 +83,9 @@ jobs:
           : "${SDK_HANDOFF_URL:?No short-lived SDK handoff configured}"
           umask 077
           input=$(mktemp -d "$RUNNER_TEMP/sdk-input.XXXXXX")
-          trap 'rm -rf "$input"' EXIT
+          trap 'rm -rf -- "$input"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           curl --silent --show-error --fail --proto '=https' --max-time 120 \
             --output "$input/artifact.zip" --url "$SDK_HANDOFF_URL"
           cd "$input"
@@ -240,6 +242,11 @@ jobs:
           X86SIM_PROJECT: ${{ inputs.x86sim_project }}
         run: |
           export X86SIM_CI_DIR="$RUNNER_TEMP/x86sim-ci"
+          export TMPDIR=/mnt/qualification/dev-sdk-tmp
+          mkdir -m 700 "$TMPDIR"
+          trap 'rm -rf -- "$TMPDIR"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           if [[ "$X86SIM_PROJECT" == incremental ]]; then
             asset=x86sim-0.11.0-x86_64.AppImage
             curl -fsSL --retry 3 --max-time 300 \
@@ -298,6 +305,18 @@ jobs:
           name: ubuntu-uikit-build-timings
           path: ${{ runner.temp }}/uikit-build-timings
           if-no-files-found: warn
+      - name: Remove private Xcode staging and installed SDKs
+        if: always()
+        shell: bash
+        run: |
+          config="${XDG_CONFIG_HOME:-$HOME/.config}"
+          sudo -n rm -rf --one-file-system -- \
+            /mnt/qualification "$HOME/xcode-apple-sdk-src/Xcode.app" \
+            "$HOME"/.swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
+            "$config"/swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
+            "$HOME"/.config/swiftpm/swift-sdks/darwin.artifactbundle{,.tmp} \
+            "$config"/{xtool,xcross} "$HOME/.config"/{xtool,xcross} \
+            "${XDG_CACHE_HOME:-$HOME/.cache}/xtool" "$HOME/.cache/xtool" "$RUNNER_TEMP"/sdk-input.* "$RUNNER_TEMP"/xtool-beta.*
   macos-workspace-reference:
     if: github.ref == 'refs/heads/main' && inputs.tool == 'x86sim-dev' && inputs.x86sim_project == 'workspace'
     runs-on: xcode-27

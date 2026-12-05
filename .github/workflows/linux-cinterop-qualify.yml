@@ -212,6 +212,18 @@ jobs:
           if [[ "${X86SIM_RESTORE_USERNS:-}" == 1 ]]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           fi
+      - name: Remove private Apple simulator components
+        if: always()
+        shell: bash
+        run: |
+          if command -v x86sim >/dev/null; then
+            timeout 30 x86sim stop cinterop-dev >/dev/null 2>&1 || true
+          fi
+          applesim="$X86SIM_APPLESIM"
+          sudo -n rm -rf --one-file-system -- \
+            "$applesim" "$applesim.old" "${applesim%/*}"/.applesim.* \
+            /mnt/x86sim/cinterop-sdk.* /mnt/x86sim/cinterop-xcode.* /mnt/x86sim/cinterop-tc.* \
+            "$RUNNER_TEMP"/xtool-cinterop.*
       - uses: actions/upload-artifact@v4
         if: always()
         with:
