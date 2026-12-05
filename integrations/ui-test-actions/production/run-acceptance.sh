@@ -32,7 +32,11 @@ work=$(mktemp -d "$RUNNER_TEMP/uita-acceptance.XXXXXX")
 devices=(qualification)
 if [[ "$app" == parlor ]]; then
   devices=(host p2 p3 p4 p5 p6)
-  export X86SIM_MAX_DEVICES=6 X86SIM_MIN_FREE_MEM=2G X86SIM_MAX_LOAD=4x
+  # Match the six-guest Compose admission budget and renderer thread count.
+  # The workflow provisions bounded zram and enables x86Sim device swap.
+  export X86SIM_MAX_DEVICES=6 X86SIM_TOTAL_MEM_MAX=13G X86SIM_MIN_FREE_MEM=5G X86SIM_MAX_LOAD=4x
+  export LP_NUM_THREADS=1
+  unset SIMFB_RING SIMFB_RING_LINUX
 fi
 session_pids=()
 children=()
@@ -111,28 +115,86 @@ PY
   broker_env=(env "X86SIM_MDNS_BROKER=127.0.0.1:$broker_port"
     "X86SIM_MDNS_TOKEN=$broker_token" "X86SIM_MDNS_ADVERTISE_IP=$(fixture_ip)")
 fi
+# Publish only fixed labels and numeric/boolean fields from the private boot outputs.
+record_parlor_boot() {
+  local device=$1 phase=$2 status=$3 elapsed=$4 budget=$5 log=$6
+  local resources=null home=null outcome=not-checked
+  resources=$(timeout 12 x86sim limits --json 2>> "$log.stderr" | jq -ce --arg device "$device" '
+    {can_boot: (.can_boot | booleans),
+     devices: (.usage.devices | numbers),
+     seat_running: (.usage.running | index($device) != null),
+     mem_available_mb: (.usage.mem_available_mb | numbers),
+     load1: (.usage.load1 | numbers),
+     logical_cpus: (.usage.nproc | numbers),
+     slice_memory_current_bytes: (.usage.slice.memory_current | numbers // null),
+     slice_memory_max_bytes: (.usage.slice.memory_max | numbers // null),
+     device_swap: (.limits.device_swap | booleans)}
+  ') || resources=null
+  if [[ "$phase" == home ]]; then
+    home=$(jq -Rnc '
+      [inputs | split("; input ")[0] | fromjson? | objects |
+       {seq: (.seq | numbers), dark: (.dark | numbers),
+        bright: (.bright | numbers), sat: (.sat | numbers)}] | last // null
+    ' "$log") || home=null
+    if (( status == 0 )); then
+      outcome=ready
+    elif (( status == 124 )); then
+      outcome=command-timeout
+    elif grep -Fxq 'no frame' "$log"; then
+      outcome=no-frame
+    elif grep -Eq '^\{.*\}; input ' "$log"; then
+      outcome=input-not-ready
+    elif [[ "$home" != null ]]; then
+      outcome=home-frame-check-failed
+    else
+      outcome=command-failed
+    fi
+  fi
+  jq -n --arg device "$device" --arg phase "$phase" --arg outcome "$outcome" \
+    --argjson status "$status" --argjson elapsed "$elapsed" --argjson budget "$budget" \
+    --argjson resources "$resources" --argjson home "$home" \
+    '{device:$device,phase:$phase,exit_code:$status,elapsed_seconds:$elapsed,command_budget_seconds:$budget,
+      resources:$resources,home:{outcome:$outcome,frame:$home}}' > "$evidence/parlor-boot-$device.json"
+}
+
+boot_step() {
+  local device=$1 phase=$2 budget=$3 started=$SECONDS status=0
+  local log="$work/$device/boot-$phase"
+  shift 3
+  timeout "$budget" "$@" > "$log" 2> "$log.stderr" || status=$?
+  if [[ "$app" == parlor && ( "$status" != 0 || "$phase" == home ) ]]; then
+    record_parlor_boot "$device" "$phase" "$status" "$((SECONDS - started))" "$budget" "$log" ||
+      echo "::warning::Could not record sanitized x86Sim boot diagnostics for $device"
+  fi
+  if (( status != 0 )); then
+    echo "::error::x86Sim $device failed boot phase $phase (exit $status)"
+    exit 1
+  fi
+}
+
 for device in "${devices[@]}"; do
   mkdir -m 700 "$work/$device"
-  timeout 65 x86sim device create --model "$device_model" --ios "${QUALIFICATION_IOS_BUILD}" \
-    "$device" >> "$work/provision.log" 2>&1
-  timeout 30 x86sim fidelity "$device" fast >> "$work/provision.log" 2>&1
+  create_timeout=65
   admission_wait=120
+  home_wait=600
+  home_margin=20
   seat_env=("${broker_env[@]}")
   if [[ "$app" == parlor ]]; then
-    timeout 30 bash scripts/qualification/x86sim-software-compositing.sh \
-      "$device" "$work/$device/graphics.json" >> "$work/provision.log" 2>&1
+    create_timeout=180
+    home_wait=900
+    # The Home check may spend at least 30 additional seconds on input readiness.
+    home_margin=45
     seat_env+=("X86SIM_MDNS_NODE=$device")
     if [[ "$device" != host ]]; then admission_wait=300; fi
   fi
-  if ! timeout "$((admission_wait + 180))" "${seat_env[@]}" \
-      x86sim start "$device" --wait "$admission_wait" >> "$work/provision.log" 2>&1; then
-    echo "::error::x86Sim could not start $device within the boot and admission budget"
-    exit 1
-  fi
-  if ! timeout 620 x86sim --phone "$device" wait home 600 >> "$work/provision.log" 2>&1; then
-    echo "::error::x86Sim $device did not reach the home screen"
-    exit 1
-  fi
+  boot_step "$device" create "$create_timeout" \
+    x86sim device create --model "$device_model" --ios "$QUALIFICATION_IOS_BUILD" "$device"
+  # Use the default renderer in fast fidelity, as in the Compose soak and Parlor runner.
+  boot_step "$device" fidelity 30 x86sim fidelity "$device" fast
+  boot_step "$device" start "$((admission_wait + 180))" \
+    "${seat_env[@]}" x86sim start "$device" --wait "$admission_wait"
+  boot_step "$device" home "$((home_wait + home_margin))" \
+    x86sim --phone "$device" wait home "$home_wait"
 done
 
 # Start the controller leases after guest boot and load admission have finished.

@@ -45,6 +45,51 @@ class CheckFailed(Exception):
     """A constant, safe-to-report acceptance failure."""
 
 
+class SessionRequestFailed(Exception):
+    def __init__(self, operation, error):
+        super().__init__("ClientError")
+        self.report = {"status": "verification-error", "reason": "ClientError",
+                       "error_operation": operation}
+        status = error.status
+        if type(status) is int and 100 <= status <= 599:
+            self.report["http_status"] = status
+        # Only publish fixed protocol labels. Messages and arbitrary payload fields can contain UI data.
+        known_codes = {
+            "action_outcome_unknown", "backend_failed", "command_timeout", "driver_error",
+            "element_not_actionable", "http_error", "invalid_arguments", "permission_denied",
+            "session_busy",
+            "session_disconnected", "session_ended", "text_mismatch", "transport_timeout",
+            "unauthorized", "unsupported_command",
+        }
+        code = error.code
+        if isinstance(code, str) and code in known_codes:
+            self.report["error_code"] = code
+        elif type(status) is int and 100 <= status <= 599 and not code:
+            self.report["error_code"] = "http_error"
+        else:
+            self.report["error_code"] = "unclassified"
+
+        details = error.details
+        if isinstance(details, dict) and details.get("operation") == "native_focus":
+            self.report["backend_operation"] = "native_focus"
+            stage = details.get("stage")
+            if stage in ("focused-element", "device-profile", "native-endpoint",
+                         "native-app-identity", "native-focus-identity"):
+                self.report["backend_stage"] = stage
+
+
+def session_request(operation, callback, *args, **kwargs):
+    attempts = 3 if operation == "tree.snapshot" else 1
+    for attempt in range(attempts):
+        try:
+            return callback(*args, **kwargs)
+        except ClientError as error:
+            # A fresh read can settle a native focus transition. Never replay a tap or text input.
+            if attempt == attempts - 1 or (error.status, error.code) != (503, "backend_failed"):
+                raise SessionRequestFailed(operation, error) from None
+            sleep(0.4)
+
+
 class LeakFound(Exception):
     """Stop immediately when an observation contains a complete canary."""
 
@@ -184,7 +229,7 @@ class Suite:
 
     def call(self, command, params=None):
         timeout = INSTALL_TIMEOUT if command == "app.install" else 80
-        response = self.ui.action(command, params or {}, timeout=timeout)
+        response = session_request(command, self.ui.action, command, params or {}, timeout=timeout)
         self.reject_leaks(json.dumps(response, ensure_ascii=False).encode())
         require(response.get("ok", True), "Session command failed")
         return response["result"]
@@ -219,11 +264,16 @@ class Suite:
         require(box["width"] > 0 and box["height"] > 0, "Target has no actionable bounds")
         return box["x"] + box["width"] // 2, box["y"] + box["height"] // 2
 
+    def screenshot(self):
+        image = session_request("screenshot", self.ui.screenshot)
+        self.reject_leaks(image)
+        return image
+
     def tap(self, node):
         require(node.get("enabled", True), "Target is disabled")
         # Bind point coordinates to the backend viewport using a session screenshot.
         if not self.capture_ready:
-            self.reject_leaks(self.ui.screenshot())
+            self.screenshot()
             self.capture_ready = True
         x, y = self.point(node)
         self.call("pointer.click", {"x": x, "y": y, "settle": "off"})
@@ -231,7 +281,7 @@ class Suite:
     def scroll(self):
         viewport = self.call("device.info").get("viewport", {})
         if not viewport.get("width"):
-            self.reject_leaks(self.ui.screenshot())
+            self.screenshot()
             self.capture_ready = True
             viewport = self.call("device.info").get("viewport", {})
         require(viewport.get("width") and viewport.get("height"), "Viewport unavailable")
@@ -295,8 +345,7 @@ class Suite:
     def assert_frame(self, name):
         if not self.args.ocr:
             raise Blocked("Screenshot redaction requires a runner OCR executable")
-        image = self.ui.screenshot()
-        self.reject_leaks(image)
+        image = self.screenshot()
         # Tesseract's stdin/stdout keeps pixels and recognized text off disk and out of job logs.
         completed = subprocess.run([self.args.ocr, "stdin", "stdout", "--psm", "11"],
                                    input=image, capture_output=True, check=False, timeout=25)
@@ -677,9 +726,10 @@ class Suite:
         require(baseline["build"] == str(old["CFBundleVersion"]) and baseline.get("container_id"),
                 "Installed baseline or container identity unavailable")
         self.terminated()
-        self.ui.close_session()
+        session_request("session.close", self.ui.close_session)
         self.ui = self.resources.enter_context(
-            LiveUI.open(self.args.upgrade_connection, self.args.upgrade_token_file, timeout=80)
+            session_request("session.open", LiveUI.open,
+                            self.args.upgrade_connection, self.args.upgrade_token_file, timeout=80)
         )
         self.capture_ready = False
         require(self.call("device.info").get("device_id") == self.device.get("device_id"),
@@ -764,7 +814,9 @@ class Suite:
             self.results[name] = {"status": "blocked", "reason": str(error)}
         except CheckFailed as error:
             self.results[name] = {"status": "fail", "reason": str(error)}
-        except (ClientError, OSError, ValueError, KeyError, TypeError, sqlite3.Error,
+        except SessionRequestFailed as error:
+            self.results[name] = error.report
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error,
                 subprocess.SubprocessError) as error:
             self.results[name] = {"status": "verification-error", "reason": type(error).__name__}
         else:
@@ -775,7 +827,7 @@ class Suite:
         if not self.args.logs_ready:
             self.logs()
             raise Blocked("Logs scanned while live; final session and runner diagnostics were not collected")
-        self.ui.close_session()
+        session_request("session.close", self.ui.close_session)
         until = monotonic() + 45
         while not self.args.logs_ready.is_file():
             if monotonic() >= until:
@@ -900,13 +952,17 @@ def main():
     try:
         args.picker = json.loads(args.picker_profile.read_text()) if args.picker_profile else {}
         with ExitStack() as resources:
-            ui = resources.enter_context(LiveUI.open(args.connection, args.token_file, timeout=80))
+            ui = resources.enter_context(
+                session_request("session.open", LiveUI.open, args.connection, args.token_file, timeout=80)
+            )
             suite = Suite(ui, args, resources, cases)
             suite.run()
     except LeakFound:
         cases["canary-leak"] = {"status": "fail", "reason": "Complete synthetic canary observed."}
     except CheckFailed as error:
         cases["session"] = {"status": "fail", "reason": str(error)}
+    except SessionRequestFailed as error:
+        cases["session"] = error.report
     except Exception as error:
         cases["session"] = {"status": "verification-error", "reason": type(error).__name__}
     for parent, children in (

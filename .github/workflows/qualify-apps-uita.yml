@@ -560,6 +560,10 @@ jobs:
           echo '::error::The run was not cancelled at the protected-store checkpoint.'
           exit 1
 
+      - name: Prepare bounded compressed swap for Parlor
+        if: matrix.app == 'parlor'
+        run: bash scripts/qualification/x86sim-runner-zram.sh prepare "$RUNNER_TEMP/uita-parlor-zram"
+
       - name: Execute the production acceptance suite
         id: suite
         env:
@@ -570,7 +574,6 @@ jobs:
           QUALIFICATION_UITA_EXPECTED_SHA: ${{ inputs.uita_candidate_sha }}
           DEVICE_MODEL: ${{ matrix.device == 'tablet' && 'iPad mini (A17 Pro)' || 'iPhone 17 Pro' }}
         run: |
-          if [[ "$APP" == parlor ]]; then export LP_NUM_THREADS=1; fi
           bash integrations/ui-test-actions/production/run-acceptance.sh \
             "$APP" "$BUNDLE" "$PRODUCT" "$BUILD_SOURCE"
 
@@ -596,6 +599,12 @@ jobs:
             echo 'protected_store_cleanup=verified'
           fi
           exit "$status"
+      - name: Release Parlor compressed swap
+        if: always() && matrix.app == 'parlor'
+        run: |
+          bash scripts/qualification/x86sim-runner-zram.sh cleanup "$RUNNER_TEMP/uita-parlor-zram"
+          rm -rf -- "$RUNNER_TEMP/uita-parlor-zram"
+
       - name: Restore runner user namespace setting
         if: always() && env.X86SIM_RESTORE_USERNS == '1'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
