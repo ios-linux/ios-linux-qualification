@@ -4,7 +4,7 @@ This experiment uses the same arm64 simulator executable on iOS 27.2 (24B8117) o
 
 ## Workload and measurement
 
-Each primary job runs SwiftUI, UIKit, and Compose scenes with a requested 150-second app-clock measurement window. Each scene has a video-enabled trial and an unrecorded control. Ubuntu graphics variants reuse the same fixture and run Compose only. Enforcing the same binary avoids attributing compiler or linker changes to rendering.
+Each primary job runs SwiftUI, UIKit, and Compose scenes with a requested 150-second app-clock measurement window. Each scene has a video-enabled trial and an unrecorded control. The original executable has a shared scene host. The UIKit scene uses its own view controller, table, sheet and input field within that host. Ubuntu graphics variants reuse the same fixture and run Compose only. Enforcing the same binary avoids attributing compiler or linker changes to rendering.
 
 - Compose drives long LazyColumn and LazyRow scrolling, screen content changes, AnimatedVisibility, AnimatedContent, spring and tween animation, a continuously animated Canvas, Material 3 sheet and dialog, text focus and programmatic edits, dark/light theme, and an embedded native UISwitch. The Canvas also supports a native gesture, whose automated verification is separate.
 - SwiftUI and UIKit each run their own comparable feed, native sheet, dialog, keyboard focus, theme and animation workload. Framework semantics and scroll implementations differ. Compare each framework with itself across hosts.
@@ -54,6 +54,12 @@ The hosted analysis recovered app-owned callbacks from the full raw files. The f
 System Mesa Compose recorded two intended 700 ms Canvas tweens at 1,759 and 35,561 ms, and two intended 1,400 ms tweens at 2,077 and 3,160 ms. These intervals describe the Compose coroutine. Default Mesa logged an `llvmpipe-2` segmentation fault at 06:14 UTC during the UIKit launch that timed out. The Metal-disabled boot passed its helper-absence check and launched the fixture. The 185-second observation captured no required Compose export. Its original movie also failed at NVENC startup, an independent capture error. [Default Mesa diagnostic logs](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486072408/artifacts/15919476610) · [Metal-disabled initial observations](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486099172/artifacts/15918857649)
 
 The initial injected-input run produced a dark Ubuntu frame with a live status bar. Apple reached the red witness in Compose and SwiftUI. Its AX preparation and screenshot calls timed out before a verified changed pixel. First-visible response and rotation remained unmeasured in that attempt. [Input evidence and screenshots](../../evidence/results/ios-27-2-graphics-input-initial.json) · [Ubuntu input retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488378533)
+
+## Initial Apple observations
+
+The Apple unrecorded display-link averages were 43.47 Hz for Compose, 52.52 Hz for SwiftUI and 56.68 Hz for UIKit, with one sample of each scene. Compose's own frame clock averaged 44.36 Hz. The UIKit recording was 155.035 seconds and verified in the original job. Its display-link average was 56.38 Hz with a p95 interval of 18.03 ms. The UIKit unrecorded p95 was 18.01 ms. Recording reduced measured callback cadence by 0.30 Hz for this one pair. The Apple job reported both encoder output rates and app callbacks separately. [Original Apple recordings and datasets](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486072408/artifacts/15919034702)
+
+The initial Apple Compose launch command exceeded its 40-second recording timeout. SwiftUI produced a 160.028-second H.264 movie. Its original packet verification stopped while decoding timestamps on the runner, so the saved movie is undergoing an independent hosted decode. The isolated scene replays use the same archive and a new standard Apple guest for each framework. [Hosted decode](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489063471) · [Isolated Apple replays](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47488816339)
 
 ## Acceptance and remaining instrumentation
 
