@@ -26,13 +26,19 @@ def retrieve(run, artifact, work):
     return path, found[0]
 
 
+def contact_sheet(video, dest, sampling_interval):
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
+                    "-vf", f"fps=1/{sampling_interval},scale=200:-2,tile=5x2",
+                    "-frames:v", "1", str(dest)], check=True, timeout=180)
+
+
 def read_artifacts(records, work, out):
     all_trials = []
     manifest = None
     for record in records:
         config, run, artifact = record.split(":")
         if (not re.fullmatch(r"[a-z0-9-]+", config) or not re.fullmatch(r"[0-9]+", run)
-                or not re.fullmatch(r"(?:macos-graphics-observations(?:-compose|-swiftui|-uikit)?|ubuntu-graphics-observations)", artifact)):
+                or not re.fullmatch(r"(?:macos-graphics-observations(?:-compose|-swiftui|-uikit|-orientation)?|ubuntu-graphics-observations)", artifact)):
             raise ValueError(f"Unexpected public observation specification: {record}")
         path, artifact_id = retrieve(run, artifact, work)
         if path is None:
@@ -54,7 +60,29 @@ def read_artifacts(records, work, out):
                 all_trials.append({"configuration": config, "run": run, "artifact": url, "status": "recording retries", "errors": retries})
         if errors:
             all_trials.append({"configuration": config, "run": run, "artifact": url, "status": "trial errors", "errors": errors})
+        input_errors_file = path / "input-errors.json"
+        if input_errors_file.exists():
+            input_errors = json.loads(input_errors_file.read_text())
+            if input_errors:
+                all_trials.append({"configuration": config, "run": run, "artifact": url,
+                                   "status": "input or orientation errors", "errors": input_errors})
         for folder in sorted(path.iterdir()):
+            orientation = re.fullmatch(r"(compose|swiftui|uikit)-input", folder.name)
+            if orientation and folder.is_dir():
+                mode, = orientation.groups()
+                result = folder / "result.json"
+                trial = json.loads(result.read_text()) if result.is_file() else {}
+                trial.update(configuration=config, run=run, artifact=url, mode=mode, condition="orientation")
+                video = folder / "orientation.mp4"
+                label = f"{config}-{mode}-orientation"
+                if video.is_file() and video.stat().st_size:
+                    try:
+                        trial["video"] = assess_video(video, out / label, min_seconds=7, min_distinct=3)
+                        contact_sheet(video, out / f"{label}-contact.png", 2)
+                    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
+                        trial["video_recovery_error"] = str(error)
+                all_trials.append(trial)
+                continue
             match = re.fullmatch(r"(compose|swiftui|uikit)-(baseline|video|video-30)", folder.name)
             if not match or not folder.is_dir():
                 continue
@@ -103,9 +131,7 @@ def read_artifacts(records, work, out):
                 label = "contact" if "video" in trial else "diagnostic-contact"
                 still = out / f"{config}-{mode}-{condition}-{label}.png"
                 try:
-                    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
-                                    "-vf", "fps=1/15,scale=200:-2,tile=5x2", "-frames:v", "1", str(still)],
-                                   check=True, timeout=180)
+                    contact_sheet(video, still, 15)
                 except (OSError, subprocess.SubprocessError) as error:
                     trial["contact_sheet_error"] = str(error)
             all_trials.append(trial)
