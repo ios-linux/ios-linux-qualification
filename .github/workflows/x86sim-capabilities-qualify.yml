@@ -102,6 +102,8 @@ jobs:
       X86SIM_CACHE: /mnt/x86sim/cache
       X86SIM_APPLESIM: /mnt/x86sim/data/applesim
       X86SIM_NO_AUTO_AOT: '1'
+      X86SIM_APP_AOT: '0'
+      A64_BOOTWATCH: '0'
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -218,7 +220,20 @@ jobs:
       - name: Stop guests and remove temporary host settings
         if: always()
         timeout-minutes: 3
+        env:
+          MODE: ${{ matrix.mode }}
         run: |
+          if [[ "$MODE" != local ]]; then
+            diag="$RUNNER_TEMP/capability-evidence/diagnostics"
+            mkdir -p "$diag"
+            for f in "$X86SIM_CACHE"/launcher-boot-*.log "$X86SIM_DATA"/var/run-a64-*/mdnsresponder.log "$X86SIM_DATA"/var/run-a64-*/mtlvk*.log; do
+              if [[ -f "$f" ]]; then
+                base=$(basename "$f")
+                parent=$(basename "$(dirname "$f")")
+                tail -n 300 "$f" > "$diag/${parent}-${base}" || true
+              fi
+            done
+          fi
           if command -v x86sim >/dev/null; then
             for device in dev-secure dev-a dev-b; do
               if x86sim device path "$device" >/dev/null 2>&1; then

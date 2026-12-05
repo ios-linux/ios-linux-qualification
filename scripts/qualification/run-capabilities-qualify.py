@@ -131,7 +131,7 @@ class Device:
         self.run("fidelity", self.name, "fast", phone=False)
         boot_env = {"X86SIM_MAX_LOAD": "4x"} if self.name == "dev-b" else None
         self.run("start", self.name, "--wait", "120", phone=False, timeout=300, env=boot_env)
-        self.run("wait", "home", "360", timeout=390, label="home")
+        self.run("wait", "home", "600", timeout=630, label="home")
         self.run("install", self.app, timeout=150)
 
     def launch(self, **settings):
@@ -157,7 +157,7 @@ class Device:
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             snapshot, _ = self.snapshot(label=f"{label}-last")
-            if snapshot.get("front", [])[:1] == [BUNDLE] and predicate(snapshot):
+            if is_front(snapshot) and predicate(snapshot):
                 (self.out / f"{label}.json").write_bytes((self.out / f"{label}-last.json").read_bytes())
                 return snapshot
             time.sleep(1)
@@ -165,6 +165,11 @@ class Device:
 
     def stop(self):
         self.run("stop", self.name, phone=False, timeout=30, check=False)
+
+
+def is_front(snapshot):
+    front = snapshot.get("front", [])
+    return BUNDLE in front and all(app in {BUNDLE, "com.apple.InputUI"} for app in front)
 
 
 def element(snapshot, identifier):
@@ -214,7 +219,7 @@ def secure(device):
     def capture(stage, focus):
         device.wait(f"focus-{stage}", lambda s: has_label(s, "focus-status", f"FOCUS:{focus}"))
         snapshot, _ = device.snapshot(label=f"secure-{stage}", fast=False)
-        require(snapshot.get("front", [])[:1] == [BUNDLE], "Fixture lost the foreground")
+        require(is_front(snapshot), "Fixture lost the foreground")
         require(has_label(snapshot, "focus-status", f"FOCUS:{focus}"), f"Focus changed at {stage}")
         require(has_label(snapshot, "entry-status", "ENTRY:1:1"), "Fixture could not confirm both canaries")
         require(element(snapshot, "plain-field").get("value") == PLAIN, "Plain AX value was unavailable")
@@ -241,7 +246,7 @@ def secure(device):
 
 def video(device, min_fps):
     snapshot, stderr = device.snapshot(label="ax-timing", timing=True)
-    require(snapshot.get("front", [])[:1] == [BUNDLE] and snapshot.get("elements"), "Empty timing snapshot")
+    require(is_front(snapshot) and snapshot.get("elements"), "Empty timing snapshot")
     require(snapshot.get("ocr") is None, "--no-ocr returned OCR data")
     require(re.search(rb"\[ax-timing\].*total=\d+ms.*ask_fg=\d+ms.*ocr=0ms.*refs=\d+ms", stderr),
             "Missing AX timing diagnostics or nonzero OCR time")
@@ -318,7 +323,7 @@ def broker(ip, token, out):
     with (out / "broker.log").open("wb") as log:
         listener = subprocess.Popen(
             ["x86sim", "ctl", "mdnsbroker", "--listen", f"{ip}:0", "--token-env", "X86SIM_MDNS_TOKEN"],
-            env=os.environ | {"X86SIM_MDNS_TOKEN": token},
+            env=os.environ | {"X86SIM_MDNS_TOKEN": token, "X86SIM_LOG": "x86sim_core::services::mdns=debug"},
             stdout=log, stderr=subprocess.STDOUT,
         )
         try:

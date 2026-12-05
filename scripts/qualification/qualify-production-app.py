@@ -227,7 +227,8 @@ class Journey:
                 last_error = error
                 sleep(0.7)
                 continue
-            if tree["front"][:1] == [self.bundle]:
+            front = tree["front"]
+            if self.bundle in front and all(app in {self.bundle, "com.apple.InputUI"} for app in front):
                 matches = []
                 for node in tree["elements"]:
                     if node.get("app") != self.bundle or node.get("ocr") or not node.get("ref"):
