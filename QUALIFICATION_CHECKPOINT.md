@@ -442,6 +442,8 @@ Each number matches a section of the original brief. A checkbox marks closure of
 
 358. The [Ubuntu Metal job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707) uses the same fresh private package as the Gradle mirror drag. Remove the ephemeral identity, reference and package once both Ubuntu receipts verify. The Apple reference has a separately dispatchable workflow because the existing reference workflow was already at GitHub Actions’ 25-input limit.
 
+359. The mirror drag and Ubuntu Metal jobs each verified the signed package from publisher `47471345645`. The temporary age secret and package reference are gone, the [cleanup job](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471954747) passed, and the package endpoint returned HTTP 404. The [Apple Metal reference](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847) uses Xcode 27.2 on the standard hosted ARM64 runner.
+
 ### Pending hosted results
 
 | Trial | Evidence to collect |
@@ -449,6 +451,7 @@ Each number matches a section of the original brief. A checkbox marks closure of
 | [Ubuntu UIKit switch drag with Maven Central mirror](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471562642) | Preserve the matched manifest, complete the build and verify whether dragging changes the native switch value, Compose event count and frame colors. |
 | [Ubuntu focused secure-field classification retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470694947) | Require the denied text entry and the unredacted plain sibling after the first redacted tree. |
 | [Authenticated automation-process recovery](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47470794527) | Require automatic dead-owner recovery, increased fence, rejected stale bearer and the same UIKit app process advancing twice. |
+| [Matched Metal compute](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471918847) | Compare the [Ubuntu result](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47471876707) to the Apple source manifest, four exact readback words, runtime timing and screenshots. |
 
 ## Scheduled continuation
 
