@@ -90,15 +90,16 @@ class SessionRequestFailed(Exception):
 
 
 def session_request(operation, callback, *args, **kwargs):
-    attempts = 3 if operation == "tree.snapshot" else 1
+    # Tracked in ui-test-actions#87: read-only tree.snapshot can hit transient 503/504 during
+    # native focus transitions (e.g. LaunchedEffect requestFocus). Never replay mutating actions.
+    attempts = 10 if operation == "tree.snapshot" else 1
     for attempt in range(attempts):
         try:
             return callback(*args, **kwargs)
         except ClientError as error:
-            # A fresh read can settle a native focus transition. Never replay a tap or text input.
-            if attempt == attempts - 1 or (error.status, error.code) != (503, "backend_failed"):
+            if attempt == attempts - 1 or error.status not in (503, 504):
                 raise SessionRequestFailed(operation, error) from None
-            sleep(0.4)
+            sleep(0.8)
 
 
 class LeakFound(Exception):
