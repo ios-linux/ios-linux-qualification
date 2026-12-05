@@ -49,8 +49,16 @@ export UI_TEST_IOS_X86SIM UI_TEST_APP_IDS="$bundle"
 UI_TEST_IOS_X86SIM=$(command -v x86sim)
 export UI_TEST_IOS_X86SIM_TEXT_MODE=software-targeted
 export UI_TEST_IOS_X86SIM_SECURE_FOCUS=1 UI_TEST_IOS_SECURE_FIELD_IDS=''
+if [[ "$app" == kirabot ]]; then
+  # The pinned Compose form supplies this ID even when AX reports a plain proxy.
+  export UI_TEST_IOS_SECURE_FIELD_IDS=model.key
+fi
 export UI_TEST_APP_INSTALLS
 UI_TEST_APP_INSTALLS=$(jq -cn --arg id "$bundle" --arg path "$handoff/$product" '{($id):$path}')
+
+fixture_ip() {
+  ip -json -4 route get 1.1.1.1 | jq -er '.[0].prefsrc'
+}
 
 # Guest creation/boot is infrastructure setup. Keep guest and SDK logs private.
 bash scripts/setup/x86sim-userns.sh >> "$work/provision.log" 2>&1
@@ -66,6 +74,7 @@ PY
   broker_token=$(python3 -c 'from secrets import token_hex; print(token_hex(24))')
   X86SIM_MDNS_TOKEN="$broker_token" x86sim ctl mdnsbroker --listen "127.0.0.1:$broker_port" --token-env X86SIM_MDNS_TOKEN >> "$work/mdnsbroker.log" 2>&1 &
   children+=("$!")
+  broker_ready=false
   for _ in $(seq 1 30); do
     if python3 - "$broker_port" <<'PY' >/dev/null 2>&1
 import socket, sys
@@ -73,24 +82,44 @@ with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=0.5):
     pass
 PY
     then
+      broker_ready=true
       break
     fi
     sleep 0.2
   done
-  broker_env=(env "X86SIM_MDNS_BROKER=127.0.0.1:$broker_port" "X86SIM_MDNS_TOKEN=$broker_token")
+  if [[ "$broker_ready" != true ]]; then
+    echo "::error::The Parlor mDNS broker did not become ready"
+    exit 1
+  fi
+  broker_env=(env "X86SIM_MDNS_BROKER=127.0.0.1:$broker_port"
+    "X86SIM_MDNS_TOKEN=$broker_token" "X86SIM_MDNS_ADVERTISE_IP=$(fixture_ip)")
 fi
 for device in "${devices[@]}"; do
   mkdir -m 700 "$work/$device"
-  {
-    timeout 65 x86sim device create --model 'iPhone 17 Pro' "$device"
-    timeout 30 x86sim fidelity "$device" fast
-    if [[ "$app" == parlor ]]; then
-      bash scripts/qualification/x86sim-software-compositing.sh "$device" "$work/$device/graphics.json"
-    fi
-    timeout 300 "${broker_env[@]}" x86sim start "$device" --wait 120
-    timeout 620 x86sim --phone "$device" wait home 600
-  } >> "$work/provision.log" 2>&1
+  timeout 65 x86sim device create --model 'iPhone 17 Pro' --ios "${QUALIFICATION_IOS_BUILD}" \
+    "$device" >> "$work/provision.log" 2>&1
+  timeout 30 x86sim fidelity "$device" fast >> "$work/provision.log" 2>&1
+  admission_wait=120
+  seat_env=("${broker_env[@]}")
+  if [[ "$app" == parlor ]]; then
+    timeout 30 bash scripts/qualification/x86sim-software-compositing.sh \
+      "$device" "$work/$device/graphics.json" >> "$work/provision.log" 2>&1
+    seat_env+=("X86SIM_MDNS_NODE=$device")
+    if [[ "$device" != host ]]; then admission_wait=300; fi
+  fi
+  if ! timeout "$((admission_wait + 180))" "${seat_env[@]}" \
+      x86sim start "$device" --wait "$admission_wait" >> "$work/provision.log" 2>&1; then
+    echo "::error::x86Sim could not start $device within the boot and admission budget"
+    exit 1
+  fi
+  if ! timeout 620 x86sim --phone "$device" wait home 600 >> "$work/provision.log" 2>&1; then
+    echo "::error::x86Sim $device did not reach the home screen"
+    exit 1
+  fi
+done
 
+# Start the controller leases after guest boot and load admission have finished.
+for device in "${devices[@]}"; do
   control=$work/$device
   token_hash=$(python3 - "$control/token" <<'PY'
 from hashlib import sha256
@@ -145,10 +174,6 @@ except Exception as error:
 PY
   fi
 done
-
-fixture_ip() {
-  ip -json route get 1.1.1.1 | jq -er '.[0].prefsrc'
-}
 
 wait_fixture() {
   local origin=$1 pid=$2
@@ -253,7 +278,7 @@ work = Path(sys.argv[1])
     for name in sys.argv[2:]
 }))
 PY
-    python3 "$suites/parlor-uita-suite.py" --devices "$work/devices.json" --topology same-runner --verify-qr \
+    timeout 90m python3 "$suites/parlor-uita-suite.py" --devices "$work/devices.json" --topology same-runner --verify-qr \
       --source "$RUNNER_TEMP/uita-source" --client-dir "$client" --output "$work/parlor" \
       > "$work/suite.log" 2>&1 || status=$?
     if [[ -s "$work/parlor/report.json" ]]; then

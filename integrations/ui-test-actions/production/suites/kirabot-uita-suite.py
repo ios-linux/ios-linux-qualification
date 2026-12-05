@@ -259,17 +259,16 @@ class Suite:
         _, save = self.found("model.save", "Save provider")
         if save.get("enabled") is not False:
             raise AssertionError("Save was enabled before entering a key")
-        # Secure fields may have their ID and label stripped by the session.
-        try:
-            device.scroll("Secure field")
-        except RuntimeError:
-            device.scroll("#model.key")
-        self.tap("model.key", "Secure field")
+        # UITA masks the pinned key field's ID, label and value.
+        device.scroll("Secure field")
+        self.tap(label="Secure field")
         self.ui.screenshot()  # Initialize pointer coordinate conversion.
         marker = "kiraprobe"
         def keyboard_target(letter):
             tree = self.action("tree.snapshot", {"scope": "all", "force_refresh": True, "limit": 2500,
                                                  "include_hidden": False, "format": "full"})
+            if marker in json.dumps(tree):
+                raise AssertionError("Synthetic secure input exposed in accessibility tree")
             if tree.get("foreground_app") != self.bundle_id or tree.get("truncated"):
                 return None
             fields = [n for n in tree["nodes"] if n.get("owner_app") == self.bundle_id
@@ -277,8 +276,6 @@ class Suite:
                       and n.get("password", n.get("properties", {}).get("password"))]
             if len(fields) != 1 or fields[0].get("value") or fields[0].get("accessibility_id"):
                 return None
-            if marker in json.dumps(tree):
-                raise AssertionError("Synthetic secure input exposed in accessibility tree")
             keys = [n for n in tree["nodes"] if n.get("role") == "key"
                     and n.get("label") == letter and n.get("visible") and n.get("enabled")]
             return keys[0]["bounds"] if len(keys) == 1 else None

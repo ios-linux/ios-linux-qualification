@@ -78,7 +78,7 @@ def stop_guest(device):
         pass
 
 
-def boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, limits):
+def boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, limits, *, admission_wait):
     device = f"parlor-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{lane}"
     with (temp / "parlor-devices").open("a") as file:
         file.write(device + "\n")
@@ -92,7 +92,11 @@ def boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, lim
     run(["x86sim", "device", "create", "--model", "iPhone 17 Pro", "--ios", os.environ["IOS_BUILD"], device],
         env=config)
     run(["x86sim", "fidelity", device, "fast"], env=config)
-    run(["x86sim", "start", device, "--wait", "120"], env=config, timeout=300)
+    try:
+        run(["x86sim", "start", device, "--wait", str(admission_wait)],
+            env=config, timeout=admission_wait + 180)
+    except subprocess.CalledProcessError as error:
+        raise QualificationError(f"x86Sim start exited {error.returncode}") from None
     run(["x86sim", "--phone", device, "wait", "home", "600"], env=config, timeout=630)
     return device
 
@@ -112,6 +116,7 @@ def start_controller(stack, private, lane, seat, device, address, app, uita):
         "UI_TEST_IOS_X86SIM": executable,
         "UI_TEST_IOS_SECURE_FIELD_IDS": "",
         "UI_TEST_IOS_X86SIM_OCR": "0",
+        "UI_TEST_IOS_X86SIM_TEXT_MODE": "software-targeted",
         "UI_TEST_APP_IDS": BUNDLE,
         "UI_TEST_APP_INSTALLS": json.dumps({BUNDLE: str(app)}),
         "UI_TEST_TOKEN_SHA256": hashlib.sha256(token.encode()).hexdigest(),
@@ -337,13 +342,23 @@ def qualify(report, temp, evidence):
         else:
             advertise_ip = json.loads(run(["ip", "-j", "-4", "route", "get", "192.0.2.1"]))[0]["prefsrc"]
 
+        devices = {}
+        for lane in owned:
+            report.update(phase="guest-boot", lane=lane)
+            # The minute-load average can stay elevated after each preceding boot.
+            admission_wait = 300 if devices else 120
+            devices[lane] = boot_seat(stack, temp, lane, broker_address, broker_token,
+                                      advertise_ip, limits, admission_wait=admission_wait)
+        report.pop("lane", None)
+        if exchange:
+            report["phase"] = "guests-ready"
+            exchange("guests-ready")
+
         local_settings, controls = {}, []
         stack.enter_context(keep_alive(controls))
         for lane, seat in owned.items():
-            report.update(phase="guest-boot", lane=lane)
-            device = boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, limits)
-            report["phase"] = "controller-start"
-            setup, process = start_controller(stack, private, lane, seat, device, address, product, uita)
+            report.update(phase="controller-start", lane=lane)
+            setup, process = start_controller(stack, private, lane, seat, devices[lane], address, product, uita)
             local_settings[lane] = setup
             controls.append(process)
         report.pop("lane", None)

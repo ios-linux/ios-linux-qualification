@@ -47,7 +47,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     name: ${{ matrix.app }} / ${{ inputs.build_source }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 170
+    # Parlor provisions six fresh guests sequentially before running the suite.
+    timeout-minutes: ${{ matrix.app == 'parlor' && 330 || 170 }}
     permissions:
       actions: read
       contents: read
@@ -115,6 +116,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ steps.handoff.outputs.run_id }}
+          ARTIFACT: ${{ steps.handoff.outputs.artifact }}
         run: |
           expected_wf=".github/workflows/qualify-production-apps.yml"
           if [[ "$BUILD_SOURCE" == ubuntu-option-a ]]; then
@@ -126,6 +128,12 @@ jobs:
             echo "::error::The configured producer must be a completed same-repo main-branch run of $expected_wf"
             exit 1
           fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" \
+            | jq -r --arg name "$ARTIFACT" '.artifacts[] | select(.name == $name and (.expired | not)) | .id' \
+            | awk 'END {exit (NR != 1)}' || {
+              echo "::error::The producer run does not have exactly one unexpired $ARTIFACT artifact"
+              exit 1
+            }
 
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -154,8 +162,8 @@ jobs:
           SOURCE_COMMIT: ${{ steps.handoff.outputs.commit }}
         run: |
           umask 077
-          if [[ "$APP" == nativecmpkit && -z "$SOURCE_REPOSITORY" ]]; then
-            SOURCE_REPOSITORY=$(sed -n 's/^SOURCE_REPOSITORY=//p' integrations/option-a/nativecmpkit/pin.env)
+          if [[ -z "$SOURCE_REPOSITORY" ]]; then
+            SOURCE_REPOSITORY=$(sed -n 's/^SOURCE_REPOSITORY=//p' "integrations/option-a/$APP/pin.env")
           fi
           if [[ ! "$SOURCE_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
             echo "::error::The source-pinned app journey checkout is not configured"
@@ -277,6 +285,7 @@ jobs:
           fi
 
       - name: Install the cached x86Sim AppImage from GHCR
+        timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -302,11 +311,16 @@ jobs:
               ' SHA256SUMS > appimage.sha256
               sha256sum -c appimage.sha256
             )
+          else
+            echo "::error::The pinned AppImage package is missing SHA256SUMS"
+            exit 1
           fi
           .deps/x86sim/ci/x86sim-ci.sh install "${images[0]}"
+          rm -f "$X86SIM_CI_DIR/x86sim.AppImage"
           printf '%s\n' "$digest" > "$RUNNER_TEMP/uita-reports/x86sim-digest.txt"
 
       - name: Provision iOS from the persistent encrypted component store
+        timeout-minutes: 35
         env:
           PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
           PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}

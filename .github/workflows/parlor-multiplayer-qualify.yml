@@ -123,7 +123,7 @@ jobs:
     name: Parlor / ${{ matrix.role }} / ${{ inputs.device_count }} devices
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 195
+    timeout-minutes: 330
     permissions:
       actions: read
       contents: read
@@ -140,6 +140,7 @@ jobs:
       GAME: ${{ inputs.games }}
       X86SIM_NO_AUTO_AOT: '1'
       X86SIM_APP_AOT: '0'
+      X86SIM_OCR: '0'
       A64_BOOTWATCH: '0'
       LP_NUM_THREADS: '1'
     steps:
@@ -300,7 +301,7 @@ jobs:
           fi
 
       - name: Qualify room discovery, reconnect, and two fresh matches per game
-        timeout-minutes: 125
+        timeout-minutes: 245
         run: |
           export PATH="$RUNNER_TEMP/parlor-venv/bin:$PATH"
           python -B "$SUITE_DIR/parlor-multiplayer-runner.py"
