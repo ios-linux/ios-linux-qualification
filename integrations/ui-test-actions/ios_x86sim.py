@@ -68,6 +68,8 @@ class X86Sim:
         self.native_secure_focus = os.environ.get("UI_TEST_IOS_X86SIM_SECURE_FOCUS") == "1"
         self.native_details = os.environ.get("UI_TEST_IOS_X86SIM_NATIVE_DETAILS") == "1"
         self.switch_drag = os.environ.get("UI_TEST_IOS_X86SIM_SWITCH_DRAG") == "1"
+        self.disable_ocr = os.environ.get("UI_TEST_IOS_X86SIM_OCR", "0") != "1"
+        self.direct_tap = os.environ.get("UI_TEST_IOS_X86SIM_DIRECT_TAP") == "1"
         self.viewport = None
         self.capture_size = None
 
@@ -75,9 +77,12 @@ class X86Sim:
         return CAPABILITIES
 
     def _run(self, *args, timeout=30):
+        env = None
+        if self.disable_ocr:
+            env = {**os.environ, "X86SIM_OCR": "0"}
         try:
             result = subprocess.run(
-                [*self.command, *args], check=True, capture_output=True, text=True, timeout=timeout,
+                [*self.command, *args], check=True, capture_output=True, text=True, timeout=timeout, env=env,
             )
         except (OSError, subprocess.SubprocessError) as error:
             # Guest data and sensitive text may occur in CLI output. Keep it out of HTTP errors.
@@ -182,8 +187,11 @@ class X86Sim:
     def _tree(self, params):
         started = monotonic()
         snapshot = self._snapshot(native_details=self.native_details)
-        cli_and_parse_ms = round((monotonic() - started) * 1000, 2)
+        after_snapshot = monotonic()
+        cli_and_parse_ms = round((after_snapshot - started) * 1000, 2)
         native_secure_ref = self._native_secure_field(snapshot)
+        after_secure = monotonic()
+        native_secure_check_ms = round((after_secure - after_snapshot) * 1000, 2)
         nodes = []
         excluded_ocr_nodes = 0
         front = snapshot.get("front", [])
@@ -225,15 +233,23 @@ class X86Sim:
                     node["native"] = metadata
             nodes.append(node)
         limit = params.get("limit", 2500)
+        node_build_ms = round((monotonic() - after_secure) * 1000, 2)
+        ocr_info = snapshot.get("ocr") if isinstance(snapshot.get("ocr"), dict) else {}
         return {
             "nodes": nodes[:limit],
             "truncated": len(nodes) > limit,
             "foreground_app": front[0] if front else "",
             "performance": {
                 "engine": "x86sim_ax_inspect" if self.native_details else "x86sim_ax",
+                "ocr_disabled": self.disable_ocr,
                 "excluded_ocr_nodes": excluded_ocr_nodes,
                 "x86sim_cli_and_parse_ms": cli_and_parse_ms,
                 "x86sim_reported_ms": snapshot.get("ms"),
+                "x86sim_ocr_ms": ocr_info.get("ms"),
+                "x86sim_ocr_cached": ocr_info.get("cached"),
+                "x86sim_busy_count": len(snapshot.get("busy") or []),
+                "native_secure_check_ms": native_secure_check_ms,
+                "node_build_ms": node_build_ms,
             },
         }
 
@@ -331,9 +347,26 @@ class X86Sim:
         ]
         if matches != [reference]:
             return None
+        started = monotonic()
+        if self.direct_tap and self.viewport is not None and self.capture_size is not None:
+            bounds = node.get("bounds") or {}
+            cx = round(bounds.get("x", 0) + bounds.get("width", 0) / 2)
+            cy = round(bounds.get("y", 0) + bounds.get("height", 0) / 2)
+            px, py = self._pixels(cx, cy)
+            # Two numeric pixel arguments route directly to ctl simtouch without a duplicate AX snapshot.
+            self._run("tap", px, py)
+            return {
+                "ok": True,
+                "source": "x86sim-direct-pixel-tap",
+                "dispatch_ms": round((monotonic() - started) * 1000, 2),
+            }
         # The action resolver just captured this tree. The CLI checks the same reference on the live screen.
         self._run("tap", f"@{reference}", "--after", "none")
-        return {"ok": True, "source": "x86sim-native-element"}
+        return {
+            "ok": True,
+            "source": "x86sim-native-element",
+            "dispatch_ms": round((monotonic() - started) * 1000, 2),
+        }
 
     def execute(self, command, params):
         if command == "device.info":
@@ -349,13 +382,21 @@ class X86Sim:
                 raise CommandError("invalid_arguments", "x86Sim supports one or two taps without custom holds.")
             x, y = params["x"], params["y"]
             self._validate_point(x, y)
-            # One argument selects the CLI's AX point route and uses the active app's window geometry.
-            point = f"{x} {y}"
-            self._run("tap", point, "--after", "none")
-            if count == 2:
-                sleep(params.get("interval_ms", 60) / 1000)
+            started = monotonic()
+            if self.direct_tap:
+                px, py = self._pixels(x, y)
+                self._run("tap", px, py)
+                if count == 2:
+                    sleep(params.get("interval_ms", 60) / 1000)
+                    self._run("tap", px, py)
+            else:
+                # One argument selects the CLI's AX point route and uses the active app's window geometry.
+                point = f"{x} {y}"
                 self._run("tap", point, "--after", "none")
-            return {"ok": True, "x": x, "y": y}
+                if count == 2:
+                    sleep(params.get("interval_ms", 60) / 1000)
+                    self._run("tap", point, "--after", "none")
+            return {"ok": True, "x": x, "y": y, "dispatch_ms": round((monotonic() - started) * 1000, 2)}
         if command == "pointer.swipe":
             if "steps" in params:
                 raise CommandError("invalid_arguments", "x86Sim controls the swipe interpolation.")
