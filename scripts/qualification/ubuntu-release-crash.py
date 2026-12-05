@@ -231,13 +231,27 @@ def analyze(handoff, evidence):
     line_number = expected_line(handoff / SOURCE)
     require(metadata["schema"] == 1 and metadata["source"] == SOURCE and metadata["expected_line"] == line_number,
             "versioned expected Swift crash line")
-    frames = json.loads(command("llvm-symbolizer-18", "--output-style=JSON", "--no-inlines",
+    frames = json.loads(command("llvm-symbolizer-18", "--output-style=JSON", "--inlines",
                                 "--obj", dwarf, hex(address)))
     result, = frames
-    frame, = result["Symbol"]
+    symbols = result["Symbol"]
+    write_json(evidence / "symbolizer-frames.json", {
+        "link_address": hex(address),
+        "image_offset": body["threads"][0]["frames"][0]["imageOffset"],
+        "expected_file": SOURCE,
+        "expected_line": line_number,
+        "symbols": symbols,
+    })
+    matched = [
+        frame for frame in symbols
+        if "qualificationIntentionalCrash" in frame["FunctionName"]
+        and Path(frame["FileName"]).name == SOURCE
+        and frame["Line"] == line_number
+    ]
+    require(len(matched) >= 1,
+            f"faulting PC {hex(address)} did not resolve to {SOURCE}:{line_number}; got {symbols!r}")
+    frame = matched[0]
     function = frame["FunctionName"]
-    require("qualificationIntentionalCrash" in function and Path(frame["FileName"]).name == SOURCE
-            and frame["Line"] == line_number, "faulting PC did not resolve to the exact Swift crash site")
 
     for index, image in enumerate((APP, FRAMEWORK)):
         wrong = copy.deepcopy(body)
