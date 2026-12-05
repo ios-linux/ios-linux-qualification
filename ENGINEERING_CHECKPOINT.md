@@ -1,66 +1,82 @@
-# iOS on Linux Engineering Execution Checkpoint
+# iOS-on-Linux Engineering Takeover — Live Checkpoint
 
-Last updated: `2026-12-05T07:52:00Z`
+**Updated:** 2026-12-05T08:45:00Z  
+**Execution Policy:** **GitHub Actions Only** (standard free GitHub-hosted runners exclusively; zero local builds/tests/simulators/containers/benchmarks; zero paid runners; zero self-hosted runners).  
+**Watchdog:** `scheduled-task:4f7b3f44-2f65-446a-b557-039931a38779` (`Hourly iOS-on-Linux Engineering Watchdog`, enabled, 60m interval).
 
-## Governance & Active Policies
+---
 
-- **Primary Mandate:** `/root/.t3/userdata/attachments/33491219-157f-4313-b184-32b54d03bfca-3f03db68-42f3-4022-a5f5-e0df643e9652-txt.txt`
-- **Handoff Baseline:** `ios-linux/ios-linux-qualification@d612a3e3875ae5f1eb3efe222b696244b5a649fa` (`HANDOFF.md`)
-- **Execution Boundary:** All builds, simulator runs, recordings, benchmarks, and qualifications run exclusively on standard GitHub-hosted Actions runners (public repos for public/synthetic work; no local builds or paid runners).
-- **Mandatory Non-Blocking Policy (Section 23):** Active. Individual blockers are documented in GitHub Issues and never halt unrelated engineering work.
-- **Mandatory Hourly Watchdog (Section 24):**
-  - **ID:** `scheduled-task:4f7b3f44-2f65-446a-b557-039931a38779`
-  - **Title:** `Hourly iOS-on-Linux Engineering Watchdog`
-  - **Frequency:** Every 1 hour (`everyMs: 3600000`)
-  - **Status:** `enabled: true` (bound to thread `33491219-157f-4313-b184-32b54d03bfca`, next run `2026-12-05T08:43:42.737Z`)
+## 1. Completed & Verified Milestones
 
-## Maintained Repositories & Verified Commits
+### A. Maintained Forks & Automated Upstream Synchronization (End-to-End Verified)
+- **`ios-linux/xtool`** (fork of `xtool-org/xtool`, MIT, base `27c3022a2c029a18c3ce25915b4233caf823d6a0`):
+  - `default_workflow_permissions: read`, `can_approve_pull_request_reviews: true`, strict top-level `permissions: {}` with least-privilege per-job permissions.
+  - **E2E Automated Sync PR + CI Validation Verified:** Run [`47497034732`](https://github.com/ios-linux/xtool/actions/runs/47497034732) (`sync`: PASS, `compatibility-check`: PASS) auto-opened PR [`ios-linux/xtool#1`](https://github.com/ios-linux/xtool/pull/1) (`upstream-sync` label), ran Linux Docker `swift build && swift test`, and posted automated pass comment [`issuecomment-7434738403`](https://github.com/ios-linux/xtool/pull/1#issuecomment-7434738403). Temp verification PR/branches cleaned up.
+- **`ios-linux/x86sim`** (fork of `x86sim/x86sim`, GPL-3.0, base `a3de699718c87d5d4dfd566b34b7de32f3f148cd`):
+  - `default_workflow_permissions: read`, `can_approve_pull_request_reviews: true`.
+  - **E2E Automated Sync PR + CI Validation Verified:** Run [`47497064634`](https://github.com/ios-linux/x86sim/actions/runs/47497064634) (`sync`: PASS, `compatibility-check`: PASS) auto-opened PR [`ios-linux/x86sim#1`](https://github.com/ios-linux/x86sim/pull/1) (`upstream-sync` label), ran `cargo test --lib`, and posted automated pass comment [`issuecomment-7434681356`](https://github.com/ios-linux/x86sim/pull/1#issuecomment-7434681356). Temp verification PR/branches cleaned up; least-privilege `upstream-sync.yml` staged on `chore/upstream-sync-least-privilege` pending completion of cold Darling cache build [`47495934450`](https://github.com/ios-linux/x86sim/actions/runs/47495934450).
 
-| Repository | Upstream | Branch | Latest Verified SHA | Role |
-|---|---|---|---|---|
-| `ios-linux/ios-linux-qualification` | N/A (canonical) | `main` | `d612a3e3875ae5f1eb3efe222b696244b5a649fa` | Consolidated evidence, benchmarks, qualification workflows |
-| `ios-linux/xtool` | `xtool-org/xtool` (fork) | `main` | `202779a` (upstream base `27c3022a2c029a18c3ce25915b4233caf823d6a0`) | Maintained xtool improvements + automated daily/manual upstream sync PR workflow |
-| `ios-linux/x86sim` | `x86sim/x86sim` (fork) | `main` | `0e7f4d18` (upstream base `a3de699718c87d5d4dfd566b34b7de32f3f148cd`) | Maintained x86Sim improvements + automated daily/manual upstream sync PR workflow |
+### B. Elimination of Upstream `ubuntu-on-macos` Self-Hosted Runner Dependency (End-to-End Verified!)
+- Audited both forks: the ONLY self-hosted runner dependency was `ios-linux/xtool/.github/workflows/integration.yml` (`runs-on: ubuntu-on-macos`, `xtool-org/mac-actions-runner`). All `ios-linux/x86sim` workflows already use standard `ubuntu-24.04`.
+- **Public PR & Push CI (`ios-linux/xtool` @ `109278c`):**
+  - Replaced `runs-on: ubuntu-on-macos` with standard free GitHub-hosted `ubuntu-24.04` (x86_64) + `ubuntu-24.04-arm` (aarch64) matrix running `./integration-tests/run.sh --no-sdk` (builds `xtool`, runs `swift test`, Bats version test, and `xtool new --skip-setup` scaffolding with zero Apple inputs).
+  - Updated `Tests/XToolTests/XcodeTests.swift` so Linux validates the SDK/Swift-lib layout `xtool` actually consumes instead of macOS `usr/bin/swift`.
+  - Verified green on `main`: `Integration` ([`47499036995`](https://github.com/ios-linux/xtool/actions/runs/47499036995)), `build.yml` ([`47499037062`](https://github.com/ios-linux/xtool/actions/runs/47499037062)), `swiftlint.yml` ([`47499037009`](https://github.com/ios-linux/xtool/actions/runs/47499037009)).
+- **Full SDK-Backed Bats Integration on Standard Free Hosted Runners (`ios-linux/ios-linux-qualification`):**
+  - Added Linux ARM64 pinned `age` (`v1.4.0`, SHA-256 verified) to `scripts/setup/qualification-age.sh`, added `sdk_only` mode to `private-xcode-registry-handoff.yml`, and created `.github/workflows/xtool-integration-hosted.yml`.
+  - **Run [`47499041493`](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47499041493): PASSED on BOTH `ubuntu-24.04-arm` (aarch64) AND `ubuntu-24.04` (x86_64)** — full `swift build`, `swift test`, `xtool sdk install --slim`, and ALL 3 Bats tests (`can run xtool`, `can build a fresh app` + `xtool dev build` + `llvm-objdump LC_BUILD_VERSION platform ios`, `slim sdk cannot be updated`) with encrypted ephemeral private GHCR handoff and zero self-hosted runners!
 
-### Local Clones
+### C. Native Accessibility (AX) Performance Breakthrough (45.6x p95 Reduction!)
+- **Root Cause Proven (Sol 2 + Astra 2):** Unnecessary CPU OCR (`ocr::augment`) was running inside `x86sim snapshot` (~3.92 s per call) even though `ios_x86sim.py` discarded all OCR nodes!
+- **Verified Hosted A/B (`X86SIM_OCR=0`, Run [`47497023438`](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47497023438), 30 fresh samples across runners 3 & 4):**
+  - **Fresh AX snapshot p50:** `238.2 ms` → **`71.15 ms`** (**3.3x faster; meets <100 ms target!**)
+  - **Fresh AX snapshot p95:** `4,865.2 ms` → **`106.7 ms`** (**45.6x faster; meets <250 ms target!**)
+  - **Fresh AX snapshot max:** `5,628.2 ms` (8,036 ms idle) → **`184.6 ms`** (**30.5x faster!**)
+  - **Tap-to-verified:** `2,203 ms` → **`889.0 ms`** (runner 3).
+  - Note: Runner 1 on `v0.11.0` hit a 6.0 s `EmojiPosterExtension` + SpringBoard stall (confirming need for our `feat/ax-diagnostics-and-fast-path` + `ios-linux/x86sim` HEAD).
+  - Remote WireGuard HTTPS run [`47497020226`](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47497020226): post-click snapshot dropped from `4,072 ms` → **`819.07 ms`** (5x faster); click #2 under opt-in `DIRECT_TAP=1` missed counter 2; hardened `private-x86sim-client.py` to persist incremental per-click traces and reverted default `DIRECT_TAP=0` for clean 5-click A/B rerun.
 
-- Qualification repo: `/root/.t3/scratch/2026-12-04-make-a-new-folder-in-4d03bfca/cross-mac`
-- Maintained xtool fork: `/root/.t3/scratch/2026-12-04-make-a-new-folder-in-4d03bfca/repos/xtool`
-- Maintained x86Sim fork: `/root/.t3/scratch/2026-12-04-make-a-new-folder-in-4d03bfca/repos/x86sim`
+### D. Empirical Mesa Thread-Count & `MTLVK_VRAM_TARGETS=0` Matrix (9 Cells Completed!)
+- Runs [`47496774583`](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47496774583) (7 cells, `MTLVK_VRAM_TARGETS=default`) and [`47496777936`](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47496777936) (2 cells, `MTLVK_VRAM_TARGETS=0`):
+  - **Best single-device Compose cell:** `LP_NUM_THREADS=unset` (4 workers) + `MTLVK_VRAM_TARGETS=default` → **21.42 Hz Compose**, **16.67 ms p50** (60 Hz), **187.08 ms p95**, **22.72 Hz SIMFB**, **84.4% median CPU**, 0 crashes, 0 `dmesg` renderer faults.
+  - **`MTLVK_VRAM_TARGETS=0` empirically disproven as speedup on `llvmpipe`:** dropped to **10.53 Hz** (vs 21.42 Hz default) and increased imported over-copy to 158.60 GB.
+  - **Key root causes identified (Astra 1):**
+    1. `v0.11.0` suffers `homed` Mach-port retry CPU burn (~1 core); `ios-linux/x86sim:main` already contains `rapportd` fix (`7092f3f7`), 2.2x faster Mach traps (`47cf7214`), 180x faster `sysctl` (`a038d31a`).
+    2. `metal2vulkan-runtime` `over.rs` performed 59.44 GB (~396 MB/s) of logical imported buffer-to-image/image-to-buffer copies (next optimization target: elide leading copy-in on proven full-subresource clear).
+    3. `complete.rs` per-CB timestamp query loop accrued 16.97 s cumulative handler-entry wait (next optimization target: batch adjacent query-pool timestamp reads).
 
-## Active Agent Collaboration Roster
+---
 
-Concurrency limits: 1 primary + max 2 Astra 6.2 High + max 4 Sol 6.2 Extra High.
+## 2. Source-Level Feature Branches Pushed to `ios-linux/x86sim` (Astra-Reviewed)
 
-| Role | Model / Effort | Task | Status |
+| Branch | Head | Scope | CI Verification Run |
 |---|---|---|---|
-| Primary | Gemini 4 Neon (High) | Fork setup, source-level architecture/investigation, fixes, integration, verification | Active |
-| Astra #1 | `gpt-6.2-astra` (`high`) | Deep source review: Compose graphics pipeline toward 60 FPS, Metal2Vulkan, SIMFB, llvmpipe/renderer faults | Running |
-| Astra #2 | `gpt-6.2-astra` (`high`) | Deep source review: Native AX p95 spikes, 9.551s remote latency, unfocused secure fields in `simax.m`, Bonjour/mDNS/Multipeer in `mdns.rs` | Running |
-| Sol #1 | `gpt-6.2-sol` (`xhigh`) | Verify fork `upstream-sync.yml` + `ci.yml` cache-warming runs; design Mesa thread-count (1,2,3,4,6,8,default) & 30-min Compose soak workflows | Running |
-| Sol #2 | `gpt-6.2-sol` (`xhigh`) | Artifact forensics on run `47404131830` (9.551s remote) and runs `47337863829`/`47325575337` (AX spikes); read-only production repo inventory | Running |
-| Sol #3 | `gpt-6.2-sol` (`xhigh`) | Available for parallel CI experiment dispatch | Standby |
-| Sol #4 | `gpt-6.2-sol` (`xhigh`) | Available for parallel CI experiment dispatch | Standby |
+| `feat/ax-diagnostics-and-fast-path` | `1bac7241` | `--no-ocr` CLI+MCP flag (preserving canvas normalization), whole-request `ask_fg` deadline + queued reply drain, `X86SIM_AX_TIMING=1` per-endpoint stderr timings, race-free per-PID `save_refs`, `securefield` target/field matching, skip unneeded `ax::last` reads | [`47500208171`](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47500208171) |
+| `feat/simax-unfocused-secure-fields` | `a2e2484e` | `simax_input_privacy(e, t)` before value reads (`simax.m`, `simax_actions.m`, `simax_controls.m`, `simax_unity.m`), high-IoU (>0.5) SwiftUI `SecureField` vs `TextField` classification, DOM `<input type=password>` redaction, `axact.rs` full redaction across web/focus-loss/errors | [`47500211937`](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47500211937) (includes Linux `clang+lld` arm64 `libsimax.dylib` cross-compile!) |
+| `feat/mdns-discovery-fabric` | `5d57bd0a` | Pure-Rust opt-in authenticated `x86sim ctl mdnsbroker` + `mdnsresponder` TCP peer sync (`X86SIM_MDNS_BROKER`/`TOKEN`/`ADVERTISE_IP`/`NODE`), `UPDATE_RECORD` primary TXT + TTL sync, bounded lock-free `Conn` writer queue, epoch-ordered reconnect, local negative `QueryRecord`, unit tests | [`47500215734`](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47500215734) (initial) + dispatch `5d57bd0a` after 08:55 UTC reset |
+| `feat/record-video-fast-encode` | pushed | `simctl.rs` software `libx264` `-preset superfast -tune zerolatency -threads 2` + opt-in `X86SIM_RECORD_VFR=1` duplicate-frame elimination; `action.yml` hardened `cache: false` + private-repo guard | Dispatch after 08:55 UTC reset |
 
-## Completed Tasks (This Phase)
+---
 
-1. Created persistent hourly watchdog `scheduled-task:4f7b3f44-2f65-446a-b557-039931a38779` (removed stale disabled 30m task).
-2. Created proper GitHub forks `ios-linux/xtool` and `ios-linux/x86sim` preserving full git history, tags, licenses, and attribution.
-3. Implemented conflict-aware automated upstream synchronization (`upstream-sync.yml`, `.github/scripts/upstream-sync.py`, `FORK_MAINTENANCE.md`, `.github/upstream-sync-state.json`) on both forks and dispatched live verification runs.
-4. Triggered initial `ci.yml` build on `ios-linux/x86sim` (`0e7f4d18`) to warm all 5 component caches (`darling`, `arm64jit`, `mtlvk`, `launcher`, `lavapipe`) and build a fresh AppImage incorporating major post-v0.11.0 upstream improvements (`47cf7214` Darling IPC spin/wait, `a038d31a` `sysctl KERN_PROC_PID`, `e459b727` 1s input focus guard removal, `7092f3f7` `rapportd` Mach-port leak fix, `91da8ebf` `mtlvk` shared VRAM render target, `0868e576` frame pacing).
-5. Completed initial primary-agent source review of `simax.m`, `simax_actions.m`, `ax.rs`, `services/mdns.rs`, `simfb.c`, `mtlvk/src/{gpus,hang}.rs`, and `ios_x86sim.py`.
+## 3. Ready Workflows Committed to `ios-linux/ios-linux-qualification` (`main` @ `bc5f5f8`)
 
-## Current Blockers & Actionable Mitigations
+- `.github/workflows/compose-soak-30m.yml` + `scripts/qualification/x86sim-compose-qualification.sh` + updated `fixtures/compose/{GraphicsDashboard.swift,ComposeHost.swift,ComposeGraphicsProbe.kt}` (1800s active soak, 10s periodic flush, per-service CPU/RSS, 0m/15m/30m AX+screenshot+fault checkpoints, `v0.11.0` or `ios-linux-ci` AppImage selector).
+- `.github/workflows/compose-multi-device.yml` (3 devices × 1 & 2 Mesa threads, 6 devices × 1 thread).
+- `.github/workflows/qualify-production-apps.yml` + `scripts/qualification/qualify-production-app.py` (Parlor #1 @ `719926cb`, NativeCmpKit #2 @ `8e12f50c` — macOS build + Ubuntu x86Sim guest qualification + parallel non-blocking Ubuntu `xcross` feasibility lane).
+- `.github/workflows/x86sim-branch-verify.yml` (Rust unit tests + Linux arm64 `libsimax.dylib` cross-compile verification).
 
-1. **Org Actions PR creation policy (`ios-linux`):** GitHub returned HTTP 409/403 (`The organization does not allow GitHub Actions to create or approve pull requests`). Our `gh` token lacks `admin:org` scope.
-   - **Mitigation:** `upstream-sync.yml` supports `secrets.UPSTREAM_SYNC_TOKEN || github.token`, pushes `sync/upstream-main` cleanly, runs compatibility checks, and falls back to an `upstream-sync` tracking issue with the exact `gh pr create` command when blocked by org policy. Requires org admin toggle: *Org Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests* (or `UPSTREAM_SYNC_TOKEN` secret).
+---
 
-## Next Actionable Tasks (Priority Order)
+## 4. Ephemeral Private GHCR Component Handoff State
+- Active staged package: `ghcr.io/ios-linux/qualification-components-47496588984@sha256:af5d5dcdf362e7704de05a871bb612e913d1a293043599e597e6dee10d8e71a4` (needed for Parlor/NativeCmpKit, 30m soak, and `libsimax.dylib` cross-compile; **MUST delete secret, variable, and GHCR package + verify HTTP 404** once active consumers complete receipt!).
 
-1. **P0 — Remote 9.551s interaction & Native AX spikes:** Combine Sol #2 forensics + Astra #2 review -> implement end-to-end correlated stage instrumentation, eliminate per-call `x86sim` CLI spawn / stale `.fg` 6s timeout / redundant snapshots -> qualify before/after on Ubuntu Actions.
-2. **P0 — Mesa thread-count matrix (1, 2, 3, 4, 6, 8, default) & Compose 60 FPS optimization:** Dispatch controlled unrecorded Compose Mesa thread matrix immediately via Sol agents while Astra #1 + Primary design and implement source-level `mtlvk`/`simfb`/`arm64jit` optimizations and test `ios-linux/x86sim` HEAD vs `v0.11.0`.
-3. **P0 — Fix renderer faults with Metal enabled & qualify 30-min active Compose soak:** Validate post-v0.11.0 `rapportd` + `mtlvk` fixes, isolate remaining llvmpipe segfault/stall causes, and run reproducible 30-min active single-device Compose soak.
-4. **P1 — Unfocused secure text field classification:** Fix `host/simax/simax.m` (`role_of` + `emit` redaction) + verify focused & unfocused SwiftUI/UIKit secure fields on Ubuntu.
-5. **P1 — Bonjour, mDNS, and native Multipeer discovery:** Implement cross-guest / cross-runner mDNS/DNS-SD discovery fabric and `UPDATE_RECORD` TXT support in `repos/x86sim/tools/launcher/core/src/services/mdns.rs` and qualify same-host + cross-runner Multipeer.
-6. **P1 — 3-device and 6-device concurrent Compose qualification** + **Real production apps (NativeCmpKit, Parlor, POS, KiraBot, PassVault, Veyra)** based on Sol #2 repo inventory and authorization.
-7. **P2 — Operational speedup (boot <60s, warm launch <3s), macOS dependency elimination, signing/IPA, Linux ARM64 & Windows.**
+---
+
+## 5. Immediate Next Actions (After 08:55:06 UTC GitHub API Rate-Limit Reset)
+1. Check `47500208171`, `47500211937` (including Linux-built `libsimax.dylib`!), `47500215734`, and `ios-linux/x86sim` cold Darling cache build `47495934450`.
+2. Dispatch:
+   - `x86sim-branch-verify.yml` on `feat/mdns-discovery-fabric` (`5d57bd0a`) and `feat/record-video-fast-encode`.
+   - `qualify-production-apps.yml` (`app=parlor`, `run_linux_xcross_trial=true`).
+   - `linux-x86sim-runtime.yml` (`ui_latency=private-remote`) for clean 5-click + 15-inspect WireGuard A/B.
+   - `compose-soak-30m.yml` (30-min active single-device Compose soak — on `ios-linux-ci` AppImage if `47495934450` is done, plus `compose-multi-device.yml` for 3 & 6 concurrent Compose!).
+3. Once `47495934450` completes its Darling cache save: merge our 4 reviewed `x86sim` branches + `chore/upstream-sync-least-privilege` into `ios-linux/x86sim:main`, build a fast cached AppImage (~5 min), and run head-to-head A/B benchmarks + focused/unfocused secure-field qualification + same-host & cross-runner Bonjour/Multipeer qualification!
