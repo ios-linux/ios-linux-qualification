@@ -4937,6 +4937,14 @@
       "qualification": "partial",
       "repository_evidence": "evidence/results/ios-27-2-one-thread-compose-graphics.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47489657058/artifacts/15919712780"]
+    },
+    {
+      "name": "apple-and-bundled-compose-continuous-recording",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47490169028",
+      "requirements": ["PERF-024", "PERF-026"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ios-27-2-apple-and-bundled-compose-graphics.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47490169028/artifacts/15920206708"]
     }
   ]
 }
