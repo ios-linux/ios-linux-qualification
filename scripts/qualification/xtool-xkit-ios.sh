@@ -239,6 +239,12 @@ SWIFT
       "${package_options[@]}" --build-system native --configuration debug
       --swift-sdk "$triple" --swift-sdks-path "$sdks"
     )
+    bin=$(swift build "${device_options[@]}" --show-bin-path)
+    # CXKit uses <openssl/...> includes. On Linux that spelling needs an
+    # alias to the device framework SwiftPM copies into its -F directory.
+    mkdir -p "$bin"
+    ln -sfnT OpenSSL.framework "$bin/openssl.framework"
+
     start=$SECONDS
     # Give the Clang link driver the SDK version metadata and Apple compiler-rt.
     swift build "${device_options[@]}" --jobs 2 --verbose --product XKitLinkWitness \
@@ -256,7 +262,6 @@ SWIFT
     git -C "$core" diff -- Package.swift | cmp - "$work/xtool-core-manifest.diff"
     cmp "$source/Package.resolved" "$consumer/Package.resolved"
     test -z "$(git -C "$source" status --porcelain)"
-    bin=$(swift build "${device_options[@]}" --show-bin-path)
 
     # Inspect LLVM's platform record, not just the architecture in the filename.
     for target in "${targets[@]}"; do
