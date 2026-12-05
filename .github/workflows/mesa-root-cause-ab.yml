@@ -24,6 +24,11 @@ on:
         description: JSON array of repetitions per threads cell
         type: string
         default: '[1]'
+      cache_mode:
+        description: Disk caches used in each cold/warm pair
+        type: choice
+        options: [shared, mesa-disabled, mtlvk-disabled, both-disabled]
+        default: shared
       mesa_ver:
         description: Optional custom Mesa version (e.g. 26.0.4) to compile and include as third arm
         type: string
@@ -124,7 +129,17 @@ jobs:
         env:
           MESA_VER: ${{ inputs.mesa_ver }}
           MESA_SHA: ${{ inputs.mesa_sha }}
-        run: bash scripts/qualification/mesa-pair.sh
+          CACHE_MODE: ${{ inputs.cache_mode }}
+        run: |
+          args=()
+          case "$CACHE_MODE" in
+            shared) ;;
+            mesa-disabled) args+=(--disable-mesa-cache) ;;
+            mtlvk-disabled) args+=(--disable-mtlvk-cache) ;;
+            both-disabled) args+=(--disable-mesa-cache --disable-mtlvk-cache) ;;
+            *) printf 'Unknown cache mode: %s\n' "$CACHE_MODE" >&2; exit 2 ;;
+          esac
+          bash scripts/qualification/mesa-pair.sh "${args[@]}"
       - name: Remove private Apple simulator components
         if: always()
         shell: bash
@@ -143,6 +158,8 @@ jobs:
             ${{ runner.temp }}/mesa-results/*/summary.json
             ${{ runner.temp }}/mesa-results/*/summary.md
             ${{ runner.temp }}/mesa-results/*/renderer.txt
+            ${{ runner.temp }}/mesa-results/*/cache-before.txt
+            ${{ runner.temp }}/mesa-results/*/cache-after.txt
             ${{ runner.temp }}/mesa-results/*/*.stack
             ${{ runner.temp }}/mesa-results/*/invalid.txt
             ${{ runner.temp }}/mesa-results/*/compose-fixture.sha256

@@ -26,9 +26,9 @@ on:
         type: string
         default: '1800'
       mesa_driver:
-        description: Software Vulkan driver (bundled Mesa 26.2.5 vs Ubuntu system Mesa 25.2.8)
+        description: Software Vulkan driver (system-nocache disables Mesa's shader disk cache)
         type: choice
-        options: [bundled, system]
+        options: [bundled, system, system-nocache]
         default: bundled
   workflow_call:
     inputs:
@@ -48,6 +48,10 @@ on:
       seconds:
         type: string
         default: '1800'
+      mesa_driver:
+        description: Software Vulkan driver (bundled, system, or system-nocache)
+        type: string
+        default: system
       concurrent:
         type: boolean
         default: false
@@ -150,6 +154,7 @@ jobs:
       X86SIM_CI_RUN: ${{ inputs.x86sim_ci_run }}
       QUALIFICATION_SECONDS: ${{ inputs.seconds }}
       DEVICE_COUNT: ${{ matrix.devices }}
+      MESA_DRIVER: ${{ inputs.mesa_driver }}
       X86SIM_OCR: '0'
       X86SIM_DATA: /mnt/x86sim/data
       X86SIM_CACHE: /mnt/x86sim/cache
@@ -165,6 +170,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/compose-evidence"
           [[ "$QUALIFICATION_SECONDS" =~ ^[1-9][0-9]{1,3}$ ]]
           (( QUALIFICATION_SECONDS >= 30 && QUALIFICATION_SECONDS <= 1800 ))
+          case "$MESA_DRIVER" in
+            bundled|system|system-nocache) ;;
+            *) printf 'Unsupported mesa_driver: %s\n' "$MESA_DRIVER" >&2; exit 2 ;;
+          esac
           case "$X86SIM_SOURCE" in
             v0.11.0) ;;
             ios-linux-ci-ghcr) [[ "$X86SIM_GHCR_REF" =~ ^ghcr[.]io/ios-linux/(qualification-)?x86sim-ci ]] ;;
@@ -187,13 +196,11 @@ jobs:
           version: 1.4.0
 
       - name: Install Ubuntu runner dependencies
-        env:
-          MESA_DRIVER: ${{ inputs.mesa_driver || 'system' }}
         run: |
           sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/x86sim
           sudo apt-get -o Acquire::Retries=3 update -qq
           pkgs=(python3-pil)
-          if [[ "$MESA_DRIVER" == system ]]; then
+          if [[ "$MESA_DRIVER" != bundled ]]; then
             pkgs+=(mesa-vulkan-drivers vulkan-tools)
           fi
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends "${pkgs[@]}"
@@ -231,6 +238,27 @@ jobs:
         env:
           LP_NUM_THREADS: ${{ matrix.threads }}
         run: |
+          unset VK_ICD_FILENAMES VK_ADD_DRIVER_FILES MESA_SHADER_CACHE_DISABLE MESA_GLSL_CACHE_DISABLE
+          shopt -s nullglob
+          if [[ "$MESA_DRIVER" == bundled ]]; then
+            mapfile -t icds < <(find "$X86SIM_CI_DIR/appimage" -path '*/lavapipe/lvp_icd.json')
+          else
+            icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          fi
+          if (( ${#icds[@]} != 1 )); then
+            printf 'Expected exactly one lavapipe ICD for %s, found %s\n' "$MESA_DRIVER" "${#icds[@]}" >&2
+            exit 1
+          fi
+          export VK_DRIVER_FILES=${icds[0]}
+          if [[ "$MESA_DRIVER" == system-nocache ]]; then
+            export MESA_SHADER_CACHE_DISABLE=true
+          fi
+          export MESA_SHADER_CACHE_DIR=$RUNNER_TEMP/compose-mesa-shaders
+          export MTLVK_PIPELINE_CACHE=$RUNNER_TEMP/compose-mtlvk-cache
+          mkdir "$MESA_SHADER_CACHE_DIR" "$MTLVK_PIPELINE_CACHE"
+          printf 'mesa_driver=%s\nVK_DRIVER_FILES=%s\nMESA_SHADER_CACHE_DISABLE=%s\nMESA_SHADER_CACHE_DIR=%s\nMTLVK_PIPELINE_CACHE=%s\n' \
+            "$MESA_DRIVER" "$VK_DRIVER_FILES" "${MESA_SHADER_CACHE_DISABLE:-unset}" \
+            "$MESA_SHADER_CACHE_DIR" "$MTLVK_PIPELINE_CACHE" > "$RUNNER_TEMP/compose-evidence/mesa-selection.txt"
           bash scripts/qualification/x86sim-compose-qualification.sh run \
             "$RUNNER_TEMP/compose-evidence" "$RUNNER_TEMP/compose-app" "$DEVICE_COUNT" "$QUALIFICATION_SECONDS"
       - name: Release runner settings
