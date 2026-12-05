@@ -706,15 +706,15 @@ def wireguard(args, host):
         command(["ping", "-n", "-I", link, "-c", "2", "-w", "10", mc_remote], timeout=12,
                 label="Multipeer Ethernet over WireGuard", evidence=args.out / "mc-ethernet-ping")
 
-        device = network_device(name, address, local, token, args, stack)
+        device = network_device(name, address, mc_local, token, args, stack)
         stack.enter_context(network_diagnostics(args.out, device))
         exchange("both-guests-ready")
         launch_network(device, other, run)
         exchange("both-published-init")
-        discovery(device, other, run, remote, "init")
+        discovery(device, other, run, mc_remote, "init")
         exchange("both-observed-init")
         update(device)
-        discovery(device, other, run, remote, "updated")
+        discovery(device, other, run, mc_remote, "updated")
         exchange("both-observed-updated")
         link_stats = ["ip", "-s", "-j", "link", "show", "dev", link]
         state["mc_ethernet_before"] = diagnostic_command(link_stats)
