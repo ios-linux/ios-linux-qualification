@@ -151,11 +151,13 @@ class Device:
             raise ValueError("Compose clock has no complete frame-clock batch")
         return {"inode": file.st_ino, "bytes": file.st_size, "frame_clock_ns": int(tail[-1])}
 
-    def probe(self):
+    def probe(self, *, startup_record=None):
         start = time.monotonic()
         result = {"started_monotonic_s": start}
         try:
             app, = json.loads(self.phone("app-state", BUNDLE, "--json", timeout=6))["apps"]
+            if startup_record is not None:
+                startup_record["last_app_state"] = app
             entries = app.get("processes", [])
             if not app["running"] or any(e.get("state") in ("suspended", "background") for e in entries):
                 raise ValueError("Compose app is not running in the foreground")
@@ -195,7 +197,7 @@ class Device:
             deadline = time.monotonic() + (120 if prior else 180)
             problem = "No probe completed"
             while not stop.is_set() and time.monotonic() < deadline:
-                probe = self.probe()
+                probe = self.probe(startup_record=record)
                 identity = probe.get("app_identity")
                 if prior and identity == prior["app_identity"]:
                     problem = "Previous app process is still present"
@@ -217,6 +219,12 @@ class Device:
                             return probe
                         problem = "Previous app's Compose clock is still present"
                 stop.wait(.5)
+            phase = "relaunch" if prior else "launch"
+            try:
+                self.phone("logs", BUNDLE, "--lines", "200", timeout=10,
+                           log=self.evidence / f"{phase}-app.log")
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                record["app_log_error"] = str(exc)
             raise TimeoutError(f"{self.name} never produced native AX and a Compose clock batch: {problem}")
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             record["error"] = str(exc)
