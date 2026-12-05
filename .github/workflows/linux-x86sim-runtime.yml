@@ -83,7 +83,7 @@ on:
       xtool_app:
         description: Run xtool with the SwiftUI, mixed-source, storage, entitlement, or iOS framework fixture
         type: choice
-        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, frameworks-audio, frameworks-video, frameworks-metal, frameworks-cgtext, network, network-before-boot, network-websocket, network-udp]
+        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, frameworks-audio, frameworks-video, frameworks-metal, frameworks-metal-beta, frameworks-cgtext, network, network-before-boot, network-websocket, network-udp]
         default: 'false'
       xcross_app:
         description: Build the xcross iPhone or direct simulator app, with optional local C interop
@@ -1266,6 +1266,14 @@ jobs:
         if: "!cancelled() && (inputs.xtool_app != 'false' || inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-')) && inputs.xtool_app != 'network-before-boot' && steps.sim.outcome == 'success'"
         id: xtool-swift
         run: bash scripts/setup/swift-linux.sh
+      - name: Check out the verified stable Metal fixture for the xtool beta comparison
+        if: "!cancelled() && inputs.xtool_app == 'frameworks-metal-beta' && steps.xtool-swift.outcome == 'success'"
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          ref: fa9648c85296e27190f1ed89470e17c3380f6060
+          path: .deps/original-metal
+          sparse-checkout: fixtures/xtool-probe
+          persist-credentials: false
       - name: Build with xtool and verify SwiftUI accessibility in x86Sim
         id: xtool-app-runtime
         if: "!cancelled() && steps.sim.outcome == 'success' && (steps.xtool-swift.outcome == 'success' || steps.xtool-network-build.outcome == 'success')"
@@ -1280,7 +1288,8 @@ jobs:
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_HARDWARE_SOURCE: ${{ inputs.xtool_app == 'frameworks-audio' }}
           QUALIFICATION_VIDEO_ONLY: ${{ inputs.xtool_app == 'frameworks-video' }}
-          QUALIFICATION_METAL_SOURCE: ${{ inputs.xtool_app == 'frameworks-metal' }}
+          QUALIFICATION_METAL_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks-metal') }}
+          XTOOL_BETA_RUNTIME: ${{ inputs.xtool_app == 'frameworks-metal-beta' }}
           QUALIFICATION_CGTEXT_SOURCE: ${{ inputs.xtool_app == 'frameworks-cgtext' }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           QUALIFICATION_WEBSOCKET: ${{ inputs.xtool_app == 'network-websocket' }}
@@ -1289,6 +1298,14 @@ jobs:
           VIDEO_FIXTURE_RUN: ${{ (inputs.xtool_app == 'frameworks' || inputs.xtool_app == 'frameworks-video') && inputs.compose_fixture_run || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ "$XTOOL_BETA_RUNTIME" == true ]]; then
+            mv fixtures/xtool-probe "$(mktemp -d "$RUNNER_TEMP/current-xtool.XXXXXX")/"
+            cp -R .deps/original-metal/fixtures/xtool-probe fixtures/
+            manifest="$RUNNER_TEMP/xtool-beta-metal-source.sha256"
+            sha256sum fixtures/xtool-probe/Sources/QualificationProbe/{QualificationApp,MetalQualification}.swift \
+              > "$manifest"
+            printf '638c6a21f023a5c0743450dfce64ef548737f17fd42060e1e37c5bf8367b33e3  %s\n' "$manifest" | sha256sum -c
+          fi
           if [[ "$QUALIFICATION_VIDEO_ONLY" == true ]]; then
             test -n "$VIDEO_FIXTURE_RUN"
           fi

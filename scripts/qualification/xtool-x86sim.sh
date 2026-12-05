@@ -41,7 +41,9 @@ if [[ "${QUALIFICATION_KEYCHAIN_ENTITLEMENTS:-false}" == true ]]; then
     printf '\nentitlementsPath: KeychainSimulator.entitlements\n' >> fixtures/xtool-probe/xtool.yml
   fi
 fi
-if [[ "${QUALIFICATION_PREBUILT_NETWORK_APP:-false}" != true ]]; then
+if [[ "${XTOOL_BETA_RUNTIME:-false}" == true ]]; then
+  bash scripts/qualification/xtool-beta-build.sh 2>&1 | tee "$evidence/xtool-build.log"
+elif [[ "${QUALIFICATION_PREBUILT_NETWORK_APP:-false}" != true ]]; then
   TOOL=xtool bash scripts/qualification/hosted-xcode-sdk-build.sh 2>&1 | tee "$evidence/xtool-build.log"
 fi
 cp "$RUNNER_TEMP/build-products.txt" "$evidence/xtool-macho.txt"
