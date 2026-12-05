@@ -4452,6 +4452,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47460787533/artifacts/15907207263"
       ]
+    },
+    {
+      "name": "macos-27-2-compose-uikit-switch-ordinary-tap",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47461211489",
+      "requirements": [
+        "CMP-029"
+      ],
+      "qualification": "failed",
+      "repository_evidence": "evidence/results/macos-27-2-compose-uikit-switch-ordinary-tap.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47461211489/artifacts/15907149875"
+      ]
     }
   ]
 }
