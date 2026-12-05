@@ -21,6 +21,11 @@ version = plan["__xctestrun_metadata__"]["FormatVersion"]
 enabled = [entry for entry in plan["TestConfigurations"] if entry.get("IsEnabled", True)]
 names = sorted(entry["Name"] for entry in enabled)
 assert version == 2 and names == ["Retry", "Stable"], (version, names)
+for entry in enabled:
+    targets = entry["TestTargets"]
+    expected_value = entry["Name"].lower()
+    assert len(targets) == 1 and targets[0]["BlueprintName"] == "QualificationUITests"
+    assert targets[0]["EnvironmentVariables"]["QUALIFICATION_TEST_CONFIGURATION"] == expected_value
 print(json.dumps({"format_version": version, "enabled_configurations": names}))
 CHECK_TEST_PLAN
 

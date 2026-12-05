@@ -38,8 +38,8 @@ final class QualificationUITests: XCTestCase {
     }
 
     func testPlanSelectionAndRetry() throws {
-        let environment = ProcessInfo.processInfo.environment
-        try XCTSkipUnless(environment["QUALIFICATION_TEST_PLAN"] == "selection-and-retry")
+        let configuration = ProcessInfo.processInfo.environment["QUALIFICATION_TEST_CONFIGURATION"]
+        try XCTSkipUnless(configuration != nil, "Run only from the qualification test plan")
         let documents = try FileManager.default.url(
             for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true
         )
@@ -48,7 +48,7 @@ final class QualificationUITests: XCTestCase {
         let first = documents.appendingPathComponent("qualification-plan-first.txt")
         let second = documents.appendingPathComponent("qualification-plan-second.txt")
 
-        switch environment["QUALIFICATION_TEST_CONFIGURATION"] {
+        switch configuration {
         case "stable":
             let app = XCUIApplication()
             app.launch()

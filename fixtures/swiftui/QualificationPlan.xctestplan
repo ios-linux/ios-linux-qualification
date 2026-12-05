@@ -19,11 +19,7 @@
       }
     }
   ],
-  "defaultOptions": {
-    "environmentVariableEntries": [
-      { "key": "QUALIFICATION_TEST_PLAN", "value": "selection-and-retry" }
-    ]
-  },
+  "defaultOptions": {},
   "testTargets": [
     {
       "parallelizable": false,
