@@ -226,10 +226,26 @@ case "$app" in
     origin="http://$bind:8765"
     export KIRA_FIXTURE_TOKEN
     KIRA_FIXTURE_TOKEN=$(python3 -c 'from secrets import token_hex; print(token_hex(32))')
-    python3 "$suites/mock-provider-server.py" --bind "$bind" --port 8765 > "$work/origin.log" 2>&1 &
+    /usr/bin/python3 -B "$suites/mock-provider-server.py" --enable-realtime-echo --bind "$bind" --port 8765 > "$work/origin.log" 2>&1 &
     children+=("$!")
     wait_fixture "$origin" "${children[-1]}"
-    python3 "$suites/kirabot-uita-suite.py" "${single[@]}" --output "$evidence/kirabot.json" \
+    python3 -B "$suites/kirabot-agent-fixture.py" 8766 > "$work/agent-origin.log" 2>&1 &
+    children+=("$!")
+    wait_fixture "http://127.0.0.1:8766" "${children[-1]}"
+    kira_options=(--agent-port 8766)
+    tap="$X86SIM_DATA/var/run-a64-qualification/simaudio-tap.sock"
+    if [[ -S "$tap" ]]; then
+      timeout 65 x86sim --phone qualification privacy grant microphone "$bundle" >> "$work/provision.log" 2>&1
+      kira_options+=(--microphone synthetic-pcm --microphone-socket "$tap")
+    fi
+    kira_options+=(--app-sha256 "$(jq -er '.simulator_app_sha256' "$evidence/provenance.json")")
+    if [[ -f "$handoff/sqlite3mc-cipher.json" ]]; then
+      kira_options+=(--cipher-receipt "$handoff/sqlite3mc-cipher.json")
+    fi
+    if [[ -f "$handoff/sqlite3mc-link.json" ]]; then
+      kira_options+=(--link-receipt "$handoff/sqlite3mc-link.json")
+    fi
+    python3 "$suites/kirabot-uita-suite.py" "${kira_options[@]}" "${single[@]}" --output "$evidence/kirabot.json" \
       --bundle-id "$bundle" --base-url "$origin/v1" --fixture-control "$origin" "${strict_gates[@]}" \
       > "$work/suite.log" 2>&1 || status=$?
     ;;

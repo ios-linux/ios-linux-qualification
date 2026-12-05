@@ -2,6 +2,13 @@
 """Single-job, deterministic HTTP/SSE fixture. Standard library only and no outbound calls."""
 
 import argparse
+import base64
+import hashlib
+from email.parser import BytesParser
+from email.policy import default
+import io
+import struct
+import wave
 from collections import Counter
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,6 +18,8 @@ import os
 import ssl
 from threading import Event, Lock
 from urllib.parse import urlsplit
+
+from kirabot_audio import matches_tone
 
 MODEL = "fixture-chat"
 TRANSCRIBE = "fixture-transcribe"
@@ -31,6 +40,31 @@ CASES = (
 )
 
 
+def synthetic_tone(raw, content_type):
+    message = BytesParser(policy=default).parsebytes(
+        b"Content-Type: " + content_type.encode("ascii") + b"\r\n\r\n" + raw
+    )
+    for part in message.iter_parts():
+        if part.get_param("name", header="content-disposition") != "file":
+            continue
+        try:
+            with wave.open(io.BytesIO(part.get_payload(decode=True)), "rb") as audio:
+                rate = audio.getframerate()
+                if not 8000 <= rate <= 96000 or (audio.getnchannels(), audio.getsampwidth()) != (1, 2):
+                    return False
+                # Scan quarter-second windows so recording startup silence is harmless.
+                for _ in range(32):
+                    window = audio.readframes(rate // 4)
+                    if len(window) != 2 * (rate // 4):
+                        break
+                    samples = struct.unpack(f"<{len(window)//2}h", window)
+                    if matches_tone([sample / 32768 for sample in samples], rate):
+                        return True
+        except (wave.Error, EOFError, struct.error):
+            return False
+    return False
+
+
 class Fixture(ThreadingHTTPServer):
     def __init__(self, address):
         super().__init__(address, Handler)
@@ -38,7 +72,11 @@ class Fixture(ThreadingHTTPServer):
         self.lock = Lock()
         self.stream_release = Event()
         self.kill_release = Event()
+        self.drop_release = Event()
+        self.hold_drop = Event()
+        self.voice_offline = Event()
         self.reconnected = set()
+        self.retry_gates = {}
 
     def record(self, key):
         with self.lock:
@@ -75,11 +113,13 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/health":
             self.send_json({"ready": True})
+        elif path == "/echo/v1/realtime" and self.server.realtime_echo:
+            self.realtime()
         elif path == "/fixture/state" and self.runner_request():
             with self.server.lock:
                 state = dict(self.server.counts)
             self.send_json(state)
-        elif path == "/v1/models" or path == "/key/v1/models":
+        elif path in ("/v1/models", "/key/v1/models", "/uita-key/v1/models"):
             if self.authorized(path):
                 self.server.record("models")
                 self.send_json({"object": "list", "data": [
@@ -90,9 +130,10 @@ class Handler(BaseHTTPRequestHandler):
             self.error(404, "fixture_route_not_found")
 
     def authorized(self, path):
-        if not path.startswith("/key/"):
+        if not path.startswith(("/key/", "/uita-key/")):
             return True
-        if self.headers.get("Authorization") != "Bearer " + CANARY:
+        expected = "kiraprobe" if path.startswith("/uita-key/") else CANARY
+        if self.headers.get("Authorization") != "Bearer " + expected:
             self.server.record("auth.rejected")
             self.error(401, "invalid_api_key")
             return False
@@ -103,6 +144,36 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         reconnect = {"/fixture/reconnect-retry": "KIRA-QA-RETRY",
                      "/fixture/reconnect-drop": "KIRA-QA-DROP"}
+        if path in ("/fixture/voice-offline", "/fixture/voice-online"):
+            if not self.runner_request():
+                self.error(403, "runner_only")
+                return
+            if path.endswith("offline"):
+                self.server.voice_offline.set()
+            else:
+                self.server.voice_offline.clear()
+            self.send_json({"ok": True})
+            return
+        if path in ("/fixture/hold-drop", "/fixture/break-drop"):
+            if not self.runner_request():
+                self.error(403, "runner_only")
+                return
+            if path.endswith("hold-drop"):
+                self.server.hold_drop.set()
+            else:
+                self.server.drop_release.set()
+            self.send_json({"ok": True})
+            return
+        if path in ("/fixture/arm-retry", "/fixture/arm-drop"):
+            if not self.runner_request():
+                self.error(403, "runner_only")
+                return
+            case = "KIRA-QA-" + path.rsplit("-", 1)[1].upper()
+            with self.server.lock:
+                self.server.retry_gates[case] = Event()
+                baseline = self.server.counts[case]
+            self.send_json({"attempts_before_retry": baseline})
+            return
         if path in reconnect:
             if not self.runner_request():
                 self.error(403, "runner_only")
@@ -110,6 +181,8 @@ class Handler(BaseHTTPRequestHandler):
             with self.server.lock:
                 case = reconnect[path]
                 self.server.reconnected.add(case)
+                if case in self.server.retry_gates:
+                    self.server.retry_gates[case].set()
                 self.server.counts[case + ".reconnected"] = self.server.counts[case]
                 baseline = self.server.counts[case]
             self.send_json({"attempts_before_reconnect": baseline})
@@ -124,10 +197,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self.authorized(path):
             return
-        path = path.removeprefix("/key")
+        keyed_chat = path in ("/key/v1/chat/completions", "/uita-key/v1/chat/completions")
+        if path.startswith(("/uita-key/", "/key/")):
+            path = path[path.index("/", 1):]
+        if path == "/echo/v1/realtime/client_secrets" and self.server.realtime_echo:
+            if self.headers.get("Authorization") != "Bearer " + CANARY:
+                self.error(401, "invalid_fixture_key")
+                return
+            self.server.record("realtime.minted")
+            self.send_json({"value": "ek_kira_local_echo", "expires_at": 4102444800})
+            return
         if path not in {
             "/v1/chat/completions", "/v1/embeddings", "/v1/audio/transcriptions",
-            "/v1/responses", "/v1/messages", "/v1/realtime/client_secrets",
+            "/v1beta/models/fixture-chat:streamGenerateContent", "/v1/responses", "/v1/messages", "/v1/realtime/client_secrets",
         }:
             self.error(404, "fixture_route_not_found")
             return
@@ -141,6 +223,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.headers.get("Content-Type", "").startswith("multipart/form-data") or b"RIFF" not in raw:
                     self.error(400, "expected_multipart_wav")
                     return
+                if self.server.voice_offline.is_set():
+                    self.server.record("transcription.offline")
+                    self.error(503, "fixture_voice_offline")
+                    return
+                if synthetic_tone(raw, self.headers["Content-Type"]):
+                    self.server.record("transcription.tone733")
                 self.server.record("transcription.wav")
                 self.send_json({"text": "Kira fixture audio transcript"})
                 return
@@ -158,15 +246,91 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.record("realtime.probe")
                 self.error(503, "fixture_realtime_probe")
             else:
+                if keyed_chat and body.get("stream") and not self.schema(body):
+                    self.server.record("auth.chat_stream")
                 self.chat(path, body)
         except (BrokenPipeError, ConnectionResetError):
             return  # Intentional when the acceptance case terminates the app mid-stream.
         except (ValueError, TypeError, AttributeError, UnicodeDecodeError):
             self.error(400, "invalid_fixture_body")
 
-    def start_sse(self):
+    def realtime(self):
+        from wsproto.connection import Connection, ConnectionType
+        from wsproto.events import CloseConnection, Ping, TextMessage
+
+        if self.headers.get("Authorization") != "Bearer ek_kira_local_echo":
+            self.error(401, "invalid_fixture_secret")
+            return
+        key = self.headers.get("Sec-WebSocket-Key", "")
+        if (self.headers.get("Upgrade", "").lower() != "websocket"
+                or self.headers.get("Sec-WebSocket-Version") != "13"
+                or len(key) != 24 or not key.isascii()):
+            self.error(400, "expected_websocket_upgrade")
+            return
+        accept = hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+        self.protocol_version = "HTTP/1.1"
+        self.send_response(101)
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Sec-WebSocket-Accept", base64.b64encode(accept).decode())
+        self.end_headers()
+        self.close_connection = True
+        self.connection.settimeout(20)
+        conn = Connection(ConnectionType.SERVER)
+        attempt = self.server.record("realtime.connected")
+        message = ""
+        pcm = bytearray()
+        sent = False
+        configured = False
+        try:
+            while data := self.rfile.read1(16384):
+                conn.receive_data(data)
+                for event in conn.events():
+                    if isinstance(event, (CloseConnection, Ping)):
+                        self.wfile.write(conn.send(event.response()))
+                        if isinstance(event, CloseConnection):
+                            return
+                    if not isinstance(event, TextMessage):
+                        continue
+                    message += event.data
+                    if len(message) > 262144:
+                        return
+                    if not event.message_finished:
+                        continue
+                    obj = json.loads(message)
+                    message = ""
+                    if obj.get("type") == "session.update":
+                        configured = True
+                    if not configured or sent or obj.get("type") != "input_audio_buffer.append":
+                        continue
+                    pcm.extend(base64.b64decode(obj["audio"], validate=True))
+                    while len(pcm) >= 48000:
+                        window = bytes(pcm[:48000])
+                        del pcm[:48000]
+                        samples = [x / 32768 for x, in struct.iter_unpack("<h", window)]
+                        if not matches_tone(samples, 24000):
+                            continue
+                        if attempt == 1:
+                            self.server.record("realtime.disconnected")
+                            return
+                        for payload in (
+                            {"type": "response.output_audio.delta", "delta": base64.b64encode(window).decode()},
+                            {"type": "response.output_audio_transcript.delta", "delta": "Fixture live echo"},
+                            {"type": "response.done", "response": {"status": "completed"}},
+                        ):
+                            self.wfile.write(conn.send(TextMessage(data=json.dumps(payload))))
+                        self.server.record("realtime.echoed")
+                        sent = True
+                        break
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return
+
+    def start_sse(self, *, truncate=False):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
+        if truncate:
+            # EOF before Content-Length is a transport failure even for clients accepting bare SSE EOF.
+            self.send_header("Content-Length", "65536")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
         self.end_headers()
@@ -201,6 +365,10 @@ class Handler(BaseHTTPRequestHandler):
         user = next((item for item in reversed(messages) if item.get("role") == "user"), {})
         user_text = json.dumps(user.get("content", ""))
         case = next((marker for marker in CASES if marker in user_text), "chat")
+        if "Kira fixture audio transcript" in user_text:
+            self.reply(body, "Fixture received reviewed voice transcript")
+            self.server.record("voice.transcript_echo")
+            return
         if messages and messages[-1].get("role") == "tool" and case in TOOLS:
             name, _ = TOOLS[case]
             tool = messages[-1]
@@ -215,10 +383,17 @@ class Handler(BaseHTTPRequestHandler):
         with self.server.lock:
             self.server.counts[case] += 1
             online = case in self.server.reconnected
+            retry_gate = self.server.retry_gates.get(case)
+        if retry_gate and not online:
+            online = retry_gate.wait(50)
         if case in ("KIRA-QA-RETRY", "KIRA-QA-DROP") and not online:
             if case == "KIRA-QA-DROP":
-                self.start_sse()
+                held = self.server.hold_drop.is_set()
+                self.start_sse(truncate=held)
                 self.chunk({"content": "Fixture interrupted prefix"})
+                if held:
+                    self.server.record(case + ".partial")
+                    self.server.drop_release.wait(50)
                 self.server.record(case + ".dropped")
                 # Deliberately no terminal finish_reason / [DONE].
             else:
@@ -274,8 +449,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def reference_dialect(self, path):
         # For source-level endpoint injection on hosted CI. The release UI pins those origins.
+        dialect = {"/v1/responses": "Responses", "/v1/messages": "Messages",
+                   "/v1beta/models/fixture-chat:streamGenerateContent": "Gemini"}[path]
+        self.server.record("dialect." + dialect)
         self.start_sse()
-        if path.endswith("/responses"):
+        if path.endswith(":streamGenerateContent"):
+            self.event({"candidates": [{"index": 0, "content": {"role": "model", "parts": [
+                {"text": "Fixture Gemini reply"}]}, "finishReason": "STOP"}]})
+        elif path.endswith("/responses"):
             self.event({"type": "response.output_text.delta", "delta": "Fixture Responses reply"})
             self.event({"type": "response.completed", "response": {"id": "resp_fixture",
                         "status": "completed", "usage": {"input_tokens": 2, "output_tokens": 2}}})
@@ -296,6 +477,7 @@ def main():
     parser.add_argument("--bind", default="127.0.0.1",
                         help="Loopback or a dedicated guest-reachable private IPv4 address")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--enable-realtime-echo", action="store_true", help="Enable local wsproto echo lane")
     parser.add_argument("--cert")
     parser.add_argument("--key")
     args = parser.parse_args()
@@ -308,6 +490,7 @@ def main():
     if len(token) < 24:
         parser.error("KIRA_FIXTURE_TOKEN must contain at least 24 bytes")
     with Fixture((args.bind, args.port)) as server:
+        server.realtime_echo = args.enable_realtime_echo
         server.control_token = token
         if args.cert:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

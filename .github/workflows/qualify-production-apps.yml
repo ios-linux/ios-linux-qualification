@@ -125,6 +125,14 @@ jobs:
             grep -F -C 4 ":core:database:$task" "$log" > "$evidence/$task.log"
           done
 
+      - name: Check out the qualification probe
+        if: env.APP == 'kira'
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          path: qualification-source
+          sparse-checkout: scripts/qualification
+          persist-credentials: false
+
       - name: Verify the app product and write its SHA-256 receipt
         shell: bash
         run: |
@@ -171,6 +179,26 @@ jobs:
           handoff="$RUNNER_TEMP/app-handoff"
           mkdir -p "$handoff"
           COPYFILE_DISABLE=1 tar -C "$products" -cf "$handoff/simulator-app.tar" "$APP_PRODUCT"
+          if [[ "$APP" == kira ]]; then
+            mc="$GITHUB_WORKSPACE/app-source/core/database/build/sqlite3mc/iosSimulatorArm64/libsqlite3mc.a"
+            xcrun ar -t "$mc" | grep -Fx sqlite3mc.o
+            app_sha=$(shasum -a 256 "$handoff/simulator-app.tar" | cut -d' ' -f1)
+            jq -n --arg sha "$app_sha" \
+              '{app_sha256:$sha,archive_member:"libsqlite3mc.a(sqlite3mc.o)",defined_symbol:"_sqlite3_open_v2"}' \
+              > "$handoff/sqlite3mc-link.json"
+            probe="$RUNNER_TEMP/kira-cipher-probe"
+            xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator \
+              qualification-source/scripts/qualification/kirabot-cipher-probe.c "$mc" \
+              -framework Security -framework Foundation -lz -o "$probe"
+            codesign --force --sign - "$probe"
+            device=$(xcrun simctl list devices available --json | jq -er '[
+              .devices | to_entries[] | select(.key | contains("SimRuntime.iOS-")) |
+              .value[] | select(.isAvailable and (.name | startswith("iPhone")))][0].udid')
+            xcrun simctl bootstatus "$device" -b
+            xcrun simctl spawn "$device" "$probe" "$RUNNER_TEMP/kira-cipher.db" > "$evidence/cipher-probe.json"
+            jq -e --arg sha "$app_sha" 'select(.fts5_match == true) + {app_sha256:$sha}' \
+              "$evidence/cipher-probe.json" > "$handoff/sqlite3mc-cipher.json"
+          fi
           build_seconds=$(awk '$1 == "real" { print $2 }' "$evidence/build.time")
           cd "$handoff"
           shasum -a 256 simulator-app.tar > app.sha256

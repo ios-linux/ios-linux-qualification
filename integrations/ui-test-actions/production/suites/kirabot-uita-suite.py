@@ -2,14 +2,17 @@
 """Hosted Actions acceptance for KiraBot. All UI uses ui-test-actions LiveUI."""
 
 import argparse
+import http.client
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
+from kirabot_audio import capture_playback
 from qualification_uita import Blocked, Device, ci_only, data_container, dump, gate_summary, reply_result
 from agent import ClientError
 from ui_sdk import LiveUI
@@ -21,7 +24,7 @@ REMINDER = "Kira fixture reminder"
 CANARY = b"fixture-key-kira"
 LIVE_VOICE_GAP = (
     "The hosted fixture serves POST /v1/audio/transcriptions and returns an intentional HTTP 503 "
-    "from POST /v1/realtime/client_secrets. It has no real-time voice WebSocket provider."
+    "from POST /v1/realtime/client_secrets. The local echo route requires a dedicated live-provider handoff."
 )
 DEFAULT_JOURNEYS = (
     "theme", "provider", "stream", "retry", "memory", "agents", "inbox", "recovery",
@@ -299,6 +302,13 @@ class Suite:
         _, save = self.found("model.save", "Save provider")
         if save.get("enabled") is not False:
             raise AssertionError("Save was enabled before entering a key")
+        self.enter_fixture_key(device)
+        device.scroll("#model.save")
+        self.found("model.save", "Save provider", enabled=True)
+        self.tap("model.cancel", "Cancel")
+        self.absent("model.save", "Save provider")
+
+    def enter_fixture_key(self, device):
         # UITA masks the pinned key field's ID, label and value.
         device.scroll("Secure field")
         self.tap(label="Secure field")
@@ -324,19 +334,18 @@ class Suite:
             self.action("pointer.click", {"x": box["x"] + box["width"] // 2,
                                           "y": box["y"] + box["height"] // 2, "settle": "off"})
         self.until(lambda: keyboard_target(marker[-1]), "Expected redaction after secure entry")
-        device.scroll("#model.save")
-        self.found("model.save", "Save provider", enabled=True)
-        self.tap("model.cancel", "Cancel")
-        self.absent("model.save", "Save provider")
 
-    def provider(self):
+    def provider(self, *, keyed=False):
         self.need_store()
         self.reopen_menu()
         self.tap("nav.settings", "Settings")
         self.tap("settings.models", "Model setup")
         self.tap("model.provider", "OpenAI", contains=True)
         self.tap("model.provider.compatible", "OpenAI-compatible")
-        self.text("model.endpoint", "Server base URL", self.opts.base_url)
+        endpoint = self.opts.fixture_control.rstrip("/") + "/uita-key/v1" if keyed else self.opts.base_url
+        self.text("model.endpoint", "Server base URL", endpoint)
+        if keyed:
+            self.enter_fixture_key(Device(self.ui))
         self.text("model.id", "Chat model ID", "fixture-chat")
         self.text("model.transcription", "Transcription model (optional)", "fixture-transcribe")
         self.tap("model.save", "Save provider")
@@ -366,17 +375,29 @@ class Suite:
             ("KIRA-QA-DROP", ".dropped", "reconnect-drop"),
         ):
             self.new_chat()
-            self.send(case)
-            self.count(case + event, 1)
             if case == "KIRA-QA-DROP":
-                self.contains("Fixture interrupted prefix")
+                self.fixture("hold-drop", write=True)
+            self.send(case)
+            if case == "KIRA-QA-DROP":
+                try:
+                    self.count(case + ".partial", 1)
+                    self.contains("Fixture interrupted prefix")
+                    if self.fixture().get(case + event):
+                        raise AssertionError("Stream closed before the partial UI observation")
+                finally:
+                    self.fixture("break-drop", write=True)
+            self.count(case + event, 1)
             self.found("chat.error.retry", "Retry", enabled=True)
             self.absent(label="Fixture complete " + case, contains=True)
             if self.fixture().get(case + ".completed"):
                 raise AssertionError("Fixture completed before reconnection")
-            baseline = self.fixture(control, write=True)["attempts_before_reconnect"]
-            self.tap("chat.error.retry", "Retry")
-            self.count(case, baseline + 1)
+            arm = control.replace("reconnect-", "arm-")
+            baseline = self.fixture(arm, write=True)["attempts_before_retry"]
+            try:
+                self.tap("chat.error.retry", "Retry")
+                self.count(case, baseline + 1)
+            finally:
+                self.fixture(control, write=True)
             self.count(case + ".completed", 1)
             self.contains("Fixture complete " + case)
             self.absent("chat.error.retry", "Retry")
@@ -413,6 +434,54 @@ class Suite:
         self.send("Show my coding agent status. KIRA-QA-AGENT")
         self.contains("Fixture received t3_status result")
         self.count("KIRA-QA-AGENT.tool_result", 1)
+        self.restart()
+        self.chat_tab()
+        if not self.has_text("Fixture received t3_status result"):
+            self.tap(label="KIRA-QA-AGENT", contains=True)
+        self.contains("Fixture received t3_status result")
+
+    def agent_pairing_and_thread(self):
+        self.need_store()
+        self.open_tab("nav.machines", "Agents")
+        self.tap("machines.add", "Pair machine")
+        self.text("machines.pair.name", None, "Kira fixture machine")
+        self.text("machines.pair.address", None, f"http://127.0.0.1:{self.opts.agent_port}")
+        self.tap("machines.pair.mode.read_only")
+        Device(self.ui).scroll("#machines.pair.start")
+        self.tap("machines.pair.start")
+        self.contains("Kira fixture machine", timeout=55)
+        self.absent("machines.pair.sheet")
+        self.tap(label="Refresh")
+        self.found("machines.thread.kira-local-thread")
+        self.chat_tab()
+        self.agent_thread_persistence()
+
+    def agent_thread_persistence(self):
+        self.need_store()
+        for cold in (False, True):
+            if cold:
+                if self.opts.agent_port:
+                    request = Request(f"http://127.0.0.1:{self.opts.agent_port}/fixture/offline",
+                                      data=b"", headers={"Authorization": "Bearer " + os.environ["KIRA_FIXTURE_TOKEN"]})
+                    with urlopen(request, timeout=5) as response:
+                        if json.load(response).get("offline") is not True:
+                            raise AssertionError("Agent fixture still online during cold readback")
+                self.restart()
+            self.open_tab("nav.machines", "Agents")
+            if self.opts.agent_port:
+                self.contains("Kira fixture machine")
+            thread = self.opts.agent_thread_id
+            self.found("machines.thread." + thread)
+            Device(self.ui).scroll("#machines.thread.raw." + thread)
+            self.tap("machines.thread.raw." + thread)
+            self.found("machines.raw.sheet")
+            if self.opts.agent_port:
+                self.contains("Kira fixture thread")
+                self.contains("No source activity is cached for this thread.")
+            else:
+                self.found("machines.raw." + str(self.opts.agent_item_position))
+            self.tap("machines.raw.close", "Done")
+            self.chat_tab()
 
     def inbox(self):
         self.need_store()
@@ -471,21 +540,51 @@ class Suite:
         self.tap("chat.actions.close", "Done")
         self.contains("Kira fixture renamed chat")
 
+    def native_dialect(self):
+        self.need_store()
+        dialect = self.opts.dialect_build
+        marker = "dialect." + dialect
+        baseline = self.fixture().get(marker, 0)
+        self.new_chat()
+        self.send("KIRA-QA-DIALECT")
+        self.contains(f"Fixture {dialect} reply")
+        self.count(marker, baseline + 1)
+
     def keychain_provider(self):
         self.need_store()
-        # Separate lane, clean install with only /key/v1 as its main route. Check server auth after process death.
+        if not self.opts.keyed_build:
+            self.restart()
+            self.provider(keyed=True)
+        route = "/key/v1" if self.opts.keyed_build else "/uita-key/v1"
+        origin = urlsplit(self.opts.fixture_control)
+        transport = http.client.HTTPSConnection if origin.scheme == "https" else http.client.HTTPConnection
+        before_rejections = self.fixture().get("auth.rejected", 0)
+        for headers in ({}, {"Authorization": "Bearer wrong-fixture-key"}):
+            client = transport(origin.hostname, origin.port, timeout=5)
+            try:
+                client.request("GET", route + "/models", headers=headers)
+                response = client.getresponse()
+                if response.status != 401 or json.load(response)["error"]["code"] != "invalid_api_key":
+                    raise AssertionError("Keyed local models route accepted invalid authorization")
+            finally:
+                client.close()
+        rejected = self.fixture().get("auth.rejected", 0)
+        if rejected != before_rejections + 2:
+            raise AssertionError("Fixture did not observe both negative auth controls")
+        # Each chat must reach the keyed route, including the turn after process death.
         self.new_chat()
+        baseline = self.fixture().get("auth.chat_stream", 0)
         self.send("KIRA-QA-CALC")
         self.contains("Fixture received calculator result")
-        before = self.fixture().get("auth.accepted", 0)
-        if before < 1:
+        before = self.fixture().get("auth.chat_stream", 0)
+        if before <= baseline:
             raise AssertionError("No authenticated fixture request reached /key/v1")
         self.restart()
         self.new_chat()
         self.send("KIRA-QA-CALC")
         self.contains("Fixture received calculator result")
-        self.count("auth.accepted", before + 1)
-        if self.fixture().get("auth.rejected"):
+        self.count("auth.chat_stream", before + 1)
+        if self.fixture().get("auth.rejected") != rejected:
             raise AssertionError("The recovered provider sent missing or wrong authorization")
 
     def disk(self):
@@ -509,7 +608,7 @@ class Suite:
                 data = file.read_bytes()
                 if file == db and data.startswith(b"SQLite format 3\x00"):
                     raise AssertionError("Plain SQLite header in the database")
-                for marker in (CANARY, MEMORY.encode(), REMINDER.encode(), b"KIRA-QA-STREAM"):
+                for marker in (CANARY, b"kiraprobe", MEMORY.encode(), REMINDER.encode(), b"KIRA-QA-STREAM"):
                     if marker in data:
                         raise AssertionError("Plaintext fixture marker in on-disk storage")
         finally:
@@ -521,10 +620,36 @@ class Suite:
         receipt = json.loads(self.opts.cipher_receipt.read_text())
         wanted = {"engine": "SQLite3MultipleCiphers", "cipher": "sqlcipher", "legacy": 4,
                   "correct_key_reads_canary": True, "wrong_key_denied": True, "no_key_denied": True}
+        if self.opts.app_sha256:
+            wanted.update(app_sha256=self.opts.app_sha256, fts5_match=True)
         if any(receipt.get(key) != value for key, value in wanted.items()):
             raise AssertionError("Native cipher receipt did not demonstrate keyed read and denied reads")
 
+    def sqlite3mc_linkage(self):
+        receipt = json.loads(self.opts.link_receipt.read_text())
+        if (receipt.get("app_sha256") != self.opts.app_sha256 or not self.opts.app_sha256
+                or receipt.get("archive_member") != "libsqlite3mc.a(sqlite3mc.o)"
+                or receipt.get("defined_symbol") != "_sqlite3_open_v2"):
+            raise AssertionError("SQLite3MC archive or symbol receipt mismatch")
+
     def voice_message(self):
+        if self.opts.microphone_socket:
+            self.with_injector(self.record_voice_message)
+        else:
+            self.record_voice_message()
+
+    def with_injector(self, action):
+        script = Path(__file__).resolve().parents[4] / "scripts/qualification/inject-synthetic-microphone.py"
+        with subprocess.Popen([sys.executable, "-B", str(script), str(self.opts.microphone_socket)],
+                              stdout=subprocess.PIPE, text=True) as injector:
+            try:
+                if not injector.stdout.readline().startswith("Synthetic microphone injection started"):
+                    raise AssertionError("Microphone injection did not start")
+                action()
+            finally:
+                injector.terminate()
+
+    def record_voice_message(self):
         self.need_provider()
         self.new_chat()
         self.tap("chat.composer.record", "Record a voice message")
@@ -534,19 +659,47 @@ class Suite:
         self.tap("chat.composer.record", "Record a voice message")
         self.found("chat.voice.bar")
         sleep(2)  # The hosted source feeds a fixed PCM signal while recording.
-        self.tap("chat.voice.stop")
+        self.fixture("voice-offline", write=True)
+        try:
+            self.tap("chat.voice.stop")
+            self.count("transcription.offline", 1)
+            self.found("chat.voice.failure")
+            self.found("chat.voice.retry", enabled=True)
+        finally:
+            self.fixture("voice-online", write=True)
+        self.tap("chat.voice.retry")
         self.found("chat.voice.review")
         self.count("transcription.wav", 1)
         self.contains("Kira fixture audio transcript")
+        self.count("transcription.tone733", 1)
+        before = self.fixture().get("voice.transcript_echo", 0)
         self.tap("chat.voice.send")
-        self.tap("chat.message.voice.play")
+        self.count("voice.transcript_echo", before + 1)
+        self.contains("Fixture received reviewed voice transcript")
+        if not self.opts.microphone_socket:
+            self.tap("chat.message.voice.play")
         self.found("chat.message.voice")
 
     def voice_playback(self):
         if self.results["voice_message"]["status"] != "passed":
             raise Blocked("The voice message journey did not pass")
+        if self.opts.microphone_socket:
+            capture_playback(self.opts.microphone_socket, lambda: self.tap("chat.message.voice.play"))
+            return
         if json.loads(self.opts.playback_receipt.read_text()).get("voice_message_fixture_output_matches") is not True:
             raise AssertionError("Host playback did not match the synthetic input")
+
+    def live_voice_echo(self):
+        self.need_store()
+        self.tap("chat.composer.voice", "Voice")
+        self.found("voice.root", "Live voice")
+        self.with_injector(lambda: capture_playback(
+            self.opts.microphone_socket, lambda: self.tap("voice.start", "Start voice")))
+        for marker, expected in (("minted", 1), ("connected", 2), ("disconnected", 1), ("echoed", 1)):
+            self.count("realtime." + marker, expected)
+        self.contains("Fixture live echo")
+        self.tap("voice.end")
+        self.tap("voice.close", "Back")
 
     def live_voice_fixture(self):
         self.need_store()
@@ -590,13 +743,21 @@ def main():
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--fixture-control", required=True)
     lane = parser.add_mutually_exclusive_group()
+    lane.add_argument("--dialect-build", choices=("Gemini", "Messages", "Responses"))
     lane.add_argument("--keyed-build", action="store_true")
+    lane.add_argument("--live-echo-build", action="store_true")
     lane.add_argument("--live-fixture-build", action="store_true")
     parser.add_argument("--store-dir", type=Path)
     parser.add_argument("--cipher-receipt", type=Path)
     parser.add_argument("--microphone", choices=("unavailable", "synthetic-pcm"), default="unavailable")
     parser.add_argument("--playback-receipt", type=Path)
     parser.add_argument("--agent-thread")
+    parser.add_argument("--agent-port", type=int)
+    parser.add_argument("--agent-thread-id")
+    parser.add_argument("--agent-item-position", type=int, default=0)
+    parser.add_argument("--microphone-socket", type=Path)
+    parser.add_argument("--link-receipt", type=Path)
+    parser.add_argument("--app-sha256")
     parser.add_argument("--strict-all-gates", action="store_true")
     opts = parser.parse_args()
     ci_only()
@@ -615,21 +776,36 @@ def main():
     opts.output.parent.mkdir(parents=True, exist_ok=True)
     if opts.keyed_build:
         lane, journeys = "keyed-provider", ("keychain_provider",)
+    elif opts.dialect_build:
+        lane, journeys = "local-" + opts.dialect_build.lower(), ("native_dialect",)
+    elif opts.live_echo_build:
+        if not opts.microphone_socket:
+            parser.error("--live-echo-build requires --microphone-socket")
+        lane, journeys = "live-voice-local-echo", ("live_voice_echo",)
     elif opts.live_fixture_build:
         lane, journeys = "live-voice-negative-probe", ("live_voice_fixture",)
     else:
         lane, journeys = "local-provider", DEFAULT_JOURNEYS
     gaps = {}
-    if not opts.keyed_build:
+    if lane in ("local-provider", "live-voice-negative-probe"):
         gaps["live_voice"] = LIVE_VOICE_GAP
     if lane == "local-provider":
-        gaps["keychain_provider"] = "The hosted lane supplied no dedicated keyed-provider restart run."
-        gaps["agent_pairing_and_thread"] = "The runner supplied no evidence of successful agent pairing and thread persistence."
+        agent_case = "agent_pairing_and_thread" if opts.agent_port else "agent_thread_persistence"
+        journeys += (agent_case, "sqlite3mc_linkage", "keychain_provider")
+        if opts.agent_port:
+            opts.agent_thread_id = "kira-local-thread"
+        if not opts.agent_thread_id:
+            gaps["agent_thread_persistence"] = "No controlled thread ID with a known raw item supplied."
+        if not opts.link_receipt:
+            gaps["sqlite3mc_linkage"] = "No archive member and executable symbol receipt supplied."
+        gaps["provider_native_dialects"] = "Pinned provider origins require a local endpoint-injected app handoff."
+        if not opts.agent_port:
+            gaps["agent_pairing_and_thread"] = "The runner supplied no evidence of successful agent pairing and thread persistence."
         if not opts.cipher_receipt:
             gaps["disk_cipher"] = "The runner supplied no correct-key, wrong-key and no-key SQLite3MC receipt."
         if opts.microphone == "unavailable":
             gaps["voice_message"] = "The job supplied no deterministic guest microphone source and permission."
-        if not opts.playback_receipt:
+        if not opts.playback_receipt and not opts.microphone_socket:
             gaps["voice_playback"] = "The runner supplied no host PCM capture receipt."
     cases = {name: {"status": "simulator-prerequisite-missing", "detail": reason}
              for name, reason in gaps.items()}
@@ -641,6 +817,10 @@ def main():
     def write_report():
         summary = gate_summary(cases, strict_all_gates=opts.strict_all_gates)
         report = {"bundle_id": opts.bundle_id, "lane": lane, "status": summary["status"], "cases": cases, "summary": summary}
+        report["sqlite3mc_receipts"] = {
+            "archive_and_symbol_present": bool(opts.link_receipt and opts.link_receipt.is_file()),
+            "cipher_behavior_present": bool(opts.cipher_receipt and opts.cipher_receipt.is_file()),
+        }
         report["menu_transitions"] = suite.menu_transitions if suite else {}
         dump(opts.output, report)
         return report
