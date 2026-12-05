@@ -4610,6 +4610,16 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47466403220/artifacts/15911361117"
       ]
+    },
+    {
+      "name": "ubuntu-swiftui-secure-focus-classification-partial",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47468860421",
+      "requirements": ["UIA-030"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-swiftui-secure-focus-classification-partial.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47468860421/artifacts/15910349622"
+      ]
     }
   ]
 }

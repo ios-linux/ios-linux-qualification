@@ -177,9 +177,10 @@ def verify_focused_field(ui, candidate):
     }, indent=2) + "\n")
     if focus.get("kind") != "securefield" or not native_value_is_masked or not value_absent:
         raise RuntimeError("Native focus did not identify and mask the seeded secure field")
-    measure_focus_mapping(pid, focus, candidate["accessibility_id"])
     if classify_focus:
         verify_authenticated_classification(ui, active, pid)
+    else:
+        measure_focus_mapping(pid, focus, candidate["accessibility_id"])
 
 
 with LiveUI.open(control / "connection.json", control / "token", timeout=40, retries=0) as ui:
