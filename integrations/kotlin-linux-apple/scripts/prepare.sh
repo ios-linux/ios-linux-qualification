@@ -14,11 +14,11 @@ for dir in "$LLVM_HOME" "$SDKROOT" "$APPLE_TOOLCHAIN"; do
   [[ -d "$dir" && "$dir" =~ ^/[a-zA-Z0-9_./+-]+$ ]]
 done
 for tool in ld libtool strip dsymutil; do test -x "$APPLE_TOOLCHAIN/bin/$tool"; done
-test -f "$("$LLVM_HOME/bin/clang" -print-resource-dir)/include/stddef.h"
+test -f "$APPLE_TOOLCHAIN/lib/swift/clang/include/stddef.h"
 target=$XTOOL_KONAN_TARGET
 for host in linux-x86_64 macos-aarch64; do
   name=kotlin-native-prebuilt-$KOTLIN_VERSION-$host
-  curl -fsSL --retry 3 "https://github.com/JetBrains/kotlin/releases/download/v$KOTLIN_VERSION/$name.tar.gz" -o "$name.tar.gz"
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/JetBrains/kotlin/releases/download/v$KOTLIN_VERSION/$name.tar.gz" -o "$name.tar.gz"
   digest=$mac
   if [[ $host == linux-x86_64 ]]; then digest=$linux; fi
   echo "$digest  $name.tar.gz" | sha256sum -c -

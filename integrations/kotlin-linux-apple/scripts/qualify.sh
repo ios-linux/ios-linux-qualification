@@ -8,8 +8,6 @@ cp -r "$base/fixture" .
 src=$PWD/fixture/native-lib/src/nativeInterop/cinterop
 out=$PWD/$XTOOL_KONAN_TARGET
 mkdir -p "$out" modules standalone
-export CLANG_RESOURCE_DIR
-CLANG_RESOURCE_DIR=$("$LLVM_HOME/bin/clang" -print-resource-dir)
 case "$XTOOL_KONAN_TARGET" in
   ios_arm64) suffix=IosArm64; platform=2; opposite=ios_simulator_arm64 ;;
   ios_simulator_arm64) suffix=IosSimulatorArm64; platform=7; opposite=ios_arm64 ;;

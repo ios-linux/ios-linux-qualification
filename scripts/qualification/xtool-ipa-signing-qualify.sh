@@ -114,6 +114,9 @@ YAML
     python3 "$scripts/verify-xtool-ipa.py" prepare "$work" "$evidence"
     ;;
   verify)
+    cp "$scripts/SyntheticIPAContracts.swift" "$source/Tests/XToolTests/"
+    # Expose SwiftPM and compiler diagnostics before generating signing inputs.
+    (cd "$source" && swift build --build-tests --only-use-versions-from-resolved-file --jobs 4)
     export XTOOL_SYNTHETIC_WORK="$work"
     issue_cert() {
       local stem=$1 common_name=$2 usage=$3
@@ -131,13 +134,13 @@ YAML
       -signer "$work/profile-cert.pem" -inkey "$work/profile-cert.key" \
       -out "$work/synthetic.mobileprovision"
 
-    cp "$scripts/SyntheticIPAContracts.swift" "$source/Tests/XToolTests/"
     (
       cd "$source"
-      swift test --only-use-versions-from-resolved-file --jobs 4 --filter SyntheticIPAContracts
+      swift test --skip-build --only-use-versions-from-resolved-file --filter SyntheticIPAContracts
     ) > "$work/xkit.log" 2>&1 || {
       echo "::error::XKit synthetic profile, signer, archive or JWT contract failed"
-      # Keep Testing expression diagnostics and fixture key material on the runner.
+      # Print only the source locations. Testing can include key material in expression values.
+      grep -oE 'SyntheticIPAContracts[.]swift:[0-9]+(:[0-9]+)?' "$work/xkit.log" | sort -u || true
       exit 1
     }
     test -s "$work/xkit-contracts-passed"

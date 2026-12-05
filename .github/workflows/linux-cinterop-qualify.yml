@@ -147,6 +147,7 @@ jobs:
           PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
           PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           umask 077
           mkdir -p "$RUNNER_TEMP/cinterop-evidence"
