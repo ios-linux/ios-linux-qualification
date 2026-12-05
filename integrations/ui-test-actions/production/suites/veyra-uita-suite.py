@@ -11,7 +11,9 @@ from pathlib import Path
 import plistlib
 import re
 import sqlite3
+import subprocess
 import time
+from traceback import walk_tb
 from urllib.request import ProxyHandler, Request, build_opener
 
 from PIL import Image, ImageChops, ImageStat
@@ -798,6 +800,50 @@ class Journey:
         finally:
             self.fixture("restore")
 
+    def install_failure_evidence(self, error):
+        evidence = {
+            "suite_frames": [
+                {"function": frame.f_code.co_name, "line": line}
+                for frame, line in walk_tb(error.__traceback__)
+                if frame.f_code.co_filename == __file__
+            ],
+        }
+        try:
+            output = subprocess.check_output(
+                ["x86sim", "--phone", self.args.device, "app-state", APP, "--json"],
+                stderr=subprocess.DEVNULL, timeout=10,
+            )
+            state = json.loads(output)
+            app, = state["apps"]
+            if (state["schema"] != 1 or state["phone"] != self.args.device or app["bundle_id"] != APP
+                    or any(type(app[key]) is not bool for key in ("installed", "running"))):
+                raise ValueError("Unexpected x86Sim app-state")
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            evidence["app_state"] = {"status": "unavailable"}
+            return evidence
+
+        evidence["app_state"] = {"installed": app["installed"], "running": app["running"]}
+        exit_report = app.get("last_exit")
+        if isinstance(exit_report, dict):
+            how = re.match(r"^(SIG[A-Z0-9]+|exit\([0-9]{1,3}\))(?=\s|$)", str(exit_report.get("how", "")))
+            reason = str(exit_report.get("reason", ""))
+            category = "unclassified"
+            for prefix, value in (
+                ("dyld: Library not loaded", "dyld-library-not-loaded"),
+                ("dyld: Symbol not found", "dyld-symbol-not-found"),
+                ("dyld:", "dyld"),
+                ("translator:", "translator"),
+                ("namespace ", "abort-with-payload"),
+            ):
+                if reason.startswith(prefix):
+                    category = value
+                    break
+            evidence["app_state"]["last_exit"] = {
+                "how": how[1] if how else "other",
+                "category": category,
+            }
+        return evidence
+
     def run(self):
         journeys = (
             ("original-install-launch", self.install), ("playlist-crud-cold-restart", self.playlist),
@@ -823,9 +869,27 @@ class Journey:
                 if isinstance(error, (MissingMediaRoute, NoIosVideoSurface)):
                     self.results[name]["reason"] = str(error)
                     continue
+                install_failure = name == "original-install-launch"
+                if install_failure:
+                    self.results[name]["evidence"] = self.install_failure_evidence(error)
                 try:
                     self.screen(name + "-failure")
-                    (self.output / (name + "-AX.json")).write_text(json.dumps(self.tree(), indent=2) + "\n")
+                except Exception:
+                    pass
+                try:
+                    tree = self.tree()
+                    if install_failure:
+                        visible = [node for node in tree["nodes"]
+                                   if node.get("owner_app") == APP and node.get("visible", True)]
+                        self.results[name]["evidence"]["ax"] = {
+                            "veyra_is_foreground": tree.get("foreground_app") == APP,
+                            "truncated": tree.get("truncated") is True,
+                            "visible_veyra_nodes": len(visible),
+                            "home_button": any(node.get("label") == "Home" and node.get("role") == "button"
+                                               for node in visible),
+                            "home_search": any(node.get("accessibility_id") == "home-search" for node in visible),
+                        }
+                    (self.output / (name + "-AX.json")).write_text(json.dumps(tree, indent=2) + "\n")
                 except Exception:
                     pass
             finally:
