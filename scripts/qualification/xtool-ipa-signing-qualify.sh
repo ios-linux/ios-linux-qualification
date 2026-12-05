@@ -46,7 +46,7 @@ let package = Package(
     targets: [.target(name: "DeviceReleaseProbe", linkerSettings: [.linkedFramework("UIKit")])]
 )
 SWIFT
-    cat > "$project/Sources/DeviceReleaseProbe/Main.swift" <<'SWIFT'
+    cat > "$project/Sources/DeviceReleaseProbe/ProbeApp.swift" <<'SWIFT'
 import UIKit
 
 #if DEBUG

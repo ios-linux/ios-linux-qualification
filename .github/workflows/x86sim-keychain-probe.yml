@@ -138,9 +138,9 @@ jobs:
               echo '{"install_failed": true}' > "$out/keychain.json"
               continue
             fi
-            timeout 60 x86sim --phone kc-dev open org.ioslinuxqualification.xtool >"$out/launch.log" 2>&1 || true
-            container=$(x86sim --phone kc-dev get-app-container org.ioslinuxqualification.xtool data 2>/dev/null || true)
-            for _ in $(seq 1 25); do
+            timeout 60 x86sim --phone kc-dev launch --terminate-running-process --oslog org.ioslinuxqualification.xtool >"$out/launch.log" 2>&1 || true
+            container=$(timeout 20 x86sim --phone kc-dev get_app_container org.ioslinuxqualification.xtool data 2>/dev/null || true)
+            for _ in $(seq 1 30); do
               if [[ -n "$container" && -s "$container/Documents/keychain.json" ]]; then
                 cp "$container/Documents/keychain.json" "$out/keychain.json"
                 break
@@ -148,13 +148,20 @@ jobs:
               sleep 1
             done
             x86sim --phone kc-dev terminate org.ioslinuxqualification.xtool >/dev/null 2>&1 || true
-            cat "$out/keychain.json" 2>/dev/null || echo "(no keychain.json produced)"
+            if [[ -s "$out/keychain.json" ]]; then
+              cat "$out/keychain.json"
+            else
+              echo "MISSING keychain.json for variant=$variant (container=$container)"
+            fi
           done
 
           # Capture non-sensitive guest securityd/keychain directory status
           dev_root=$(x86sim device path kc-dev)
           ls -la "$dev_root/data/Library/Keychains" > "$evidence/keychains-dir.txt" 2>&1 || true
           timeout 30 x86sim stop kc-dev >/dev/null 2>&1 || true
+          for variant in unsigned adhoc-no-entitlements adhoc-with-entitlements; do
+            test -s "$evidence/$variant/keychain.json"
+          done
 
       - name: Restore runner settings & upload evidence
         if: always()
