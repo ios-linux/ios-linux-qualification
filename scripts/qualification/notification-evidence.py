@@ -1,6 +1,7 @@
 """Verify native delivery of a local notification and a simulator-injected push."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from time import monotonic, sleep
 
 
 platform, device, bundle, output = sys.argv[1:]
+request_first = platform == "macos" and os.environ.get("REFERENCE_NOTIFICATION_REQUEST_FIRST") == "true"
 evidence = Path(output) / "notifications"
 evidence.mkdir(parents=True, exist_ok=True)
 
@@ -56,8 +58,16 @@ try:
     started = monotonic()
     simulator("launch", bundle, timeout=120 if platform == "macos" else 45)
     read_state("start")
-    authorization = read_state("authorization", 90)
-    assert authorization == {"before": 0, "after": 3, "granted": True, "error": ""}, authorization
+    authorization_deadline = monotonic() + 90
+    request = read_state("authorization-request", authorization_deadline - monotonic())
+    assert request == {"prior_settings_observed": not request_first}, request
+    callback = read_state("authorization-callback", authorization_deadline - monotonic())
+    assert callback == {"granted": True, "error": ""}, callback
+    authorization = read_state("authorization", authorization_deadline - monotonic())
+    expected = {"after": 3, "granted": True, "error": ""}
+    if not request_first:
+        expected["before"] = 0
+    assert authorization == expected, authorization
     assert read_state("local-schedule") == {"error": ""}
     local = read_state("local")
     local_delivery_seconds = monotonic() - started

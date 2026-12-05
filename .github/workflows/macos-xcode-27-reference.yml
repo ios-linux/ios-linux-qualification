@@ -42,6 +42,10 @@ on:
         description: Verify exact local and simulator-injected notification payloads in UIKit
         type: boolean
         default: false
+      notification_request_first:
+        description: Exercise provisional authorization before querying notification settings
+        type: boolean
+        default: false
       biometric_probe:
         description: Verify an unenrolled Face ID state and a matched simulator LocalAuthentication callback
         type: boolean
@@ -170,7 +174,8 @@ jobs:
           REFERENCE_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
           REFERENCE_WARM_RESTART: ${{ inputs.warm_restart }}
           REFERENCE_LOCATION: ${{ inputs.location_probe }}
-          REFERENCE_NOTIFICATIONS: ${{ inputs.notification_probe }}
+          REFERENCE_NOTIFICATIONS: ${{ inputs.notification_probe || inputs.notification_request_first }}
+          REFERENCE_NOTIFICATION_REQUEST_FIRST: ${{ inputs.notification_request_first }}
           REFERENCE_BIOMETRIC: ${{ inputs.biometric_probe }}
           REFERENCE_BACKGROUND: ${{ inputs.background_probe }}
           REFERENCE_RUN_UI_TEST_ACTIONS: ${{ (inputs.ui_latency || inputs.soak) && '1' || '0' }}

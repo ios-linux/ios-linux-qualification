@@ -52,34 +52,45 @@ enum { UNAuthorizationOptionAlert = 1 << 2, UNAuthorizationOptionProvisional = 1
     [json writeToFile:[self.documents stringByAppendingPathComponent:name] atomically:YES];
 }
 
+- (void)requestAuthorization:(UNUserNotificationCenter *)center priorStatus:(NSNumber *)priorStatus {
+    [self save:@{@"prior_settings_observed": @(priorStatus != nil)} name:@"notification-authorization-request.json"];
+    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionProvisional
+                           completionHandler:^(BOOL granted, NSError *error) {
+        [self save:@{@"granted": @(granted), @"error": error.localizedDescription ?: @""}
+               name:@"notification-authorization-callback.json"];
+        [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *after) {
+            NSMutableDictionary *observation = [@{@"after": @(after.authorizationStatus),
+                @"granted": @(granted), @"error": error.localizedDescription ?: @""} mutableCopy];
+            if (priorStatus != nil) observation[@"before"] = priorStatus;
+            [self save:observation name:@"notification-authorization.json"];
+            if (!granted) return;
+            UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+            content.title = @"Qualification local";
+            content.body = @"Synthetic local notification";
+            content.userInfo = @{@"nonce": @"qualification-local-001"};
+            UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:@"qualification-local"
+                                                                                   content:content trigger:nil];
+            [center addNotificationRequest:request withCompletionHandler:^(NSError *scheduleError) {
+                [self save:@{@"error": scheduleError.localizedDescription ?: @""}
+                       name:@"notification-local-schedule.json"];
+            }];
+        }];
+    }];
+}
+
 - (void)start {
     UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
     center.delegate = self;
     [self save:@{@"delegate_installed": @YES} name:@"notification-start.json"];
+#if QUALIFICATION_NOTIFICATION_REQUEST_FIRST
+    [self requestAuthorization:center priorStatus:nil];
+#else
     [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *before) {
-        [self save:@{@"status": @(before.authorizationStatus)} name:@"notification-before.json"];
-        [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionProvisional
-                               completionHandler:^(BOOL granted, NSError *error) {
-            [self save:@{@"granted": @(granted), @"error": error.localizedDescription ?: @""}
-                   name:@"notification-authorization-callback.json"];
-            [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *after) {
-                [self save:@{@"before": @(before.authorizationStatus), @"after": @(after.authorizationStatus),
-                             @"granted": @(granted), @"error": error.localizedDescription ?: @""}
-                       name:@"notification-authorization.json"];
-                if (!granted) return;
-                UNMutableNotificationContent *content = [UNMutableNotificationContent new];
-                content.title = @"Qualification local";
-                content.body = @"Synthetic local notification";
-                content.userInfo = @{@"nonce": @"qualification-local-001"};
-                UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:@"qualification-local"
-                                                                                       content:content trigger:nil];
-                [center addNotificationRequest:request withCompletionHandler:^(NSError *scheduleError) {
-                    [self save:@{@"error": scheduleError.localizedDescription ?: @""}
-                           name:@"notification-local-schedule.json"];
-                }];
-            }];
-        }];
+        NSNumber *priorStatus = @(before.authorizationStatus);
+        [self save:@{@"status": priorStatus} name:@"notification-before.json"];
+        [self requestAuthorization:center priorStatus:priorStatus];
     }];
+#endif
 }
 
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notification

@@ -58,6 +58,9 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
     fi
     if [[ "${REFERENCE_NOTIFICATIONS:-false}" == true ]]; then
       objc_inputs+=(-framework UserNotifications -DQUALIFICATION_UI_NOTIFICATIONS=1 fixtures/x86sim-uikit/NotificationProbe.m)
+      if [[ "${REFERENCE_NOTIFICATION_REQUEST_FIRST:-false}" == true ]]; then
+        objc_inputs+=(-DQUALIFICATION_NOTIFICATION_REQUEST_FIRST=1)
+      fi
     fi
     if [[ "${REFERENCE_BIOMETRIC:-false}" == true ]]; then
       objc_inputs+=(-framework LocalAuthentication -DQUALIFICATION_UI_BIOMETRIC=1 fixtures/x86sim-uikit/BiometricProbe.m)
