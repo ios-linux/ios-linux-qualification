@@ -28,7 +28,7 @@ import platform.UIKit.UISwitch
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalForeignApi::class)
 @Composable
-internal fun UIKitInteropProbe() {
+internal fun UIKitInteropProbe(configureControl: (UISwitch) -> Unit) {
     var enabled by remember { mutableStateOf(false) }
     var changes by remember { mutableStateOf(0) }
     val background = if (enabled) Color(0xFFC5EBC9) else Color(0xFFDFE7FA)
@@ -47,8 +47,7 @@ internal fun UIKitInteropProbe() {
                     }
                 }
                 control.setOn(false, animated = false)
-                control.accessibilityIdentifier = "embedded-uikit-switch"
-                control.accessibilityLabel = "Embedded UIKit switch"
+                configureControl(control)
                 control.addTarget(
                     target = control,
                     action = NSSelectorFromString(control::qualificationSwitchChanged.name),

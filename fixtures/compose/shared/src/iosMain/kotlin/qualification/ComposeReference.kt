@@ -3,6 +3,7 @@ package qualification
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.cinterop.ExperimentalForeignApi
+import platform.UIKit.UISwitch
 import platform.UIKit.UIViewController
 
 @OptIn(ExperimentalForeignApi::class)
@@ -18,8 +19,11 @@ fun makeKeyboardController(onComposed: () -> Unit): UIViewController = ComposeUI
 }
 
 @OptIn(ExperimentalForeignApi::class)
-fun makeUIKitInteropController(onComposed: () -> Unit): UIViewController = ComposeUIViewController {
-    UIKitInteropProbe()
+fun makeUIKitInteropController(
+    onComposed: () -> Unit,
+    configureControl: (UISwitch) -> Unit,
+): UIViewController = ComposeUIViewController {
+    UIKitInteropProbe(configureControl)
     LaunchedEffect(Unit) { onComposed() }
 }
 

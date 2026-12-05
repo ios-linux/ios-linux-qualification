@@ -35,7 +35,10 @@ private struct ComposeReferenceView: UIViewControllerRepresentable {
             return ComposeReferenceKt.makeKeyboardController { onComposed() }
         }
         if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_UIKIT_INTEROP"] == "1" {
-            return ComposeReferenceKt.makeUIKitInteropController { onComposed() }
+            return ComposeReferenceKt.makeUIKitInteropController(onComposed: onComposed, configureControl: { control in
+                control.accessibilityIdentifier = "embedded-uikit-switch"
+                control.accessibilityLabel = "Embedded UIKit switch"
+            })
         }
         if ProcessInfo.processInfo.environment["QUALIFICATION_COMPOSE_APPEARANCE"] == "1" {
             return ComposeReferenceKt.makeAppearanceController(onComposed: onComposed, onStateChanged: { state in

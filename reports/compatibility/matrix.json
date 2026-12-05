@@ -1,5 +1,5 @@
 {
-  "last_updated": "2026-12-04",
+  "last_updated": "2026-12-05",
   "scope": "Technical feasibility on standard GitHub Actions. Each status applies only to its capability and recorded configuration.",
   "configurations": [
     {
@@ -609,7 +609,7 @@
       "dependencies": "Private hosted macOS simulator components and authorized Apple runtime",
       "modifications": "Set the per-device Metal mode to zero and verify the helper is absent",
       "limitations": "One guest per runner. Larger counts need their own evidence.",
-      "performance": "Tap to state 266\u2013356 ms with 238 ms shared overlap",
+      "performance": "Tap to state 266–356 ms with 238 ms shared overlap",
       "reliability": "Four guests reached native readiness, captured screenshots and verified the tap.",
       "security": "Synthetic UIKit observations",
       "recommendation": "Advance to the six-runner trial",
@@ -685,7 +685,7 @@
       "dependencies": "Private hosted macOS simulator support and the Apple runtime fetched on Ubuntu",
       "modifications": "One guest per runner with a cross-job native-readiness barrier",
       "limitations": "One six-runner sample. Host density and larger counts use independent experiments.",
-      "performance": "Tap to state 239\u2013304 ms with 223 ms of common overlap",
+      "performance": "Tap to state 239–304 ms with 223 ms of common overlap",
       "reliability": "Six guests verified the counter tap and captured a screenshot.",
       "security": "Runner-local authenticated sessions with synthetic input",
       "recommendation": "Use the same workload for the eight-runner trial",
@@ -925,7 +925,7 @@
       "qualification": "verified",
       "toolchain": "xtool and x86Sim v0.11.0 on Ubuntu; Xcode 27.2 on macOS",
       "runtime": "iOS 27.2 (24B8117)",
-      "dependencies": "Original synthetic 160\u00d7120 H.264 media and private Xcode input",
+      "dependencies": "Original synthetic 160×120 H.264 media and private Xcode input",
       "modifications": "Isolate AVPlayer and use one Ubuntu Mesa renderer thread",
       "limitations": "Short synthetic clip. The earlier combined fixture was killed.",
       "performance": "Launch to observation 32 s Ubuntu and 10 s macOS in distinct fixture layouts",
@@ -1273,6 +1273,60 @@
       "licensing": "Formal production assessment deferred",
       "evidence": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47449369166/artifacts/15902976894"
+      ]
+    },
+    {
+      "configuration": "Default Swift Build workspace on standard Ubuntu x86-64",
+      "capability": "Build the original workspace, then run the native SwiftUI app",
+      "qualification": "verified",
+      "runtime": "iOS 27.2 (24B8117)",
+      "recommendation": "Technical proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "toolchain": "x86Sim v0.11.0; Swift Build; Xcode 27.2 inputs",
+      "dependencies": "Private Apple SDK handoff and Bubblewrap user namespace",
+      "modifications": "Verify the user namespace before the workspace build",
+      "limitations": "One qualified original-workspace rerun",
+      "performance": "54.00 s workspace build",
+      "reliability": "Default engine exited 0 and a native tap updated the installed app",
+      "security": "Privately staged SDK; public synthetic source and screenshots",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47453081565/artifacts/15905535839"
+      ]
+    },
+    {
+      "configuration": "Six iOS guests across two standard Ubuntu x86-64 runners",
+      "capability": "Run one TCP room with five concurrent native UIKit clients",
+      "qualification": "verified",
+      "runtime": "iOS 27.2 (24B8117)",
+      "recommendation": "Technical proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "toolchain": "x86Sim v0.11.0 with software compositing",
+      "dependencies": "Isolated WireGuard link and signed simulator component handoff",
+      "modifications": "Three isolated guests on each runner; one host app and five client apps",
+      "limitations": "One original TCP room; native Bonjour discovery is a separate workload",
+      "performance": "39.798 ms median exchange; 2.005 s of common activity; 55 rounded runner minutes",
+      "reliability": "15 exact replies; six distinct app containers and verified PNGs",
+      "security": "Bound the fixture listener to the private WireGuard interface",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47455132333/artifacts/15905162238"
+      ]
+    },
+    {
+      "configuration": "x86Sim native stdio MCP on standard Ubuntu x86-64",
+      "capability": "Resolve and tap native UIKit state and capture the real guest framebuffer",
+      "qualification": "verified",
+      "runtime": "iOS 27.2 (24B8117)",
+      "recommendation": "Technical proof of concept",
+      "licensing": "Formal production assessment deferred",
+      "toolchain": "x86Sim v0.11.0; MCP protocol 2025-06-18",
+      "dependencies": "Signed simulator component handoff and the original UIKit fixture",
+      "modifications": "Use the x86Sim MCP process over stdio",
+      "limitations": "Single local MCP sample",
+      "performance": "231.51 ms native tap call; 770.03 ms screenshot call",
+      "reliability": "Verified missing target rejection and native counter transition 0 to 1",
+      "security": "Local stdio; original synthetic app and image only",
+      "evidence": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47456578384/artifacts/15906466009"
       ]
     }
   ]
