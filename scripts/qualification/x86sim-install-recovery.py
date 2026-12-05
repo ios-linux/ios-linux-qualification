@@ -22,8 +22,9 @@ def app_state(sim, bundle):
     output = subprocess.check_output(
         [*sim, "app-state", bundle, "--json"], text=True, timeout=30
     )
-    state = json.loads(output)
-    if state["bundle_id"] != bundle:
+    envelope = json.loads(output)
+    state, = envelope["apps"]
+    if envelope["schema"] != 1 or envelope["phone"] != sim[-1] or state["bundle_id"] != bundle:
         raise RuntimeError("Unexpected application identity")
     return {key: state[key] for key in ("installed", "running")}
 
