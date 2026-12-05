@@ -542,6 +542,7 @@ Each number matches a section of the original brief. A checkbox marks closure of
 | Trial | Evidence to collect |
 | --- | --- |
 | [Ubuntu localization retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47484209936) | Check the engine and packaging logs, compare built and installed hashes, and require the original English/French native text and frame. |
+| [Crash report symbolication diagnostic retry](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47484374923) | Record matched app image and frame offsets. Require the original Swift source location before Ubuntu receives the sanitized frame and the synthetic binary. |
 
 ## Scheduled continuation
 
