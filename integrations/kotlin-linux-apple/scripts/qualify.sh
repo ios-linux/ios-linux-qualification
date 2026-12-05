@@ -28,13 +28,36 @@ for binding in pair apple; do
   options=()
   if [[ $binding == apple ]]; then
     # libclang and the bitcode driver derive different implicit context hashes.
-    # Give this single binding its own fresh cache for the PCH handoff.
+    # Preserve hashed PCMs and permit this binding's PCH to refer to its producer cache.
     cache=$(mktemp -d "$out/apple-modules.XXXXXXXX")
-    flags=(-fobjc-arc -fblocks -fmodules "-fmodules-cache-path=$cache" -Xclang -fdisable-module-hash)
+    flags=(-fobjc-arc -fblocks -fmodules "-fmodules-cache-path=$cache" -Xclang -fallow-pch-with-different-modules-cache-path)
   fi
   for flag in "${flags[@]}"; do options+=(-compiler-option "$flag"); done
-  "$tool" cinterop -def "$src/$binding.def" -compiler-option "-I$src" "${options[@]}" \
-    -libraryPath "$out" -o "standalone/$binding"
+  "$tool" cinterop "-J-Dkotlin.internal.native.test.nativeHome=$XTOOL_WORK/kn" -def "$src/$binding.def" -compiler-option "-I$src" "${options[@]}" \
+    -libraryPath "$out" -o "standalone/$binding" || {
+    status=$?
+    if [[ $binding == apple ]]; then
+      # Kotlin's exact replay is best effort. Also trace the fixture module import
+      # with its installed LLVM driver while the original module cache still exists.
+      drivers=("$KONAN_DATA_DIR"/dependencies/llvm-*-linux-essentials-*/bin/clang)
+      if [[ ${#drivers[@]} == 1 && -x ${drivers[0]} ]]; then
+        triple=arm64-apple-ios${IOS_MIN:-17.0}
+        if [[ $platform == 7 ]]; then triple+=-simulator; fi
+        frameworks=(-iframework "$SDKROOT/System/Library/Frameworks")
+        if [[ -d $SDKROOT/System/Library/SubFrameworks ]]; then
+          frameworks+=(-iframework "$SDKROOT/System/Library/SubFrameworks")
+        fi
+        resource=$APPLE_TOOLCHAIN/lib/swift/clang
+        echo "Tracing @import ProbeApple with ${drivers[0]} ($triple)" >&2
+        "${drivers[0]}" -v -fsyntax-only -x objective-c -target "$triple" -isysroot "$SDKROOT" \
+          -resource-dir "$resource" -isystem "$resource/include" "${frameworks[@]}" -I"$src" \
+          "${flags[@]}" -Rmodule-build -Rmodule-import - <<< '@import ProbeApple;' || :
+      else
+        echo "Cannot trace module import: expected one Kotlin/Native LLVM essentials driver in $KONAN_DATA_DIR/dependencies" >&2
+      fi
+    fi
+    exit "$status"
+  }
   unzip -p "standalone/$binding.klib" default/manifest > "standalone/$binding.manifest"
   grep -Fxq "native_targets=$XTOOL_KONAN_TARGET" "standalone/$binding.manifest"
   unzip -Z1 "standalone/$binding.klib" > "standalone/$binding.entries"

@@ -11,7 +11,7 @@ kotlin {
                 compilerOpts("-I$inputs")
                 if (binding == "apple") {
                     val cache = Files.createTempDirectory(staged.toPath(), "${t.name}-apple-modules")
-                    compilerOpts("-fmodules", "-fblocks", "-fmodules-cache-path=$cache", "-Xclang", "-fdisable-module-hash")
+                    compilerOpts("-fmodules", "-fblocks", "-fmodules-cache-path=$cache", "-Xclang", "-fallow-pch-with-different-modules-cache-path")
                 }
                 extraOpts("-libraryPath", staged.resolve(t.konanTarget.name).absolutePath)
             }
