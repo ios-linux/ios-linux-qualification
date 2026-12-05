@@ -10,7 +10,7 @@ gradle.beforeProject { p ->
                     if (!archive.isFile()) throw new GradleException("Missing genuine " + archive.name)
                     archive.absolutePath
                 }
-                binary.linkerOpts(["-L${System.getenv('SDKROOT')}/usr/lib/swift", "-L${libraries}",
+                binary.linkerOpts(['-L' + System.getenv('SDKROOT') + '/usr/lib/swift', '-L' + libraries.path,
                                    "-map", new File(p.rootDir, '.option-a/framework-link.map').absolutePath,
                                    '-lswiftCore', '-lswiftFoundation', '-framework', 'CryptoKit' ] + archives)
             }

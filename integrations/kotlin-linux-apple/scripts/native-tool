@@ -18,7 +18,7 @@ case "$tool" in
  # ObjC SDK module maps reference the builtin modules from the staged Xcode.
  clang) exec "$LLVM_HOME/bin/clang" -resource-dir "$CLANG_RESOURCE_DIR" "${flags[@]}" "$@" ;;
  cinterop)
-   options=(-compiler-option -resource-dir -compiler-option "$CLANG_RESOURCE_DIR")
+   options=()
    for flag in "${flags[@]}"; do options+=(-compiler-option "$flag"); done
    exec "$XTOOL_WORK/kn/bin/cinterop" -target "$XTOOL_KONAN_TARGET" "${options[@]}" "$@" ;;
  gradle)

@@ -18,7 +18,13 @@ case "$APP" in
     ;;
   parlor) args+=(-Pkotlin.disableSwiftPMImport=true -I "$OPTION_A/parlor/compat.init.gradle");;
   passvault) args+=(:core:crypto:cinteropRawSodiumIosSimulatorArm64);;
-  nativecmpkit) args+=(:nativecmpkit-webview:cinteropNskeyvalueobservingIosSimulatorArm64);;
-  kirabot) args+=(:core:database:cinteropSqlite3mcIosSimulatorArm64);;
+  nativecmpkit) module=:sample:common; args+=(:nativecmpkit-webview:cinteropNskeyvalueobservingIosSimulatorArm64);;
+  kirabot) module=:app:shared; args+=(:core:database:cinteropSqlite3mcIosSimulatorArm64);;
 esac
+if [[ $APP == kirabot || $APP == nativecmpkit ]]; then
+  # Release the compilation heap before handing the framework to the native linker.
+  "$XTOOL_NATIVE_TOOL" gradle "$PWD/gradlew" --max-workers=1 "${args[@]}" "${module}:compileKotlinIosSimulatorArm64"
+  args=(--max-workers=1 -Dorg.gradle.jvmargs=-Xmx2g -Pkotlin.native.disableCompilerDaemon=true
+        "-Pkotlin.native.jvmArgs=-Xmx5g -XX:ErrorFile=$RUNNER_TEMP/$APP-link-%p.log")
+fi
 exec "$XTOOL_NATIVE_TOOL" gradle "$PWD/gradlew" "${args[@]}" "$@"

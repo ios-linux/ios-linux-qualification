@@ -26,6 +26,12 @@ for binding in pair apple; do
   python3 "$base/scripts/macho.py" "$out/$binding.o" "$platform"
   "$LLVM_HOME/bin/llvm-ar" rcs "$out/lib$binding.a" "$out/$binding.o"
   options=()
+  if [[ $binding == apple ]]; then
+    # libclang and the bitcode driver derive different implicit context hashes.
+    # Give this single binding its own fresh cache for the PCH handoff.
+    cache=$(mktemp -d "$out/apple-modules.XXXXXXXX")
+    flags=(-fobjc-arc -fblocks -fmodules "-fmodules-cache-path=$cache" -Xclang -fdisable-module-hash)
+  fi
   for flag in "${flags[@]}"; do options+=(-compiler-option "$flag"); done
   "$tool" cinterop -def "$src/$binding.def" -compiler-option "-I$src" "${options[@]}" \
     -libraryPath "$out" -o "standalone/$binding"
