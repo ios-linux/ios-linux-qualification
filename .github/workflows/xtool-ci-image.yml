@@ -52,6 +52,7 @@ jobs:
         shell: bash
         env:
           TAG: ${{ inputs.tag || 'main' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]
@@ -59,11 +60,20 @@ jobs:
           rev=$(git -C xtool-src rev-parse HEAD)
           short_rev=$(git -C xtool-src rev-parse --short=12 HEAD)
           printf 'rev=%s\nshort_rev=%s\n' "$rev" "$short_rev" >> "$GITHUB_OUTPUT"
+          curl_home=$(mktemp -d "$RUNNER_TEMP/xtool-curl.XXXXXX")
+          chmod 700 "$curl_home"
+          trap 'rm -rf "$curl_home"' EXIT
+          printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" > "$curl_home/.curlrc"
+          chmod 600 "$curl_home/.curlrc"
           cd xtool-src
           docker compose run --build \
+            -v "$curl_home:/tmp/curl-auth:ro" \
+            -e CURL_HOME=/tmp/curl-auth \
             -e XTOOL_VERSION="ios-linux-${short_rev}" \
             -e XTL_CI=1 \
             --rm xtool Linux/build.sh
+          rm -rf "$curl_home"
+          trap - EXIT
           end_epoch=$(date +%s)
           printf 'build_seconds=%d\n' "$((end_epoch - start_epoch))"
           test -s Linux/packages/xtool-x86_64.AppImage

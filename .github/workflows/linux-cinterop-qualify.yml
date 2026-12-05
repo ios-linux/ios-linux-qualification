@@ -187,10 +187,8 @@ jobs:
           test -d "$SDKROOT"
 
           export APPLE_TOOLCHAIN="$apple_tc/tc"
-          bash scripts/setup/swift-linux.sh
-          if [[ -x "$RUNNER_TEMP/qualification-swift-6.4.3/usr/bin/ld64.lld" ]]; then
-            export LD64_LLD="$RUNNER_TEMP/qualification-swift-6.4.3/usr/bin/ld64.lld"
-          fi
+          bash scripts/setup/xtool-linker.sh "$apple_tc/darwin-toolset"
+          export LD64_LLD="$apple_tc/darwin-toolset/bin/ld64.lld"
           bash integrations/kotlin-linux-apple/scripts/toolchain.sh "$APPLE_TOOLCHAIN" "$LLVM_HOME" \
             "$xcode_dir/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr"
 
