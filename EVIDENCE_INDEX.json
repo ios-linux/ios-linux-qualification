@@ -4536,6 +4536,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47464984305/artifacts/15909621620"
       ]
+    },
+    {
+      "name": "ubuntu-27-2-interrupted-app-install-recovery",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47465486238",
+      "requirements": [
+        "REL-019"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-27-2-interrupted-app-install-recovery.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47465486238/artifacts/15909707018"
+      ]
     }
   ]
 }
