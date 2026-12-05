@@ -9,6 +9,8 @@ import statistics
 import subprocess
 import sys
 
+from graphics_metrics import read_series, summary
+
 
 def gh(*args):
     return subprocess.check_output(["gh", *args], text=True, timeout=420)
@@ -52,10 +54,35 @@ def read_artifacts(records, work, out):
                 all_trials.append({"configuration": config, "run": run, "artifact": url, "status": "recording retries", "errors": retries})
         if errors:
             all_trials.append({"configuration": config, "run": run, "artifact": url, "status": "trial errors", "errors": errors})
-        for item in sorted(path.glob("*/summary.json")):
-            trial = json.loads(item.read_text())
-            trial.update(configuration=config, run=run, artifact=url, status="summary available")
-            animations = item.parent / "graphics-compose-animations.csv"
+        for folder in sorted(path.iterdir()):
+            match = re.fullmatch(r"(compose|swiftui|uikit)-(baseline|video|video-30)", folder.name)
+            if not match or not folder.is_dir():
+                continue
+            mode, condition = match.groups()
+            item = folder / "summary.json"
+            trial = json.loads(item.read_text()) if item.is_file() else {
+                "mode": mode, "recorded": condition != "baseline"
+            }
+            trial.update(configuration=config, run=run, artifact=url, condition=condition,
+                         status="summary available" if item.is_file() else "recovered raw observations")
+            for channel, name, field, scale, reference in (
+                ("display_link_callback_cadence", "graphics-display-link.csv", "callback_uptime_s", 1, True),
+                ("compose_frame_clock", "graphics-compose-clock.csv", "frame_clock_ns", 1e9, False),
+            ):
+                source = folder / name
+                if source.is_file():
+                    try:
+                        trial[channel] = summary(read_series(source, field, scale), callback_reference=reference)
+                    except ValueError as error:
+                        trial.setdefault("recovery_errors", {})[channel] = str(error)
+            samples = folder / "host-samples.csv"
+            if samples.is_file() and "host_process_samples" not in trial:
+                for key in ("cpu_pct_reported_sum", "rss_kib_sum", "load_1m", "host_cpu_busy_pct"):
+                    values = read_series(samples, key)
+                    if values:
+                        trial.setdefault("host_process_samples", {})[key] = {
+                            "count": len(values), "median": statistics.median(values), "max": max(values)}
+            animations = folder / "graphics-compose-animations.csv"
             if animations.is_file():
                 with animations.open() as f:
                     rows = list(csv.DictReader(f))
@@ -63,7 +90,7 @@ def read_artifacts(records, work, out):
                     values = [int(r["elapsed_ms"]) for r in rows if int(r["requested_ms"]) == requested]
                     trial.setdefault("canvas_animation_durations_ms", {})[str(requested)] = {
                         "median": statistics.median(values), "min": min(values), "max": max(values), "n": len(values)}
-            video = item.parent / "usage.mp4"
+            video = folder / "usage.mp4"
             if "video" in trial and video.is_file():
                 # Decode the actual hosted movie at scheduled visual review points.
                 still = out / f"{config}-{trial['mode']}-contact.png"
