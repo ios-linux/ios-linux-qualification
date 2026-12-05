@@ -58,7 +58,7 @@ jobs:
         if: steps.swiftpm.outputs.cache-hit != 'true'
         working-directory: xtool-src
         run: |
-          docker compose run --no-build --rm -e XTL_CI=1 xtool \
+          docker compose run --rm -e XTL_CI=1 xtool \
             swift package --only-use-versions-from-resolved-file resolve
           repositories=.build/linux/repositories
           [[ -d "$repositories" && ! -L "$repositories" ]]
@@ -91,7 +91,7 @@ jobs:
           printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" > "$curl_home/.curlrc"
           chmod 600 "$curl_home/.curlrc"
           cd xtool-src
-          docker compose run --no-build \
+          docker compose run \
             -v "$curl_home:/tmp/curl-auth:ro" \
             -e CURL_HOME=/tmp/curl-auth \
             -e XTOOL_VERSION="ios-linux-${short_rev}" \
