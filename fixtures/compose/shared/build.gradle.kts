@@ -51,9 +51,11 @@ kotlin {
         }
         getByName("desktopMain").dependencies { implementation(compose.desktop.currentOs) }
         if (qualificationComposeSheet) {
-            getByName("iosMain").apply {
-                kotlin.srcDir("src/qualificationSheet/kotlin")
-                dependencies { implementation(compose.material3) }
+            for (targetSourceSet in listOf("iosArm64Main", "iosSimulatorArm64Main")) {
+                getByName(targetSourceSet).apply {
+                    kotlin.srcDir("src/qualificationSheet/kotlin")
+                    dependencies { implementation(compose.material3) }
+                }
             }
         }
         if (qualificationResources) {
