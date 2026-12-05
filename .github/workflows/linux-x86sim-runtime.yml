@@ -74,7 +74,7 @@ on:
       swiftpm_tests:
         description: Run SwiftPM, XCUITest or Kotlin source tests, or build and run an Xcode container
         type: choice
-        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, cancellation, xcuitest-development, xcuitest-attachment, xcuitest-plan, kmp-development, kmp-source-tests, kmp-precompiled, kmp-precompiled-xcode, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-network, xcode-extension, xcode-extension-script]
+        options: ['false', 'true', failure-modes, guarded-selection, parallel-coverage, cancellation, xcuitest-development, xcuitest-attachment, xcuitest-plan, kmp-development, kmp-source-tests, kmp-precompiled, kmp-precompiled-xcode, xcode-project, xcode-workspace, xcode-assets, xcode-interface-builder, xcode-localization, xcode-network, xcode-extension, xcode-extension-script]
         default: 'false'
       kmp_test_fixture_run:
         description: Run the original synthetic Kotlin Native test executable from the given macOS reference run
@@ -464,7 +464,7 @@ jobs:
         if: startsWith(inputs.swiftpm_tests, 'xcode-') && steps.swiftpm-toolchain.outcome == 'success'
         id: x86sim-project-build
         env:
-          XCODE_FIXTURE: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') && 'share-extension' || inputs.swiftpm_tests == 'xcode-interface-builder' && 'interface-builder' || inputs.swiftpm_tests == 'xcode-workspace' && 'swiftui-workspace' || 'swiftui' }}
+          XCODE_FIXTURE: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') && 'share-extension' || inputs.swiftpm_tests == 'xcode-interface-builder' && 'interface-builder' || inputs.swiftpm_tests == 'xcode-localization' && 'localization' || inputs.swiftpm_tests == 'xcode-workspace' && 'swiftui-workspace' || 'swiftui' }}
           XCODE_INTERFACE_BUILDER: ${{ inputs.swiftpm_tests == 'xcode-interface-builder' }}
           XCODE_ASSET_CATALOG: ${{ inputs.swiftpm_tests == 'xcode-assets' }}
           XCODE_NETWORK: ${{ inputs.swiftpm_tests == 'xcode-network' }}
@@ -480,6 +480,11 @@ jobs:
           if [[ "$XCODE_SHARE_PORTABLE_EMBED" == true ]]; then
             fixture="$RUNNER_TEMP/qualification-share"
             python3 scripts/qualification/prepare-xcode-share-project.py "$fixture" "$evidence"
+          fi
+          if [[ "$XCODE_FIXTURE" == localization ]]; then
+            mkdir -p "$evidence"
+            shasum -a 256 fixtures/localization/{QualificationApp.swift,Localizable.xcstrings,Qualification.xcodeproj/project.pbxproj} |
+              tee "$evidence/localization-source.sha256"
           fi
           bash scripts/qualification/x86sim-project-build.sh "$evidence" "$fixture"
           if [[ "$XCODE_INTERFACE_BUILDER" == true ]]; then
@@ -942,6 +947,7 @@ jobs:
           XCODE_INTERFACE_BUILDER: ${{ inputs.swiftpm_tests == 'xcode-interface-builder' }}
           XCODE_NETWORK: ${{ inputs.swiftpm_tests == 'xcode-network' }}
           XCODE_SHARE_EXTENSION: ${{ startsWith(inputs.swiftpm_tests, 'xcode-extension') }}
+          XCODE_LOCALIZATION: ${{ inputs.swiftpm_tests == 'xcode-localization' }}
         run: bash scripts/qualification/x86sim-project-runtime.sh "$DEVICE" "$RUNNER_TEMP/runtime-evidence/x86sim-project"
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.compose_app_jit == 'hybrid-two-runners' || (inputs.xcross_app != 'false' && (startsWith(inputs.compose_app_jit, 'keyboard') || startsWith(inputs.compose_app_jit, 'uikit-') || inputs.compose_app_jit == 'benchmark' || inputs.compose_app_jit == 'sheet'))) && steps.sim.outcome == 'success'))"

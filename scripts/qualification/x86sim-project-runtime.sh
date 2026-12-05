@@ -43,6 +43,10 @@ sim=(x86sim --phone "$device")
     printf 'visual_exit=%s\n' "$visual_status" | tee "$evidence/visual-verification.txt"
     exit "$visual_status"
   fi
+  if [[ "${XCODE_LOCALIZATION:-false}" == true ]]; then
+    bash scripts/qualification/localization-evidence.sh ubuntu "$device" "$product" "$evidence"
+    exit 0
+  fi
   if [[ "${XCODE_NETWORK:-false}" == true ]]; then
     bash scripts/qualification/https-evidence.sh x86sim "$device" "$bundle" "$evidence"
     exit 0

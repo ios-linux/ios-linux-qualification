@@ -144,3 +144,7 @@ Dispatch the Ubuntu runtime workflow with `xtool_app=frameworks-metal`, software
 ### Core Graphics and Core Text on the matched runtimes
 
 Dispatch the Ubuntu runtime with `xtool_app=frameworks-cgtext` and a signed private input handoff. On macOS, dispatch `macos-metal-reference.yml` with `probe=cgtext`. Match `cgtext-source.sha256` and inspect `framework-results.json` and `frameworks.png`. The original app independently checks solid pixels, glyph count and actual text rasterization before publishing its result. [Core Text line API](https://developer.apple.com/documentation/coretext/ctline)
+
+### Original English and French string catalog
+
+Dispatch the Ubuntu runtime with `swiftpm_tests=xcode-localization` and signed simulator and SDK inputs. On hosted macOS, select `fixture=localization` in `macos-interface-builder.yml`. The original project contains a manually translated symbolic key for each language. Verify the identical source manifest, the same built and installed string-table hashes within each host, the exact Foundation lookup, and the guest framebuffer. [Apple string catalogs](https://developer.apple.com/documentation/xcode/localizing-and-varying-text-with-a-string-catalog)
