@@ -4886,6 +4886,14 @@
       "qualification": "partial",
       "repository_evidence": "evidence/results/macos-ios-27-2-crash-report-frame-lookup-failure.json",
       "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47478014403/artifacts/15914906666"]
+    },
+    {
+      "name": "ubuntu-standard-hosted-graphics-encoder",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486973304",
+      "requirements": ["PERF-024", "PERF-026"],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-standard-hosted-graphics-encoder.json",
+      "artifacts": ["https://github.com/ios-linux/ios-linux-qualification/actions/runs/47486973304/artifacts/15918123973"]
     }
   ]
 }
