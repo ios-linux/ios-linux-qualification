@@ -259,6 +259,8 @@ The Ubuntu source pipeline compiled the app and test target through the x86Sim S
 
 ## Original Metal compute shader
 
+[Native graphics timing charts](ios-27-2-native-graphics.html)
+
 The iOS 27.2 reference on standard macOS ARM64 compiled the original Swift app in 6.34 seconds. The app took 1.968 seconds from starting the Metal probe through GPU completion and exact readback of four words. Boot took 184 seconds and installation took 188 seconds. Ubuntu matched the Swift source and all four output words. The same probe took 6.123 seconds through Mesa llvmpipe, 3.11× the Apple run across this one sample per host. The interval includes shader compilation, pipeline setup, command completion and buffer readback. Ubuntu’s source build through xtool took 64.47 seconds. [Ubuntu measurements and framebuffer](../../evidence/results/ubuntu-ios-27-2-metal-compute.json) [Apple measurements and framebuffer](../../evidence/results/macos-arm64-ios-27-2-metal-compute.json)
 
 ## Original Core Graphics and Core Text drawing
