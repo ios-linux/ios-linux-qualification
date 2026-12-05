@@ -64,7 +64,7 @@ def read_artifacts(records, work, out):
                     trial.setdefault("canvas_animation_durations_ms", {})[str(requested)] = {
                         "median": statistics.median(values), "min": min(values), "max": max(values), "n": len(values)}
             video = item.parent / "usage.mp4"
-            if trial.get("recorded") and video.is_file():
+            if "video" in trial and video.is_file():
                 # Decode the actual hosted movie at scheduled visual review points.
                 still = out / f"{config}-{trial['mode']}-contact.png"
                 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
@@ -110,7 +110,7 @@ if __name__ == "__main__":
     manifest, trials = read_artifacts(sys.argv[2:], work, output)
     pairs = {}
     for trial in trials:
-        if "display_link_callback_cadence" in trial:
+        if "display_link_callback_cadence" in trial and (not trial["recorded"] or "video" in trial):
             key = (trial["configuration"], trial["mode"])
             pairs.setdefault(key, {})[trial["recorded"]] = trial
     overhead = []

@@ -249,14 +249,26 @@ def trial(args, mode, recorded, encode_rate=60):
     if linux:
         with (folder / "compositor-ring.csv").open() as f:
             ring = list(csv.DictReader(f))
-        measurements["compositor_ring_publications"] = summary([int(row["publish_realtime_ns"]) / 1e9 for row in ring])
-        measurements["ring_sequences_missed_by_observer"] = sum(
-            max(0, int(b["sequence"]) - int(a["sequence"]) - 1) for a, b in zip(ring, ring[1:]))
-        measurements["compositor_count_deltas"] = {
-            key: int(ring[-1][key]) - int(ring[0][key]) for key in ("submits", "superseded", "watchdog_copies", "copied")}
+        measurements["compositor_ring_observed_count"] = len(ring)
+        try:
+            measurements["compositor_ring_publications"] = summary([int(row["publish_realtime_ns"]) / 1e9 for row in ring])
+        except ValueError as error:
+            measurements["compositor_timing_error"] = str(error)
+        if ring:
+            measurements["ring_sequences_missed_by_observer"] = sum(
+                max(0, int(b["sequence"]) - int(a["sequence"]) - 1) for a, b in zip(ring, ring[1:]))
+            measurements["compositor_count_deltas"] = {
+                key: int(ring[-1][key]) - int(ring[0][key]) for key in ("submits", "superseded", "watchdog_copies", "copied")}
+    destination = folder / "summary.json"
     if recorded:
-        measurements["video"] = assess_video(folder)
-    (folder / "summary.json").write_text(json.dumps(measurements, indent=2) + "\n")
+        try:
+            measurements["video"] = assess_video(folder)
+        except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
+            measurements["video_error"] = str(error)
+            destination.write_text(json.dumps(measurements, indent=2) + "\n")
+            raise
+    destination.write_text(json.dumps(measurements, indent=2) + "\n")
+    print(f"{mode} {name}: {measurements['display_link_callback_cadence']['samples']} display-link callbacks", flush=True)
 
 
 def main():
