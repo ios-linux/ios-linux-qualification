@@ -4378,6 +4378,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47453081565/artifacts/15905535839"
       ]
+    },
+    {
+      "name": "ubuntu-ios-27-2-x86sim-mcp-native",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47456578384",
+      "requirements": [
+        "XSM-013"
+      ],
+      "qualification": "verified",
+      "repository_evidence": "evidence/results/ubuntu-ios-27-2-x86sim-mcp-native.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47456578384/artifacts/15906466009"
+      ]
     }
   ]
 }

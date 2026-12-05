@@ -35,7 +35,7 @@ on:
       ui_latency:
         description: Measure UI latency or verify native gestures, text, location, recording, stability, or session control
         type: choice
-        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, 6-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, accessibility, accessibility-detailed, mcp-native, secure-role, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
+        options: ['false', 'true', 2-matched, 4-cold, 3-colocated, 4-colocated, 5-colocated, 5-preinstalled-colocated, 6-preinstalled-colocated, repeated-taps, repeated-launches, screenshots, gestures, drag, multitouch, keyboard, accessibility, accessibility-detailed, mcp-native, runtime-download-recovery, secure-role, location, notifications, biometric, background, recording, soak, soak-30m, session-control, lifecycle-api, private-remote]
         default: 'false'
       ui_secure_field:
         description: Verify that the native client redacts the seeded synthetic SwiftUI secure field
@@ -550,10 +550,17 @@ jobs:
           /usr/bin/time -p "$X86SIM_CI_DIR/appimage/AppRun" dev setup sdk --xip "$archive"
       - name: Fetch and unpack the iOS ${{ inputs.boot_experiment == 'v0.11.0-no-watchdog-ios-27-0' && '27.0' || '27.2' }} runtime
         shell: bash
+        env:
+          RUNTIME_DOWNLOAD_RECOVERY: ${{ inputs.ui_latency == 'runtime-download-recovery' }}
         run: |
           evidence="$RUNNER_TEMP/runtime-evidence"
+          fetch=(bash scripts/qualification/x86sim-fetch-runtime.sh)
+          if [[ "$RUNTIME_DOWNLOAD_RECOVERY" == true ]]; then
+            test "$X86SIM_RELEASE" = v0.11.0
+            fetch=(python3 scripts/qualification/x86sim-runtime-download-recovery.py)
+          fi
           python3 scripts/qualification/observe-runner-resources.py "$evidence/runtime-fetch-resources.csv" /mnt/x86sim \
-            bash scripts/qualification/x86sim-fetch-runtime.sh "$evidence" "$QUALIFICATION_IOS_BUILD"
+            "${fetch[@]}" "$evidence" "$QUALIFICATION_IOS_BUILD"
           if [[ "$QUALIFICATION_IOS_BUILD" == 24A434 ]]; then
             x86sim device runtimes > "$evidence/installed-runtimes.txt"
           fi
@@ -751,7 +758,7 @@ jobs:
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           QUALIFICATION_PEER_WORKLOAD: ${{ inputs.peer_network == 'android' || inputs.peer_network == 'concurrent' || startsWith(inputs.peer_network, 'overlay') }}
-          UI_PERFORMANCE_ONLY: ${{ inputs.ui_latency == 'repeated-taps' || inputs.ui_latency == 'repeated-launches' || inputs.ui_latency == 'screenshots' || inputs.ui_latency == 'mcp-native' || endsWith(inputs.ui_latency, '-colocated') }}
+          UI_PERFORMANCE_ONLY: ${{ inputs.ui_latency == 'repeated-taps' || inputs.ui_latency == 'repeated-launches' || inputs.ui_latency == 'screenshots' || inputs.ui_latency == 'mcp-native' || inputs.ui_latency == 'runtime-download-recovery' || endsWith(inputs.ui_latency, '-colocated') }}
           QUALIFICATION_LOCATION: ${{ inputs.ui_latency == 'location' }}
           QUALIFICATION_NOTIFICATIONS: ${{ inputs.ui_latency == 'notifications' }}
           QUALIFICATION_BIOMETRIC: ${{ inputs.ui_latency == 'biometric' }}
