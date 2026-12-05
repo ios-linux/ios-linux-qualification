@@ -28,6 +28,14 @@ RESOURCE_FILES = tuple(
 ) + ("files/licenses/font_manifest.json", "files/legal/index.json")
 
 
+class MissingMediaRoute(Blocked):
+    pass
+
+
+class MissingPlaybackTelemetry(Blocked):
+    pass
+
+
 def require(condition, message):
     if not condition:
         raise AssertionError(message)
@@ -167,8 +175,8 @@ class Journey:
                 f"App lifecycle was not verified for {verb}")
 
     def playlist_lifecycle(self):
-        if not self.playlist_ready:
-            raise Blocked("Need passing playlist CRUD before checking lifecycle")
+        if not self.ready:
+            raise Blocked("Install/launch did not pass")
         self.restart()
         self.tap(identifier="home-new-playlist")
         self.submit_playlist_name(TITLE + " Lifecycle", "Create")
@@ -306,24 +314,48 @@ class Journey:
             else:
                 self.command(step["command"], step.get("params"))
 
+    def private_feed_rejection(self):
+        if not self.ready:
+            raise Blocked("Install/launch did not pass")
+        # Keep the baseline navigation available with older, media-only handoff recipes.
+        config = self.recipe.get("private_feed_rejection")
+        if config is None:
+            config = read_json(Path(__file__).resolve().parents[1] / "fixtures/media-recipe.json")["private_feed_rejection"]
+        self.restart()
+        self.steps(config["open"])
+        field = config["url_field"]
+        self.seen(**field)
+        baseline = self.fixture("status")["seq"]
+        url = self.args.origin + "/media/tone.mp3"
+        self.command("text.replace", {"text": url, "selector": field | {"owner_app": APP},
+                                      "method": "native", "verify_text": True})
+        until(lambda: (hit := self.unique(role="textfield")) and hit[1].get("value") == url,
+              description="exact feed URL in native field")
+        self.tap(label="Add feed", role="button")
+        self.seen(prefix="This source is not supported.")
+        self.tap(label="Cancel", role="button")
+        self.absent(**field)
+        self.seen(label="Add RSS feed", role="button")
+        events = self.fixture("status")["events"]
+        require(not any(event["seq"] > baseline and event.get("name") == "tone.mp3"
+                        for event in events), "Rejected private feed reached the media origin")
+
     def media_config(self, key):
         if not self.ready:
             raise Blocked("Install/launch did not pass")
         if key not in self.recipe:
-            raise Blocked(f"{key} requires a recorded UITA route for the pinned app and synthetic fixture")
-        if not self.args.native_state:
-            raise Blocked(f"{key} requires an app-scoped native playback probe")
-        state = until(lambda: read_json(self.args.native_state) if self.args.native_state.is_file() else None,
-                      seconds=25, description="native collector's initial sample")
-        if state.get("playback_telemetry", {}).get("status") == "unavailable":
-            raise Blocked("Pinned x86Sim diagnostics lack app-scoped player, decoder and Now Playing telemetry")
+            raise MissingMediaRoute(f"{key} requires a recorded UITA route for the pinned app and synthetic fixture")
         return self.recipe[key]
 
     def native(self, label, *, after=-1, accept=lambda sample: True, seconds=35):
+        if not self.args.native_state:
+            raise MissingPlaybackTelemetry("An app-scoped native playback probe is required")
         def read():
             if not self.args.native_state.is_file():
                 return None
             state = read_json(self.args.native_state)
+            if state.get("playback_telemetry", {}).get("status") == "unavailable":
+                raise MissingPlaybackTelemetry("App-scoped player, decoder and Now Playing telemetry unavailable")
             if state.get("pid") not in self.status()["process_ids"]:
                 return None
             if state.get("sample_seq", -1) <= after or not accept(state):
@@ -352,8 +384,17 @@ class Journey:
 
     def open_media(self, key, config):
         self.restart()
+        asset = config.get("fixture")
+        if asset:
+            baseline = self.fixture("status")["seq"]
         self.steps(config["open"])
         self.seen(**config["visible"])
+        self.observed.append("media-ui-visible")
+        if asset:
+            until(lambda: any(e["seq"] > baseline and e.get("name") == asset and
+                              e["event"] == "request" and e["method"] == "GET" and e["code"] in (200, 206)
+                              for e in self.fixture("status")["events"]), description="media fixture GET")
+            self.observed.append("media-origin-get")
         return self.playing(key + "-playing", config["title"])
 
     def audio(self):
@@ -543,6 +584,7 @@ class Journey:
 
         until(completed_transfer, seconds=100, description="complete transfer of the dedicated download fixture")
         self.seen(**config["downloaded"])
+        self.observed.append("complete-download-and-saved-ui")
         previous = self.stop()
         require(previous, "Download completed without a live Veyra process")
         self.fixture("drop")
@@ -551,6 +593,8 @@ class Journey:
             self.assert_new_process(previous)
             self.steps(config["open_saved"])
             self.seen(**config["downloaded"])
+            require(self.fixture("status")["dropped"], "Origin available during cold reopen")
+            self.observed.append("saved-ui-in-fresh-process-with-origin-dropped")
             self.steps(config["play_saved"])
             start = self.playing("download-offline-playing", title)
             decoded = self.advances("download-offline-advanced", title, start)
@@ -565,11 +609,13 @@ class Journey:
         for name, case in (
             ("original-install-launch", self.install), ("playlist-crud-cold-restart", self.playlist),
             ("playlist-background-foreground", self.playlist_lifecycle),
+            ("private-feed-rejection", self.private_feed_rejection),
             ("audio-seek-pause-resume", self.audio), ("video-visible-frame-progression", self.video),
             ("background-and-foreground", self.background), ("now-playing-and-remote-commands", self.now_playing),
             ("av-audio-session-interruption", self.interruption), ("network-interruption-recovery", self.outage),
             ("download-offline-cold-restart", self.download), ("room-recovery", self.recovery),
         ):
+            self.observed = []
             try:
                 details = case() or {}
                 self.results[name] = {"status": "pass", **details}
@@ -582,6 +628,8 @@ class Journey:
                 except Exception:
                     pass
             finally:
+                if self.observed:
+                    self.results[name]["observed"] = self.observed
                 (self.output / "results.json").write_text(json.dumps(self.results, indent=2) + "\n")
         return int(any(item["status"] != "pass" for item in self.results.values()))
 

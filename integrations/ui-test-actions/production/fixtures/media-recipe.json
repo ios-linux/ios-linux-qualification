@@ -1,7 +1,11 @@
 {
+  "private_feed_rejection": {
+    "open": [{"tap": {"label": "Podcasts", "role": "button"}}, {"tap": {"label": "Add RSS feed", "role": "button"}}],
+    "url_field": {"role": "textfield", "label": "https://example.org/podcast.xml"}
+  },
   "_template": {
     "active": false,
-    "reason": "Record the pinned app's real UITA route and attach an app-scoped native playback probe before adding active top-level cases.",
+    "reason": "Positive playback needs an admitted source and app-scoped telemetry. This build rejects private HTTP RSS URLs and disables local audio import.",
     "fixtures": {
       "tone.mp3": {"url": "{fixture_origin}/media/tone.mp3", "duration_ms": 120000, "frequency_hz": 440},
       "tone.m4a": {"url": "{fixture_origin}/media/tone.m4a", "duration_ms": 120000, "frequency_hz": 440},

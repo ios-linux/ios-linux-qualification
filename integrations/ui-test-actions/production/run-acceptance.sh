@@ -214,10 +214,12 @@ case "$app" in
     children+=("$!")
     wait_fixture "$origin" "${children[-1]}"
     options=()
+    recipe="$root/fixtures/media-recipe.json"
     if [[ -f "$inputs/media-recipe.json" ]]; then
-      sed "s|{fixture_origin}|$origin|g" "$inputs/media-recipe.json" > "$work/media-recipe.json"
-      options+=(--media-recipe "$work/media-recipe.json")
+      recipe="$inputs/media-recipe.json"
     fi
+    sed "s|{fixture_origin}|$origin|g" "$recipe" > "$work/media-recipe.json"
+    options+=(--media-recipe "$work/media-recipe.json")
     collector="$root/fixtures/veyra-native-state.sh"
     if [[ -x "$collector" ]]; then
       # The collector writes sanitized, read-only diagnostics even without an active media recipe.
@@ -230,7 +232,7 @@ case "$app" in
       --build-source "$build_source" --device qualification --origin "$origin" \
       "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
     if [[ -s "$work/veyra/results.json" ]]; then
-      jq 'map_values({status, type} | with_entries(select(.value != null)))' \
+      jq 'map_values({status, type, observed} | with_entries(select(.value != null)))' \
         "$work/veyra/results.json" > "$evidence/veyra.json"
     fi
     if [[ -s "$work/native-state.json" ]]; then
@@ -266,6 +268,9 @@ PY
     python3 "$suites/nativecmpkit-uita-suite.py" "${single[@]}" --mode all \
       --source "$RUNNER_TEMP/uita-source" --client-dir "$client" --output "$work/nativecmpkit" \
       "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
+    if [[ -s "$work/nativecmpkit/showcase-profile.json" ]]; then
+      cp "$work/nativecmpkit/showcase-profile.json" "$evidence/showcase-profile.json"
+    fi
     if [[ -s "$work/nativecmpkit/report.json" ]]; then
       cp "$work/nativecmpkit/report.json" "$evidence/nativecmpkit.json"
     fi

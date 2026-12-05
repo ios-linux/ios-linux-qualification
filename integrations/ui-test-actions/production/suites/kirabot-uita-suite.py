@@ -10,7 +10,7 @@ from time import monotonic, sleep
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from qualification_uita import Blocked, ci_only, data_container, dump, gate_summary, reply_result
+from qualification_uita import Blocked, Device, ci_only, data_container, dump, gate_summary, reply_result
 from agent import ClientError
 from ui_sdk import LiveUI
 
@@ -25,7 +25,7 @@ LIVE_VOICE_GAP = (
 )
 DEFAULT_JOURNEYS = (
     "theme", "provider", "stream", "retry", "memory", "agents", "inbox", "recovery",
-    "disk", "disk_cipher", "chat_actions", "voice_message", "voice_playback", "live_voice_setup",
+    "disk", "disk_cipher", "chat_actions", "voice_message", "voice_playback", "live_voice_setup", "secure_field",
 )
 
 
@@ -243,6 +243,54 @@ class Suite:
         self.found("settings.dark", "Dark mode")
         self.tap("shell.back", "Back")
         self.chat_tab()
+
+    def secure_field(self):
+        # The OpenAI form requires both a model ID and a nonempty key to enable Save.
+        self.restart()
+        self.reopen_menu()
+        self.tap("nav.settings", "Settings")
+        self.tap("settings.models", "Model setup")
+        self.tap("model.provider", contains=True)
+        self.tap("model.provider.openai", "OpenAI")
+        device = Device(self.ui)
+        device.scroll("#model.id")
+        self.text("model.id", "Chat model ID", "fixture-chat")
+        device.scroll("#model.save")
+        _, save = self.found("model.save", "Save provider")
+        if save.get("enabled") is not False:
+            raise AssertionError("Save was enabled before entering a key")
+        # Secure fields may have their ID and label stripped by the session.
+        try:
+            device.scroll("Secure field")
+        except RuntimeError:
+            device.scroll("#model.key")
+        self.tap("model.key", "Secure field")
+        self.ui.screenshot()  # Initialize pointer coordinate conversion.
+        marker = "kiraprobe"
+        def keyboard_target(letter):
+            tree = self.action("tree.snapshot", {"scope": "all", "force_refresh": True, "limit": 2500,
+                                                 "include_hidden": False, "format": "full"})
+            if tree.get("foreground_app") != self.bundle_id or tree.get("truncated"):
+                return None
+            fields = [n for n in tree["nodes"] if n.get("owner_app") == self.bundle_id
+                      and n.get("focused", n.get("properties", {}).get("focused"))
+                      and n.get("password", n.get("properties", {}).get("password"))]
+            if len(fields) != 1 or fields[0].get("value") or fields[0].get("accessibility_id"):
+                return None
+            if marker in json.dumps(tree):
+                raise AssertionError("Synthetic secure input exposed in accessibility tree")
+            keys = [n for n in tree["nodes"] if n.get("role") == "key"
+                    and n.get("label") == letter and n.get("visible") and n.get("enabled")]
+            return keys[0]["bounds"] if len(keys) == 1 else None
+        for letter in marker:
+            box = self.until(lambda: keyboard_target(letter), "Expected a redacted focused field and native keyboard")
+            self.action("pointer.click", {"x": box["x"] + box["width"] // 2,
+                                          "y": box["y"] + box["height"] // 2, "settle": "off"})
+        self.until(lambda: keyboard_target(marker[-1]), "Expected redaction after secure entry")
+        device.scroll("#model.save")
+        self.found("model.save", "Save provider", enabled=True)
+        self.tap("model.cancel", "Cancel")
+        self.absent("model.save", "Save provider")
 
     def provider(self):
         self.need_store()

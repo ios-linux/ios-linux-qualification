@@ -154,17 +154,22 @@ jobs:
           SOURCE_COMMIT: ${{ steps.handoff.outputs.commit }}
         run: |
           umask 077
-          if [[ ! "$SOURCE_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ || -z "$SOURCE_TOKEN" ]]; then
+          if [[ "$APP" == nativecmpkit && -z "$SOURCE_REPOSITORY" ]]; then
+            SOURCE_REPOSITORY=$(sed -n 's/^SOURCE_REPOSITORY=//p' integrations/option-a/nativecmpkit/pin.env)
+          fi
+          if [[ ! "$SOURCE_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
             echo "::error::The source-pinned app journey checkout is not configured"
             exit 1
           fi
           source_dir="$RUNNER_TEMP/uita-source"
           log="$RUNNER_TEMP/uita-source.log"
           git init -q "$source_dir" >"$log" 2>&1
-          auth=$(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 -w0)
-          if ! GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
-            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" GIT_TERMINAL_PROMPT=0 \
-            git -C "$source_dir" fetch -q --depth 1 \
+          if [[ -n "$SOURCE_TOKEN" ]]; then
+            auth=$(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 -w0)
+            export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          fi
+          if ! GIT_TERMINAL_PROMPT=0 git -C "$source_dir" fetch -q --depth 1 \
               "https://github.com/$SOURCE_REPOSITORY.git" "$SOURCE_COMMIT" >>"$log" 2>&1; then
             echo "::error::The source-pinned app journey checkout failed"
             exit 1
@@ -335,6 +340,7 @@ jobs:
           PRODUCT: ${{ steps.handoff.outputs.product }}
           STRICT_ALL_GATES: ${{ inputs.strict_all_gates }}
         run: |
+          if [[ "$APP" == parlor ]]; then export LP_NUM_THREADS=1; fi
           bash integrations/ui-test-actions/production/run-acceptance.sh \
             "$APP" "$BUNDLE" "$PRODUCT" "$BUILD_SOURCE"
 

@@ -4,6 +4,7 @@ import argparse
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -51,8 +52,14 @@ case("showcase-sheet", "Showcase", [
 rendered("showcase-date-time", "Showcase", "Pickers", fixture="Select both native picker values")
 rendered("showcase-topbar-about-source-share", "Showcase", "Component Showcase",
          fixture="Record overflow About and Source dismissal, native share and back")
+case("navigation-pop-resets-button", "Adaptive Buttons", [
+    ("tap", "Clicked 0 times"), ("visible", "Clicked 1 times"),
+    ("tap", "Back"), ("visible", "#home.search"),
+    ("scroll", "#home.entry.Button"), ("tap", "#home.entry.Button"),
+    ("visible", "Clicked 0 times"), ("gone", "Clicked 1 times"),
+])
 case("button-counter", "Adaptive Buttons", [
-    ("tap", "Filled"), ("visible", "Clicked 1 times"),
+    ("tap", "Clicked 0 times"), ("visible", "Clicked 1 times"),
 ])
 rendered("button-variants", "Adaptive Buttons", "Buttons with Icons",
          fixture="Plain, bordered, filled, icon, disabled, glass and cross-platform Cupertino variants")
@@ -110,8 +117,11 @@ rendered("glass-native-fallback", "Liquid Glass",
          fixture="Verify OS-gated glass/fallback, release animation, switch and slider")
 rendered("icons-search", "Cupertino Icons", "Search icons...",
          fixture="Exercise the categories, query/clear/reset, and accessible icon name")
-rendered("geo-math", "Geo Maths", "Distance (0,0) to (0,1)", "Bearing (0,0) to (0,1)",
-         fixture="Assert numeric distance and both cardinal bearings")
+case("geo-math", "Geo Maths", [
+    ("scroll", "Distance (0,0) to (0,1)"), ("scroll", "~111.19"),
+    ("scroll", "Bearing (0,0) to (0,1)"), ("scroll", "90.0 degrees"),
+    ("scroll", "Bearing (0,0) to (1,0)"), ("scroll", "0.0 degrees"),
+])
 case("glass-button", "Liquid Glass", [
     ("tap", "Glass click 0"), ("visible", "Glass click 1"),
     ("scroll", "Glass bordered"), ("scroll", "Glass plain"),
@@ -141,6 +151,13 @@ rendered("webview-cookie-error", "Web View", "Load invalid URL",
          fixture="Use isolated cookie state and owned HTTPS fixture HTTP/DNS/TLS cases")
 rendered("webview-javascript-toggle", "Web View", "~JavaScript:",
          fixture="Set on/off, reload, compare side effects and evaluation status")
+case("sample-sms-parser", "Contacts Picker & OTP", [
+    ("scroll", "Parsed code: 123456"),
+    ("text", "#contacts-otp.sample-sms", "Your one-time code is 045678."),
+    ("visible", "Parsed code: 045678"),
+    ("text", "#contacts-otp.sample-sms", "The total is 123456 USD."),
+    ("visible", "Parsed code: No matching code"),
+])
 rendered("contacts-otp", "Contacts Picker & OTP", "Pick one contact", "Start OTP retrieval",
          fixture="Seed one contact; cancel, selection, sample parse, and iOS unsupported vs Android retrieval")
 for permission in (
@@ -169,6 +186,36 @@ for key, title in (("map", "Adaptive Map"), ("fab", "Adaptive Expandable FAB"),
 
 def revision(path):
     return subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True).strip()
+
+
+def source_profile(source, platform):
+    rows = json.loads((source / "showcase/coverage.json").read_text())["rows"]
+    screen_file, = (source / "sample/common/src/commonMain/kotlin").glob("*/navigation/Screen.kt")
+    titles = dict(re.findall(r'^    (\w+)\(\s*title = "([^"]+)"', screen_file.read_text(), re.M))
+    inventory = {}
+    routes = {}
+    for row in rows:
+        key = row["id"]
+        support = row["support"][platform]
+        inventory[key] = {"support": support, "route": row["route"], "windowClass": row["windowClass"],
+                          "setup": row["setup"],
+                          "steps": row["steps"], "expected": row["expected"]}
+        if support != "unsupported":
+            title = titles[row["route"]]
+            routes.setdefault(title, []).append(key)
+    # Each limit title and explanation is shipped as a pair of source literals.
+    limits = screen_file.parents[1] / "screens/LimitationsScreen.kt"
+    disclosures = re.findall(r'    Limit\(\s*"([^"]+)",\s*"([^"]+)",', limits.read_text())
+    if not disclosures:
+        raise ValueError("Pinned limitations list is empty")
+    steps = [["scroll", label] for pair in disclosures for label in pair]
+    steps.append(["visible", disclosures[-1][1]])
+    cases = {"limitations": {"steps": steps},
+             "navigation-pop-resets-button": {"steps": CASES["navigation-pop-resets-button"][1],
+                                              "covers": ["NAV-001"]},
+             "sample-sms-parser": {"steps": CASES["sample-sms-parser"][1],
+                                   "covers": ["PERM-OTP-PARSE-001"]}}
+    return {"source": SOURCE, "inventory": inventory, "routes": routes, "cases": cases}
 
 
 def functional(args, report):
@@ -210,6 +257,7 @@ def functional(args, report):
         return str(path.relative_to(args.output.resolve()))
 
     report["inventory"] = {}
+    window_class = "tablet" if device in ("ipad-simulator", "api35-tablet") else "phone"
     for row in rows:
         key = row["id"]
         if key in report["inventory"]:
@@ -220,8 +268,9 @@ def functional(args, report):
                     for flow in outcomes if key in mapping.get(flow["id"], [])]
         passed = any(flow["status"] == "passed" and flow["before"] and flow["after"] for flow in evidence)
         report["inventory"][key] = {"component": row["component"], "variant": row["variant"],
-                                    "support": support,
+                                    "support": support, "windowClass": row["windowClass"],
                                     "status": "unsupported" if support == "unsupported" else
+                                    "requires-other-window-class" if row["windowClass"] != window_class else
                                     "passed" if passed else "unverified" if evidence else "unrun",
                                     "flows": evidence}
     # The upstream recorder can exit successfully when a selected flow is
@@ -236,7 +285,9 @@ def check_inventory(report):
     outstanding = sorted(key for key, row in inventory.items()
                          if row["status"] not in {"passed", "unsupported"})
     required = sum(row["support"] != "unsupported" for row in inventory.values())
-    report["inventory_summary"] = {"required": required, "unverified_rows": outstanding,
+    unsupported = sorted(key for key, row in inventory.items() if row["support"] == "unsupported")
+    report["inventory_summary"] = {"required": required, "unsupported_rows": unsupported,
+                                   "unverified_rows": outstanding,
                                    "complete": bool(required) and not outstanding}
     return report["inventory_summary"]["complete"]
 
@@ -267,6 +318,11 @@ def main():
         parser.error("Profile must match the source revision")
     args.output.mkdir(parents=True, exist_ok=False)
     report = {"source": SOURCE, "uita": revision(args.client_dir), "bundle": args.bundle_id, "cases": {}}
+    defaults = {}
+    if args.mode == "all" and args.platform == "ios":
+        plan = source_profile(args.source, args.platform)
+        dump(args.output / "showcase-profile.json", plan)
+        defaults = plan["cases"]
     status = 0
     if args.mode != "supplemental":
         try:
@@ -285,9 +341,35 @@ def main():
 
     with LiveUI.open(args.connection, args.token_file, args.access_file, timeout=80) as ui:
         device = Device(ui)
+        # Observe every supported route once. A route visit earns no functional row credit.
+        if args.mode == "all" and args.platform == "ios" and not args.case and not args.flows:
+            report["routes"] = {}
+            for title, keys in plan["routes"].items():
+                result = {"rows": keys}
+                report["routes"][title] = result
+                try:
+                    route_id = plan["inventory"][keys[0]]["route"]
+                    restart_app(ui, args.bundle_id)
+                    device.wait("#home.search")
+                    if title != "Home":
+                        device.text("#home.search", title)
+                        device.scroll("#home.entry." + route_id)
+                        device.tap("#home.entry." + route_id)
+                        device.wait("#home.search", absent=True)
+                        marker = {"ScaffoldDemo": "Favorites", "NavigationBar": "Profile",
+                                  "WebView": "#screen.web-view"}.get(route_id, title)
+                        device.wait(marker)
+                    errors = device.capture(args.output / ("route-" + route_id))
+                    if errors:
+                        raise RuntimeError("Missing route capture")
+                    result["status"] = "observed"
+                except Exception as error:
+                    result.update(status="failed", error_type=type(error).__name__)
+                    status = 1
+                dump(args.output / "report.json", report)
         for name in args.case or CASES:
             route, steps, fixture = CASES[name]
-            recording = profile.get("cases", {}).get(name, {})
+            recording = profile.get("cases", {}).get(name, defaults.get(name, {}))
             covers = recording.get("covers", [])
             row = {"status": "running", "route": route}
             report["cases"][name] = row
@@ -297,7 +379,7 @@ def main():
             directory = args.output / name
             directory.mkdir()
             try:
-                if name.startswith("physical-") and not recording.get("steps"):
+                if name.startswith("physical-") and (args.platform == "ios" or not recording.get("steps")):
                     raise Blocked(fixture)
                 ui.heartbeat()
                 restart_app(ui, args.bundle_id)
@@ -333,6 +415,8 @@ def main():
                 row["status"] = "passed"
             except Blocked as error:
                 row.update(status="blocked", reason=str(error))
+                if name.startswith("physical-"):
+                    row["prerequisite"] = "physical-device"
             except Exception as error:
                 row.update(status="failed", error_type=type(error).__name__)
             finally:
@@ -342,7 +426,7 @@ def main():
                 if row["status"] == "passed" and args.mode == "all":
                     for key in covers:
                         covered = report["inventory"][key]
-                        if covered["support"] != "unsupported":
+                        if covered["status"] not in {"unsupported", "requires-other-window-class"}:
                             covered["status"] = "passed"
                             covered.setdefault("supplemental_cases", []).append(name)
                 dump(args.output / "report.json", report)

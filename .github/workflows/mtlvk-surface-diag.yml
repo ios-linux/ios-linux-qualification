@@ -26,14 +26,13 @@ jobs:
       X86SIM_DATA: /mnt/x86sim/data
       X86SIM_CACHE: /mnt/x86sim/cache
       X86SIM_APPLESIM: /mnt/x86sim/data/applesim
-      X86SIM_CI_DIR: ${{ runner.temp }}/surface-diag-install
+      X86SIM_CI_DIR: /mnt/x86sim/ci
       X86SIM_OCR: '0'
       X86SIM_NO_AUTO_AOT: '1'
       X86SIM_APP_AOT: '0'
       A64_BOOTWATCH: '0'
       A64_MTLVK_WATCH: '0'
       DEVICE: surface-diag
-      EVIDENCE: ${{ runner.temp }}/surface-diag-evidence
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
@@ -62,6 +61,8 @@ jobs:
           echo /usr/lib/llvm-20/bin >> "$GITHUB_PATH"
           bash scripts/setup/x86sim-userns.sh
           sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/x86sim
+          EVIDENCE="$RUNNER_TEMP/surface-diag-evidence"
+          echo "EVIDENCE=$EVIDENCE" >> "$GITHUB_ENV"
           mkdir -p "$EVIDENCE"
           install -d -m 700 "$RUNNER_TEMP/surface-diag-private"
 
