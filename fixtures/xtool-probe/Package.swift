@@ -9,8 +9,9 @@ let useStorageFixture = ProcessInfo.processInfo.environment["QUALIFICATION_STORA
 let useCoreData = ProcessInfo.processInfo.environment["QUALIFICATION_CORE_DATA_SOURCE"] == "true"
 let useFrameworkFixture = ProcessInfo.processInfo.environment["QUALIFICATION_FRAMEWORKS_SOURCE"] == "true"
 let useHardwareFixture = ProcessInfo.processInfo.environment["QUALIFICATION_HARDWARE_SOURCE"] == "true"
+let useMetalFixture = ProcessInfo.processInfo.environment["QUALIFICATION_METAL_SOURCE"] == "true"
 let useNetworkFixture = ProcessInfo.processInfo.environment["QUALIFICATION_NETWORK_SOURCE"] == "true"
-let swiftSettings: [SwiftSetting] = (useStorageFixture ? [.define("QUALIFICATION_STORAGE")] : [])
+var swiftSettings: [SwiftSetting] = (useStorageFixture ? [.define("QUALIFICATION_STORAGE")] : [])
     + (useCoreData ? [.define("QUALIFICATION_CORE_DATA")] : [])
     + (useFrameworkFixture ? [.define("QUALIFICATION_FRAMEWORKS")] : [])
     + (useHardwareFixture ? [.define("QUALIFICATION_HARDWARE")] : [])
@@ -20,6 +21,10 @@ var linkerSettings: [LinkerSetting] = (useStorageFixture ? [.linkedLibrary("sqli
     + (useFrameworkFixture ? [.linkedFramework("AVFoundation"), .linkedFramework("WebKit")] : [])
     + (useHardwareFixture ? [.linkedFramework("CoreMotion")] : [])
     + (useNetworkFixture ? [.linkedFramework("Security")] : [])
+if useMetalFixture {
+    swiftSettings.append(.define("QUALIFICATION_METAL"))
+    linkerSettings.append(.linkedFramework("Metal"))
+}
 if let section = ProcessInfo.processInfo.environment["QUALIFICATION_KEYCHAIN_SECTION_PATH"] {
     linkerSettings.append(.unsafeFlags([
         "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__entitlements",

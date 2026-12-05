@@ -21,7 +21,12 @@ esac
 
 marker="$data_root/Documents/qualification-frameworks.json"
 states='[.clipboard, .audio, .webKit]'
-if [[ "${QUALIFICATION_VIDEO_ONLY:-false}" == true ]]; then
+if [[ "${QUALIFICATION_METAL_SOURCE:-false}" == true ]]; then
+  marker="$data_root/Documents/qualification-metal.json"
+  states='[.status]'
+  shasum -a 256 fixtures/xtool-probe/Sources/QualificationProbe/{QualificationApp,MetalQualification}.swift \
+    > "$evidence/metal-source.sha256"
+elif [[ "${QUALIFICATION_VIDEO_ONLY:-false}" == true ]]; then
   test -s "${QUALIFICATION_VIDEO_PATH:?Missing original video input}"
   export SIMCTL_CHILD_QUALIFICATION_VIDEO_ONLY=true
   states='[(.video.status // "pending")]'
@@ -44,6 +49,12 @@ if [[ "$backend" == x86sim ]]; then
 fi
 jq . "$marker" | tee "$evidence/framework-results.json"
 jq -e "$states | all(. == \"passed\")" "$evidence/framework-results.json" >/dev/null
+if [[ "${QUALIFICATION_METAL_SOURCE:-false}" == true ]]; then
+  jq -e '.stage == "readback" and (.device | length > 0) and
+         .values == ["01234567", "10325476", "23016745", "32107654"]' \
+    "$evidence/framework-results.json" > /dev/null
+  test -s "$evidence/frameworks.png"
+fi
 if [[ -n "${QUALIFICATION_VIDEO_PATH:-}" ]]; then
   jq -e '(.video.frames | map(.color)) == ["red", "green"] and
          .video.frames[1].itemSeconds > .video.frames[0].itemSeconds' "$evidence/framework-results.json" >/dev/null

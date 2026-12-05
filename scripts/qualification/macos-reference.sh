@@ -100,6 +100,9 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
                      -Xlinker "$REFERENCE_KEYCHAIN_ENTITLEMENTS")
       fi
     fi
+    if [[ "${QUALIFICATION_METAL_SOURCE:-false}" == true ]]; then
+      swift_args+=(-D QUALIFICATION_METAL "$(dirname "$source_file")/MetalQualification.swift" -framework Metal)
+    fi
     if [[ "${REFERENCE_SYSTEM_FRAMEWORKS:-false}" == true ]]; then
       swift_args+=(-D QUALIFICATION_FRAMEWORKS "$(dirname "$source_file")/FrameworksQualification.swift"
                    -framework AVFoundation -framework WebKit)
@@ -291,7 +294,7 @@ device=$(xcrun simctl create QualificationReference "$device_type" "$runtime")
     bash scripts/qualification/hardware-evidence.sh macos "$device" "$bundle_id" "$evidence"
     exit 0
   fi
-  if [[ "${REFERENCE_SYSTEM_FRAMEWORKS:-false}" == true ]]; then
+  if [[ "${REFERENCE_SYSTEM_FRAMEWORKS:-false}" == true || "${QUALIFICATION_METAL_SOURCE:-false}" == true ]]; then
     bash scripts/qualification/frameworks-evidence.sh macos "$device" "$bundle_id" "$evidence"
     exit 0
   fi

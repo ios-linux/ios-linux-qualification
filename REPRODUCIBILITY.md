@@ -124,3 +124,7 @@ Use `xtool_app=frameworks-video`, `compose_fixture_run=47377168515`, `software_v
 The same Ubuntu workflow exposes `swiftpm_tests=xcode-interface-builder` for the original storyboard and XIB, `xcode-extension` for the stock Share extension embed phase, and `xcode-extension-script` for the xcbuild directory dependency workaround. Reproduce the Apple checks with `macos-interface-builder.yml` or `macos-xcode-27-reference.yml` and `share_extension_ui=true`. The Share sheet trial reports screenshot text recognition separately from app accessibility.
 
 Dispatch `upstream-packages.yml` with `stable_audit=true` to check release commits, GitHub release metadata, downloaded digests, archive inventories and available attestations on standard Ubuntu. That mode runs the checks without launching the downloaded tool binaries.
+
+### Metal compute on the matched runtimes
+
+Dispatch the Ubuntu runtime workflow with `xtool_app=frameworks-metal`, software Vulkan enabled, and a signed private component handoff. Use `v0.11.0-no-watchdog` to keep x86Sim’s Metal path enabled. On macOS, dispatch the Xcode 27.2 reference workflow with `metal=true`. Match `metal-source.sha256` across the hosted jobs and compare their four exact words, stage, elapsed time and screenshot. [Apple Metal command structure](https://developer.apple.com/documentation/metal/setting-up-a-command-structure) · [x86Sim architecture](https://github.com/x86sim/x86sim/blob/v0.11.0/docs/ARCHITECTURE.md)

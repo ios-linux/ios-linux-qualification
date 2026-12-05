@@ -83,7 +83,7 @@ on:
       xtool_app:
         description: Run xtool with the SwiftUI, mixed-source, storage, entitlement, or iOS framework fixture
         type: choice
-        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, frameworks-audio, frameworks-video, network, network-before-boot, network-websocket, network-udp]
+        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, frameworks-audio, frameworks-video, frameworks-metal, network, network-before-boot, network-websocket, network-udp]
         default: 'false'
       xcross_app:
         description: Build the xcross iPhone or direct simulator app, with optional local C interop
@@ -1280,6 +1280,7 @@ jobs:
           QUALIFICATION_FRAMEWORKS_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks') }}
           QUALIFICATION_HARDWARE_SOURCE: ${{ inputs.xtool_app == 'frameworks-audio' }}
           QUALIFICATION_VIDEO_ONLY: ${{ inputs.xtool_app == 'frameworks-video' }}
+          QUALIFICATION_METAL_SOURCE: ${{ inputs.xtool_app == 'frameworks-metal' }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           QUALIFICATION_WEBSOCKET: ${{ inputs.xtool_app == 'network-websocket' }}
           QUALIFICATION_UDP: ${{ inputs.xtool_app == 'network-udp' }}

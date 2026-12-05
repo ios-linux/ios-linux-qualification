@@ -70,6 +70,10 @@ on:
         description: Run the WebKit, pasteboard, and playback fixture
         type: boolean
         default: false
+      metal:
+        description: Verify four exact words from an original Metal compute shader
+        type: boolean
+        default: false
       hardware_inventory:
         description: Observe camera and motion capabilities on the matched hosted simulator
         type: boolean
@@ -213,7 +217,7 @@ jobs:
           if-no-files-found: warn
   storage:
     needs: video-fixture
-    if: "always() && !cancelled() && (inputs.storage || inputs.storage_core_data || inputs.frameworks || inputs.hardware_inventory || inputs.network || inputs.network_websocket || inputs.network_udp || inputs.mixed || inputs.video) && (!inputs.video || needs['video-fixture'].result == 'success')"
+    if: "always() && !cancelled() && (inputs.storage || inputs.storage_core_data || inputs.frameworks || inputs.metal || inputs.hardware_inventory || inputs.network || inputs.network_websocket || inputs.network_udp || inputs.mixed || inputs.video) && (!inputs.video || needs['video-fixture'].result == 'success')"
     runs-on: xcode-27
     timeout-minutes: 18
     env:
@@ -224,6 +228,7 @@ jobs:
       REFERENCE_KEYCHAIN_ENTITLEMENTS: ${{ inputs.storage && !inputs.frameworks && !inputs.video && inputs.storage_entitled && 'fixtures/xtool-probe/KeychainSimulator.entitlements' || '' }}
       REFERENCE_SYSTEM_FRAMEWORKS: ${{ inputs.frameworks || inputs.video || inputs.hardware_inventory }}
       QUALIFICATION_HARDWARE_SOURCE: ${{ inputs.hardware_inventory }}
+      QUALIFICATION_METAL_SOURCE: ${{ inputs.metal }}
       REFERENCE_NETWORK: ${{ inputs.network || inputs.network_websocket || inputs.network_udp }}
       QUALIFICATION_WEBSOCKET: ${{ inputs.network_websocket }}
       QUALIFICATION_UDP: ${{ inputs.network_udp }}
@@ -252,7 +257,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: ${{ inputs.video && 'macos-xcode-27-video-observations' || inputs.mixed && 'macos-xcode-27-mixed-source-observations' || (inputs.network || inputs.network_websocket || inputs.network_udp) && 'macos-xcode-27-network-observations' || (inputs.frameworks || inputs.hardware_inventory) && 'macos-xcode-27-framework-observations' || 'macos-xcode-27-storage-observations' }}
+          name: ${{ inputs.metal && 'macos-xcode-27-metal-observations' || inputs.video && 'macos-xcode-27-video-observations' || inputs.mixed && 'macos-xcode-27-mixed-source-observations' || (inputs.network || inputs.network_websocket || inputs.network_udp) && 'macos-xcode-27-network-observations' || (inputs.frameworks || inputs.hardware_inventory) && 'macos-xcode-27-framework-observations' || 'macos-xcode-27-storage-observations' }}
           path: ${{ runner.temp }}/reference-evidence
           if-no-files-found: error
   share-extension:

@@ -11,7 +11,9 @@ struct QualificationApp: App {
 
     var body: some Scene {
         WindowGroup {
-            #if QUALIFICATION_HARDWARE
+            #if QUALIFICATION_METAL
+            MetalQualificationView()
+            #elseif QUALIFICATION_HARDWARE
             HardwareQualificationView()
             #elseif QUALIFICATION_FRAMEWORKS
             FrameworksQualificationView()
