@@ -42,7 +42,7 @@ defaults:
     shell: bash
 
 env:
-  X86SIM_SOURCE_REF: 2713cc91ccde4e52adafdbae87c5ab94499bd2d5
+  X86SIM_SOURCE_REF: 4b1bf9ca6ea545a7f9f59992b0cc59b938788a8d
   UITA_REF: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
   PARLOR_REF: 719926cb872267b2f7be3c07d2da12114bef465f
   IOS_BUILD: '24B8117'
@@ -107,7 +107,7 @@ jobs:
           if [[ -n "$IMAGE_REF" ]]; then
             [[ "$IMAGE_REF" == "$registry@"* && "${IMAGE_REF#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]
           else
-            IMAGE_REF="$registry:sha-${X86SIM_SOURCE_REF:0:12}"
+            IMAGE_REF="$registry@sha256:8f88761e62d038edc5a1e387f92a334e64b51778119d65a05032ac9cc55a8122"
           fi
           printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin > /dev/null
           trap 'oras logout ghcr.io > /dev/null 2>&1 || true' EXIT
@@ -257,9 +257,18 @@ jobs:
              end)' build-receipt.json >/dev/null
           read -r hash archive < app.sha256
           [[ "$hash" =~ ^[0-9a-f]{64}$ && "$archive" == simulator-app.tar ]]
+          if [[ "$BUILD_SOURCE" == ubuntu-option-a ]]; then
+            jq -e --arg hash "$hash" '.appArchiveSHA256 == $hash' build-receipt.json >/dev/null
+          fi
           printf '%s  simulator-app.tar\n' "$hash" | sha256sum --check --status
           tar -xf simulator-app.tar --no-same-owner --no-same-permissions
-          test -s Parlor.app/Info.plist
+          python3 - <<'PYTHON'
+          import plistlib
+          from pathlib import Path
+          with Path("Parlor.app/Info.plist").open("rb") as handle:
+              if plistlib.load(handle).get("CFBundleIdentifier") != "me.parlor.ios.debug":
+                  raise SystemExit("Unexpected Parlor app bundle identifier")
+          PYTHON
           test -s Parlor.app/Frameworks/ComposeApp.framework/Info.plist
           test -d Parlor.app/compose-resources/composeResources
           printf 'PARLOR_APP_SHA256=%s\n' "$hash" >> "$GITHUB_ENV"

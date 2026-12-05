@@ -527,10 +527,19 @@ class Journey:
         def completed_transfer():
             state = self.fixture("status")
             size = state["assets"][name]["bytes"]
-            return any(event["event"] == "complete" and event["request_seq"] > baseline
-                       and event.get("name") == name and event["method"] == "GET"
-                       and event["start"] == 0 and event["sent"] == event["expected"] == size
-                       for event in state["events"])
+            ranges = sorted(
+                (event["start"], event["start"] + event["sent"])
+                for event in state["events"]
+                if event["event"] == "complete" and event["request_seq"] > baseline
+                and event["name"] == name and event["method"] == "GET"
+                and event["sent"] == event["expected"] and event["sent"] > 0
+            )
+            covered = 0
+            for start, end in ranges:
+                if start > covered:
+                    break
+                covered = max(covered, end)
+            return covered == size
 
         until(completed_transfer, seconds=100, description="complete transfer of the dedicated download fixture")
         self.seen(**config["downloaded"])
