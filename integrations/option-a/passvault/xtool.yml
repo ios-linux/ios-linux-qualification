@@ -1,0 +1,32 @@
+version: 2
+product: PassVault
+bundleID: com.passvault.ios.debug
+host:
+  moduleName: "PassVault"
+  deploymentTarget: "18.5"
+  marketingVersion: "1.0.10"
+  buildVersion: "1017004"
+  sources: ["iosApp/iosApp/PassVaultApp.swift", "iosApp/iosApp/ContentView.swift"]
+  swiftDefines: ["DEBUG"]
+  infoPath: ".option-a/Info.plist"
+  processedResourcesDirectory: ".option-a/resources"
+  entitlementsPath: ".option-a/simulator.entitlements"
+  extraLinkerFlags: [".option-a/sodium/lib/libsodium.a", "-map", ".option-a/host-link.map"]
+frameworks:
+  - producer: "gradle"
+    wrapper: ".option-a/gradle"
+    root: "."
+    module: ":shared"
+    name: "PassVaultShared"
+    linkage: "static"
+    bundleID: "com.passvault.shared"
+    composeResourcesTask: ":shared:iosSimulatorArm64AggregateResources"
+    composeResourcesPath: "shared/build/kotlin-multiplatform-resources/aggregated-resources/iosSimulatorArm64"
+resources:
+  - iosApp/iosApp/PrivacyInfo.xcprivacy
+  - LICENSE.txt
+  - NOTICE.txt
+  - THIRD_PARTY_NOTICES.md
+  - THIRD_PARTY_LICENSES
+  - iosApp/iosApp/en.lproj
+  - iosApp/iosApp/ar.lproj

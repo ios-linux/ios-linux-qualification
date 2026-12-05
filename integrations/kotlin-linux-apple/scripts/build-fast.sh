@@ -18,4 +18,4 @@ cat <<EOF | sha256sum --check -
 acc6c767c189f8989ccf24d5623239e051bc670d01772a048958a42fd96192f2  $sources/HostManager.kt
 EOF
 (cd "$XTOOL_WORK/src" && patch --batch --fuzz=0 -p1 < "$base/kotlin-$KOTLIN_VERSION.patch")
-gradle --no-daemon -p "$base/patch-compiler" compilePatch
+python3 "$base/patch-compiler/compile.py"

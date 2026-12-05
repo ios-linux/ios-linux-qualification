@@ -1,0 +1,24 @@
+version: 2
+product: Parlor
+bundleID: me.parlor.ios.debug
+host:
+  moduleName: "Parlor"
+  deploymentTarget: "16.0"
+  marketingVersion: "1.0.0"
+  buildVersion: "1"
+  sources: ["iosApp/iosApp/iOSApp.swift", "iosApp/iosApp/ContentView.swift", "iosApp/iosApp/ComposeContainerViewController.swift"]
+  swiftDefines: ["DEBUG"]
+  infoPath: ".option-a/Info.plist"
+  processedResourcesDirectory: ".option-a/resources"
+frameworks:
+  - producer: "gradle"
+    wrapper: ".option-a/gradle"
+    root: "."
+    module: ":composeApp"
+    name: "ComposeApp"
+    linkage: "dynamic"
+    bundleID: "me.parlor.ios.debug.ComposeApp"
+    composeResourcesTask: ":composeApp:iosSimulatorArm64AggregateResources"
+    composeResourcesPath: "composeApp/build/kotlin-multiplatform-resources/aggregated-resources/iosSimulatorArm64"
+resources:
+  - iosApp/iosApp/PrivacyInfo.xcprivacy

@@ -1,0 +1,23 @@
+version: 2
+product: NativeCmpKit
+bundleID: io.github.apdelrahman1911.nativecmpkit.sample
+host:
+  moduleName: "NativeCmpKitSample"
+  deploymentTarget: "18.5"
+  marketingVersion: "1.0"
+  buildVersion: "1"
+  sources: ["sample/ios/NativeCmpKit/NativeCmpKitApp.swift", "sample/ios/NativeCmpKit/ContentView.swift"]
+  swiftDefines: ["DEBUG"]
+  infoPath: ".option-a/Info.plist"
+  processedResourcesDirectory: ".option-a/resources"
+  entitlementsPath: "sample/ios/NativeCmpKit/NativeCmpKit-Unentitled.entitlements"
+frameworks:
+  - producer: "gradle"
+    wrapper: ".option-a/gradle"
+    root: "."
+    module: ":sample:common"
+    name: "NativeCmpKit"
+    linkage: "static"
+    bundleID: "io.github.apdelrahman1911.nativecmpkit.framework"
+    composeResourcesTask: ":sample:common:iosSimulatorArm64AggregateResources"
+    composeResourcesPath: "sample/common/build/kotlin-multiplatform-resources/aggregated-resources/iosSimulatorArm64"

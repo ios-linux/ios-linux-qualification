@@ -1,0 +1,25 @@
+version: 2
+product: Kira
+bundleID: dev.kira.app.uitest
+host:
+  moduleName: "Kira"
+  deploymentTarget: "17.0"
+  marketingVersion: "0.1.0"
+  buildVersion: "1"
+  sources: ["app/ios/Kira/KiraIOSApp.swift"]
+  swiftDefines: ["DEBUG", "UI_TEST"]
+  infoPath: ".option-a/Info.plist"
+  processedResourcesDirectory: ".option-a/resources"
+  entitlementsPath: "testing/ci/ios-uitest.entitlements"
+frameworks:
+  - producer: "gradle"
+    wrapper: ".option-a/gradle"
+    root: "."
+    module: ":app:shared"
+    name: "KiraShared"
+    linkage: "static"
+    bundleID: "dev.kira.app.uitest.KiraShared"
+    composeResourcesTask: ":app:shared:iosSimulatorArm64AggregateResources"
+    composeResourcesPath: "app/shared/build/kotlin-multiplatform-resources/aggregated-resources/iosSimulatorArm64"
+resources:
+  - app/ios/Kira/PrivacyInfo.xcprivacy

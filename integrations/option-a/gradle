@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true ]]
+args=()
+case "$APP" in
+  parlor) args+=(-I "$OPTION_A/parlor/compat.init.gradle");;
+  passvault) args+=(:core:crypto:cinteropRawSodiumIosSimulatorArm64);;
+  nativecmpkit) args+=(:nativecmpkit-webview:cinteropNskeyvalueobservingIosSimulatorArm64);;
+  kirabot) args+=(:core:database:cinteropSqlite3mcIosSimulatorArm64);;
+esac
+exec "$XTOOL_NATIVE_TOOL" gradle "$PWD/gradlew" "${args[@]}" "$@"

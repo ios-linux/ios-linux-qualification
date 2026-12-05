@@ -1,0 +1,19 @@
+// The dynamic framework is linked before the Swift host.
+gradle.beforeProject { p ->
+    if (p.path != ':composeApp') return
+    p.pluginManager.withPlugin('org.jetbrains.kotlin.multiplatform') {
+        p.kotlin.targets.matching { it.name == 'iosSimulatorArm64' }.configureEach { target ->
+            target.binaries.matching { it.name == 'debugFramework' }.configureEach { binary ->
+                def libraries = new File(System.getenv('APPLE_TOOLCHAIN'), 'lib/swift/iphonesimulator')
+                def archives = ['56', 'Concurrency', 'Packs'].collect {
+                    def archive = new File(libraries, "libswiftCompatibility${it}.a")
+                    if (!archive.isFile()) throw new GradleException("Missing genuine " + archive.name)
+                    archive.absolutePath
+                }
+                binary.linkerOpts(["-L${System.getenv('SDKROOT')}/usr/lib/swift", "-L${libraries}",
+                                   "-map", new File(p.rootDir, '.option-a/framework-link.map').absolutePath,
+                                   '-lswiftCore', '-lswiftFoundation', '-framework', 'CryptoKit' ] + archives)
+            }
+        }
+    }
+}

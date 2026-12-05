@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+here="$GITHUB_WORKSPACE/integrations/option-a"
+source "$here/$APP/pin.env"
+root=$(mktemp -d "$RUNNER_TEMP/option-a-build.XXXXXXXX")
+trap 'rm -rf "$root"' EXIT
+export TMPDIR="$root/tmp" XDG_CONFIG_HOME="$root/config" XDG_CACHE_HOME="$root/cache"
+export GRADLE_USER_HOME="$root/gradle" KONAN_DATA_DIR="$root/konan" XTOOL_WORK="$root/work"
+export LLVM_HOME=/usr/lib/llvm-20 APPLE_TOOLCHAIN="$root/toolchain"
+export KOTLIN_LINUX_APPLE="$GITHUB_WORKSPACE/integrations/kotlin-linux-apple"
+# Refuse an installation which copied the workflow but omitted its compiler patch.
+test -f "$KOTLIN_LINUX_APPLE/patch-compiler/compile.py"
+test ! -e "$KOTLIN_LINUX_APPLE/patch-compiler/build.gradle"
+mkdir -p "$TMPDIR" "$root/handoff" "$root/Xcode.app" "$XDG_CONFIG_HOME"
+bash "$GITHUB_WORKSPACE/scripts/setup/receive-xcode-registry.sh" "$root/handoff"
+unset PACKAGE_AGE_IDENTITY GH_TOKEN
+(
+  cd "$root/handoff"
+  unzip -q artifact.zip sdk.sha256 xcode-sdk-input.tar.zst
+  rm artifact.zip
+  grep -Ex '[0-9a-f]{64}  (\./)?xcode-sdk-input.tar.zst' sdk.sha256 | sha256sum -c -
+  tar --warning=no-unknown-keyword --zstd -xf xcode-sdk-input.tar.zst -C "$root/Xcode.app"
+)
+rm -rf "$root/handoff"
+usr="$root/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr"
+bash "$KOTLIN_LINUX_APPLE/scripts/toolchain.sh" "$APPLE_TOOLCHAIN" "$LLVM_HOME" "$usr"
+xtool sdk install --slim "$root/Xcode.app"
+bundle="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"
+sdk=$(jq -er '.targetTriples["arm64-apple-ios-simulator"].sdkRootPath' "$bundle/swift-sdk.json")
+export SDKROOT
+SDKROOT=$(realpath -e "$bundle/$sdk")
+[[ $SDKROOT == "$root/"* ]]
+export XTOOL_INPUT_DIGEST
+XTOOL_INPUT_DIGEST=$( { printf '%s\n' "$PACKAGE_REGISTRY_REF" "$XTOOL_REF" "$SIM_REF"; sha256sum "$LLVM_HOME/bin/clang"; } | sha256sum | cut -d' ' -f1)
+git init -q "$root/app"
+cd "$root/app"
+git fetch --quiet --depth=1 "https://github.com/$SOURCE_REPOSITORY.git" "$SOURCE_COMMIT"
+git checkout -q --detach FETCH_HEAD
+"$here/run" "$APP" "$PHASE"
+export PACKAGE_SDK_TREE="$root/Xcode.app"
+export EXPORT_DIR="$RUNNER_TEMP/option-a-export"
+/usr/bin/python3 "$here/check_bundle.py"

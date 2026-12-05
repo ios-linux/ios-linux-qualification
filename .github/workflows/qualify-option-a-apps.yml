@@ -1,0 +1,96 @@
+name: Qualify original iOS hosts on Ubuntu
+on:
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: JSON array of pinned applications
+        type: string
+        required: true
+        default: '["veyra","parlor","nativecmpkit","passvault","kirabot"]'
+      phase:
+        type: choice
+        description: Build framework or complete original host
+        options: [framework, app]
+        default: app
+      xtool_image:
+        type: string
+        description: Qualification xtool GHCR tag or digest
+        default: ghcr.io/ios-linux/qualification-xtool-ci:main
+      x86sim_image:
+        type: string
+        description: Qualification x86sim GHCR tag or digest
+        default: ghcr.io/ios-linux/qualification-x86sim-ci:main
+permissions: {}
+jobs:
+  select:
+    if: github.repository == 'ios-linux/ios-linux-qualification' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      apps: ${{ steps.matrix.outputs.apps }}
+    steps:
+      - id: matrix
+        env:
+          APPS: ${{ inputs.apps }}
+        run: |
+          apps=$(jq -ce 'select(type=="array" and length>0 and length<=5 and length==(unique|length) and all(.[]; . as $app | ["veyra","parlor","nativecmpkit","passvault","kirabot"] | index($app)!=null))' <<<"$APPS")
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+  qualify:
+    needs: select
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.select.outputs.apps) }}
+    env:
+      APP: ${{ matrix.app }}
+      PHASE: ${{ inputs.phase }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          repository: ios-linux/x86sim
+          ref: e11e03e41dfecf069e951119f25bdf472d0e645f
+          sparse-checkout: |
+            ci
+            tools/dev/actool
+          path: .deps/x86sim
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
+        with:
+          version: 1.4.0
+      - name: Prepare Linux compilers
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          bash scripts/setup/xcross-llvm.sh
+          sudo apt-get install -y --no-install-recommends squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd
+          bash scripts/setup/swift-linux.sh
+      - name: Provision cached native tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          XTOOL_IMAGE: ${{ inputs.xtool_image }}
+          X86SIM_IMAGE: ${{ inputs.x86sim_image }}
+        run: bash integrations/option-a/provision.sh
+      - name: Build and inspect in disposable private storage
+        env:
+          PACKAGE_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
+          PACKAGE_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash integrations/option-a/qualify.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: option-a-${{ matrix.app }}-${{ inputs.phase }}
+          path: |
+            ${{ runner.temp }}/option-a-export/receipt.json
+            ${{ runner.temp }}/option-a-export/simulator.app.tar.gz
+          retention-days: 1
+          if-no-files-found: error

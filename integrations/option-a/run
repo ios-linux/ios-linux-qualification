@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Run from a fresh checkout of the chosen public app in an Ubuntu Actions job.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && $(uname -sm) == 'Linux x86_64' ]]
+export OPTION_A=$(cd "$(dirname "$0")" && pwd)
+case "$1" in veyra|parlor|nativecmpkit|passvault|kirabot);; *) exit 2;; esac
+phase=${2:-app}
+case "$phase" in framework|app);; *) exit 2;; esac
+source "$OPTION_A/$1/pin.env"
+export APP KOTLIN_VERSION IOS_MIN XTOOL_KONAN_TARGET=ios_simulator_arm64
+[[ $(git rev-parse HEAD) == "$SOURCE_COMMIT" ]]
+[[ -z $(git status --porcelain) ]]
+export XTOOL_NATIVE_TOOL="${KOTLIN_LINUX_APPLE:?absolute integration directory}/scripts/native-tool"
+: "${SDKROOT:?}" "${LLVM_HOME:?}" "${APPLE_TOOLCHAIN:?}" "${XTOOL_WORK:?job-private work directory}"
+mkdir -p "$XTOOL_WORK"
+"$KOTLIN_LINUX_APPLE/scripts/build-fast.sh"
+"$KOTLIN_LINUX_APPLE/scripts/prepare.sh"
+mkdir .option-a
+install -m755 "$OPTION_A/gradle" .option-a/gradle
+cp "$OPTION_A/$APP/xtool.yml" xtool.yml
+python3 "$OPTION_A/overlay-verification.py"
+if [[ $APP == kirabot ]]; then
+  : "${XTOOL_INPUT_DIGEST:?digest of pinned SDK and native toolchain inputs}"
+  python3 "$KOTLIN_LINUX_APPLE/scripts/kira-sqlite3mc.py" . > .option-a/sqlite.patch
+  git apply .option-a/sqlite.patch
+elif [[ $APP == passvault ]]; then
+  "$OPTION_A/passvault/build-sodium"
+fi
+if [[ $phase == framework ]]; then
+  exec xtool dev build --configuration debug --triple arm64-apple-ios-simulator --framework-only
+fi
+if [[ $APP != veyra ]]; then /usr/bin/python3 "$OPTION_A/native-resources.py"; fi
+xtool dev build --configuration debug --triple arm64-apple-ios-simulator --receipt .option-a/receipt.json
