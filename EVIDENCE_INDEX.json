@@ -4354,6 +4354,18 @@
       "artifacts": [
         "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47450946749/artifacts/15903053950"
       ]
+    },
+    {
+      "name": "ubuntu-27-2-xcuitest-plan-native-retry-shell-check",
+      "url": "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47451787531",
+      "requirements": [
+        "TST-023"
+      ],
+      "qualification": "partial",
+      "repository_evidence": "evidence/results/ubuntu-27-2-xcuitest-plan-native-retry-shell-check.json",
+      "artifacts": [
+        "https://github.com/ios-linux/ios-linux-qualification/actions/runs/47451787531/artifacts/15904609440"
+      ]
     }
   ]
 }
