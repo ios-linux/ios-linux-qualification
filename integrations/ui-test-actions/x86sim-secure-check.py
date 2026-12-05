@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 from time import monotonic, sleep
 
@@ -35,6 +36,46 @@ def native_focus(pid):
     if type(focus.get("focused")) is not bool or focus.get("error"):
         raise RuntimeError("SIMAX could not report the native focus of the verified synthetic app")
     return focus
+
+
+def measure_focus_mapping(pid, focus, accessibility_id):
+    device = os.environ["UI_TEST_DEVICE"]
+    command = [os.environ["UI_TEST_IOS_X86SIM"], "--phone", device, "snapshot", "--json"]
+    snapshot = json.loads(subprocess.check_output(command, timeout=30))
+    final_focus = native_focus(pid)
+    if (snapshot["schema"] != 1 or snapshot["phone"] != device or
+            snapshot["front"][:1] != [app["id"]] or final_focus.get("kind") != "securefield" or
+            not focus.get("oid") or focus["oid"] != final_focus.get("oid")):
+        raise RuntimeError("The device or native secure responder changed during the observation")
+
+    fields = [
+        item for item in snapshot["elements"]
+        if item.get("app") == app["id"] and item.get("pid") == pid
+        and item.get("role") in ("textfield", "securefield", "searchfield", "textview")
+        and not any(item.get(flag) for flag in ("ocr", "covered", "offscreen"))
+    ]
+    target, = [item for item in fields if item.get("id") == accessibility_id]
+    responder_oid = final_focus["oid"]
+    ancestor_oids = final_focus.get("inside", [])
+    exact = [item for item in fields if item.get("oid") == responder_oid]
+    ancestors = [item for item in fields if item.get("oid") in ancestor_oids]
+    by_identifier = [
+        item for item in fields if final_focus.get("id") and item.get("id") == final_focus["id"]
+    ]
+    focus_x, focus_y, focus_width, focus_height = final_focus["frame"]
+    center_x = focus_x + focus_width / 2
+    center_y = focus_y + focus_height / 2
+    by_geometry = []
+    if focus_width > 0 and focus_height > 0:
+        for item in fields:
+            x, y, width, height = item["frame"]
+            if x <= center_x < x + width and y <= center_y < y + height:
+                by_geometry.append(item)
+    result = {"visible_native_fields": len(fields), "target_tree_reports_focused": bool(target.get("focused"))}
+    for relationship, matches in (("same_object", exact), ("ancestor_object", ancestors),
+                                  ("same_identifier", by_identifier), ("contains_focus_center", by_geometry)):
+        result[relationship] = {"candidate_count": len(matches), "uniquely_matches_target": matches == [target]}
+    (evidence / "secure-focus-mapping.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
 def verify_focused_field(ui, candidate):
@@ -80,6 +121,7 @@ def verify_focused_field(ui, candidate):
     }, indent=2) + "\n")
     if focus.get("kind") != "securefield" or not native_value_is_masked or not value_absent:
         raise RuntimeError("Native focus did not identify and mask the seeded secure field")
+    measure_focus_mapping(pid, focus, candidate["accessibility_id"])
 
 
 with LiveUI.open(control / "connection.json", control / "token", timeout=40, retries=0) as ui:
