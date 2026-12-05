@@ -66,7 +66,7 @@ jobs:
 
       - name: Initialize metal2vulkan submodule over HTTPS
         run: |
-          git config url."https://github.com/".insteadOf git@github.com:
+          git config --global url."https://github.com/".insteadOf git@github.com:
           git submodule update --init --depth 1 external/metal2vulkan
 
       - name: Install Rust stable
