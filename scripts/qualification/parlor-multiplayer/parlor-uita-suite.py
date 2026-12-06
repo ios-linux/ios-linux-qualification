@@ -336,12 +336,14 @@ def reconnect_state(host, peer, wait_marker, away, lobbies):
 
 
 def _press_scrollable(device, pattern, *, scroll=6, timeout=25.0, done_pattern=None):
-    """Scroll up or down as needed and tap clipped verticalScroll CTAs directly once on-screen."""
+    """Scroll down then up as needed and tap clipped verticalScroll CTAs directly once on-screen."""
     if callable(getattr(device, "click_node", None)) and callable(getattr(device, "scroll", None)):
         offscreen = getattr(device, "_offscreen", lambda _n: False)
         node_bounds = getattr(device, "_node_bounds", None)
         deadline = time.monotonic() + timeout
-        for _ in range(max(scroll + 4, 10)):
+        max_steps = max(scroll + 4, 10)
+        down_budget = max(4, max_steps // 2)
+        for step in range(max_steps):
             node = device.find(pattern, enabled=True)
             bounds = node_bounds(node) if node and callable(node_bounds) else None
             clipped_top = bool(bounds and bounds.get("y", 0) < 44)
@@ -352,7 +354,10 @@ def _press_scrollable(device, pattern, *, scroll=6, timeout=25.0, done_pattern=N
                 return True
             if time.monotonic() >= deadline:
                 break
-            direction = "up" if clipped_top else "down"
+            if clipped_top or (node is None and step >= down_budget):
+                direction = "up"
+            else:
+                direction = "down"
             device.scroll(direction)
     try:
         device.press(pattern, scroll=scroll)
@@ -931,13 +936,22 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                         _scroll_rack(device, "right" if (step % 6) < 3 else "left", rack_y)
                         rack_steps[id(device)] = step + 1
                         return False
-                    _press_scrollable(
-                        device,
-                        place_re,
-                        scroll=6,
-                        timeout=20.0,
-                        done_pattern=placed_done_re,
-                    )
+                    try:
+                        _press_scrollable(
+                            device,
+                            place_re,
+                            scroll=6,
+                            timeout=20.0,
+                            done_pattern=placed_done_re,
+                        )
+                    except AssertionError:
+                        if device.find(placed_done_re) or not _is_active_turn(device):
+                            rack_steps[id(device)] = 0
+                            draw_search_steps[id(device)] = 0
+                            return True
+                        if callable(getattr(device, "scroll", None)):
+                            device.scroll("up")
+                        return False
                     if device.find("Hide tiles"):
                         try:
                             _press_scrollable(device, "Hide tiles", scroll=4, timeout=10.0)

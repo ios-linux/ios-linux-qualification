@@ -2270,6 +2270,51 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertTrue(s1["draw_or_pass_visible"])
         self.assertTrue(s1["playable_or_place_visible"])
 
+    def test_press_scrollable_reverses_up_when_target_is_scrolled_off_top(self):
+        # Regression for 47701612734 (move:934 -> _press_scrollable:358): if a verticalScroll CTA
+        # was already scrolled past the top (find() returns None), _press_scrollable must reverse
+        # from "down" to "up" after down_budget instead of scrolling down forever into wait() failure.
+        mod = _load_parlor_uita_suite()
+        scrolls = []
+        clicked = []
+
+        class FakePastTopSeat:
+            def __init__(self):
+                self.pos = 1  # already scrolled below the target at pos <= 0
+
+            def _offscreen(self, _node):
+                return False
+
+            def _node_bounds(self, node):
+                return node.get("bounds")
+
+            def find(self, pattern, enabled=False):
+                if "Place at" in pattern and self.pos <= 0:
+                    return {
+                        "pinned_ref": "snap-1/place",
+                        "label": "Place at A · 6",
+                        "bounds": {"x": 20, "y": 420, "width": 200, "height": 48},
+                    }
+                return None
+
+            def scroll(self, direction):
+                scrolls.append(direction)
+                if direction == "down":
+                    self.pos += 1
+                elif direction == "up":
+                    self.pos -= 1
+
+            def click_node(self, node):
+                clicked.append(node["label"])
+
+            def press(self, _pattern, scroll=0):
+                raise AssertionError("Should have found Place button by reversing scroll up")
+
+        self.assertTrue(mod._press_scrollable(FakePastTopSeat(), r"Place at [AB] · \d+", scroll=4, timeout=10.0))
+        self.assertIn("down", scrolls)
+        self.assertIn("up", scrolls)
+        self.assertEqual(clicked, ["Place at A · 6"])
+
 
 if __name__ == "__main__":
     unittest.main()

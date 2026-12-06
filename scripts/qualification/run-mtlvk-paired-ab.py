@@ -617,6 +617,9 @@ def run_leg(args, fixture, image, folder, work, leg):
         x86sim_metal = leg.get("x86sim_metal", "default")
         if x86sim_metal != "default":
             env["X86SIM_METAL"] = x86sim_metal
+        x86sim_os_log = leg.get("x86sim_os_log", "default")
+        if x86sim_os_log != "default":
+            env["X86SIM_OS_LOG"] = x86sim_os_log
         system_aot_only = leg.get("system_aot_only", "none")
         features_preset = leg.get("features_preset", "default")
         fidelity = leg.get("fidelity", "fast")
@@ -936,6 +939,8 @@ def main():
     parser.add_argument("--arm-b-fidelity", choices=("same", "1x", "fast", "high"), default="same")
     parser.add_argument("--perf-profile", choices=("0", "1"), default="0")
     parser.add_argument("--mtlvk-diag", choices=("none", "draw-stats", "log-passes", "quad-diag"), default="none")
+    parser.add_argument("--x86sim-os-log", choices=("default", "off"), default="default")
+    parser.add_argument("--arm-b-x86sim-os-log", choices=("same", "default", "off"), default="same")
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
         parser.error("Run this entry point in GitHub Actions")
@@ -1025,6 +1030,11 @@ def main():
                 else args.fidelity
             )
             leg["mtlvk_diag"] = args.mtlvk_diag if arm == "B" else "none"
+            leg["x86sim_os_log"] = (
+                args.arm_b_x86sim_os_log
+                if arm == "B" and args.arm_b_x86sim_os_log != "same"
+                else args.x86sim_os_log
+            )
             report["legs"].append(leg)
             run_leg(args, fixture, images[arm], folder, work, leg)
             write_json(folder / "leg-summary.json", leg)
