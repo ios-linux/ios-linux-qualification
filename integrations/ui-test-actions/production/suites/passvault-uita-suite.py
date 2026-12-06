@@ -431,9 +431,24 @@ class Suite:
         already_focused = False
         if append:
             # CredentialEditScreen hydrates existing fields asynchronously from encrypted Room,
+            # may start with credential.username below the fold when editing an existing item,
             # and unfocused Compose iOS OutlinedTextField nodes may report value in label or only
             # expose value once native UITextField focus is acquired.
-            node = self.find(predicate, timeout=20)
+            node = None
+            for scroll_attempt in range(3):
+                try:
+                    node = self.find(predicate, timeout=10 if scroll_attempt < 2 else 15)
+                    break
+                except CheckFailed:
+                    if scroll_attempt == 2:
+                        all_nodes = self.tree()
+                        self.step_diagnostics = {
+                            **getattr(self, "step_diagnostics", {}),
+                            "invisible_match_count": min(sum(1 for n in all_nodes if predicate(n)), 50),
+                            "on_edit_screen": any(named("credential.save", "Save")(n) for n in all_nodes),
+                        }
+                        raise
+                    self.scroll()
             if not self._field_has_text(node, USER):
                 try:
                     node = self.find(lambda item: predicate(item) and self._field_has_text(item, USER), timeout=5)

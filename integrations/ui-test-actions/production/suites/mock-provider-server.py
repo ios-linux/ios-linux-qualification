@@ -317,8 +317,10 @@ class Handler(BaseHTTPRequestHandler):
                         if attempt == 1:
                             self.server.record("realtime.disconnected")
                             return
+                        encoded = base64.b64encode(window).decode()
                         for payload in (
-                            {"type": "response.output_audio.delta", "delta": base64.b64encode(window).decode()},
+                            {"type": "response.output_audio.delta", "delta": encoded},
+                            {"type": "response.output_audio.delta", "delta": encoded},
                             {"type": "response.output_audio_transcript.delta", "delta": "Fixture live echo"},
                             {"type": "response.done", "response": {"status": "completed"}},
                         ):
@@ -409,7 +411,19 @@ class Handler(BaseHTTPRequestHandler):
         elif case in ("KIRA-QA-STREAM", "KIRA-QA-KILL"):
             gate = self.server.stream_release if case.endswith("STREAM") else self.server.kill_release
             self.start_sse()
-            self.chunk({"role": "assistant", "content": f"Fixture {case} first"})
+            if case == "KIRA-QA-KILL":
+                # ConversationEngine flushes partial streaming text to SQLite when >= 1,500 ms
+                # elapses between TextDelta events; emit two chunks >1.5 s apart so the real
+                # durability checkpoint runs before recording .partial.
+                self.chunk({"role": "assistant", "content": f"Fixture {case}"})
+                if gate.wait(1.7):
+                    self.chunk({"content": " first and final"})
+                    self.finish()
+                    self.server.record(case + ".finished")
+                    return
+                self.chunk({"content": " first"})
+            else:
+                self.chunk({"role": "assistant", "content": f"Fixture {case} first"})
             self.server.record(case + ".partial")
             if gate.wait(50):
                 self.chunk({"content": " and final"})

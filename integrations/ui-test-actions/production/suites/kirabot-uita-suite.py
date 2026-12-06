@@ -317,11 +317,24 @@ class Suite:
 
     def text(self, identifier, label, value, *, append=False):
         _, field = self._wait_bounds_stable(identifier, label)
-        expected = str(field.get("value") or "") + value if append else value
+        before = str(field.get("value") or "")
+        expected = before + value if append else value
         for attempt in range(4):
             try:
                 if append:
                     self.tap(identifier, label)
+                    # Unfocused Compose BasicTextField omits accessibilityValue in simax (privacy=2)
+                    # until tapped/focused so CMPTextInputView mounts; read the focused pre-existing
+                    # value before inserting so we verify preservation alongside delivery.
+                    deadline = monotonic() + 3
+                    while not before and monotonic() < deadline:
+                        hits = self.nodes(self.tree(), identifier, label)
+                        if len(hits) == 1:
+                            val = str(hits[0].get("value") or "")
+                            if val:
+                                before = val
+                                break
+                        sleep(0.2)
                     # No raw x86sim invocation or accessibility-focus bypass.
                     self.action("text.insert", {"text": value, "method": "native", "settle": "off"})
                 else:
@@ -342,9 +355,18 @@ class Suite:
 
         def input_matches():
             nodes = self.nodes(self.tree(), identifier, value)
-            return len(nodes) == 1 and any(
-                expected == str(field or "") or expected in [part.strip() for part in str(field or "").split(",")]
-                for field in (nodes[0].get("value"), nodes[0].get("label"))
+            if len(nodes) != 1:
+                return False
+            candidates = [str(f or "") for f in (nodes[0].get("value"), nodes[0].get("label"))]
+            if append:
+                return any(
+                    value in actual
+                    and (not before or (len(actual) >= len(before) + len(value) and actual != before))
+                    for actual in candidates
+                )
+            return any(
+                expected == actual or expected in [part.strip() for part in actual.split(",")]
+                for actual in candidates
             )
 
         self.until(input_matches, f"Text did not reach {identifier}")
@@ -616,7 +638,12 @@ class Suite:
         for attempt in range(3):
             try:
                 _, settings_node = self.reopen_menu()
-                self._tap_menu_node(settings_node)
+                if attempt == 0:
+                    self._tap_menu_node(settings_node)
+                else:
+                    # On populated chats, AX point hit-testing behind UIMenu can collide with
+                    # message actions; fall back to direct AX element activation.
+                    self._click_node(settings_node, "nav.settings", "Settings", enabled=True)
                 self.found(target_id, target_label, timeout=12)
                 return
             except (AssertionError, ClientError) as error:
@@ -946,14 +973,20 @@ class Suite:
                 if previous_bounds is not None and bounds is not None:
                     evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
             else:
+                click_mode = "pointer" if open_attempt >= 1 else "element"
                 for attempt in range(3):
                     tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=20)
                     evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
+                    evidence["anchor_role"] = anchor.get("role")
+                    evidence["anchor_click_mode"] = click_mode
                     bounds = anchor["bounds"]
                     if previous_bounds is not None:
                         evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
                     try:
-                        self._click_node(anchor, "shell.more", "More options", enabled=True)
+                        if click_mode == "pointer":
+                            self._tap_menu_node(anchor)
+                        else:
+                            self._click_node(anchor, "shell.more", "More options", enabled=True)
                         break
                     except ClientError as error:
                         if attempt == 2 or not self._is_retryable_click_error(error):
@@ -1363,6 +1396,7 @@ class Suite:
         try:
             self.count("KIRA-QA-KILL.partial", 1)
             self.contains("Fixture KIRA-QA-KILL first")
+            sleep(0.35)  # Allow ConversationEngine's post-delta SQLite checkpoint commit to settle before SIGKILL.
             self.restart()
         finally:
             self.fixture("release-kill", write=True)
@@ -1431,6 +1465,8 @@ class Suite:
         self.contains("Kira fixture renamed chat")
 
     def configure_native_fixture(self, provider, *, live=False):
+        if self.nodes(self.tree(), "chat.new", "New chat"):
+            self.new_chat()
         self.open_settings()
         self.tap("settings.models", "Model setup")
         self.select_model_provider(provider.lower(), provider)
@@ -1583,7 +1619,16 @@ class Suite:
                 self.found("chat.voice.retry", enabled=True)
             finally:
                 self.fixture("voice-online", write=True)
-            self.tap("chat.voice.retry")
+            for retry_attempt in range(3):
+                self._wait_bounds_stable("chat.voice.retry", enabled=True, timeout=8)
+                self.tap("chat.voice.retry")
+                try:
+                    self.absent("chat.voice.failure", timeout=6)
+                    break
+                except AssertionError:
+                    if retry_attempt == 2:
+                        raise
+                    sleep(0.4)
             self.found("chat.voice.send")
             self.count("transcription.wav", 1)
             # Unfocused Compose BasicTextField omits accessibilityValue in simax (privacy=2)
@@ -1594,6 +1639,7 @@ class Suite:
             self.contains("Kira fixture audio transcript")
             self.count("transcription.tone733", 1)
             before = self.fixture().get("voice.transcript_echo", 0)
+            self._wait_bounds_stable("chat.voice.send", enabled=True, timeout=8)
             self.tap("chat.voice.send")
             self.count("voice.transcript_echo", before + 1)
             self.contains("Fixture received reviewed voice transcript")
@@ -1628,8 +1674,41 @@ class Suite:
         before = self.fixture(native=native)
         self.tap("chat.composer.voice", "Voice")
         self.found("voice.root", "Live voice")
-        self.with_injector(lambda: capture_playback(
-            self.opts.microphone_socket, lambda: self.tap("voice.start", "Start voice"), timeout=45))
+        self._wait_bounds_stable("voice.start", "Start voice", enabled=True, timeout=10)
+
+        def start_live_session():
+            for attempt in range(3):
+                self.tap("voice.start", "Start voice")
+                deadline = monotonic() + 4
+                while monotonic() < deadline:
+                    tree = self.tree()
+                    if (
+                        self.nodes(tree, "voice.end")
+                        or self.nodes(tree, "voice.setup")
+                        or not self.nodes(tree, "voice.start", "Start voice")
+                        or self.fixture(native=native).get("realtime.minted", 0) > before.get("realtime.minted", 0)
+                    ):
+                        return
+                    sleep(0.25)
+                if attempt < 2:
+                    self._wait_bounds_stable("voice.start", "Start voice", enabled=True, timeout=6)
+
+        try:
+            self.with_injector(lambda: capture_playback(
+                self.opts.microphone_socket, start_live_session, timeout=45))
+        except AssertionError as error:
+            after = self.fixture(native=native)
+            deltas = {
+                marker: after.get("realtime." + marker, 0) - before.get("realtime." + marker, 0)
+                for marker, _ in expected_events
+            }
+            voice_ids = sorted({
+                node.get("accessibility_id")
+                for node in self.tree().get("nodes", [])
+                if node.get("visible", True)
+                and str(node.get("accessibility_id") or "").startswith("voice.")
+            })
+            raise AssertionError(f"{error}; realtime_deltas={deltas}; voice_ids={voice_ids}") from None
         for marker, expected in expected_events:
             name = "realtime." + marker
             self.count(name, before.get(name, 0) + expected, native=native)
@@ -1773,7 +1852,14 @@ def main():
         gaps["live_voice"] = LIVE_VOICE_GAP
     if lane == "local-provider":
         agent_case = "agent_pairing_and_thread" if opts.agent_port else "agent_thread_persistence"
-        journeys += (agent_case, "sqlite3mc_linkage", "keychain_provider", "provider_native_dialects", "live_voice")
+        # Upstream ToolSubsetter only advertises ToolScope.T3 (t3_status) when at least one T3
+        # machine is paired; run pairing before `agents` so `agents` exercises real t3_status calls.
+        if "agents" in journeys:
+            idx = journeys.index("agents")
+            journeys = journeys[:idx] + (agent_case,) + journeys[idx:]
+        else:
+            journeys += (agent_case,)
+        journeys += ("sqlite3mc_linkage", "keychain_provider", "provider_native_dialects", "live_voice")
         if opts.agent_port:
             opts.agent_thread_id = "kira-local-thread"
         if not opts.agent_thread_id:

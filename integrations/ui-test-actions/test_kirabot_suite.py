@@ -1790,6 +1790,152 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertIn('"chat.composer.input"', msg)
         self.assertNotIn("SECRET_CHAT_BUBBLE_TEXT", msg)
 
+    def test_text_append_reads_focused_value_and_verifies_preservation(self):
+        state = {"focused": False, "text": "KIRA-QA-CHAT-ACTIONS"}
+
+        class FakeAppendUI:
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                if (selector or {}).get("accessibility_id") == "chat.actions.title":
+                    state["focused"] = True
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "text.insert":
+                    state["text"] += params["text"]
+                    return {"ok": True}
+                if command == "tree.snapshot":
+                    # Unfocused Compose BasicTextField omits accessibilityValue until tapped.
+                    val = state["text"] if state["focused"] else ""
+                    return {
+                        "snapshot_id": "s",
+                        "foreground_app": BUNDLE,
+                        "truncated": False,
+                        "nodes": [
+                            make_node("t", aid="chat.actions.title", label="Chat name", role="textfield", value=val),
+                        ],
+                    }
+                return {"ok": True}
+
+        suite = self._make_suite(FakeAppendUI())
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.text("chat.actions.title", "Chat name", " / Kira fixture renamed chat", append=True)
+        self.assertEqual(state["text"], "KIRA-QA-CHAT-ACTIONS / Kira fixture renamed chat")
+
+    def test_open_settings_falls_back_to_element_click_and_theme_menu_pointer_fallback(self):
+        # 1. open_settings falls back from pointer.click (attempt 0) to element.click (attempt 1).
+        os_state = {"menu": False, "settings": False, "clicks": []}
+
+        class FakeOpenSettingsUI:
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                lbl = (selector or {}).get("label")
+                os_state["clicks"].append(("element", aid, lbl))
+                if aid == "shell.more":
+                    os_state["menu"] = True
+                elif aid == "nav.settings" or lbl == "Settings":
+                    os_state["menu"] = False
+                    os_state["settings"] = True
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    os_state["clicks"].append(("pointer", params.get("x"), params.get("y")))
+                    # Dismisses menu without opening Settings (populated chat collision).
+                    os_state["menu"] = False
+                    return {"ok": True}
+                if command == "tree.snapshot":
+                    nodes = []
+                    if os_state["settings"]:
+                        nodes.append(make_node("m", aid="settings.models", label="Model setup"))
+                    else:
+                        nodes.append(make_node("more", aid="shell.more", label="More options",
+                                               bounds={"x": 338, "y": 66, "width": 44, "height": 36}))
+                        if os_state["menu"]:
+                            nodes.extend([
+                                make_node("n1", label="New chat", bounds={"x": 200, "y": 130, "width": 160, "height": 40}),
+                                make_node("n2", label="Settings", bounds={"x": 200, "y": 174, "width": 160, "height": 40}),
+                            ])
+                    return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+                return {"ok": True}
+
+        suite = self._make_suite(FakeOpenSettingsUI())
+        clock = [0.0]
+
+        def fast_mono():
+            clock[0] += 7.0
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fast_mono):
+            suite.open_settings()
+        self.assertTrue(os_state["settings"])
+        self.assertTrue(any(c[0] == "pointer" for c in os_state["clicks"]))
+        self.assertTrue(any(c[0] == "element" and c[2] == "Settings" for c in os_state["clicks"]))
+
+        # 2. theme_menu falls back from element.click (open_attempt 0) to pointer.click (open_attempt 1).
+        tm_state = {"menu": False}
+
+        class FakeThemeFallbackUI:
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                # Element click fails to open UIMenu after dark->light toggle.
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    tm_state["menu"] = True
+                    return {"ok": True}
+                if command == "tree.snapshot":
+                    nodes = [make_node("more", aid="shell.more", label="More options",
+                                       bounds={"x": 338, "y": 66, "width": 44, "height": 36})]
+                    if tm_state["menu"]:
+                        nodes.extend([
+                            make_node("n1", label="New chat", bounds={"x": 200, "y": 130, "width": 160, "height": 40}),
+                            make_node("n2", label="Settings", bounds={"x": 200, "y": 174, "width": 160, "height": 40}),
+                            make_node("n3", label="Dark mode", bounds={"x": 200, "y": 218, "width": 160, "height": 40}),
+                        ])
+                    return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+                return {"ok": True}
+
+        suite2 = self._make_suite(FakeThemeFallbackUI())
+        clock2 = [0.0]
+
+        def fast_mono2():
+            clock2[0] += 4.0
+            return clock2[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fast_mono2):
+            action, _, _, _ = suite2.theme_menu("dark_to_light", "Dark mode")
+        self.assertEqual(action, "Dark mode")
+        self.assertEqual(suite2.menu_transitions["dark_to_light"]["anchor_click_mode"], "pointer")
+
+    def test_capture_playback_converts_socket_timeout_to_assertion_error(self):
+        audio_path = pathlib.Path(kirabot_mod.__file__).with_name("kirabot_audio.py")
+        spec = importlib.util.spec_from_file_location("kirabot_audio_test_mod", audio_path)
+        audio_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audio_mod)
+
+        class FakeSock:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def settimeout(self, _t):
+                pass
+
+            def connect(self, _p):
+                pass
+
+            def recv(self, _n):
+                raise TimeoutError("timed out")
+
+        with mock.patch.object(audio_mod.socket, "socket", return_value=FakeSock()):
+            with self.assertRaises(AssertionError) as ctx:
+                audio_mod.capture_playback("/tmp/fake.sock", lambda: None, timeout=5)
+        self.assertIn("Timed out reading playback", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

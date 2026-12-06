@@ -24,15 +24,24 @@ def capture_playback(tap_path, play, *, timeout=12):
         play()
         deadline = monotonic() + timeout
         streams = {}
+        audio_frames = 0
+        pcm_bytes = 0
 
         def read_exact(size):
             data = bytearray()
             while len(data) < size:
                 remaining = deadline - monotonic()
                 if remaining <= 0:
-                    raise AssertionError("Timed out reading playback")
+                    raise AssertionError(
+                        f"Timed out reading playback (streams={len(streams)}, audio_frames={audio_frames}, pcm_bytes={pcm_bytes})"
+                    )
                 tap.settimeout(remaining)
-                chunk = tap.recv(size - len(data))
+                try:
+                    chunk = tap.recv(size - len(data))
+                except TimeoutError:
+                    raise AssertionError(
+                        f"Timed out reading playback (streams={len(streams)}, audio_frames={audio_frames}, pcm_bytes={pcm_bytes})"
+                    ) from None
                 if not chunk:
                     raise AssertionError("Playback tap closed")
                 data.extend(chunk)
@@ -50,6 +59,8 @@ def capture_playback(tap_path, play, *, timeout=12):
             elif op == 3:
                 streams.pop(stream_id, None)
             elif op == 2 and stream_id in streams:
+                audio_frames += 1
+                pcm_bytes += len(data)
                 rate, channels, samples = streams[stream_id]
                 samples.extend(x[0] for x in struct.iter_unpack("<" + "f" * channels, data))
                 window = rate // 4
