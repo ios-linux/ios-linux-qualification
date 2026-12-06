@@ -21,6 +21,7 @@ defaults:
 
 env:
   A64_BOOTWATCH: '0'
+  A64_DROP: com.apple.PosterBoard
   X86SIM_OCR: '0'
   UI_TEST_IOS_X86SIM_OCR: '0'
   UI_TEST_IOS_X86SIM_DIRECT_TAP: ${{ inputs.direct_tap && '1' || '0' }}

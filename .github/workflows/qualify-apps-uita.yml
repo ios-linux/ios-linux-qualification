@@ -101,6 +101,7 @@ env:
   X86SIM_JETSAM_INPUT: '180'
   SIMFB_FILE_WRITE: '0'
   A64_BOOTWATCH: '0'
+  A64_DROP: com.apple.PosterBoard
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:

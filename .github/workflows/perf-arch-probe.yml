@@ -188,6 +188,7 @@ jobs:
       X86SIM_OCR: '0'
       X86SIM_NO_AUTO_AOT: '1'
       A64_BOOTWATCH: '0'
+      A64_DROP: com.apple.PosterBoard
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:

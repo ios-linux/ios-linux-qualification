@@ -171,6 +171,7 @@ jobs:
       X86SIM_APP_AOT: '0'
       A64_JOBS: ${{ inputs.a64_jobs }}
       A64_BOOTWATCH: ${{ inputs.bootwatch }}
+      A64_DROP: com.apple.PosterBoard
       X86SIM_JETSAM_SCENE_SETTLE: '90'
       X86SIM_JETSAM_LAST: '600'
       X86SIM_JETSAM_APP: '300'
