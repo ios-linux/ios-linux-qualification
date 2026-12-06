@@ -1630,7 +1630,7 @@ class SuiteHelpersTest(unittest.TestCase):
                 if pattern == "Table champions" and state["tick"] >= 2:
                     return {"label": "Table champions"}
                 if pattern in ("Your move", "Hide tiles", "Leave table"):
-                    return {"label": pattern}
+                    return {"pinned_ref": f"snap-1/{pattern}", "label": pattern}
                 if pattern == fake_matches.DOMINO_TILE:
                     return {"label": "Playable tile", "enabled": True}
                 return None
@@ -1840,7 +1840,7 @@ class SuiteHelpersTest(unittest.TestCase):
                 if state["selected"] and "Place opening tile" in pattern:
                     return {"id": "place", "label": "Place opening tile", "bounds": {"x": 40, "y": 400, "width": 200, "height": 48}}
                 if pattern in ("Your move", "Hide tiles", "Leave table"):
-                    return {"label": pattern}
+                    return {"pinned_ref": f"snap-1/{pattern}", "label": pattern}
                 if pattern == fake_matches.DOMINO_TILE:
                     return {"label": "Playable tile", "enabled": True}
                 return None
@@ -2003,7 +2003,7 @@ class SuiteHelpersTest(unittest.TestCase):
                 if state["selected"] and "Place opening tile" in pattern:
                     return {"pinned_ref": "snap-1/place", "label": "Place opening tile", "bounds": {"x": 40, "y": 400, "width": 200, "height": 48}}
                 if pattern in ("Your move", "Hide tiles", "Leave table"):
-                    return {"label": pattern}
+                    return {"pinned_ref": f"snap-1/{pattern}", "label": pattern}
                 if pattern == fake_matches.DOMINO_TILE:
                     return {"label": "Playable tile", "enabled": True}
                 return None
