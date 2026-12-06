@@ -294,11 +294,21 @@ def main():
                     self.click_node(node)
                     return
 
+        def tree(self, fmt="compact", scope="active"):
+            deadline = time.monotonic() + 18
+            while True:
+                try:
+                    return super().tree(fmt, scope=scope)
+                except Exception as error:
+                    if getattr(error, "status", None) not in (503, 504) or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.4)
+
         def field(self, pattern, text, *, clear=False, scroll=4, dismiss=True):
             # Target the located plain field by pinned_ref so ios_x86sim.replace_text
             # focuses it, polls for native SIMAX focus, clears/replaces text, and
             # verifies both AX and SIMAX values without a post-click focus race.
-            for attempt in range(2):
+            for attempt in range(4):
                 node = self.wait(pattern, enabled=True, scroll=scroll)
                 try:
                     result = super().action(
@@ -313,11 +323,16 @@ def main():
                         raise RuntimeError("Text replacement was not verified")
                     break
                 except Exception as error:
-                    if (attempt == 0 and type(error).__name__ == "ClientError"
-                            and getattr(error, "code", None) == "element_not_actionable"):
-                        if scroll > 0:
+                    status = getattr(error, "status", None)
+                    code = getattr(error, "code", None)
+                    if attempt < 3 and (
+                        status in (422, 503, 504)
+                        or (status == 409 and code == "stale_snapshot")
+                        or (isinstance(error, RuntimeError) and str(error) == "Text replacement was not verified")
+                    ):
+                        if code == "element_not_actionable" and scroll > 0:
                             self.scroll("down")
-                        time.sleep(0.35)
+                        time.sleep(0.5)
                         continue
                     raise
             time.sleep(0.35)
