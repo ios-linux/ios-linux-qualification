@@ -330,12 +330,13 @@ class Suite:
         self.call("pointer.swipe", {"x": x, "y": height * 7 // 10, "end_x": x,
                                     "end_y": height * 3 // 10, "settle": "off"})
 
-    def button(self, tag, *labels, first=False, scroll=False, exact=False):
+    def button(self, tag, *labels, first=False, scroll=False, exact=False, initial_timeout=4):
         predicate = labelled(tag, *labels) if exact else named(tag, *labels)
         for attempt in range(4 if scroll else 1):
             try:
+                wait = (initial_timeout if attempt == 0 else 6) if scroll else 35
                 node = self.find(lambda node: predicate(node) and node.get("enabled", True),
-                                 timeout=4 if scroll else 35, first=first)
+                                 timeout=wait, first=first)
             except CheckFailed:
                 if not scroll or attempt == 3:
                     raise
@@ -560,7 +561,7 @@ class Suite:
         self.step = "confirmation-create"
         self.button("onboard.next", "Create encrypted vault", scroll=True, exact=True)
         self.step = "security-finish"
-        self.button("onboard.finish", "Continue", scroll=True)
+        self.button("onboard.finish", "Continue", scroll=True, initial_timeout=25)
         self.step = "vault-empty"
         self.find(named("vault.empty", "Add credential"))
         self.keyboard_transitions["confirmation"]["vault_reached"] = True

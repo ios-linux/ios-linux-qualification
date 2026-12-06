@@ -946,6 +946,13 @@ class Journey:
                 error_code = getattr(error, "code", None)
                 if isinstance(error_code, str) and error_code:
                     entry["error_code"] = error_code[:64]
+                payload = getattr(error, "payload", None)
+                if isinstance(payload, dict):
+                    err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+                    details = err_obj.get("details") if isinstance(err_obj.get("details"), dict) else {}
+                    for k in ("operation", "stage", "backend_reason"):
+                        if details.get(k):
+                            entry[f"backend_{k}"] = str(details[k])[:64]
                 self.results[name] = entry
                 if isinstance(error, (MissingMediaRoute, MissingPlaybackTelemetry)):
                     self.results[name]["reason"] = str(error)
