@@ -152,10 +152,6 @@ case("dropdown-variants", "Adaptive Drop Down", [
     ("tap", "More options"), ("visible", "Edit"), ("visible", "Duplicate"),
     ("scope-tap", "Duplicate"), ("gone", "Duplicate"), ("visible", "Duplicated!"),
 ])
-for style, name in [("compact", "Compact picker"), ("inline", "Inline picker"),
-                    ("range", "Range picker"), ("wheels", "Wheels picker (iOS)")]:
-    rendered("date-" + style, "Adaptive Date Picker", name,
-             fixture="Record selection and formatted value, rejected limits and weekdays-only")
 rendered("time-local-24h", "Adaptive Time Picker", "~24-hour state:",
          fixture="Select distinct values in default and 24-hour controls")
 case("navigation-topbar", "Adaptive Top Bar", [
@@ -202,7 +198,7 @@ rendered("photos-picker", "Image Picker", "Pick Image",
          fixture="Seed Photos; single/multi, selection cap, cancel and thumbnails")
 rendered("camera", "Camera Picker", "Open Camera",
          fixture="Assert permission behavior or the explicit simulator camera-unavailable result")
-for kind in ("Text", "URL", "File", "Multiple Files"):
+for kind in ("File", "Multiple Files"):
     rendered("share-" + kind.lower().replace(" ", "-"), "Content Sharing",
              {"label": "Share " + kind, "role": "button"},
              fixture="Use synthetic payload and system target, verify result or cancel")
@@ -268,11 +264,17 @@ case("sample-sms-parser", "Contacts Picker & OTP", [
     ("text", "#contacts-otp.sample-sms", "The total is 123456 USD."),
     ("visible", "Parsed code: No matching code"),
 ])
+case("contacts-otp-ios-unsupported", "Contacts Picker & OTP", [
+    ("scroll", "Start OTP retrieval"),
+    ("visible", "#contacts-otp.otp-capabilities"),
+    ("tap", "Start OTP retrieval"),
+    ("visible", "~OTP result: Unsupported"),
+])
 rendered("contacts-otp", "Contacts Picker & OTP", "Pick one contact", "Start OTP retrieval",
          fixture="Seed one contact; cancel, selection, sample parse, and iOS unsupported vs Android retrieval")
 for permission in (
-    "Camera", "Gallery", "ReadStorage", "WriteStorage", "ReadImage", "ReadVideo",
-    "ReadAudio", "FineLocation", "CoarseLocation", "BackgroundLocation", "Notification",
+    "Camera", "Gallery", "ReadImage", "ReadVideo",
+    "FineLocation", "CoarseLocation", "BackgroundLocation",
     "RemoteNotification", "RecordAudio", "BluetoothLe", "BluetoothScan", "BluetoothConnect",
     "BluetoothAdvertise", "ReadContacts", "WriteContacts", "ReadCalendar", "WriteCalendar",
     "WifiAccessState", "WifiChangeState", "WifiNearbyDevices",
@@ -864,10 +866,227 @@ def phone_geo_math(device, _view, capture):
     device.wait("90.0 degrees")
     device.scroll("Bearing (0,0) to (1,0)")
     device.wait("0.0 degrees")
+    device.scroll("Live tracking: outside this demo")
+    device.wait("~The iOS, desktop and web trackers report an unsupported state.")
     capture("before")
     device.tap("Back")
     device.wait("#home.search")
     capture("after")
+
+
+def _phone_share_dismiss(device, _view, capture, *, button_label):
+    btn = {"label": button_label, "role": "button"}
+    device.scroll(btn)
+    device.wait("Last result: None")
+    capture("before")
+    device.tap(btn)
+    dismiss_label = None
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        for candidate in ("Close", "Cancel"):
+            if device.nodes(candidate, scope="all"):
+                dismiss_label = candidate
+                break
+        if dismiss_label:
+            break
+        time.sleep(0.25)
+    require(dismiss_label is not None, f"Native share sheet did not expose Close/Cancel for {button_label}")
+    capture("sheet")
+    device.click(dismiss_label, scope="all")
+    device.wait(dismiss_label, absent=True, scope="all")
+    device.scroll("Last result: Dismissed")
+    device.wait("Last result: Dismissed")
+    capture("after")
+
+
+def phone_share_text(device, view, capture):
+    _phone_share_dismiss(device, view, capture, button_label="Share Text")
+
+
+def phone_share_url(device, view, capture):
+    _phone_share_dismiss(device, view, capture, button_label="Share URL")
+
+
+def _section_readout(device, section_title, prefix, view):
+    title = rect(device, section_title)
+    matches = [
+        n for n in device.nodes(f"~{prefix}")
+        if inside(n["bounds"], **view) and n["bounds"]["y"] >= title["y"]
+    ]
+    require(bool(matches), f"No readout '{prefix}' below {section_title}")
+    return min(matches, key=lambda n: n["bounds"]["y"])
+
+
+def _calendar_day_buttons(device, view, *, min_y=0, max_y=None, scope=None):
+    hi = max_y if max_y is not None else view["height"]
+    out = []
+    for n in device.nodes({"role": "button"}, scope=scope):
+        lbl = (n.get("label") or "").strip()
+        box = n.get("bounds") or {}
+        if (n.get("enabled", True) and inside(box, **view)
+                and min_y <= box["y"] <= hi
+                and re.search(r"\b(?:[1-9]|1[0-9]|2[0-8])\b", lbl)
+                and box["width"] <= 90 and box["height"] <= 90):
+            out.append(n)
+    return sorted(out, key=lambda n: (n["bounds"]["y"], n["bounds"]["x"]))
+
+
+def phone_date_inline(device, view, capture):
+    device.scroll("Inline picker", top_margin=80, bottom_margin=260)
+    before_lbl = _section_readout(device, "Inline picker", "Selected:", view)["label"]
+    capture("before")
+    title_y = rect(device, "Inline picker")["y"]
+    days = _calendar_day_buttons(device, view, min_y=title_y)
+    require(len(days) >= 5, "Expected visible calendar day buttons in Inline picker")
+    for candidate in (days[-3], days[2]):
+        box = candidate["bounds"]
+        tap_point(device, box["x"] + box["width"] // 2, box["y"] + box["height"] // 2)
+        time.sleep(0.45)
+        after_lbl = _section_readout(device, "Inline picker", "Selected:", view)["label"]
+        if after_lbl != before_lbl:
+            capture("after")
+            return
+    raise AssertionError("Inline picker readout did not change after day selection")
+
+
+def phone_date_compact(device, view, capture):
+    device.scroll("Compact picker", top_margin=80, bottom_margin=160)
+    readout = _section_readout(device, "Compact picker", "Selected:", view)
+    before_lbl = readout["label"]
+    row_cy = readout["bounds"]["y"] + readout["bounds"]["height"] / 2
+    capture("before")
+    pills = [
+        n for n in device.nodes({"enabled": True})
+        if inside(n["bounds"], **view)
+        and abs((n["bounds"]["y"] + n["bounds"]["height"] / 2) - row_cy) <= 48
+        and n["bounds"]["x"] > readout["bounds"]["x"] + 20
+    ]
+    require(bool(pills), "Compact date picker pill not found")
+    pbox = max(pills, key=lambda n: n["bounds"]["x"])["bounds"]
+    # 1) Open and dismiss outside -> selection unchanged (UI-DATE-002)
+    tap_point(device, pbox["x"] + pbox["width"] // 2, pbox["y"] + pbox["height"] // 2)
+    time.sleep(0.6)
+    days = _calendar_day_buttons(device, view, scope="all")
+    require(len(days) >= 5, "Compact popover calendar did not open")
+    tap_point(device, 20, view["height"] - 40)
+    time.sleep(0.5)
+    require(_section_readout(device, "Compact picker", "Selected:", view)["label"] == before_lbl,
+            "Dismissing compact popover altered selection")
+    # 2) Open again and pick a different day -> selection updates
+    tap_point(device, pbox["x"] + pbox["width"] // 2, pbox["y"] + pbox["height"] // 2)
+    time.sleep(0.6)
+    days = _calendar_day_buttons(device, view, scope="all")
+    for cand in (days[-3], days[2]):
+        b = cand["bounds"]
+        tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
+        time.sleep(0.45)
+        tap_point(device, 20, view["height"] - 40)
+        time.sleep(0.45)
+        if _section_readout(device, "Compact picker", "Selected:", view)["label"] != before_lbl:
+            capture("after")
+            return
+        tap_point(device, pbox["x"] + pbox["width"] // 2, pbox["y"] + pbox["height"] // 2)
+        time.sleep(0.5)
+    raise AssertionError("Compact picker selection did not update")
+
+
+def phone_date_range(device, view, capture):
+    device.scroll("Range picker", top_margin=80, bottom_margin=260)
+    device.wait("Range: None to None")
+    capture("before")
+    title_y = rect(device, "Range picker")["y"]
+    days = _calendar_day_buttons(device, view, min_y=title_y)
+    require(len(days) >= 8, "Expected visible day buttons in Range picker")
+    for idx in (3, 6):
+        b = days[idx]["bounds"]
+        tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
+        time.sleep(0.45)
+    completed = _section_readout(device, "Range picker", "Range:", view)["label"]
+    require("None" not in completed, f"Range picker did not populate start and end: {completed}")
+    capture("range-complete")
+    mid = days[4]["bounds"]
+    tap_point(device, mid["x"] + mid["width"] // 2, mid["y"] + mid["height"] // 2)
+    time.sleep(0.45)
+    restarted = _section_readout(device, "Range picker", "Range:", view)["label"]
+    require(restarted != completed, "Tapping inside completed range did not start a new range")
+    capture("after")
+
+
+def phone_date_wheels(device, view, capture):
+    device.scroll("Wheels picker (iOS)", top_margin=80, bottom_margin=260)
+    before_lbl = _section_readout(device, "Wheels picker (iOS)", "Selected:", view)["label"]
+    capture("before")
+    title_y = rect(device, "Wheels picker (iOS)")["y"]
+    wheels = [
+        n for n in device.nodes({"role": "pickerwheel"})
+        if inside(n["bounds"], **view) and n["bounds"]["y"] >= title_y
+    ]
+    require(bool(wheels), "No UIPickerWheel found under Wheels picker (iOS)")
+    wbox = wheels[0]["bounds"]
+    cx = wbox["x"] + wbox["width"] // 2
+    cy = wbox["y"] + wbox["height"] // 2
+    device.command("pointer.drag", x=cx, y=cy + 28, end_x=cx, end_y=cy - 36, settle="off")
+    time.sleep(0.6)
+    after_lbl = _section_readout(device, "Wheels picker (iOS)", "Selected:", view)["label"]
+    require(after_lbl != before_lbl, "Wheels picker readout did not change after wheel drag")
+    capture("after")
+
+
+def _permission_card_controls(device, perm_name, view):
+    device.scroll(perm_name, top_margin=80, bottom_margin=240)
+    title = rect(device, perm_name)
+    ty = title["y"]
+    granted = min(
+        (n for n in device.nodes("~Is permission granted:") if inside(n["bounds"], **view) and n["bounds"]["y"] > ty),
+        key=lambda n: n["bounds"]["y"],
+    )
+    status = min(
+        (n for n in device.nodes("~Status:") if inside(n["bounds"], **view) and n["bounds"]["y"] > ty),
+        key=lambda n: n["bounds"]["y"],
+    )
+    req_btn = min(
+        (n for n in device.nodes("Request permission") if inside(n["bounds"], **view) and n["bounds"]["y"] > ty),
+        key=lambda n: n["bounds"]["y"],
+    )
+    return granted, status, req_btn
+
+
+def _make_storage_permission_journey(perm_name):
+    def _run(device, view, capture):
+        capture("before")
+        granted, status, req_btn = _permission_card_controls(device, perm_name, view)
+        require(granted["label"] == "Is permission granted: true", f"{perm_name} not granted on iOS")
+        b = req_btn["bounds"]
+        tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
+        time.sleep(0.4)
+        granted2, status2, _ = _permission_card_controls(device, perm_name, view)
+        require(granted2["label"] == "Is permission granted: true" and "Granted" in status2["label"],
+                f"{perm_name} did not remain Granted: {status2['label']}")
+        capture("after")
+    return _run
+
+
+def phone_permission_notification(device, view, capture):
+    granted, _status, req_btn = _permission_card_controls(device, "Notification", view)
+    capture("before")
+    b = req_btn["bounds"]
+    tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
+    if granted["label"] != "Is permission granted: true":
+        try:
+            device.wait("Allow", scope="all", seconds=12)
+            capture("prompt")
+            device.click("Allow", scope="all")
+            device.wait("Allow", absent=True, scope="all")
+        except RuntimeError:
+            pass
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        g2, _s2, _ = _permission_card_controls(device, "Notification", view)
+        if g2["label"] == "Is permission granted: true":
+            capture("after")
+            return
+        time.sleep(0.3)
+    raise AssertionError("Notification permission did not transition to Granted after Allow")
 
 
 def phone_date_picker_bounds(device, view, capture):
@@ -927,8 +1146,18 @@ PHONE_CASES = {
     "showcase-progress": ("Showcase", (), phone_showcase_progress),
     "showcase-dropdown": ("Showcase", (), phone_showcase_dropdown),
     "showcase-switches-sliders": ("Showcase", (), phone_showcase_switches_sliders),
-    "geo-math-verified": ("Geo Maths", "GEO-001", phone_geo_math),
+    "geo-math-verified": ("Geo Maths", ("GEO-001", "GEO-003"), phone_geo_math),
     "date-picker-bounds": ("Adaptive Date Picker", "UI-DATE-004", phone_date_picker_bounds),
+    "date-inline": ("Adaptive Date Picker", "UI-DATE-001", phone_date_inline),
+    "date-compact": ("Adaptive Date Picker", "UI-DATE-002", phone_date_compact),
+    "date-range": ("Adaptive Date Picker", "UI-DATE-003", phone_date_range),
+    "date-wheels": ("Adaptive Date Picker", "UI-DATE-005", phone_date_wheels),
+    "share-text": ("Content Sharing", "SHARE-001", phone_share_text),
+    "share-url": ("Content Sharing", "SHARE-002", phone_share_url),
+    "permission-ReadStorage": ("Permissions", "PERM-CORE-001", _make_storage_permission_journey("ReadStorage")),
+    "permission-WriteStorage": ("Permissions", (), _make_storage_permission_journey("WriteStorage")),
+    "permission-ReadAudio": ("Permissions", (), _make_storage_permission_journey("ReadAudio")),
+    "permission-Notification": ("Permissions", "PERM-NOTIF-001", phone_permission_notification),
 }
 for name, (route, _, _) in (TABLET_CASES | PHONE_CASES).items():
     case(name, route, [])
@@ -954,7 +1183,7 @@ PHONE_RECORDINGS = {
     "webview-javascript-toggle": ["WEB-006"],
 }
 NATIVE_PHONE_CASES = PHONE_CASES.keys() | PHONE_RECORDINGS.keys() | {
-    "files-picker-cancel", "contacts-picker-cancel", "webview-reload",
+    "files-picker-cancel", "contacts-picker-cancel", "contacts-otp-ios-unsupported", "webview-reload",
 }
 
 

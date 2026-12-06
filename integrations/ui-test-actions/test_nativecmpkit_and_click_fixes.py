@@ -141,9 +141,19 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             self.assertGreater(idx, 0)
             self.assertEqual(steps[idx - 1], ("scroll", mod.WEB_SECOND_BTN))
 
-        for kind in ("text", "url", "file", "multiple-files"):
+        for kind in ("file", "multiple-files"):
             _, steps, _ = mod.CASES["share-" + kind]
             self.assertEqual(steps[0][1]["role"], "button")
+
+        for promoted in (
+            "share-text", "share-url",
+            "date-inline", "date-compact", "date-range", "date-wheels",
+            "permission-ReadStorage", "permission-WriteStorage", "permission-ReadAudio", "permission-Notification",
+        ):
+            self.assertIn(promoted, mod.PHONE_CASES)
+            self.assertIsNone(mod.CASES[promoted][2])
+        self.assertIn("GEO-003", mod.PHONE_CASES["geo-math-verified"][1])
+        self.assertIn("contacts-otp-ios-unsupported", mod.NATIVE_PHONE_CASES)
 
         src = (Path(__file__).parent / "production/suites/nativecmpkit-uita-suite.py").read_text()
         self.assertNotIn('"WebView": "#screen.web-view"', src)
