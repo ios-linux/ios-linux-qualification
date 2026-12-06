@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 WG_INTERFACE = "ui-wg"
-MC_INTERFACE = "ui-mc"
+MC_INTERFACE = "en9"
 MC_ADDRESSES = {"host": "10.204.1.1", "peer": "10.204.1.2"}
 
 

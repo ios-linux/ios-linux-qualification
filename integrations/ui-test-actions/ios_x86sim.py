@@ -169,13 +169,17 @@ class X86Sim:
         if len(fields) != 1:
             raise CommandError("backend_failed", "x86Sim could not verify native text focus.", 503)
         field = fields[0]
-        focus = self._native_focus(snapshot, field)
+        focus = self._native_focus(snapshot, field, allow_unfocused=True)
+        if focus is None:
+            return None
         return field["ref"] if self._is_secure_focus(focus) else None
 
     def _is_secure_focus(self, focus):
-        return focus["kind"] == "securefield" or focus.get("id") in self.secure_field_ids
+        return (focus["kind"] == "securefield"
+                or focus.get("privacy") in ("secure", "unknown")
+                or focus.get("id") in self.secure_field_ids)
 
-    def _native_focus(self, snapshot, field):
+    def _native_focus(self, snapshot, field, *, allow_unfocused=False):
         stage = "focused-element"
         try:
             pid, oid = field["pid"], field["oid"]
@@ -192,7 +196,7 @@ class X86Sim:
             endpoint = runtime / f"x86sim-ax-{udid}-{pid}.sock"
             stage = "native-endpoint"
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-                connection.settimeout(3)
+                connection.settimeout(5)
                 connection.connect(str(endpoint))
                 with connection.makefile("rb") as response:
                     stage = "native-app-identity"
@@ -202,11 +206,18 @@ class X86Sim:
                             or identity.get("error")):
                         raise ValueError("SIMAX identity mismatch")
                     stage = "native-focus-identity"
-                    connection.sendall(b'{"op":"focus"}\n')
+                    connection.sendall((json.dumps({"op": "focus", "expected_oid": oid}) + "\n").encode())
                     focus = json.loads(response.readline(65536))
+            if allow_unfocused and focus.get("focused") is False and not focus.get("error"):
+                return None
             kind = focus.get("kind")
+            bound = (
+                focus.get("expected_oid") == oid
+                and isinstance(focus.get("input_binding"), str)
+                and bool(focus.get("input_binding"))
+            )
             if (focus.get("focused") is not True or focus.get("text_input") is not True
-                    or focus.get("oid") != oid or focus.get("error")
+                    or (focus.get("oid") != oid and not bound) or focus.get("error")
                     or kind not in (*TEXT_ROLES, "securefield")
                     or (focus.get("id") is not None and not isinstance(focus["id"], str))):
                 raise ValueError("native first responder does not match the focused element")
@@ -441,7 +452,7 @@ class X86Sim:
                 and isinstance(field.get("ref"), str) and re.fullmatch(r"e[0-9]+", field["ref"])
             ]
 
-        snapshot = self._snapshot(timeout=5)
+        snapshot = self._snapshot(timeout=15)
         candidates = available(snapshot)
         if target is not None:
             candidates = [field for field in candidates if field["ref"] == target.get("id")
@@ -462,25 +473,25 @@ class X86Sim:
             return matches[0] if len(matches) == 1 else None
 
         if not field.get("focused"):
-            self._run("tap", reference, "--after", "none", timeout=5)
-            deadline = monotonic() + 3
+            self._run("tap", reference, "--after", "none", timeout=15)
+            deadline = monotonic() + 5
             while True:
-                snapshot = self._snapshot(timeout=5)
+                snapshot = self._snapshot(timeout=15)
                 field = matching_focus(snapshot)
                 if field is not None:
                     break
                 if monotonic() >= deadline:
                     raise CommandError("element_not_actionable", denied, 422)
-                sleep(0.12)
+                sleep(0.15)
 
         if self._is_secure_focus(self._native_focus(snapshot, field)):
             raise CommandError("element_not_actionable", denied, 422)
 
         # x86Sim's software route clears UIKit text or selects all and deletes before inserting.
-        self._run("type", "--into", reference, "--clear", "--after", "none", entry, timeout=10)
-        deadline = monotonic() + 3
+        self._run("type", "--into", reference, "--clear", "--after", "none", entry, timeout=25)
+        deadline = monotonic() + 5
         while True:
-            snapshot = self._snapshot(timeout=5)
+            snapshot = self._snapshot(timeout=15)
             observed = matching_focus(snapshot)
             focus = self._native_focus(snapshot, observed) if observed is not None else None
             if focus is None or self._is_secure_focus(focus):

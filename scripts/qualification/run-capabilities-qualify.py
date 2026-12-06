@@ -757,11 +757,12 @@ def wireguard(args, host):
             token, run = details["token"], details["run"]
             address = remote, int(details["port"])
             report(args.out / "broker-address.json", {"address": f"{address[0]}:{address[1]}"})
-        # MCSession's ICE omits the point-to-point WireGuard interface. Give it
-        # Ethernet addresses whose only route between runners is inside WireGuard.
-        link = "ui-mc"
+        # MCSession's ICE omits point-to-point interfaces and non-Darwin prefixes (e.g. ui-*).
+        # Use a Darwin-style en* Ethernet name + distinct MACs over WireGuard so ICE binds it.
+        link = "en9"
         mc_local, mc_remote = ("10.204.1.1", "10.204.1.2") if host else ("10.204.1.2", "10.204.1.1")
-        command(["sudo", "-n", "ip", "link", "add", link, "type", "gretap",
+        mc_mac = "02:cc:01:00:00:01" if host else "02:cc:01:00:00:02"
+        command(["sudo", "-n", "ip", "link", "add", link, "address", mc_mac, "type", "gretap",
                  "local", local, "remote", remote, "dev", "ui-wg"])
         stack.callback(diagnostic_command, ["sudo", "-n", "ip", "link", "del", link])
         command(["sudo", "-n", "ip", "addr", "add", f"{mc_local}/30", "brd", "+", "dev", link])

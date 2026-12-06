@@ -16,7 +16,7 @@ class MatrixTest(unittest.TestCase):
         record = dict(status="passed", binding=binding, game="last-light", topology=topology,
                       devices=2, admitted_seats=2, synchronized_seats=2, away_marker_cleared=True,
                       peer_rejoined=True, terminal_state_verified=True,
-                      transport=dict(interface="ui-mc", dtls_rx=2, dtls_tx=3, wg_interface="ui-wg",
+                      transport=dict(interface="en9", dtls_rx=2, dtls_tx=3, wg_interface="ui-wg",
                                      wg_handshake=1700000000, wg_rx_bytes=20, wg_tx_bytes=30))
         row = dict(status="passed", roster=[2, 6], runs=[dict(record, session=1),
                    dict(record, session=2, fresh_room_verified=True)])
@@ -33,7 +33,7 @@ class MatrixTest(unittest.TestCase):
                 bad["runs"][1][key] = value
                 with self.assertRaises((ValueError, KeyError)):
                     validate(bad)
-        for key, value in (("interface", "ui-wg"), ("wg_interface", "ui-mc"),
+        for key, value in (("interface", "ui-wg"), ("wg_interface", "en9"),
                            ("wg_handshake", 0), ("wg_rx_bytes", 0), ("wg_tx_bytes", True),
                            ("dtls_rx", 0), ("dtls_tx", 0)):
             with self.subTest(transport_field=key):

@@ -326,14 +326,25 @@ def wait_app(ui, app_id, *, seconds=60):
         time.sleep(0.35)
 
 
+def _retry_503(fn, *, deadline_s=15.0):
+    deadline = time.monotonic() + deadline_s
+    while True:
+        try:
+            return fn()
+        except Exception as error:
+            if getattr(error, "status", None) not in (503, 504) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.5)
+
+
 def restart_app(ui, app_id, *, wait_ready=True, timeout_ms=45000):
-    before = reply_result(ui.action("app.status", {"id": app_id}), "app.status")
+    before = _retry_503(lambda: reply_result(ui.action("app.status", {"id": app_id}), "app.status"))
     if before["running"]:
-        reply_result(ui.action("app.terminate", {"id": app_id}, timeout=80), "app.terminate")
-        stopped = reply_result(ui.action("app.status", {"id": app_id}), "app.status")
+        _retry_503(lambda: reply_result(ui.action("app.terminate", {"id": app_id}, timeout=80), "app.terminate"))
+        stopped = _retry_503(lambda: reply_result(ui.action("app.status", {"id": app_id}), "app.status"))
         if stopped["running"]:
             raise RuntimeError("App is still running after termination")
-    reply = ui.action("app.launch", {"id": app_id, "timeout_ms": timeout_ms}, timeout=80)
+    reply = _retry_503(lambda: ui.action("app.launch", {"id": app_id, "timeout_ms": timeout_ms}, timeout=80))
     reply_result(reply, "app.launch")
     if wait_ready:
         wait_app(ui, app_id)

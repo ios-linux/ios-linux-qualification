@@ -283,7 +283,8 @@ def configure_mc_ethernet(stack, role, exchange):
             "-m", "comment", "--comment", "parlor-qualification-gretap", "-j", "DROP"]
     run([*firewall, "-I", *rule])
     stack.callback(run, [*firewall, "-D", *rule], timeout=10)
-    run([*ip, "link", "add", MC_INTERFACE, "type", "gretap",
+    mc_mac = "02:cc:01:00:00:01" if role == "host" else "02:cc:01:00:00:02"
+    run([*ip, "link", "add", MC_INTERFACE, "address", mc_mac, "type", "gretap",
          "local", WG[role], "remote", WG[peer_role], "dev", WG_INTERFACE])
     stack.callback(run, [*ip, "link", "del", MC_INTERFACE], timeout=10)
     run([*ip, "addr", "add", f"{local}/30", "brd", "+", "dev", MC_INTERFACE])

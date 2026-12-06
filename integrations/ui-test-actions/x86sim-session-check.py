@@ -174,7 +174,8 @@ def fixture_native_focus(bundle, pid):
             identity = json.loads(self.rfile.readline())
             assert identity == {"op": "info"}
             self.wfile.write(json.dumps({"pid": pid, "bundle": bundle}).encode() + b"\n")
-            assert json.loads(self.rfile.readline()) == {"op": "focus"}
+            focus_request = json.loads(self.rfile.readline())
+            assert focus_request.get("op") == "focus" and isinstance(focus_request.get("expected_oid"), str) and focus_request["expected_oid"]
             selected = (control / "fake-keyboard-focus").read_text()
             secure = selected == "e10"
             assert secure or selected == "e7"
