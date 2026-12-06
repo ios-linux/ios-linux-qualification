@@ -122,17 +122,26 @@ def dismiss_ios_keyboard(seat, matching_fn, actionable_fn, *, timeout=2.0, poll_
         time.sleep(poll_interval)
 
 
-def recover(host, peer, wait_marker, lobbies, away):
+def recover(host, peer, wait_marker, lobbies, away, record=None):
+    def mark(step):
+        if record is not None:
+            record["subphase"] = step
+
+    mark("pre-away")
     host.absent_until_stable(away)
+    mark("peer-terminate")
     old_pid = peer.tag()
     peer.action("app.terminate", id=peer.app_id)
     if not old_pid or peer.action("app.status", id=peer.app_id)["running"]:
         raise RuntimeError("Peer did not terminate")
+    mark("host-away")
     host.wait(away, scroll=3, timeout=45)
+    mark("peer-relaunch")
     peer.action("app.launch", id=peer.app_id)
     peer.ready()
     if not peer.tag() or peer.tag() == old_pid:
         raise RuntimeError("Peer did not start a new process")
+    mark("peer-rejoin")
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if peer.find(wait_marker):
@@ -140,9 +149,41 @@ def recover(host, peer, wait_marker, lobbies, away):
         if peer.maybe(lobbies.REJOIN):
             break
         time.sleep(0.3)
+    mark("peer-marker")
     peer.wait(wait_marker, scroll=4, timeout=35)
+    mark("peer-covered")
     lobbies.assert_covered([peer])
+    mark("host-away-clear")
     host.absent_until_stable(away)
+    if record is not None:
+        record.pop("subphase", None)
+
+
+def reconnect_state(host, peer, wait_marker, away, lobbies):
+    # Booleans and capped counts only; hidden roles, player names, and room codes stay private.
+    try:
+        host_all = host.tree("full", scope="all")["nodes"]
+        peer_all = peer.tree("full", scope="all")["nodes"]
+        host_nodes = [n for n in host_all if n.get("owner_app") == host.app_id and n.get("visible") is not False]
+        peer_nodes = [n for n in peer_all if n.get("owner_app") == peer.app_id and n.get("visible") is not False]
+        return {
+            "host_away_visible": bool(lobbies.matching(host_nodes, away)),
+            "host_marker_visible": bool(lobbies.matching(host_nodes, wait_marker)),
+            "peer_marker_visible": bool(lobbies.matching(peer_nodes, wait_marker)),
+            "peer_rejoin_visible": bool(lobbies.matching(peer_nodes, lobbies.REJOIN)),
+            "peer_reconnecting_visible": bool(lobbies.matching(
+                peer_nodes, r"Reconnecting safely|Reconnecting to .+|Checking saved games and resumable sessions(?:\u2026|\.\.\.)"
+            )),
+            "peer_recovery_unavailable_visible": bool(lobbies.matching(
+                peer_nodes, r"Some recovery information is unavailable\.|RECOVERY UNAVAILABLE"
+            )),
+            "peer_network_rationale_visible": bool(lobbies.matching(peer_nodes, lobbies.NETWORK_CONTINUE)),
+            "peer_permission_prompt_visible": bool(lobbies.matching(peer_all, lobbies.NATIVE_ALLOW)),
+            "host_app_nodes": min(len(host_nodes), 500),
+            "peer_app_nodes": min(len(peer_nodes), 500),
+        }
+    except Exception:
+        return "unavailable"
 
 
 def leave(devices, game):
@@ -231,7 +272,7 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     parallel(devices, lambda device: device.wait(marker, scroll=4))
     record["phase"] = "peer-reconnect"
     with during_play(host, devices[1], args.topology) as transport:
-        recover(host, devices[1], marker, lobbies, combined_away_pattern(scenarios.AWAY))
+        recover(host, devices[1], marker, lobbies, combined_away_pattern(scenarios.AWAY), record=record)
         record["away_marker_cleared"] = True
         record["peer_rejoined"] = True
         record["phase"] = "play-and-compare-terminal-state"
@@ -469,6 +510,11 @@ def main():
                             record[dst] = str(details[k])[:64]
                 if record.get("phase") == "host-code":
                     record["host_room"] = host_room_state(devices[0], lobbies.BY_ID[game], lobbies)
+                elif record.get("phase") == "peer-reconnect" and len(devices) >= 2:
+                    record["reconnect_state"] = reconnect_state(
+                        devices[0], devices[1], scenarios.STARTED[game],
+                        combined_away_pattern(scenarios.AWAY), lobbies,
+                    )
                 for index, device in enumerate(devices, 1):
                     try:
                         state = device.action("app.status", id=device.app_id)

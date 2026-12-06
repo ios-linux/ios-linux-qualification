@@ -449,6 +449,48 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertTrue(with_kb["name_form_visible"])
         self.assertFalse(without_kb["keyboard_visible"])
 
+    def test_reconnect_state_reports_sanitized_booleans_without_labels(self):
+        mod = _load_parlor_uita_suite()
+
+        class FakeLobbies:
+            REJOIN = r"Rejoin multiplayer game"
+            NETWORK_CONTINUE = "Continue"
+            NATIVE_ALLOW = "Allow"
+
+            @staticmethod
+            def matching(nodes, pattern):
+                return [n for n in nodes if re.fullmatch(pattern, str(n.get("label", "")), re.I)]
+
+        def make_dev(nodes):
+            class FakeDev:
+                app_id = "me.parlor.ios.debug"
+
+                @staticmethod
+                def tree(fmt="full", scope="all"):
+                    assert fmt == "full" and scope == "all"
+                    return {"nodes": nodes}
+
+            return FakeDev()
+
+        away = mod.combined_away_pattern(r"A player is away")
+        state = mod.reconnect_state(
+            make_dev([
+                {"owner_app": "me.parlor.ios.debug", "label": "Waiting for QA Seat 2 to return. The game is paused.", "visible": True},
+            ]),
+            make_dev([
+                {"owner_app": "me.parlor.ios.debug", "label": "Reconnecting safely", "visible": True},
+                {"owner_app": "me.parlor.ios.debug", "label": "SecretRoleName", "visible": True},
+            ]),
+            r"Show hand|For your eyes only\.",
+            away,
+            FakeLobbies(),
+        )
+        self.assertTrue(state["host_away_visible"])
+        self.assertFalse(state["host_marker_visible"])
+        self.assertTrue(state["peer_reconnecting_visible"])
+        self.assertFalse(state["peer_rejoin_visible"])
+        self.assertNotIn("SecretRoleName", str(state))
+
 
 if __name__ == "__main__":
     unittest.main()
