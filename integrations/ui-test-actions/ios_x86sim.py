@@ -131,7 +131,10 @@ class X86Sim:
                 elif "target is not a focusable editor" in diagnostic:
                     details["backend_reason"] = "not_focusable_editor"
                 elif "could not confirm focus on" in diagnostic:
-                    details["backend_reason"] = "focus_unconfirmed"
+                    match = re.search(r"\bmiss=([a-z0-9_]{1,32})\b", diagnostic)
+                    details["backend_reason"] = (
+                        f"focus_unconfirmed:{match.group(1)}" if match else "focus_unconfirmed"
+                    )
                 elif "requested key operation cannot be bound" in diagnostic:
                     details["backend_reason"] = "key_op_unbound"
             raise CommandError("backend_failed", f"x86Sim {args[0]} failed ({failure}).", 503,
