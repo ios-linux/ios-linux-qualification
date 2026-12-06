@@ -356,7 +356,7 @@ def resolve_host_pid_from_status(status, guest_pid):
 
 
 ALLOWED_TRACE_FILES = frozenset({
-    "parlor-uita-suite.py", "lobbies.py", "scenarios.py", "ui_driver.py",
+    "parlor-uita-suite.py", "lobbies.py", "scenarios.py", "matches.py", "ui_driver.py",
 })
 
 
@@ -420,11 +420,82 @@ def play_state(devices, lobbies, away_pattern):
                 "away_visible": bool(lobbies.matching(nodes, away_pattern)),
                 "leave_visible": bool(lobbies.matching(nodes, r"Leave(?: table| match| session| circle)?|Back to (?:games|the library)|Home")),
                 "play_again_visible": bool(lobbies.matching(nodes, r"Play again|New game|Rematch")),
+                "round_result_visible": bool(lobbies.matching(nodes, r"The claim was true\.|Bluff caught\.")),
+                "next_round_visible": bool(lobbies.matching(nodes, r"Next round")),
+                "waiting_host_visible": bool(lobbies.matching(nodes, r"Waiting for the host")),
+                "your_turn_visible": bool(lobbies.matching(nodes, r"Your turn|One hand left\.")),
+                "terminal_visible": bool(lobbies.matching(
+                    nodes,
+                    r"LAST LIGHT STANDING|Table champions|The secret is out|All rounds complete|"
+                    r"Behind the words|Party champions:|Mafia wins|Town wins",
+                )),
                 **_ax_diag(snap, device.app_id),
             }
         except Exception:
             out[f"seat_{index}"] = "unavailable"
     return out
+
+
+ROUND_RESULT_MARKERS = r"Next round|The claim was true\.|Bluff caught\."
+
+
+def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
+    """Patch pinned matches.py runtime helpers for Lavapipe timing and scrollable iPhone screens."""
+    def drive_with_diagnostics(devices, terminal, move, budget=180):
+        count = 0
+        idle = time.monotonic() + idle_timeout
+        while count < budget and time.monotonic() < idle:
+            if devices[0].find(terminal):
+                return
+            if move():
+                count += 1
+                idle = time.monotonic() + idle_timeout
+            else:
+                time.sleep(0.3)
+        reason = "budget" if count >= budget else "idle"
+        raise AssertionError(
+            f"Game did not reach its expected terminal UI (reason={reason}, moves={count}/{budget})"
+        )
+
+    def last_light_scrolled(devices):
+        host = devices[0]
+
+        def move():
+            # RoundResultScreen puts ChallengeResult + FuseResult above DeckButton("Next round")
+            # inside a verticalScroll column; use press(..., scroll=6) so bottom-clipped buttons
+            # scroll into the safe band before tapping instead of unscrolled host.maybe().
+            if host.find(ROUND_RESULT_MARKERS):
+                host.press("Next round", scroll=6)
+                return True
+            for device in devices:
+                if not device.find(r"Your turn|One hand left\."):
+                    continue
+                if device.find(r"Challenge .+", enabled=True):
+                    device.press(r"Challenge .+", scroll=4)
+                    return True
+                if device.find("Show hand", enabled=True):
+                    device.press("Show hand", scroll=4)
+                    deadline = time.monotonic() + 8.0
+                    while time.monotonic() < deadline and not device.find("Hide hand"):
+                        time.sleep(0.4)
+                if not device.find("Hide hand"):
+                    continue
+                for other in devices:
+                    if other is not device:
+                        other.assert_absent(matches_mod.LAST_LIGHT_CARD)
+                if device.find(matches_mod.LAST_LIGHT_CARD, enabled=True):
+                    device.press(matches_mod.LAST_LIGHT_CARD, scroll=4)
+                    device.press(r"Play 1 card", scroll=4)
+                    device.maybe("Hide hand")
+                    return True
+            return False
+
+        matches_mod.drive(devices, "LAST LIGHT STANDING", move)
+        matches_mod.public_result(devices, "LAST LIGHT STANDING", r".+ wins\.")
+
+    matches_mod.drive = drive_with_diagnostics
+    matches_mod.last_light = last_light_scrolled
+    return matches_mod
 
 
 def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
@@ -505,8 +576,11 @@ def main():
 
     sys.path.insert(0, str(args.source / "scripts/verification/installed-suite"))
     import lobbies
+    import matches
     import scenarios
     from ui_driver import Device, actionable, matching
+
+    install_parlor_match_adapters(matches)
 
     class Seat(Device):
         # The x86Sim backend exposes an explicit PID list and independent status,

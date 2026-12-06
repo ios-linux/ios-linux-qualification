@@ -856,6 +856,103 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertEqual(peer.ready_calls, 1)
         self.assertEqual(len(approve_presses), 2)
 
+    def test_last_light_adapter_scrolls_round_result_and_reports_diagnostics(self):
+        mod = _load_parlor_uita_suite()
+        self.assertIn("matches.py", mod.ALLOWED_TRACE_FILES)
+
+        public_results = []
+        fake_matches = types.SimpleNamespace(
+            LAST_LIGHT_CARD=r"(?:Crown|Moon|Star|Wild)\. Card \d+ of \d+\.",
+            public_result=lambda devices, title, pattern: public_results.append((len(devices), title, pattern)),
+        )
+        mod.install_parlor_match_adapters(fake_matches, idle_timeout=5)
+
+        stage = ["round_result"]
+        host_presses = []
+        host_maybes = []
+        peer_absents = []
+
+        class FakeSeat:
+            app_id = "me.parlor.ios.debug"
+
+            def __init__(self, is_host):
+                self.is_host = is_host
+
+            def find(self, pattern, enabled=False):
+                if stage[0] == "terminal":
+                    return {"label": "LAST LIGHT STANDING"} if "LAST LIGHT STANDING" in pattern else None
+                if stage[0] == "round_result" and self.is_host:
+                    if "Bluff caught" in pattern or "Next round" in pattern:
+                        return {"label": "Bluff caught."}
+                if stage[0] == "turn" and self.is_host:
+                    if "Your turn" in pattern or "Show hand" in pattern:
+                        return {"label": pattern}
+                if stage[0] == "hand_open" and self.is_host:
+                    if "Your turn" in pattern or "Hide hand" in pattern or "Card" in pattern:
+                        return {"label": "Crown. Card 1 of 3."}
+                return None
+
+            def maybe(self, pattern):
+                if self.is_host:
+                    host_maybes.append(pattern)
+                return False
+
+            def press(self, pattern, scroll=0):
+                if self.is_host:
+                    host_presses.append((pattern, scroll))
+                if pattern == "Next round":
+                    self.assert_scroll = scroll
+                    stage[0] = "turn"
+                elif pattern == "Show hand":
+                    stage[0] = "hand_open"
+                elif pattern == r"Play 1 card":
+                    stage[0] = "terminal"
+
+            def assert_absent(self, pattern):
+                peer_absents.append(pattern)
+
+        host = FakeSeat(True)
+        peer = FakeSeat(False)
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.last_light([host, peer])
+
+        self.assertIn(("Next round", 6), host_presses)
+        self.assertNotIn("Next round", host_maybes)
+        self.assertIn(("Show hand", 4), host_presses)
+        self.assertIn((r"Play 1 card", 4), host_presses)
+        self.assertEqual(peer_absents, [fake_matches.LAST_LIGHT_CARD])
+        self.assertEqual(public_results, [(2, "LAST LIGHT STANDING", r".+ wins\.")])
+
+        # Verify budget exhaustion diagnostic message.
+        with self.assertRaises(AssertionError) as ctx:
+            fake_matches.drive([host], "NEVER", lambda: True, budget=2)
+        self.assertIn("reason=budget, moves=2/2", str(ctx.exception))
+
+        # Verify play_state public-only phase booleans.
+        class FakeLobbies:
+            def matching(self, nodes, pattern):
+                return [n for n in nodes if re.search(pattern, n.get("label", ""), re.I)]
+
+        class SnapSeat:
+            app_id = "me.parlor.ios.debug"
+
+            def tree(self, fmt="full", scope="all"):
+                return {
+                    "foreground_app": "me.parlor.ios.debug",
+                    "performance": {"x86sim_foreground_incomplete": False, "x86sim_busy_count": 0},
+                    "nodes": [
+                        {"owner_app": "me.parlor.ios.debug", "label": "Bluff caught.", "visible": True},
+                        {"owner_app": "me.parlor.ios.debug", "label": "Next round", "visible": True},
+                        {"owner_app": "me.parlor.ios.debug", "label": "HiddenRoleSecret", "visible": True},
+                    ],
+                }
+
+        diag = mod.play_state([SnapSeat()], FakeLobbies(), r"away")
+        self.assertTrue(diag["seat_1"]["round_result_visible"])
+        self.assertTrue(diag["seat_1"]["next_round_visible"])
+        self.assertFalse(diag["seat_1"]["terminal_visible"])
+        self.assertNotIn("HiddenRoleSecret", str(diag))
+
 
 if __name__ == "__main__":
     unittest.main()
