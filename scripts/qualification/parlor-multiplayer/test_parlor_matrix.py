@@ -2457,7 +2457,7 @@ class SuiteHelpersTest(unittest.TestCase):
                 done2[0] = True
 
         fake_matches.dominoes([FakeBottomScrollLimitSeat()])
-        self.assertEqual(clicked, ["Tile 6 – 4"])
+        self.assertEqual(clicked, ["Tile 6 – 4", "Place at A · 6", "Hide tiles"])
         self.assertEqual(scrolls2, [])
 
 
