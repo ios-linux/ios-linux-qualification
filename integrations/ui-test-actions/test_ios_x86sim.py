@@ -664,6 +664,9 @@ class TestNativeFocusWait(unittest.TestCase):
 
         driver2._snapshot = fake_snap
         driver2._wait_native_focus = fake_wait_focus
+        driver2._native_focus = lambda *_a, **_kw: {
+            "focused": True, "text_input": True, "kind": "keyinput", "privacy": "plain", "value": typed_val[0],
+        }
         driver2._run = fake_run
 
         res = driver2.replace_text({"text": "QA Seat 1"}, target={"id": "e5", "owner_app": bundle})
