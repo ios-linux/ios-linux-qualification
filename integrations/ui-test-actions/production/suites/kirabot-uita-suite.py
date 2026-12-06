@@ -117,8 +117,8 @@ class Suite:
 
     def found(self, identifier=None, label=None, *, contains=False, enabled=False, timeout=18):
         last_diag = {}
-        deadline = monotonic() + timeout
         prev_budget = getattr(self, "_tree_budget", None)
+        self._tree_budget = min(18.0, max(2.0, float(timeout)))
 
         def on_error(error):
             err_info = {"status": getattr(error, "status", None)}
@@ -128,7 +128,6 @@ class Suite:
             last_diag["last_error"] = err_info
 
         def read():
-            self._tree_budget = min(18.0, max(2.0, deadline - monotonic()))
             tree = self.tree()
             hits = self.nodes(tree, identifier, label, contains=contains)
             if enabled:

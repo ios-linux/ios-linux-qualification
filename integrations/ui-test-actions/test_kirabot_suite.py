@@ -623,7 +623,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
     def test_found_preserves_503_and_onboarding_diag_and_last_exit(self):
         # Regression for Investigation 22 (47631618932): found() must report last_error when
         # tree() hits 503/504 and include last_exit when the app is not foreground.
-        suite = _make_suite()
+        suite = self._make_suite(types.SimpleNamespace())
         suite._dismissing_onboarding = False
         err_503 = kirabot_mod.ClientError(503, "backend_failed")
         suite.tree = lambda: (_ for _ in ()).throw(err_503)
@@ -646,7 +646,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
 
     def test_launch_recovers_single_cold_launch_exit(self):
         # Regression for Investigation 22 (disk/secure_field cold-launch exits).
-        suite = _make_suite()
+        suite = self._make_suite(types.SimpleNamespace())
         suite._dismissing_onboarding = False
         launches = []
         found_calls = []
@@ -677,7 +677,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertEqual(found_calls, ["shell.more", "shell.more", "chat.composer.input"])
 
     def test_reopen_menu_reuses_stabilized_anchor_and_emits_diag_on_timeout(self):
-        suite = _make_suite()
+        suite = self._make_suite(types.SimpleNamespace())
         clicked = []
         suite.dismiss_system_alert_if_present = lambda: None
         suite.ui = types.SimpleNamespace(
@@ -712,7 +712,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertIn("anchor_bounds", str(ctx.exception))
 
     def test_open_tab_stabilizes_and_retries_dropped_tab_tap(self):
-        suite = _make_suite()
+        suite = self._make_suite(types.SimpleNamespace())
         clicks = []
         selected_state = {"count": 0}
         suite.dismiss_system_alert_if_present = lambda: None
