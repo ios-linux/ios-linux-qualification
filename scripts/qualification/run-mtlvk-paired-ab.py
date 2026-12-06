@@ -96,6 +96,94 @@ def kernel_faults():
     return [line for line in command(["sudo", "-n", "dmesg"]).splitlines() if KERNEL_FAULT.search(line)]
 
 
+def pids_by_comm(names):
+    found = {}
+    for comm in Path("/proc").glob("[0-9]*/comm"):
+        try:
+            name = comm.read_text().strip()
+            if name in names:
+                pid = int(comm.parent.name)
+                if proc_fields(pid)[0] != "Z":
+                    found.setdefault(name, []).append(pid)
+        except (FileNotFoundError, ProcessLookupError, ValueError):
+            continue
+    return found
+
+
+def start_perf_capture(folder, pids, seconds):
+    perf_bin = shutil.which("perf")
+    if not perf_bin:
+        (folder / "perf-stderr.txt").write_text("perf binary not installed on runner\n")
+        return None
+    extra = pids_by_comm({"backboardd", "darlingserver", "iosurfaced", "metalhostd"})
+    target_pids = sorted({
+        pids["mtlvk"],
+        pids["compose"],
+        *(pid for group in extra.values() for pid in group),
+    })
+    capture_s = min(45, max(15, seconds - 10))
+    perf_data = folder / "perf.data"
+    stderr_path = folder / "perf-stderr.txt"
+    cmd = [
+        "sudo", "-n", perf_bin, "record",
+        "-e", "cpu-clock", "-F", "99", "-g",
+        "-p", ",".join(str(p) for p in target_pids),
+        "-o", str(perf_data),
+        "--", "sleep", str(capture_s),
+    ]
+    handle = stderr_path.open("w")
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=handle, text=True)
+    except OSError as exc:
+        handle.write(f"failed to start perf: {exc}\n")
+        handle.close()
+        return None
+    return proc, handle, perf_bin, perf_data, target_pids
+
+
+def finish_perf_capture(capture, folder):
+    if capture is None:
+        return
+    proc, handle, perf_bin, perf_data, target_pids = capture
+    try:
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+    finally:
+        handle.close()
+    if not perf_data.is_file() or perf_data.stat().st_size == 0:
+        return
+    try:
+        report = subprocess.run(
+            [
+                "sudo", "-n", perf_bin, "report", "--stdio",
+                "--no-children", "--percent-limit", "0.5",
+                "-s", "comm,dso,symbol", "-i", str(perf_data),
+            ],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, errors="replace", timeout=45, check=False,
+        )
+        header = f"# perf report (cpu-clock 99Hz) pids={target_pids} rc={report.returncode}\n"
+        (folder / "perf-report.txt").write_text(header + report.stdout)
+        if report.stderr:
+            with (folder / "perf-stderr.txt").open("a") as err:
+                err.write("\n--- perf report stderr ---\n" + report.stderr)
+    except Exception as exc:
+        with (folder / "perf-stderr.txt").open("a") as err:
+            err.write(f"\nperf report failed: {exc}\n")
+    finally:
+        try:
+            perf_data.unlink()
+        except OSError:
+            subprocess.run(["sudo", "-n", "rm", "-f", "--", str(perf_data)], check=False, timeout=15)
+
+
 def renderer_pids():
     pids = []
     for comm in Path("/proc").glob("[0-9]*/comm"):
@@ -467,7 +555,7 @@ def run_leg(args, fixture, image, folder, work, leg):
                X86SIM_CI_DIR=str(install), X86SIM_MAX_DEVICES="1", X86SIM_OCR="0",
                X86SIM_NO_AUTO_AOT="1", A64_BOOTWATCH="0",
                MESA_SHADER_CACHE_DIR=str(cache / "mesa"))
-    for key in ("GITHUB_PATH", "LP_NUM_THREADS", "MTLVK_VRAM_TARGETS", "MTLVK_TIMING", "SIMFB_RING", "SIMFB_RING_LINUX"):
+    for key in ("GITHUB_PATH", "LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "MTLVK_VRAM_TARGETS", "MTLVK_TIMING", "SIMFB_RING", "SIMFB_RING_LINUX"):
         env.pop(key, None)
 
     def sim(*argv, **options):
@@ -503,6 +591,12 @@ def run_leg(args, fixture, image, folder, work, leg):
         lp_num_threads = leg.get("lp_num_threads", "default")
         if lp_num_threads in ("1", "2", "3", "4"):
             env["LP_NUM_THREADS"] = lp_num_threads
+        lp_native_vector_width = leg.get("lp_native_vector_width", "default")
+        if lp_native_vector_width in ("256", "512"):
+            env["LP_NATIVE_VECTOR_WIDTH"] = lp_native_vector_width
+        mtlvk_vram_targets = leg.get("mtlvk_vram_targets", "default")
+        if mtlvk_vram_targets in ("0", "1"):
+            env["MTLVK_VRAM_TARGETS"] = mtlvk_vram_targets
         env["VK_DRIVER_FILES"] = str(manifests[0])
         env["MTLVK_PIPELINE_CACHE"] = str(cache / "mtlvk-pipelines")
         keys = ("VK_DRIVER_FILES", "MESA_SHADER_CACHE_DIR", "MTLVK_PIPELINE_CACHE")
@@ -511,6 +605,7 @@ def run_leg(args, fixture, image, folder, work, leg):
         (folder / "mesa-selection.txt").write_text(
             f"mesa_driver={driver}\nboot_mode={args.boot_mode}\napp_aot={leg['app_aot']}\n"
             f"simfb_file_write={simfb_file_write}\nlp_num_threads={lp_num_threads}\n"
+            f"lp_native_vector_width={lp_native_vector_width}\nmtlvk_vram_targets={mtlvk_vram_targets}\n"
             f"MESA_SHADER_CACHE_DISABLE=unset\n"
             + "".join(f"{key}={env[key]}\n" for key in keys))
         create_attempted = True
@@ -590,9 +685,13 @@ def run_leg(args, fixture, image, folder, work, leg):
         leg["host_pids"] = pids
         leg["screenshots"]["start"] = screenshot(phone, folder, "start")
         before = read_counters(log, request_counters(renderer_pid, log), folder / "mtlvk-start.json")
-        metrics, geometry, start, end_request = measure_active(
-            ring_path, folder, args.seconds, pids, identities, log
-        )
+        perf_capture = start_perf_capture(folder, pids, args.seconds) if args.perf_profile == "1" else None
+        try:
+            metrics, geometry, start, end_request = measure_active(
+                ring_path, folder, args.seconds, pids, identities, log
+            )
+        finally:
+            finish_perf_capture(perf_capture, folder)
         leg["metrics"].update(metrics)
         leg["pixel_geometry"] = geometry
         for failed, message in (
@@ -771,6 +870,11 @@ def main():
     parser.add_argument("--arm-b-simfb-file-write", choices=("same", "default", "0", "1"), default="same")
     parser.add_argument("--lp-num-threads", choices=("default", "1", "2", "3", "4"), default="default")
     parser.add_argument("--arm-b-lp-num-threads", choices=("same", "default", "1", "2", "3", "4"), default="same")
+    parser.add_argument("--lp-native-vector-width", choices=("default", "256", "512"), default="default")
+    parser.add_argument("--arm-b-lp-native-vector-width", choices=("same", "default", "256", "512"), default="same")
+    parser.add_argument("--mtlvk-vram-targets", choices=("default", "0", "1"), default="default")
+    parser.add_argument("--arm-b-mtlvk-vram-targets", choices=("same", "default", "0", "1"), default="same")
+    parser.add_argument("--perf-profile", choices=("0", "1"), default="0")
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
         parser.error("Run this entry point in GitHub Actions")
@@ -823,6 +927,16 @@ def main():
                 args.arm_b_lp_num_threads
                 if arm == "B" and args.arm_b_lp_num_threads != "same"
                 else args.lp_num_threads
+            )
+            leg["lp_native_vector_width"] = (
+                args.arm_b_lp_native_vector_width
+                if arm == "B" and args.arm_b_lp_native_vector_width != "same"
+                else args.lp_native_vector_width
+            )
+            leg["mtlvk_vram_targets"] = (
+                args.arm_b_mtlvk_vram_targets
+                if arm == "B" and args.arm_b_mtlvk_vram_targets != "same"
+                else args.mtlvk_vram_targets
             )
             report["legs"].append(leg)
             run_leg(args, fixture, images[arm], folder, work, leg)

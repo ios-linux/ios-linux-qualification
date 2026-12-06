@@ -7,6 +7,11 @@ root=${GITHUB_WORKSPACE:?}
 cd "$root"
 graphics=${COMPOSE_GRAPHICS_TEST:-true}
 cinterop=${COMPOSE_CINTEROP:-false}
+compose_config=${COMPOSE_BUILD_CONFIG:-debug}
+case "$compose_config" in
+  debug|release) ;;
+  *) echo "::error::COMPOSE_BUILD_CONFIG must be debug or release (got $compose_config)." >&2; exit 2 ;;
+esac
 
 output=$(realpath -m "${1:?specify fixture output directory}")
 umask 077
@@ -114,11 +119,11 @@ run_private compiler_overlay "$overlay/build-fast.sh"
 run_private native_prepare "$overlay/prepare.sh"
 (
   cd "$project"
-  run_private compose_build timeout 1800 xtool dev build --configuration debug \
+  run_private compose_build timeout 1800 xtool dev build --configuration "$compose_config" \
     --triple arm64-apple-ios-simulator --receipt .option-a/receipt.json
 )
 
-framework="$project/shared/build/bin/iosSimulatorArm64/debugFramework/ComposeProbe.framework"
+framework="$project/shared/build/bin/iosSimulatorArm64/${compose_config}Framework/ComposeProbe.framework"
 test -s "$framework/ComposeProbe"
 if [[ "$graphics" == true ]]; then
   grep -Fq makeGraphicsController "$framework/Headers/ComposeProbe.h"
@@ -170,8 +175,8 @@ tar -cf "$output/ComposeQualification.tar" -C "$payload" \
   printf 'build_platform=ubuntu\ncommit=%s\nrun_id=%s\nattempt=%s\nimage=%s\n' \
     "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${ImageVersion:-unknown}"
   printf 'xcode_sdk=27.2-27B52-arm64\nxtool_ref=%s\nkotlin_version=%s\n' "$XTOOL_REF" "$KOTLIN_VERSION"
-  printf 'qualificationComposeSheet=%s\ncompose_cinterop=%s\nfixture_build_seconds=%d\n' \
-    "$graphics" "$cinterop" "$((SECONDS - start))"
+  printf 'qualificationComposeSheet=%s\ncompose_cinterop=%s\ncompose_build_config=%s\nfixture_build_seconds=%d\n' \
+    "$graphics" "$cinterop" "$compose_config" "$((SECONDS - start))"
   if [[ "$graphics" == true ]]; then
     printf 'swift_define=QUALIFICATION_GRAPHICS_RUNTIME\n'
   fi
