@@ -41,13 +41,11 @@ case("home-search-miss", None, [
 case("showcase-counter", "Showcase", [
     ("tap", "Clicked 0"), ("visible", "Clicked 1"),
 ])
-rendered("showcase-buttons-icons-disabled", "Showcase", "Create", "AdaptiveIconButton",
-         fixture="Resolve both disabled nodes and accessible icon actions")
-rendered("showcase-switches-sliders", "Showcase", "AdaptiveSwitch", "AdaptiveSlider",
-         fixture="Bind both switch rows and both sliders, assert callback values")
-rendered("showcase-progress", "Showcase", "48dp", "Colored",
-         fixture="Compare fixed regions in two frames for animation and size/style")
-rendered("showcase-dropdown", "Showcase", "Pickers", fixture="Select Pickers then Copy, Share and Delete")
+case("showcase-buttons-icons-disabled", "Showcase", [
+    ("visible", "Clicked 0"), ("tap", "Clicked 0"), ("visible", "Clicked 1"),
+    ("visible", "Create"), ("visible", "AdaptiveIconButton"),
+    ("visible", "Favorite"), ("visible", "Share"), ("visible", "Add"),
+])
 case("showcase-alert", "Showcase", [
     ("tap", "Overlays"), ("tap", "Show Alert Dialog"), ("visible", "Showcase Dialog"),
     ("scope-tap", "Ok"), ("gone", "Showcase Dialog"),
@@ -719,6 +717,61 @@ def phone_switches(device, view, capture):
     capture("after")
 
 
+def phone_showcase_progress(device, _view, capture):
+    device.scroll("48dp")
+    for label in ("Default", "48dp", "Colored"):
+        device.wait(label)
+    before = capture("before")
+    require(before is not None, "Missing initial showcase progress frame")
+    deadline = time.monotonic() + 10
+    while True:
+        time.sleep(0.6)
+        after = capture("after")
+        if after and after != before:
+            return
+        require(time.monotonic() < deadline, "Showcase progress indicators did not animate across frames")
+
+
+def phone_showcase_dropdown(device, view, capture):
+    pickers_tab = scaffold_tab(device, "Pickers", view)
+    tap_point(device, pickers_tab["x"] + pickers_tab["width"] // 2,
+              pickers_tab["y"] + pickers_tab["height"] // 2)
+    device.wait("Tap the button to open the menu")
+    row = rect(device, "Context actions")
+    row_cy = row["y"] + row["height"] / 2
+    capture("before")
+    for action, expected in (("Copy", "Copied!"), ("Share", "Shared!")):
+        candidates = [
+            n for n in device.nodes("More options")
+            if inside(n["bounds"], **view)
+            and abs((n["bounds"]["y"] + n["bounds"]["height"] / 2) - row_cy) <= 64
+        ]
+        require(len(candidates) == 1, "Expected one context-actions More options button")
+        box = candidates[0]["bounds"]
+        tap_point(device, box["x"] + box["width"] // 2, box["y"] + box["height"] // 2)
+        device.wait("Copy")
+        device.wait("Share")
+        device.wait("Delete")
+        device.click(action, scope="all")
+        device.wait(action, absent=True)
+        device.wait(expected)
+    capture("after")
+
+
+def phone_showcase_switches_sliders(device, view, capture):
+    device.scroll("AdaptiveSwitch")
+    device.wait("Notifications")
+    device.wait("Enabled")
+    device.wait("Dark Mode")
+    device.wait("Off")
+    capture("before")
+    _toggle_row_switch(device, "Dark Mode", "On", view, turn_on=True)
+    device.scroll("AdaptiveSlider")
+    device.wait("~Brightness")
+    device.wait("~Volume")
+    capture("after")
+
+
 def _cover_rows(row):
     return list(row) if isinstance(row, (list, tuple)) else [row]
 
@@ -738,6 +791,9 @@ PHONE_CASES = {
     "navigation-tabs-badges": ("Adaptive Navigation Bar", ("UI-BAR-003", "UI-BAR-006"), phone_navigation_tabs),
     "progress-sizes-cupertino": ("Adaptive Progress Bar", ("UI-PROGRESS-001", "UI-PROGRESS-002"), phone_progress),
     "switch-variants": ("Adaptive Switch", ("UI-SWITCH-001", "UI-SWITCH-002"), phone_switches),
+    "showcase-progress": ("Showcase", (), phone_showcase_progress),
+    "showcase-dropdown": ("Showcase", (), phone_showcase_dropdown),
+    "showcase-switches-sliders": ("Showcase", (), phone_showcase_switches_sliders),
 }
 for name, (route, _, _) in (TABLET_CASES | PHONE_CASES).items():
     case(name, route, [])

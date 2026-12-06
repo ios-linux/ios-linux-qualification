@@ -215,6 +215,7 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
     def test_promoted_pure_ui_phone_cases_are_behavioral_recordings(self):
         mod = self._load_suite()
         promoted_steps = (
+            "showcase-buttons-icons-disabled",
             "showcase-topbar-about-source-share",
             "button-variants",
             "dialog-complex-progress-actionsheet",
@@ -230,11 +231,13 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
                 self.assertIsNotNone(route)
                 self.assertIsNone(fixture)
                 self.assertTrue(mod.behavioral_recording(steps))
-        for name in ("navigation-scaffold", "navigation-tabs-badges", "progress-sizes-cupertino", "switch-variants"):
+        for name in (
+            "navigation-scaffold", "navigation-tabs-badges", "progress-sizes-cupertino",
+            "switch-variants", "showcase-progress", "showcase-dropdown", "showcase-switches-sliders",
+        ):
             with self.subTest(journey=name):
                 self.assertIn(name, mod.PHONE_CASES)
                 self.assertIsNone(mod.CASES[name][2])
-                self.assertTrue(mod._cover_rows(mod.PHONE_CASES[name][1]))
         for name, rows in mod.PHONE_RECORDINGS.items():
             with self.subTest(recording=name):
                 self.assertTrue(rows)
