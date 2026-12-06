@@ -1441,10 +1441,20 @@ class SuiteHelpersTest(unittest.TestCase):
             self.assertTrue(move())
 
         fake_matches = types.SimpleNamespace(
+            LAST_LIGHT_CARD=r"Card",
             DOMINO_TILE=r"Playable tile",
+            MAFIA_VERDICT=r"Mafia wins|Town wins",
+            WHODUNIT_VERDICT=r"The culprit is",
+            GHAMZA_ROLE=r"Winker",
+            GHAMZA_RESULT=r"wins",
+            GHAMZA_COMPLETE=r"complete",
+            WORD_ROLE=r"Impostor",
+            WORD_RESULT=r"Points",
+            WORD_CHAMPIONS=r"champions",
+            public_result=lambda *_a, **_kw: None,
             drive=fake_drive,
         )
-        mod._patch_matches_for_scrolling(fake_matches)
+        mod.install_parlor_match_adapters(fake_matches)
 
         class FakeSeat:
             app_id = "me.parlor.ios.debug"
