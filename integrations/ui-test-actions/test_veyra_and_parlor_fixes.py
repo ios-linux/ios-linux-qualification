@@ -34,14 +34,16 @@ class TestVeyraUitaFixes(unittest.TestCase):
     def test_install_timeout_and_home_poll_cadence(self):
         qual = types.ModuleType("qualification_uita")
         qual.Blocked = type("Blocked", (Exception,), {})
-        qual.SnapshotUnavailable = type("SnapshotUnavailable", (Exception,), {})
-        qual.ci_only = lambda *a, **kw: None
         qual.data_container = lambda *a, **kw: Path("/nonexistent")
         qual.dump = lambda *a, **kw: None
         qual.gate_summary = lambda *a, **kw: {}
         qual.reply_result = lambda reply, _cmd: reply
-        qual.room_path = lambda *a, **kw: Path("/nonexistent")
-        qual.snapshot_sqlite = lambda *a, **kw: None
+
+        obs = types.ModuleType("veyra_observations")
+        obs.SnapshotUnavailable = type("SnapshotUnavailable", (Exception,), {})
+        obs.file_stamp = lambda *a, **kw: None
+        obs.room_path = lambda *a, **kw: Path("/nonexistent")
+        obs.room_snapshot = lambda *a, **kw: None
 
         ui_sdk = types.ModuleType("ui_sdk")
         ui_sdk.LiveUI = object
@@ -52,7 +54,7 @@ class TestVeyraUitaFixes(unittest.TestCase):
         mod = load_module_with_stubs(
             "veyra_uita_suite_test",
             veyra_path,
-            {"qualification_uita": qual, "ui_sdk": ui_sdk, "PIL": pil},
+            {"qualification_uita": qual, "veyra_observations": obs, "ui_sdk": ui_sdk, "PIL": pil},
         )
 
         recorded_timeouts = {}
