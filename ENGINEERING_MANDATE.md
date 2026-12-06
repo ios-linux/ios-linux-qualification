@@ -9,7 +9,7 @@
 - Metal-to-Vulkan research/integration: `ios-linux/metal2vulkan`
 - Primary UI automation framework: `ui-test-actions`
 
-This document is the durable engineering mandate governing all primary-agent execution, Astra and Sol subagent work, and hourly watchdog enforcement until every item in **Section 20 (Definition of Done)** is verified complete or individually proven blocked by external access, physical hardware, credentials, or an explicit user decision.
+This document is the durable engineering mandate governing all primary-agent execution, Neon (root-cause investigation) and Sol 6.2 Extra High / Hydrogen (testing & CI) subagent work, and hourly watchdog enforcement until every item in **Section 20 (Definition of Done)** is verified complete or individually proven blocked by external access, physical hardware, credentials, or an explicit user decision.
 
 ---
 
@@ -64,26 +64,36 @@ Requirements:
 
 ---
 
-## 3. Mandatory Parallel Execution Model & Non-Blocking Work
+## 3. Mandatory Execution Model — 2-Subagent Continuous Engineering Pipeline
 
-Authorized team (strict concurrency caps, no nested subagents):
-- **Primary Agent:** Core architecture, source-code implementation (`ios-linux/xtool`, Linux `cinterop`, `ios-linux/x86sim`), integration, code review, resolving core blockers.
-- **2 × Astra 6.2 High (`codex_pro_cli`, `gpt-6.2-astra`, `reasoningEffort: "high"`):**
-  - **Astra 1:** Unified `xtool` architecture, Kotlin/Native & Apple `cinterop`, original Swift host compilation, framework & resource packaging, toolchain integration, architecture & code reviews.
-  - **Astra 2:** `x86Sim` platform architecture, Mesa & Metal2Vulkan stability, Keychain/`securityd`, cross-runner `MultipeerConnectivity`, performance bottlenecks, code reviews & regression analysis.
-- **4 × Sol 6.2 Extra High (`codex_pro_cli`, `gpt-6.2-sol`, `reasoningEffort: "xhigh"`):**
-  - **Sol 1:** **PassVault** comprehensive qualification.
-  - **Sol 2:** **KiraBot** comprehensive qualification.
-  - **Sol 3:** **Veyra** comprehensive qualification.
-  - **Sol 4:** **Parlor** and **NativeCmpKit** comprehensive qualification.
-  - Redistribute dynamically as workstreams finish or hit dependencies.
-  - Sol agents also handle GitHub Actions monitoring, artifact collection, failure triage, regression execution, and qualification evidence.
-  - Use separate branches/worktrees where appropriate to avoid conflicting edits.
+*(Supersedes all prior subagent-count and role-allocation instructions, effective 2026-12-06.)*
 
-### Section 4 — Zero Idle Waiting
-- **Production application testing must never interrupt or block primary engineering work.**
-- The primary agent must NEVER sit idle waiting for GitHub Actions runs or cycle through dispatch -> 15-min timer -> check -> timer while independent engineering tasks remain.
-- When a Sol agent discovers a toolchain or simulator defect: (1) preserve exact failure evidence, (2) investigate root cause, (3) file/update GitHub Issue, (4) report defect to Primary Agent, (5) continue independent qualification tasks, (6) re-test once fixed.
+Operate with **exactly two active subagents** alongside the Primary Agent (no nested subagents, no passive monitor rotation):
+
+- **Primary Agent:**
+  - Engineering implementation and architectural decisions across all repositories (`ios-linux/xtool`, `ios-linux/x86sim`, `ios-linux/metal2vulkan`, `ios-linux/ios-linux-qualification`, `ui-test-actions`).
+  - Writing and reviewing code changes, security implications, compatibility, and regressions.
+  - Fixing the exact root causes identified by **Neon** and integrating verified patches.
+  - Continuing independent engineering work across the full project while CI runs — **never idle or passively waiting on CI**.
+
+- **Subagent 1 — Neon (`antigravity_2` / `gemini-4-neon` / `thought_level: "high"`):**
+  - Dedicated **root-cause investigation and engineering analysis** agent.
+  - Traces failures deeply across application code, `ui-test-actions`, `x86Sim`, Darling, `Metal2Vulkan`, Mesa, `xtool`, and supporting layers to identify exact files, functions, lines, conditions, and execution paths.
+  - Must provide for every significant failure: (1) exact failing operation, (2) responsible component, (3) complete causal execution path, (4) source-code locations, (5) supporting evidence/logs, (6) concrete proposed fix, and (7) targeted regression test.
+  - **NEVER used as a passive CI monitor.** Speculative explanations (CPU contention, transient errors, arbitrary timeout bumps) are rejected without concrete evidence.
+  - Immediately investigates the next independent problem while the Primary Agent implements the previous fix.
+
+- **Subagent 2 — Sol 6.2 Extra High via `pro-ac` (`codex_fbd0c9e0-05ad-4877-8524-f65c4e562a9b` / `gpt-6.2-sol` / `reasoningEffort: "xhigh"`):**
+  - Exclusive owner of **testing, qualification, benchmarking, and CI operations**.
+  - Dispatches GitHub Actions workflows, monitors active runs, downloads/inspects artifacts, collects complete sanitized failure evidence, runs regression tests & controlled same-runner paired benchmarks, compares against previous builds, verifies fixes, maintains a live active/completed/failed/pending ledger, and reports actionable results immediately.
+  - Must verify `pro-ac` + `gpt-6.2-sol` + `xhigh` is actually running; **never silently substitute**.
+  - **Immediate Fallback Policy:** If Sol/`pro-ac` becomes unavailable (quota exhaustion, provider error, session limit, etc.), immediately replace with **Hydrogen** (`antigravity_2` / `gemini-4-hydrogen` / `thought_level: "high"`) inheriting the exact same testing/CI responsibilities. **Never replace Sol with Neon.**
+
+### Section 4 — Zero Reactive Waiting & Root-Cause Discipline
+- **Continuous Overlapping Pipeline:** Sol/Hydrogen runs tests & collects failure evidence → Neon identifies exact root cause → Primary Agent implements & reviews fix → Sol/Hydrogen verifies via targeted & regression tests → Neon investigates the next independent problem while Primary Agent advances unrelated engineering objectives.
+- **Stop Reactive Waiting:** Never stall behind active CI runs reporting "waiting reactively" or "standing by for wakeup." Continue independent work across `x86Sim` performance/graphics/boot/AX, `Metal2Vulkan`, `xtool` Option A / cinterop / IPA packaging, `ui-test-actions`, production apps, and CI efficiency.
+- **No Blind Retries or Unchanged Dispatches:** Use small targeted verification workflows before expensive full suites; never bump timeouts or re-dispatch unchanged failing workloads without a specific diagnostic or verification objective.
+- **Hourly Watchdog Enforcement:** `scheduled-task:4f7b3f44-2f65-446a-b557-039931a38779` (enabled, `everyMs: 3600000`) inspects actual agent activity and engineering progress hourly and enforces this exact 2-subagent model and continuous execution discipline. Never pause or delete it without explicit user authorization.
 
 ---
 

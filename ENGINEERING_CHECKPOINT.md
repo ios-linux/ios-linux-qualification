@@ -1,10 +1,28 @@
 # iOS-on-Linux Engineering Takeover — Live Engineering Checkpoint
 
-**Wave 15C · 2026-12-05, 23:05 UTC** · qualification source through `a380638` · overall [Definition of Done](DOD_STATUS.md) open.
+**Wave 16L · 2026-12-06, 05:33 UTC** · qualification source through `2a8da04` · overall [Definition of Done](DOD_STATUS.md) open.
 
 **Execution Policy:** **GitHub Actions Only** (standard free GitHub-hosted runners exclusively — `ubuntu-24.04`, `ubuntu-24.04-arm`, and `xcode-27` only where unavoidable; zero local builds/tests/simulators/containers/benchmarks; zero paid runners; zero self-hosted runners).  
 **Mandate:** [`ENGINEERING_MANDATE.md`](./ENGINEERING_MANDATE.md) (Approved Option A unified `ios-linux/xtool`, Linux Kotlin/Native Apple `cinterop`, persistent encrypted private component store, `ui-test-actions` primary framework, full production qualification).  
-**Watchdog:** `scheduled-task:4f7b3f44-2f65-446a-b557-039931a38779` (`Hourly iOS-on-Linux Engineering Enforcement Watchdog`, enabled, hourly `everyMs: 3600000`). **P1-12 CLOSED:** verified at `2026-12-05T22:11:38Z` (head `1ef34d9`: active-session deduplication across 6 active tracks, Section 20 DoD audit, and corrective dispatch `47575547348`).
+**Mandatory Execution Model (Effective 2026-12-06):** Exactly two active subagents alongside the Primary Agent — **Subagent 1: Neon** (`antigravity_2` / `gemini-4-neon` / `thought_level=high`, dedicated root-cause investigation & engineering analysis across all layers; never passive CI monitoring) and **Subagent 2: Sol 6.2 Extra High** (`pro-ac` / `codex_fbd0c9e0-05ad-4877-8524-f65c4e562a9b` / `gpt-6.2-sol` / `reasoningEffort=xhigh`, exclusive owner of testing, qualification, benchmarking & CI operations; immediate fallback to **Hydrogen** on `antigravity_2` / `gemini-4-hydrogen` / `thought_level=high` if unavailable — never Neon). Primary Agent maintains continuous overlapping engineering implementation with zero extended reactive waiting.  
+**Watchdog:** `scheduled-task:4f7b3f44-2f65-446a-b557-039931a38779` (`Hourly iOS-on-Linux Mandatory 2-Subagent Engineering Watchdog`, **enabled**, hourly `everyMs: 3600000`, updated 2026-12-06T05:32Z to enforce the 2-subagent continuous pipeline).
+
+### Wave 16–16L Major Receipts (All Free Standard `ubuntu-24.04`, ZERO macOS Runners)
+
+- **All 4 Maintained Forks Merged & CI Green:**
+  - `ios-linux/xtool:main` @ `99b2acd` (PRs #7 & #8 merged; zero `xcross` / zero inline YAML workarounds).
+  - `ios-linux/metal2vulkan:x86sim` @ `5e617ade` (PR #1 + upstream `4329b35e`, `47585388660` PASS).
+  - `ios-linux/x86sim:main` @ `baaaae72` (PRs #2, #4, #5, #6, #7 merged & green; `:main` AppImage published in [47609532578](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47609532578) as `ghcr.io/ios-linux/qualification-x86sim-ci@sha256:d06764cde5f42778d7124054aadfbd446410c4be2ef2f0ea0deeb7c594485c85`).
+- **`x86sim-capabilities-qualify.yml` 4/4 100% GREEN on `:main` (`baaaae72`):** [47610020837](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47610020837) (`local` PASS `28.99 encoded FPS` @ 30fps / 36% CPU / 397 files 0 leaks, `wg-host` PASS, `wg-peer` PASS, `same-host` PASS `10.1.0.31`; also passed 4/4 on `:mtlvk-zero-copy-v5` in [47596311194](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47596311194)).
+- **Flagship Warm Bundled-Mesa Paired ABBA (`0` Faults):**
+  - v5 [47592996901](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47592996901) (Xeon 6975P-C): `simfb_hz` `22.310 → 26.817 Hz` (`+20.2%`), `over_copy_bytes` `23.27 GB → 0 B`.
+  - v6 [47599605789](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47599605789) (Xeon 6975P-C): `simfb_hz` `21.070 → 25.490 Hz` (`+21.0%`), `compose_clock_hz` `+11.0%`, `over_copy_bytes` `22.02 GB → 0 B`.
+  - v7 [47602052578](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47602052578) (Xeon 8370C, Wave 12 shims): `simfb_hz` `9.523 → 16.427 Hz` (`+72.5%`), `compose_clock_hz` `10.643 → 18.168 Hz` (`+70.7%`), `p99` `-51.9%` (`-414.2 ms`), `STExtractionSer` `96.9% → 0.0%`, `over_copy_bytes` `10.09 GB → 0 B`.
+- **Live Surface Diagnostics (`v3 → v7`):** `12 → 28 → 56 → 80 → 108` frames/30s ([47602510094](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47602510094), `+9.0×` over v3, `0 B` over-copy in window, `91.8%` broker zero-copy hit rate; remaining `27` `conn=2` misses are QuartzCore 256-byte row pitch vs lavapipe 64-byte linear alignment).
+- **First 100% Green 3-Device 30-Minute Compose Soak:** [47595531917](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47595531917) (`3-dev LP=1`: PASS `3/3` boots, `0/358` failed windows, `4.20–4.47 FPS` p50, `15/15` AX, `0` faults/OOMs, negative RSS slope; `6-dev LP=1`: `716/717` windows passed; follow-up `[3, 6]` soak [47608016677](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47608016677) active under Sol).
+- **Root-Cause Fixes Landed & In Progress:**
+  - **Parlor MP `MAX_SLUG=24` truncation defect (`2a8da04`):** Fixed `ios_x86sim.py:_native_focus()` failing at `stage="device-profile"` when `parlor-<run_id>-<attempt>-host` (25 chars) was truncated by `x86sim` to 24 chars; now resolves fail-closed via `<dir>/name`. Verification runs `47612680808` (`same-runner`) and `47612685322` (`cross-runner-wireguard`) active under Sol.
+  - **Compose `x86sim type --into` `focus_unconfirmed|b=1|m=none|k=keyinput|p=plain` (`47611073391`):** Proved `simax.m` input binding succeeds 100%; investigating exact failure point inside `axact.rs:tap_focus` / `ax.rs:foreground_incomplete` with Neon while shipping sanitized constant-ASCII `reason=<code>` diagnostics in `ios-linux/x86sim` (`fix/axact-focus-reason`).
 
 ---
 
