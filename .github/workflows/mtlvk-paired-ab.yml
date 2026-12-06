@@ -60,6 +60,16 @@ on:
         type: choice
         options: [same, default, '0', '1']
         default: same
+      lp_num_threads:
+        description: Control Lavapipe LP_NUM_THREADS (default or 1-4)
+        type: choice
+        options: [default, '1', '2', '3', '4']
+        default: default
+      arm_b_lp_num_threads:
+        description: Override arm B LP_NUM_THREADS to A/B Lavapipe worker thread count
+        type: choice
+        options: [same, default, '1', '2', '3', '4']
+        default: same
 
 permissions: {}
 
@@ -295,13 +305,16 @@ jobs:
           ARM_B_APP_AOT: ${{ inputs.arm_b_app_aot || 'same' }}
           SIMFB_FILE_WRITE_MODE: ${{ inputs.simfb_file_write || 'default' }}
           ARM_B_SIMFB_FILE_WRITE_MODE: ${{ inputs.arm_b_simfb_file_write || 'same' }}
+          LP_NUM_THREADS_MODE: ${{ inputs.lp_num_threads || 'default' }}
+          ARM_B_LP_NUM_THREADS_MODE: ${{ inputs.arm_b_lp_num_threads || 'same' }}
         run: |
           /usr/bin/python3 scripts/qualification/run-mtlvk-paired-ab.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
             --installer .deps/x86sim/ci/x86sim-ci.sh --seconds "$QUALIFICATION_SECONDS" --order "$ORDER" \
             --mesa-driver "$MESA_DRIVER" --arm-b-mesa-driver "$ARM_B_MESA_DRIVER" --boot-mode "$BOOT_MODE" \
             --app-aot "$APP_AOT" --arm-b-app-aot "$ARM_B_APP_AOT" \
-            --simfb-file-write "$SIMFB_FILE_WRITE_MODE" --arm-b-simfb-file-write "$ARM_B_SIMFB_FILE_WRITE_MODE"
+            --simfb-file-write "$SIMFB_FILE_WRITE_MODE" --arm-b-simfb-file-write "$ARM_B_SIMFB_FILE_WRITE_MODE" \
+            --lp-num-threads "$LP_NUM_THREADS_MODE" --arm-b-lp-num-threads "$ARM_B_LP_NUM_THREADS_MODE"
 
       - name: Restore runner settings
         if: always()

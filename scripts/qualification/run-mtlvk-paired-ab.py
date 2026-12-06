@@ -490,6 +490,9 @@ def run_leg(args, fixture, image, folder, work, leg):
         simfb_file_write = leg.get("simfb_file_write", "default")
         if simfb_file_write in ("0", "1"):
             env["SIMFB_FILE_WRITE"] = simfb_file_write
+        lp_num_threads = leg.get("lp_num_threads", "default")
+        if lp_num_threads in ("1", "2", "3", "4"):
+            env["LP_NUM_THREADS"] = lp_num_threads
         env["VK_DRIVER_FILES"] = str(manifests[0])
         env["MTLVK_PIPELINE_CACHE"] = str(cache / "mtlvk-pipelines")
         keys = ("VK_DRIVER_FILES", "MESA_SHADER_CACHE_DIR", "MTLVK_PIPELINE_CACHE")
@@ -497,7 +500,8 @@ def run_leg(args, fixture, image, folder, work, leg):
             Path(env[key]).mkdir(parents=True, exist_ok=True)
         (folder / "mesa-selection.txt").write_text(
             f"mesa_driver={driver}\nboot_mode={args.boot_mode}\napp_aot={leg['app_aot']}\n"
-            f"simfb_file_write={simfb_file_write}\nMESA_SHADER_CACHE_DISABLE=unset\n"
+            f"simfb_file_write={simfb_file_write}\nlp_num_threads={lp_num_threads}\n"
+            f"MESA_SHADER_CACHE_DISABLE=unset\n"
             + "".join(f"{key}={env[key]}\n" for key in keys))
         create_attempted = True
         sim("device", "create", "--model", "iPhone 17 Pro", "--ios", RUNTIME_BUILD, DEVICE,
@@ -742,6 +746,8 @@ def main():
     parser.add_argument("--arm-b-app-aot", choices=("same", "0", "1"), default="same")
     parser.add_argument("--simfb-file-write", choices=("default", "0", "1"), default="default")
     parser.add_argument("--arm-b-simfb-file-write", choices=("same", "default", "0", "1"), default="same")
+    parser.add_argument("--lp-num-threads", choices=("default", "1", "2", "3", "4"), default="default")
+    parser.add_argument("--arm-b-lp-num-threads", choices=("same", "default", "1", "2", "3", "4"), default="same")
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
         parser.error("Run this entry point in GitHub Actions")
@@ -789,6 +795,11 @@ def main():
                 args.arm_b_simfb_file_write
                 if arm == "B" and args.arm_b_simfb_file_write != "same"
                 else args.simfb_file_write
+            )
+            leg["lp_num_threads"] = (
+                args.arm_b_lp_num_threads
+                if arm == "B" and args.arm_b_lp_num_threads != "same"
+                else args.lp_num_threads
             )
             report["legs"].append(leg)
             run_leg(args, fixture, images[arm], folder, work, leg)

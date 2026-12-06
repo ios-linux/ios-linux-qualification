@@ -1171,6 +1171,65 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertNotIn("Seat\\ 1", whodunit_votes[0][1])
         self.assertIn("Seat\\ 2", whodunit_votes[0][1])
 
+    def test_admit_peer_retries_join_a_room_when_room_code_field_missing(self):
+        suite_path = Path(__file__).resolve().with_name("parlor-uita-suite.py")
+        spec = importlib.util.spec_from_file_location("parlor_uita_suite_admit_test", suite_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        state = {"join_presses": 0, "field_calls": 0, "find_room": False, "approved": False}
+
+        class FakePeer:
+            name = "QA Seat 3"
+
+            def press(self, pattern, scroll=0):
+                if "Join a room" in pattern:
+                    state["join_presses"] += 1
+                elif "Find the room" in pattern:
+                    state["find_room"] = True
+
+            def field(self, label, value):
+                state["field_calls"] += 1
+                if state["join_presses"] == 1:
+                    raise AssertionError("Room code field not shown after dropped Join a room tap")
+
+            def find(self, pattern, enabled=False):
+                if "Join a room" in pattern and state["join_presses"] == 1:
+                    return {"label": "Join a room", "enabled": True}
+                if pattern == "WAIT_START" and state["approved"]:
+                    return {"label": "WAIT_START"}
+                return None
+
+            def wait(self, pattern, scroll=0):
+                return {"label": pattern}
+
+        class FakeHost:
+            def wait(self, pattern, scroll=0):
+                return {"label": pattern}
+
+            def find(self, pattern, enabled=False):
+                return {"label": "Approve", "enabled": True}
+
+            def press(self, pattern, scroll=0):
+                state["approved"] = True
+
+        lobbies = types.SimpleNamespace(
+            catalog=lambda _peer, _game: None,
+            folded_label=lambda text: re.escape(text),
+            permission_and_name=lambda _peer, _is_host: None,
+            wait_network=lambda _peer, _pattern, timeout=40: None,
+            PENDING="PENDING",
+            WAIT_START="WAIT_START",
+        )
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            mod.admit_peer(FakeHost(), FakePeer(), "Last Light", "ABCD", lobbies)
+
+        self.assertEqual(state["join_presses"], 2)
+        self.assertEqual(state["field_calls"], 2)
+        self.assertTrue(state["find_room"])
+        self.assertTrue(state["approved"])
+
 
 if __name__ == "__main__":
     unittest.main()

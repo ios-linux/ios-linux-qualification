@@ -257,12 +257,21 @@ def admit_peer(host, peer, game, code, lobbies):
                 if recovered or cleared:
                     continue
             raise
-    peer.press(
-        rf"{lobbies.folded_label('Join a room')}|{lobbies.folded_label('Join with a code')}|Enter the host's room code to join their table\.",
-        scroll=4,
+    join_re = (
+        rf"{lobbies.folded_label('Join a room')}|{lobbies.folded_label('Join with a code')}"
+        r"|Enter the host's room code to join their table\."
     )
-    lobbies.permission_and_name(peer, False)
-    peer.field("Room code", code)
+    for join_attempt in range(2):
+        peer.press(join_re, scroll=4)
+        lobbies.permission_and_name(peer, False)
+        try:
+            peer.field("Room code", code)
+            break
+        except Exception:
+            if join_attempt == 0 and peer.find(join_re, enabled=True):
+                time.sleep(0.5)
+                continue
+            raise
     peer.press(r"Find the room|Connect to the host using the entered room code\.", scroll=3)
     lobbies.wait_network(peer, lobbies.PENDING, timeout=40)
     requested = rf"{peer.name} wants to join|Approve {peer.name}(?: to join this room\.)?"

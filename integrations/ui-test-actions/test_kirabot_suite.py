@@ -985,6 +985,52 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertGreaterEqual(calls["clicks"], 4)
         self.assertGreaterEqual(calls["theme_menu"], 5)
 
+        # With store_ready=True, theme() cold-restarts after EACH toggle (mirroring upstream theme.yaml)
+        # so both Dark->Light and Light->Dark persistence are verified on a fresh UINavigationBar.
+        cold_state = {"restarts": 0, "keychain_checks": 0, "phases": [], "menu_open": True, "action": "Light mode"}
+        suite2 = self._make_suite(types.SimpleNamespace())
+
+        def fake_cold_theme_menu(phase, expected=None, previous_bounds=None, **_kw):
+            cold_state["phases"].append((phase, expected))
+            cold_state["menu_open"] = True
+            if expected in ("Light mode", "Dark mode"):
+                cold_state["action"] = expected
+            return (
+                cold_state["action"],
+                {"x": 338, "y": 66, "width": 44, "height": 36},
+                {"snapshot_id": f"cold-{len(cold_state['phases'])}"},
+                {"id": "theme-row", "bounds": {"x": 200, "y": 220, "width": 160, "height": 40}},
+            )
+
+        suite2.ui = types.SimpleNamespace(click=fake_click, screenshot=lambda: {"ok": True})
+        suite2.theme_menu = fake_cold_theme_menu
+        suite2.found = lambda *a, **kw: ({"snapshot_id": "c"}, {"id": "c", "bounds": {"x": 16, "y": 760, "width": 340, "height": 44}})
+        suite2.action = lambda cmd, params=None: (cold_state.update(menu_open=False) or {"ok": True}) if cmd == "pointer.click" else {"ok": True}
+        suite2.tree = lambda: {
+            "snapshot_id": "t", "foreground_app": BUNDLE, "truncated": False,
+            "nodes": [make_node("n", label="New chat")] if cold_state["menu_open"] else [],
+        }
+        suite2.restart = lambda: cold_state.update(restarts=cold_state["restarts"] + 1)
+        suite2.keychain_store = lambda: cold_state.update(keychain_checks=cold_state["keychain_checks"] + 1)
+        suite2.open_settings = lambda **_kw: None
+        suite2.tap = lambda *a, **kw: None
+        suite2.chat_tab = lambda: None
+        suite2.store_ready = True
+        suite2.need_store = lambda: None
+        suite2.dismiss_system_alert_if_present = lambda: False
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite2.theme()
+
+        self.assertEqual(cold_state["restarts"], 2)
+        self.assertEqual(cold_state["keychain_checks"], 2)
+        self.assertEqual(
+            cold_state["phases"],
+            [("initial", None), ("dismiss_reopen", "Light mode"), ("cold_readback", "Dark mode"), ("light_to_dark", "Light mode")],
+        )
+        self.assertTrue(suite2.menu_transitions["dark_to_light"]["verified_via_cold_restart"])
+        self.assertTrue(suite2.menu_transitions["light_to_dark"]["verified_via_cold_restart"])
+
     def test_new_chat_prefers_chat_new_and_reopens_menu_when_dismissed(self):
         # Part A: populated chat exposes chat.new -> taps chat.new directly without opening shell.more.
         taps = []
@@ -1169,7 +1215,10 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         # Part A: chat_actions dismisses keyboard via chat.composer.voice -> voice.close (zero scroll)
         # when chat.actions is hidden behind keyboardVisible.
         scroll_calls = []
-        state = {"keys_up": True, "in_voice": False, "sheet_open": False, "renamed": False, "title": "Chat"}
+        state = {
+            "keys_up": True, "in_voice": False, "sheet_open": False,
+            "renamed": False, "pinned": False, "empty_chat": False, "new_chat_calls": 0, "title": "Chat",
+        }
 
         class FakeDevice:
             def __init__(self, _ui):
@@ -1192,6 +1241,8 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
                     state["sheet_open"] = True
                 elif aid == "chat.actions.rename":
                     state["renamed"] = True
+                elif aid == "chat.actions.pin":
+                    state["pinned"] = True
                 elif aid == "chat.actions.close":
                     state["sheet_open"] = False
                 return {"ok": True}
@@ -1215,19 +1266,24 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
                 if state["sheet_open"]:
                     nodes.extend([
                         make_node("ca-title", aid="chat.actions.title", label="Chat name", role="textfield", value=state["title"]),
-                        make_node("ca-rename", aid="chat.actions.rename", label="Rename"),
-                        make_node("ca-pin", aid="chat.actions.pin", label="Pin chat"),
+                        make_node("ca-rename", aid="chat.actions.rename", label="Rename", enabled=not state["renamed"]),
+                        make_node("ca-pin", aid="chat.actions.pin", label="Unpin chat" if state["pinned"] else "Pin chat"),
                         make_node("ca-close", aid="chat.actions.close", label="Done"),
                     ])
-                if state["renamed"]:
+                if state["renamed"] and state["empty_chat"]:
                     nodes.append(make_node("ren", label="Kira fixture renamed chat", role="text"))
                 return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
 
         suite = self._make_suite(FakeChatUI())
         suite.store_ready = True
         suite.provider_ready = True
-        suite.new_chat = lambda: None
-        suite.send = lambda _t: None
+
+        def fake_new_chat():
+            state["new_chat_calls"] += 1
+            state["empty_chat"] = True
+
+        suite.new_chat = fake_new_chat
+        suite.send = lambda _t: state.update(empty_chat=False)
         with mock.patch.object(kirabot_mod, "Device", FakeDevice), \
              mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
             suite.chat_actions()
@@ -1235,6 +1291,8 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertEqual(scroll_calls, [])
         self.assertFalse(state["keys_up"])
         self.assertTrue(state["renamed"])
+        self.assertTrue(state["pinned"])
+        self.assertEqual(state["new_chat_calls"], 2)
 
         # Part B: agents scrolls #machines.pair.cancel and retries until machines.pair.address disappears.
         pair_state = {"open": False, "cancel_taps": 0}
@@ -1821,9 +1879,10 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             suite.text("chat.actions.title", "Chat name", " / Kira fixture renamed chat", append=True)
         self.assertEqual(state["text"], "KIRA-QA-CHAT-ACTIONS / Kira fixture renamed chat")
 
-    def test_open_settings_falls_back_to_element_click_and_theme_menu_pointer_fallback(self):
-        # 1. open_settings uses pointer.click on attempts 0..1 and falls back to element.click on attempt 2.
-        os_state = {"menu": False, "settings": False, "clicks": []}
+    def test_open_settings_switches_to_memory_tab_and_never_uses_element_click_on_menu(self):
+        # 1. open_settings always uses pointer.click on ephemeral UIMenu Settings rows and
+        # switches to the lightweight Memory tab on retry instead of calling element.click.
+        os_state = {"tab": "chat", "menu": False, "settings": False, "clicks": []}
 
         class FakeOpenSettingsUI:
             def screenshot(self):
@@ -1833,26 +1892,33 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
                 aid = (selector or {}).get("accessibility_id")
                 lbl = (selector or {}).get("label")
                 os_state["clicks"].append(("element", aid, lbl))
-                if aid == "shell.more":
+                if aid == "nav.memory":
+                    os_state["tab"] = "memory"
+                    os_state["menu"] = False
+                elif aid == "shell.more":
                     os_state["menu"] = True
                 elif aid == "nav.settings" or lbl == "Settings":
-                    os_state["menu"] = False
-                    os_state["settings"] = True
+                    raise AssertionError("open_settings must never call element.click on ephemeral UIMenu Settings row")
                 return {"ok": True}
 
             def action(self, command, params=None, timeout=80):
                 if command == "pointer.click":
-                    os_state["clicks"].append(("pointer", params.get("x"), params.get("y")))
-                    # Dismisses menu without opening Settings (populated chat collision).
+                    os_state["clicks"].append(("pointer", os_state["tab"], params.get("x"), params.get("y")))
                     os_state["menu"] = False
+                    if os_state["tab"] == "memory":
+                        os_state["settings"] = True
                     return {"ok": True}
                 if command == "tree.snapshot":
                     nodes = []
                     if os_state["settings"]:
                         nodes.append(make_node("m", aid="settings.models", label="Model setup"))
                     else:
-                        nodes.append(make_node("more", aid="shell.more", label="More options",
-                                               bounds={"x": 338, "y": 66, "width": 44, "height": 36}))
+                        nodes.extend([
+                            make_node("more", aid="shell.more", label="More options",
+                                      bounds={"x": 338, "y": 66, "width": 44, "height": 36}),
+                            make_node("mem", aid="nav.memory", label="Memory", selected=os_state["tab"] == "memory",
+                                      bounds={"x": 140, "y": 800, "width": 60, "height": 40}),
+                        ])
                         if os_state["menu"]:
                             nodes.extend([
                                 make_node("n1", label="New chat", bounds={"x": 200, "y": 130, "width": 160, "height": 40}),
@@ -1871,8 +1937,9 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
              mock.patch.object(kirabot_mod, "monotonic", lambda: clock[0]):
             suite.open_settings()
         self.assertTrue(os_state["settings"])
+        self.assertEqual(os_state["tab"], "memory")
         self.assertEqual(sum(1 for c in os_state["clicks"] if c[0] == "pointer"), 2)
-        self.assertTrue(any(c[0] == "element" and c[2] == "Settings" for c in os_state["clicks"]))
+        self.assertFalse(any(c[0] == "element" and c[2] == "Settings" for c in os_state["clicks"]))
 
         # 2. theme_menu uses element.click on open_attempts 0..1 and falls back to pointer.click on open_attempt 2.
         tm_state = {"menu": False, "element_clicks": 0}

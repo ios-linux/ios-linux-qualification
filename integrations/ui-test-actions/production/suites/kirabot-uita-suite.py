@@ -468,7 +468,7 @@ class Suite:
                 return False
             sleep(0.3)
 
-    def _wait_menu_settings_stable(self, *, checks=2, interval=0.1, timeout=10, anchor_bounds=None):
+    def _wait_menu_settings_stable(self, *, checks=2, interval=0.25, timeout=10, anchor_bounds=None):
         deadline = monotonic() + timeout
         previous = None
         stable = 0
@@ -493,11 +493,19 @@ class Suite:
                     and len(settings) == 1 and settings[0].get("enabled", True)):
                 node = settings[0]
                 bounds = node.get("bounds")
-                if bounds == previous:
+                expanded = (
+                    anchor_bounds is None
+                    or (isinstance(bounds, dict)
+                        and bounds.get("y", 0) >= anchor_bounds.get("y", 0) + anchor_bounds.get("height", 0))
+                )
+                if expanded and bounds == previous:
                     stable += 1
-                else:
+                elif expanded:
                     previous = bounds
                     stable = 1
+                else:
+                    previous = None
+                    stable = 0
                 if stable >= checks:
                     return tree, node
             else:
@@ -637,13 +645,17 @@ class Suite:
     def open_settings(self, *, target_id="settings.models", target_label="Model setup"):
         for attempt in range(3):
             try:
+                if attempt >= 1:
+                    # On heavy populated chats, switching to the lightweight Memory tab avoids
+                    # message/composer churn while exercising the exact same shell.more -> Settings UIMenu.
+                    current = self.tree()
+                    memory_tabs = self.nodes(current, "nav.memory", "Memory")
+                    if memory_tabs and not any(node.get("selected") is True for node in memory_tabs):
+                        self.open_tab("nav.memory", "Memory")
                 _, settings_node = self.reopen_menu()
-                if attempt < 2:
-                    self._tap_menu_node(settings_node)
-                else:
-                    # On populated chats, AX point hit-testing behind UIMenu can collide with
-                    # message actions; fall back to direct AX element activation on final retry.
-                    self._click_node(settings_node, "nav.settings", "Settings", enabled=True)
+                # Always tap ephemeral UIMenu rows by stabilized pointer coordinates; element.click
+                # takes two extra AX snapshots on iOS and races menu dismissal without using accessibilityActivate.
+                self._tap_menu_node(settings_node)
                 self.found(target_id, target_label, timeout=12)
                 return
             except (AssertionError, ClientError) as error:
@@ -746,9 +758,17 @@ class Suite:
                 self._retry_backend("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
             self.found("shell.more", "More options", timeout=70)
         self.found("chat.composer.input", "Message Kira", timeout=35)
-        # Allow controller.start() and SizeNativeBarActions to finish initial UINavigationBar
-        # setup before tapping shell.more so a bar rebuild does not dismiss UIMenu.
-        sleep(2.0)
+        # Allow controller.start() (encrypted SQLite open + refreshAll + SizeNativeBarActions)
+        # to finish initial UINavigationBar setup before tapping shell.more. Once a provider is
+        # configured, chat.setup disappears only after controller.start() completes.
+        if self.provider_ready:
+            try:
+                self.absent("chat.setup", timeout=15)
+            except AssertionError:
+                pass
+            sleep(0.5)
+        else:
+            sleep(2.0)
         self.dismiss_onboarding_if_present()
         self.dismiss_voice_draft_if_present()
         self.dismiss_system_alert_if_present(timeout=1.5)
@@ -1026,7 +1046,7 @@ class Suite:
                 try:
                     self._tap_menu_node(row)
                     self.menu_transitions[phase] = {"theme_click_dispatched": True}
-                    self.absent(label="New chat", timeout=6 if attempt < 2 else 18)
+                    self.absent(label="New chat", timeout=15 if attempt < 2 else 22)
                     if self.nodes(self.tree(), "shell.back", "Back"):
                         self.tap("shell.back", "Back")
                         raise AssertionError("Theme menu tap navigated to Settings instead of toggling theme")
@@ -1039,14 +1059,18 @@ class Suite:
                         raise
                     sleep(0.3)
                     action, bounds, _, row = self.theme_menu(phase, action, bounds, min_stable=3)
-            action, bounds, _, row = self.theme_menu(phase, expected, bounds)
-            self.theme_action = action
-            if index == 0 and self.store_ready:
-                # Read the changed state before a second toggle can restore the default.
+            if self.store_ready:
+                # Mirror upstream KiraBot testing/ui-workflows/ios/theme.yaml: cold-restart after
+                # each theme toggle to verify persistence on a fresh UINavigationBar/UIWindow.
+                self.menu_transitions[phase]["verified_via_cold_restart"] = True
                 self.restart()
-                self.menu_transitions["cold_readback"] = {"distinct_pid": True}
+                verify_phase = "cold_readback" if index == 0 else phase
+                self.menu_transitions.setdefault(verify_phase, {})["distinct_pid"] = True
                 self.keychain_store()
-                action, bounds, _, row = self.theme_menu("cold_readback", expected, min_stable=3)
+                action, bounds, _, row = self.theme_menu(verify_phase, expected, min_stable=3)
+            else:
+                action, bounds, _, row = self.theme_menu(phase, expected, bounds)
+            self.theme_action = action
         self.open_settings(target_id="settings.dark", target_label="Dark mode")
         self.tap("shell.back", "Back")
         self.chat_tab()
@@ -1459,9 +1483,21 @@ class Suite:
         self.tap("chat.actions", "Chat options")
         self.text("chat.actions.title", "Chat name", " / Kira fixture renamed chat", append=True)
         self.tap("chat.actions.rename", "Rename")
+        self.until(
+            lambda: any(
+                node.get("enabled") is False
+                for node in self.nodes(self.tree(), "chat.actions.rename", "Rename")
+            ),
+            "Expected Rename button to disable after saving",
+            timeout=10,
+        )
         self.tap("chat.actions.pin", "Pin chat")
+        self.found("chat.actions.pin", "Unpin chat", timeout=10)
         self.tap("chat.actions.close", "Done")
         self.absent("chat.actions.close", "Done")
+        # On iPhone, KiraMobileScaffold displays the app name in the open-chat bar; renamed
+        # chat titles render in visibleRecents on the empty new-chat home screen (pinned first).
+        self.new_chat()
         self.contains("Kira fixture renamed chat")
 
     def configure_native_fixture(self, provider, *, live=False):
