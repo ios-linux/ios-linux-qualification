@@ -672,17 +672,19 @@ def wireguard_channel(host):
         yield exchange
 
 
-def ensure_mc_interface_router(device, interface, local_ip):
-    """Ensure configd_sim's IPMonitor registers `interface` in nwi_state for MCSession ICE.
+def ensure_mc_interface_primary_for_phone(phone, device_data, out_dir, interface, local_ip, router_ip):
+    """Promote `interface` to primary IPv4 service in configd_sim / nwi_state for MCSession ICE.
 
-    Apple's IPMonitor marks any IPv4 service without a `Router` key as ineligible
-    for nwi_state (`kRouteListFlagsHasDefault == 0`), causing MCSession's ICE
-    (`GetLocalInterfaceListWithOptions` via `com.apple.SystemConfiguration.NetworkInformation_sim`)
-    to omit the interface even though Bonjour and TCP invitation succeed on it.
-    Setting `Router` to the interface's own IPv4 address (for a non-/32 mask) uses
-    Apple's documented local-routes convention while preserving PrimaryInterface.
+    On iOS Simulator, MCSession's ICE (`AVConference` / `GCKSession` via
+    `com.apple.SystemConfiguration.NetworkInformation_sim`) binds only loopback plus the
+    primary DNS-bearing interface from `nwi_state` (`nwi_state_get_first_ifstate` /
+    `NWI_IFSTATE_FLAGS_HAS_DNS`), omitting secondary links even when they carry a local
+    `Router` key. Putting `interface` first in `Setup:/Network/Global/IPv4["ServiceOrder"]`,
+    setting its `Router` to the peer gateway (`router_ip != local_ip` so `kRouteFlagsHasGateway`
+    is set), and attaching the host DNS configuration lets `configd_sim`'s `IPMonitor` elect
+    `interface` as `PrimaryInterface` in `nwi_state` without touching Linux host routes.
     """
-    hostnet_path = device.data / "var/run/x86sim-hostnet.plist"
+    hostnet_path = Path(device_data) / "var/run/x86sim-hostnet.plist"
     require(hostnet_path.is_file(), f"Missing {hostnet_path.name} after simulator boot")
     hostnet = plistlib.loads(hostnet_path.read_bytes())
     service_key = None
@@ -694,47 +696,95 @@ def ensure_mc_interface_router(device, interface, local_ip):
             service_dict = dict(value)
             break
     require(service_key is not None, f"No IPv4 service found for {interface} in {hostnet_path.name}")
-    if service_dict.get("Router"):
-        report(device.out / "mc-router-update.json", {
-            "interface": interface, "service_key": service_key,
-            "router": service_dict["Router"], "source": "boot-hostnet",
-        })
+    target_sid = service_key.split("/")[3]
+    dns_key = f"State:/Network/Service/{target_sid}/DNS"
+    setup_global = hostnet.get("Setup:/Network/Global/IPv4")
+    existing_order = list(setup_global.get("ServiceOrder", [])) if isinstance(setup_global, dict) else []
+    desired_order = [target_sid] + [sid for sid in existing_order if sid != target_sid]
+
+    dns_dict = None
+    existing_dns = hostnet.get(dns_key)
+    if isinstance(existing_dns, dict) and existing_dns.get("ServerAddresses"):
+        dns_dict = dict(existing_dns)
+    else:
+        for key, value in hostnet.items():
+            if (key.startswith("State:/Network/Service/") and key.endswith("/DNS")
+                    and isinstance(value, dict) and value.get("ServerAddresses")):
+                dns_dict = dict(value)
+                break
+    if not dns_dict:
+        dns_dict = {"ServerAddresses": ["127.0.0.53"]}
+
+    already_primary = (
+        existing_order[:1] == [target_sid]
+        and service_dict.get("Router") == router_ip
+        and isinstance(hostnet.get(dns_key), dict)
+        and bool(hostnet[dns_key].get("ServerAddresses"))
+    )
+    if already_primary:
+        if out_dir is not None:
+            report(Path(out_dir) / "mc-router-update.json", {
+                "interface": interface, "service_key": service_key, "dns_key": dns_key,
+                "router": router_ip, "primary": True, "source": "boot-hostnet",
+            })
         return
-    service_dict["Router"] = local_ip
-    delta_path = device.data / "var/run/x86sim-mc-router.plist"
-    delta_path.write_bytes(plistlib.dumps({service_key: service_dict}, fmt=plistlib.FMT_XML, sort_keys=True))
+
+    service_dict["Router"] = router_ip
+    delta = {
+        "Setup:/Network/Global/IPv4": {"ServiceOrder": desired_order},
+        service_key: service_dict,
+        dns_key: dns_dict,
+    }
+    delta_path = Path(device_data) / "var/run/x86sim-mc-primary.plist"
+    delta_path.write_bytes(plistlib.dumps(delta, fmt=plistlib.FMT_XML, sort_keys=True))
     netconfig = Path(os.environ["X86SIM_DATA"]) / "host/netconfig/arm64/netconfig"
     require(netconfig.is_file(), f"Missing simulator netconfig helper at {netconfig}")
     guest_delta = f"/Volumes/SystemRoot{delta_path.resolve()}"
     update_res = command(
-        ["x86sim", "--phone", device.name, "spawn", "--env", "X86SIM_HOST_STORE=1",
+        ["x86sim", "--phone", phone, "spawn", "--env", "X86SIM_HOST_STORE=1",
          "--timeout", "35", str(netconfig), guest_delta],
-        timeout=45, label=f"{device.name}/mc-router-set",
+        timeout=45, label=f"{phone}/mc-primary-set",
     )
     stdout = update_res.stdout.decode(errors="replace")
-    require("set 1 keys: ok" in stdout, f"{device.name}: netconfig did not accept {interface} Router update")
+    require("set 3 keys: ok" in stdout, f"{phone}: netconfig did not accept {interface} primary promotion")
     env = dict(os.environ)
     for key in ("X86SIM_HOST_STORE", "SIMCTL_CHILD_X86SIM_HOST_STORE"):
         env.pop(key, None)
-    expected_router = f'Router = "{local_ip}";'
-    mirrored = False
-    for attempt in range(3):
+    expected_primary_ifaces = (f"PrimaryInterface = {interface};", f'PrimaryInterface = "{interface}";')
+    expected_primary_sid = f'PrimaryService = "{target_sid}";'
+    expected_router = f'Router = "{router_ip}";'
+    promoted = False
+    for attempt in range(5):
         dump = command(
-            ["x86sim", "--phone", device.name, "spawn", "--timeout", "35", str(netconfig), "-dump", "1"],
-            env=env, timeout=45, label=f"{device.name}/mc-router-verify-{attempt + 1}",
+            ["x86sim", "--phone", phone, "spawn", "--timeout", "35", str(netconfig), "-dump", "1"],
+            env=env, timeout=45, label=f"{phone}/mc-primary-verify-{attempt + 1}",
         ).stdout.decode(errors="replace")
+        has_global_primary = False
+        has_service_router = False
+        has_service_dns = False
         for line in dump.splitlines():
-            if line.startswith(f"{service_key} = ") and expected_router in line:
-                mirrored = True
-                break
-        if mirrored:
+            if (line.startswith("State:/Network/Global/IPv4 = ")
+                    and any(token in line for token in expected_primary_ifaces)
+                    and expected_primary_sid in line):
+                has_global_primary = True
+            elif line.startswith(f"{service_key} = ") and expected_router in line:
+                has_service_router = True
+            elif line.startswith(f"{dns_key} = "):
+                has_service_dns = True
+        if has_global_primary and has_service_router and has_service_dns:
+            promoted = True
             break
         time.sleep(1)
-    require(mirrored, f"{device.name}: guest dynamic store did not mirror Router={local_ip} for {interface}")
-    report(device.out / "mc-router-update.json", {
-        "interface": interface, "service_key": service_key,
-        "router": local_ip, "source": "netconfig-delta", "mirrored": True,
-    })
+    require(promoted, f"{phone}: guest IPMonitor did not elect {interface} as PrimaryInterface (router={router_ip})")
+    if out_dir is not None:
+        report(Path(out_dir) / "mc-router-update.json", {
+            "interface": interface, "service_key": service_key, "dns_key": dns_key,
+            "router": router_ip, "primary": True, "source": "netconfig-delta", "mirrored": True,
+        })
+
+
+def ensure_mc_interface_primary(device, interface, local_ip, router_ip):
+    ensure_mc_interface_primary_for_phone(device.name, device.data, device.out, interface, local_ip, router_ip)
 
 
 def wireguard(args, host):
@@ -773,8 +823,11 @@ def wireguard(args, host):
         command(["ping", "-n", "-I", link, "-c", "2", "-w", "10", mc_remote], timeout=12,
                 label="Multipeer Ethernet over WireGuard", evidence=args.out / "mc-ethernet-ping")
 
-        device = network_device(name, address, mc_local, token, args, stack)
-        ensure_mc_interface_router(device, link, mc_local)
+        device = network_device(
+            name, address, mc_local, token, args, stack,
+            extra_env={"X86SIM_PRIMARY_INTERFACE": link, "X86SIM_PRIMARY_ROUTER": mc_remote},
+        )
+        ensure_mc_interface_primary(device, link, mc_local, mc_remote)
         stack.enter_context(network_diagnostics(args.out, device))
         exchange("both-guests-ready")
         launch_network(device, other, run)

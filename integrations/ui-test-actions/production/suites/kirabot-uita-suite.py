@@ -239,6 +239,16 @@ class Suite:
         if not previous or not current or previous.intersection(current):
             raise AssertionError("Relaunch did not expose a fresh PID")
 
+    def dismiss_onboarding_if_present(self):
+        if self.nodes(self.tree(), "onboarding.next", "Continue"):
+            self.tap("onboarding.next", "Continue")
+            self.contains("Private by default")
+            self.tap("onboarding.next", "Continue")
+            self.contains("Bring your models")
+            self.tap("onboarding.skip", "Skip for now")
+            return True
+        return False
+
     def startup(self):
         if not self.action("app.status", {"id": self.bundle_id})["running"]:
             self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
@@ -248,13 +258,14 @@ class Suite:
                 tree, "shell.more", "More options",
             )
         self.until(app_ready, "Kira exposed neither its onboarding nor its shell", timeout=60)
-        if self.nodes(self.tree(), "onboarding.next", "Continue"):
-            self.tap("onboarding.next", "Continue")
-            self.contains("Private by default")
-            self.tap("onboarding.next", "Continue")
-            self.contains("Bring your models")
-            self.tap("onboarding.skip", "Skip for now")
+        # Wait briefly for Kira's async onboarding route decision before dismissing onboarding.
+        sleep(1.5)
+        self.dismiss_onboarding_if_present()
         self.found("chat.composer.input", "Message Kira", timeout=35)
+        # Guard against late async redirect to onboarding right after first shell frame.
+        sleep(1.0)
+        if self.dismiss_onboarding_if_present():
+            self.found("chat.composer.input", "Message Kira", timeout=35)
 
     def keychain_store(self):
         snapshot = self.tree()

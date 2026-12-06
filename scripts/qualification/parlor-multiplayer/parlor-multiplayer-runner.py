@@ -123,7 +123,10 @@ def boot_step(report, lane, step, args, *, env, timeout):
     raise QualificationError(f"x86Sim {step} for {lane} {detail}")
 
 
-def boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, limits, report, *, admission_wait):
+def boot_seat(
+    stack, temp, lane, broker_address, broker_token, advertise_ip, limits, report,
+    *, admission_wait, primary_interface=None, primary_router=None, capabilities=None,
+):
     device = f"parlor-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{lane}"
     with (temp / "parlor-devices").open("a") as file:
         file.write(device + "\n")
@@ -136,6 +139,10 @@ def boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, lim
         "X86SIM_MDNS_ADVERTISE_IP": advertise_ip,
         "X86SIM_MDNS_NODE": device,
     }
+    if primary_interface:
+        config["X86SIM_PRIMARY_INTERFACE"] = primary_interface
+    if primary_router:
+        config["X86SIM_PRIMARY_ROUTER"] = primary_router
     boot_step(report, lane, "create",
               ["x86sim", "device", "create", "--model", "iPhone 17 Pro", "--ios", os.environ["IOS_BUILD"], device],
               env=config, timeout=CREATE_TIMEOUT)
@@ -144,6 +151,15 @@ def boot_seat(stack, temp, lane, broker_address, broker_token, advertise_ip, lim
               env=config, timeout=admission_wait + START_MARGIN)
     boot_step(report, lane, "home", ["x86sim", "--phone", device, "wait", "home", str(HOME_WAIT)],
               env=config, timeout=HOME_WAIT + HOME_MARGIN)
+    if primary_interface and primary_router and capabilities is not None:
+        report["boot_step"] = "mc-primary"
+        device_data = Path(run(["x86sim", "device", "path", device], env=config, timeout=30).decode().strip()) / "data"
+        try:
+            capabilities.ensure_mc_interface_primary_for_phone(
+                device, device_data, None, primary_interface, advertise_ip, primary_router,
+            )
+        except capabilities.Failure as error:
+            raise QualificationError(str(error)) from None
     report.pop("boot_step", None)
     return device
 
@@ -411,17 +427,23 @@ def qualify(report, temp, evidence):
                     "Invalid private mDNS broker configuration")
             broker_address = WG["host"], port
         if address:
-            advertise_ip = address
+            peer_role = "peer" if role == "host" else "host"
+            advertise_ip = MC_ADDRESSES[role]
+            primary_interface, primary_router = MC_INTERFACE, MC_ADDRESSES[peer_role]
         else:
             advertise_ip = json.loads(run(["ip", "-j", "-4", "route", "get", "192.0.2.1"]))[0]["prefsrc"]
+            primary_interface, primary_router = None, None
 
         devices = {}
         for lane in owned:
             report.update(phase="guest-boot", lane=lane)
             # The minute-load average can stay elevated after each preceding boot.
             admission_wait = 300 if devices else 120
-            devices[lane] = boot_seat(stack, temp, lane, broker_address, broker_token,
-                                      advertise_ip, limits, report, admission_wait=admission_wait)
+            devices[lane] = boot_seat(
+                stack, temp, lane, broker_address, broker_token, advertise_ip, limits, report,
+                admission_wait=admission_wait, primary_interface=primary_interface,
+                primary_router=primary_router, capabilities=capabilities,
+            )
         report.pop("lane", None)
         if exchange:
             report["phase"] = "guests-ready"
