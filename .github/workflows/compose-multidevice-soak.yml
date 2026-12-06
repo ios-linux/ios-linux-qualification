@@ -53,6 +53,11 @@ on:
         type: choice
         options: ['0', '1']
         default: '0'
+      x86sim_os_log:
+        description: Control X86SIM_OS_LOG ('default' or 'off' — quiets system daemons while keeping app os_log enabled)
+        type: choice
+        options: ['default', 'off']
+        default: 'default'
 
 permissions: {}
 
@@ -278,8 +283,10 @@ jobs:
           LP_NUM_THREADS: ${{ inputs.lp_num_threads }}
           FEATURE_PRESET: ${{ inputs.feature_preset }}
           FIDELITY_MODE: ${{ inputs.fidelity }}
+          X86SIM_OS_LOG_MODE: ${{ inputs.x86sim_os_log }}
         run: |
           if [[ "$LP_NUM_THREADS" == unset ]]; then unset LP_NUM_THREADS; fi
+          if [[ "$X86SIM_OS_LOG_MODE" != default ]]; then export X86SIM_OS_LOG="$X86SIM_OS_LOG_MODE"; fi
           unset VK_ICD_FILENAMES VK_ADD_DRIVER_FILES MESA_SHADER_CACHE_DISABLE MESA_GLSL_CACHE_DISABLE
           unset SIMFB_RING SIMFB_RING_LINUX
           shopt -s nullglob
