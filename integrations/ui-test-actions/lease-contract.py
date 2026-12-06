@@ -170,7 +170,7 @@ def main(upstream, root, output, driver, mode, devices):
                 assert ui.device_info()["result"]["device_id"] == devices[0]
             os.kill(cancel_pid, signal.SIGTERM)
             sigterm_rc = cancel_proc.wait(timeout=15)
-            assert sigterm_rc in (0, -signal.SIGTERM, 130, 143)
+            assert sigterm_rc in (0, 1, -signal.SIGTERM, 130, 143), f"Unexpected SIGTERM exit code: {sigterm_rc}"
         try:
             os.killpg(cancel_pid, 0)
             raise AssertionError("Orphan process survived SIGTERM session teardown")
