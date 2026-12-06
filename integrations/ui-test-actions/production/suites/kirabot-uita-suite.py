@@ -985,6 +985,7 @@ class Suite:
             row_state.update(action=None, bounds=None, stable=0)
             return None
 
+        self.dismiss_chat_keyboard_if_up()
         for open_attempt in range(3):
             row_state.update(action=None, bounds=None, stable=0)
             # If the menu is already open with ordinary rows, wait for its theme row to settle
@@ -1019,10 +1020,15 @@ class Suite:
                 if previous_bounds is not None and bounds is not None:
                     evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
             else:
-                if phase == "initial":
+                if open_attempt == 2:
+                    # Mirror open_settings: switching to the lightweight Memory tab forces a clean
+                    # UINavigationBar rebuild exposing the exact same shell.more UIMenu.
+                    memory_tabs = self.nodes(current, "nav.memory", "Memory")
+                    if memory_tabs and not any(node.get("selected") is True for node in memory_tabs):
+                        self.open_tab("nav.memory", "Memory")
+                        sleep(0.35)
+                if phase in ("initial", "cold_readback"):
                     click_mode = "element" if open_attempt == 1 else "pointer"
-                elif phase == "cold_readback":
-                    click_mode = "pointer" if open_attempt == 1 else "element"
                 else:
                     click_mode = "pointer" if open_attempt >= 2 else "element"
                 for attempt in range(3):
@@ -1048,7 +1054,7 @@ class Suite:
                 return self.until(
                     observe,
                     "Expected ordinary menu rows and exactly one enabled theme action",
-                    timeout=7 if open_attempt < 2 else 18,
+                    timeout=10 if open_attempt < 2 else 18,
                 )
             except AssertionError:
                 self.dismiss_system_alert_if_present()

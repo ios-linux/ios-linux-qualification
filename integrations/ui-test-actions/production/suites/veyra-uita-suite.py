@@ -224,6 +224,7 @@ class Journey:
         # hit transient >18s snapshot 503s, exit on first launch, or suspend behind SpringBoard.
         # Keep polling across the full budget and recover dead or suspended processes cleanly.
         start_t = time.monotonic()
+        self._last_launch_probe = {"relaunches": 0, "fg_attempts": 0}
         state = {"relaunches": 0, "last_check": 0.0}
 
         def probe():
