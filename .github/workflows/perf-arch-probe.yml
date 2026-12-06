@@ -21,6 +21,11 @@ on:
         type: choice
         options: [AB, BA]
         default: AB
+      boot_mode:
+        description: Boot mode (warm avoids first-boot iOS poster generation storm)
+        type: choice
+        options: [warm, cold]
+        default: warm
       app_aot:
         description: Enable X86SIM_APP_AOT for Arm A (1 or 0)
         type: choice
@@ -294,6 +299,7 @@ jobs:
         env:
           QUALIFICATION_SECONDS: ${{ inputs.seconds }}
           ORDER: ${{ inputs.order }}
+          BOOT_MODE: ${{ inputs.boot_mode }}
           APP_AOT: ${{ inputs.app_aot }}
           ARM_B_APP_AOT: ${{ inputs.arm_b_app_aot }}
           LP_NATIVE_VECTOR_WIDTH_MODE: ${{ inputs.lp_native_vector_width }}
@@ -313,7 +319,7 @@ jobs:
           /usr/bin/python3 scripts/qualification/run-mtlvk-paired-ab.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
             --installer .deps/x86sim/ci/x86sim-ci.sh --seconds "$QUALIFICATION_SECONDS" --order "$ORDER" \
-            --mesa-driver bundled --arm-b-mesa-driver same --boot-mode cold \
+            --mesa-driver bundled --arm-b-mesa-driver same --boot-mode "$BOOT_MODE" \
             --app-aot "$APP_AOT" --arm-b-app-aot "$ARM_B_APP_AOT" \
             --lp-native-vector-width "$LP_NATIVE_VECTOR_WIDTH_MODE" \
             --arm-b-lp-native-vector-width "$ARM_B_LP_NATIVE_VECTOR_WIDTH_MODE" \
