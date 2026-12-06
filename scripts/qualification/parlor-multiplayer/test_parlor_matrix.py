@@ -1183,7 +1183,7 @@ class SuiteHelpersTest(unittest.TestCase):
             name = "QA Seat 3"
 
             def press(self, pattern, scroll=0):
-                if "Join a room" in pattern:
+                if "Enter the host's room code" in pattern:
                     state["join_presses"] += 1
                 elif "Find the room" in pattern:
                     state["find_room"] = True
@@ -1194,7 +1194,7 @@ class SuiteHelpersTest(unittest.TestCase):
                     raise AssertionError("Room code field not shown after dropped Join a room tap")
 
             def find(self, pattern, enabled=False):
-                if "Join a room" in pattern and state["join_presses"] == 1:
+                if "Enter the host's room code" in pattern and state["join_presses"] == 1:
                     return {"label": "Join a room", "enabled": True}
                 if pattern == "WAIT_START" and state["approved"]:
                     return {"label": "WAIT_START"}
