@@ -628,9 +628,11 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
         self.assertIn('"busy"', text)
         self.assertIn("def normalize_lifecycle", text)
         self.assertIn('"linux_state": primary.get("linux_state")', text)
+        self.assertIn('"linux_wchan": primary.get("linux_wchan")', text)
+        self.assertIn('"linux_task_states": primary.get("linux_task_states")', text)
         acceptance_text = (Path(__file__).parent / "production/run-acceptance.sh").read_text()
         self.assertIn(
-            "schema, sample_seq, pid, lifecycle, linux_state, room, audio, journal, now_playing, playback_telemetry",
+            "schema, sample_seq, pid, lifecycle, linux_state, linux_wchan, linux_task_states, room, audio, journal, now_playing, playback_telemetry",
             acceptance_text,
         )
         with tempfile.TemporaryDirectory() as tmp:
