@@ -797,7 +797,7 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
              mock.patch.object(mod.time, "monotonic", fake_monotonic):
             journey._wait_launch_target(label="Restore last valid backup", role="button", seconds=150, interval=1.5)
 
-        self.assertIn(("app.launch", {"id": mod.APP}), commands)
+        self.assertIn(("app.launch", {"id": mod.APP, "timeout_ms": 45000}), commands)
         self.assertIn(("app.foreground", {"id": mod.APP, "wait_ready": False, "timeout_ms": 30000}), commands)
 
     def test_veyra_settings_target_waits_for_zero_velocity_and_toggle_offline_retries_left_region(self):
