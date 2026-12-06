@@ -31,6 +31,11 @@ elif [[ "${QUALIFICATION_CGTEXT_SOURCE:-false}" == true ]]; then
   states='[.status]'
   shasum -a 256 fixtures/xtool-probe/Sources/QualificationProbe/{QualificationApp,GraphicsTextQualification}.swift \
     > "$evidence/cgtext-source.sha256"
+elif [[ "${QUALIFICATION_MAPKIT_SOURCE:-false}" == true ]]; then
+  marker="$data_root/Documents/qualification-mapkit.json"
+  states='[.status]'
+  shasum -a 256 fixtures/xtool-probe/Sources/QualificationProbe/{QualificationApp,MapKitQualification}.swift \
+    > "$evidence/mapkit-source.sha256"
 elif [[ "${QUALIFICATION_VIDEO_ONLY:-false}" == true ]]; then
   test -s "${QUALIFICATION_VIDEO_PATH:?Missing original video input}"
   export SIMCTL_CHILD_QUALIFICATION_VIDEO_ONLY=true
@@ -65,6 +70,13 @@ elif [[ "${QUALIFICATION_CGTEXT_SOURCE:-false}" == true ]]; then
          [.bitmapWidth, .bitmapHeight] == [192, 96] and
          .colorSample == [24, 96, 224, 255] and .backgroundSample == [255, 255, 255, 255]' \
     "$evidence/framework-results.json" >/dev/null
+  test -s "$evidence/frameworks.png"
+elif [[ "${QUALIFICATION_MAPKIT_SOURCE:-false}" == true ]]; then
+  jq -e '.status == "passed" and .annotationCount == 2 and .overlayCount == 1 and
+         .pinDistanceMeters >= 1200 and .pinDistanceMeters <= 1700 and
+         .roundTripErrorDegrees < 0.02 and .mapRectRoundTripErrorDegrees < 0.05 and
+         .boundsWidth >= 200 and .boundsHeight >= 150' \
+    "$evidence/framework-results.json" > /dev/null
   test -s "$evidence/frameworks.png"
 fi
 if [[ -n "${QUALIFICATION_VIDEO_PATH:-}" ]]; then

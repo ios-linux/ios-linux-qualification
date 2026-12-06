@@ -555,7 +555,7 @@ def run_leg(args, fixture, image, folder, work, leg):
                X86SIM_CI_DIR=str(install), X86SIM_MAX_DEVICES="1", X86SIM_OCR="0",
                X86SIM_NO_AUTO_AOT="1", A64_BOOTWATCH="0",
                MESA_SHADER_CACHE_DIR=str(cache / "mesa"))
-    for key in ("GITHUB_PATH", "LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "MTLVK_VRAM_TARGETS", "MTLVK_TIMING", "SIMFB_RING", "SIMFB_RING_LINUX", "X86SIM_METAL"):
+    for key in ("GITHUB_PATH", "LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "MTLVK_VRAM_TARGETS", "MTLVK_VRAM_MIN_PIXELS", "MTLVK_TIMING", "SIMFB_RING", "SIMFB_RING_LINUX", "X86SIM_METAL"):
         env.pop(key, None)
 
     def sim(*argv, **options):
@@ -597,6 +597,9 @@ def run_leg(args, fixture, image, folder, work, leg):
         mtlvk_vram_targets = leg.get("mtlvk_vram_targets", "default")
         if mtlvk_vram_targets in ("0", "1"):
             env["MTLVK_VRAM_TARGETS"] = mtlvk_vram_targets
+        mtlvk_vram_min_pixels = leg.get("mtlvk_vram_min_pixels", "default")
+        if mtlvk_vram_min_pixels != "default":
+            env["MTLVK_VRAM_MIN_PIXELS"] = mtlvk_vram_min_pixels
         x86sim_metal = leg.get("x86sim_metal", "default")
         if x86sim_metal != "default":
             env["X86SIM_METAL"] = x86sim_metal
@@ -612,6 +615,7 @@ def run_leg(args, fixture, image, folder, work, leg):
             f"mesa_driver={driver}\nboot_mode={args.boot_mode}\napp_aot={leg['app_aot']}\n"
             f"simfb_file_write={simfb_file_write}\nlp_num_threads={lp_num_threads}\n"
             f"lp_native_vector_width={lp_native_vector_width}\nmtlvk_vram_targets={mtlvk_vram_targets}\n"
+            f"mtlvk_vram_min_pixels={mtlvk_vram_min_pixels}\n"
             f"x86sim_metal={x86sim_metal}\nsystem_aot_only={system_aot_only}\n"
             f"features_preset={features_preset}\nfidelity={fidelity}\n"
             f"MESA_SHADER_CACHE_DISABLE=unset\n"
@@ -906,6 +910,8 @@ def main():
     parser.add_argument("--arm-b-lp-native-vector-width", choices=("same", "default", "256", "512"), default="same")
     parser.add_argument("--mtlvk-vram-targets", choices=("default", "0", "1"), default="default")
     parser.add_argument("--arm-b-mtlvk-vram-targets", choices=("same", "default", "0", "1"), default="same")
+    parser.add_argument("--mtlvk-vram-min-pixels", choices=("default", "200000"), default="default")
+    parser.add_argument("--arm-b-mtlvk-vram-min-pixels", choices=("same", "default", "200000"), default="same")
     parser.add_argument("--x86sim-metal", choices=("default", "Qualification"), default="default")
     parser.add_argument("--arm-b-x86sim-metal", choices=("same", "default", "Qualification"), default="same")
     parser.add_argument("--system-aot-only", choices=("none", "top16"), default="none")
@@ -977,6 +983,11 @@ def main():
                 args.arm_b_mtlvk_vram_targets
                 if arm == "B" and args.arm_b_mtlvk_vram_targets != "same"
                 else args.mtlvk_vram_targets
+            )
+            leg["mtlvk_vram_min_pixels"] = (
+                args.arm_b_mtlvk_vram_min_pixels
+                if arm == "B" and args.arm_b_mtlvk_vram_min_pixels != "same"
+                else args.mtlvk_vram_min_pixels
             )
             leg["x86sim_metal"] = (
                 args.arm_b_x86sim_metal

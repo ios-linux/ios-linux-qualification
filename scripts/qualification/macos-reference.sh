@@ -124,6 +124,10 @@ swift_compiler=$(xcrun --sdk iphonesimulator --find swiftc)
       swift_args+=(-D QUALIFICATION_CGTEXT "$(dirname "$source_file")/GraphicsTextQualification.swift" \
                    -framework CoreGraphics -framework CoreText)
     fi
+    if [[ "${QUALIFICATION_MAPKIT_SOURCE:-false}" == true ]]; then
+      swift_args+=(-D QUALIFICATION_MAPKIT "$(dirname "$source_file")/MapKitQualification.swift" \
+                   -framework MapKit -framework CoreLocation)
+    fi
     if [[ "${REFERENCE_SYSTEM_FRAMEWORKS:-false}" == true ]]; then
       swift_args+=(-D QUALIFICATION_FRAMEWORKS "$(dirname "$source_file")/FrameworksQualification.swift"
                    -framework AVFoundation -framework WebKit)

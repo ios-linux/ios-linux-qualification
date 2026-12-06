@@ -70,6 +70,8 @@ struct QualificationApp: App {
             MetalQualificationView()
             #elseif QUALIFICATION_CGTEXT
             GraphicsTextQualificationView()
+            #elseif QUALIFICATION_MAPKIT
+            MapKitQualificationView()
             #elseif QUALIFICATION_HARDWARE
             HardwareQualificationView()
             #elseif QUALIFICATION_FRAMEWORKS

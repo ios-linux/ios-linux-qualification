@@ -1914,6 +1914,57 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertNotIn("tile-non-actionable-flag", clicked)
         self.assertEqual(clicked[:2], ["tile-422", "tile-ok"])
 
+    def test_open_host_room_retries_when_name_form_remains_visible(self):
+        # Regression for 47687431066 Session 2: if a Lavapipe tap on the host name submit
+        # button is dropped, open_host_room must re-run permission_and_name instead of
+        # stalling 50s in wait_network with name_form_visible=True.
+        suite_path = Path(__file__).resolve().with_name("parlor-uita-suite.py")
+        spec = importlib.util.spec_from_file_location("parlor_uita_suite_host_retry_test", suite_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        state = {"perm_calls": 0, "wait_calls": 0}
+
+        class FakeHost:
+            app_id = mod.BUNDLE
+
+            def tree(self, _mode, scope="all"):
+                return {"nodes": [{"owner_app": self.app_id, "visible": True, "label": "Last Light"}]}
+
+            def press(self, _pattern, scroll=0):
+                pass
+
+            def find(self, pattern, enabled=False):
+                if pattern == "Your name" and state["perm_calls"] < 2:
+                    return {"label": "Your name", "visible": True}
+                return None
+
+        def fake_perm(_host, _is_host):
+            state["perm_calls"] += 1
+
+        def fake_wait(_host, _pattern, timeout=50):
+            state["wait_calls"] += 1
+            if state["perm_calls"] < 2:
+                raise AssertionError("Still on name form")
+
+        lobbies = types.SimpleNamespace(
+            catalog=lambda _host, _game: None,
+            folded_label=lambda text: re.escape(text),
+            permission_and_name=fake_perm,
+            wait_network=fake_wait,
+            opened=lambda _game: "ROOM OPEN",
+            code_on=lambda _host: "ABCD",
+            NETWORK_CONTINUE="NETWORK_CONTINUE",
+        )
+        game = types.SimpleNamespace(id="last-light", title="Last Light")
+        record = {}
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            code = mod.open_host_room(FakeHost(), game, record, lobbies)
+
+        self.assertEqual(code, "ABCD")
+        self.assertEqual(state["perm_calls"], 2)
+        self.assertEqual(state["wait_calls"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

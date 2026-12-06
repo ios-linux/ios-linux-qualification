@@ -56,6 +56,16 @@ on:
         type: choice
         options: [same, default, '0', '1']
         default: same
+      mtlvk_vram_min_pixels:
+        description: Control MTLVK_VRAM_MIN_PIXELS for Arm A (default=1000000 or 200000 for 1x VRAM proxy)
+        type: choice
+        options: [default, '200000']
+        default: default
+      arm_b_mtlvk_vram_min_pixels:
+        description: Override Arm B MTLVK_VRAM_MIN_PIXELS
+        type: choice
+        options: [same, default, '200000']
+        default: same
       x86sim_metal:
         description: Control X86SIM_METAL for Arm A (default=all or Qualification)
         type: choice
@@ -307,6 +317,8 @@ jobs:
           ARM_B_LP_NATIVE_VECTOR_WIDTH_MODE: ${{ inputs.arm_b_lp_native_vector_width }}
           MTLVK_VRAM_TARGETS_MODE: ${{ inputs.mtlvk_vram_targets }}
           ARM_B_MTLVK_VRAM_TARGETS_MODE: ${{ inputs.arm_b_mtlvk_vram_targets }}
+          MTLVK_VRAM_MIN_PIXELS_MODE: ${{ inputs.mtlvk_vram_min_pixels }}
+          ARM_B_MTLVK_VRAM_MIN_PIXELS_MODE: ${{ inputs.arm_b_mtlvk_vram_min_pixels }}
           X86SIM_METAL_MODE: ${{ inputs.x86sim_metal }}
           ARM_B_X86SIM_METAL_MODE: ${{ inputs.arm_b_x86sim_metal }}
           SYSTEM_AOT_ONLY_MODE: ${{ inputs.system_aot_only }}
@@ -326,6 +338,8 @@ jobs:
             --arm-b-lp-native-vector-width "$ARM_B_LP_NATIVE_VECTOR_WIDTH_MODE" \
             --mtlvk-vram-targets "$MTLVK_VRAM_TARGETS_MODE" \
             --arm-b-mtlvk-vram-targets "$ARM_B_MTLVK_VRAM_TARGETS_MODE" \
+            --mtlvk-vram-min-pixels "$MTLVK_VRAM_MIN_PIXELS_MODE" \
+            --arm-b-mtlvk-vram-min-pixels "$ARM_B_MTLVK_VRAM_MIN_PIXELS_MODE" \
             --x86sim-metal "$X86SIM_METAL_MODE" \
             --arm-b-x86sim-metal "$ARM_B_X86SIM_METAL_MODE" \
             --system-aot-only "$SYSTEM_AOT_ONLY_MODE" \

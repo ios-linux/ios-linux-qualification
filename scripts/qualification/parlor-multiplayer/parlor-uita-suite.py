@@ -429,13 +429,27 @@ def open_host_room(host, game, record, lobbies):
     record["subphase"] = "host-choice"
     host.press(rf"{lobbies.folded_label('Host a room')}|Open a room and show a code your friends can join\.", scroll=4)
     record["subphase"] = "network-and-name"
-    lobbies.permission_and_name(host, True)
+    for name_attempt in range(3):
+        lobbies.permission_and_name(host, True)
+        time.sleep(0.5)
+        if not host.find("Your name") and not host.find(lobbies.NETWORK_CONTINUE):
+            break
     if game.id == "whodunit":
         record["subphase"] = "story-choice"
         host.press(r"Continue with this story|Continue with .+\.", scroll=5)
         host.press(lobbies.CLASSIC_VOTE, scroll=3)
     record["subphase"] = "room-open"
-    lobbies.wait_network(host, lobbies.opened(game), timeout=50)
+    try:
+        lobbies.wait_network(host, lobbies.opened(game), timeout=25)
+    except Exception:
+        if host.find("Your name") or host.find(lobbies.NETWORK_CONTINUE):
+            lobbies.permission_and_name(host, True)
+            lobbies.wait_network(host, lobbies.opened(game), timeout=30)
+        elif host.find("Could not open room") and host.find(r"Try again|Open room|Host a room", enabled=True):
+            host.press(r"Try again|Open room|Host a room", scroll=3)
+            lobbies.wait_network(host, lobbies.opened(game), timeout=30)
+        else:
+            lobbies.wait_network(host, lobbies.opened(game), timeout=25)
     record["subphase"] = "room-code"
     return lobbies.code_on(host)
 

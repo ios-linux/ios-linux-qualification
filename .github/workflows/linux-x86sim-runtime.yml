@@ -129,7 +129,7 @@ on:
       xtool_app:
         description: Run xtool with the SwiftUI, mixed-source, storage, entitlement, or iOS framework fixture
         type: choice
-        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, frameworks-audio, frameworks-video, frameworks-metal, frameworks-metal-beta, frameworks-cgtext, network, network-before-boot, network-websocket, network-udp]
+        options: ['false', 'true', mixed, storage, storage-entitled, storage-entitled-section, storage-core-data, frameworks, frameworks-audio, frameworks-video, frameworks-metal, frameworks-metal-beta, frameworks-cgtext, frameworks-mapkit, network, network-before-boot, network-websocket, network-udp]
         default: 'false'
       warm_restart:
         description: Time three warm restarts and verify the app container persists
@@ -1427,6 +1427,7 @@ jobs:
           QUALIFICATION_METAL_SOURCE: ${{ startsWith(inputs.xtool_app, 'frameworks-metal') }}
           XTOOL_BETA_RUNTIME: ${{ inputs.xtool_app == 'frameworks-metal-beta' }}
           QUALIFICATION_CGTEXT_SOURCE: ${{ inputs.xtool_app == 'frameworks-cgtext' }}
+          QUALIFICATION_MAPKIT_SOURCE: ${{ inputs.xtool_app == 'frameworks-mapkit' }}
           QUALIFICATION_NETWORK_SOURCE: ${{ startsWith(inputs.xtool_app, 'network') }}
           QUALIFICATION_WEBSOCKET: ${{ inputs.xtool_app == 'network-websocket' }}
           QUALIFICATION_UDP: ${{ inputs.xtool_app == 'network-udp' }}

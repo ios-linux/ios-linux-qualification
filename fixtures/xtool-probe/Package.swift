@@ -29,6 +29,10 @@ if ProcessInfo.processInfo.environment["QUALIFICATION_CGTEXT_SOURCE"] == "true" 
     swiftSettings.append(.define("QUALIFICATION_CGTEXT"))
     linkerSettings += [.linkedFramework("CoreGraphics"), .linkedFramework("CoreText")]
 }
+if ProcessInfo.processInfo.environment["QUALIFICATION_MAPKIT_SOURCE"] == "true" {
+    swiftSettings.append(.define("QUALIFICATION_MAPKIT"))
+    linkerSettings += [.linkedFramework("MapKit"), .linkedFramework("CoreLocation")]
+}
 if let section = ProcessInfo.processInfo.environment["QUALIFICATION_KEYCHAIN_SECTION_PATH"] {
     linkerSettings.append(.unsafeFlags([
         "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__entitlements",
