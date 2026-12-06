@@ -183,7 +183,7 @@ class Device:
         return (bounds.get("width", 0) > 0 and bounds.get("height", 0) > 0
                 and top >= top_margin and bottom <= height - bottom_margin)
 
-    def scroll(self, query, *, top_margin=0, bottom_margin=100, swipe_start=72, swipe_end=36, max_swipes=14):
+    def scroll(self, query, *, top_margin=0, bottom_margin=100, swipe_start=76, swipe_end=28, max_swipes=14):
         nodes = self.nodes(query)
         view = self._viewport()
         width, height = view["width"], view["height"]
@@ -197,10 +197,11 @@ class Device:
             view = self._viewport()
             width, height = view["width"], view["height"]
             center_x = width // 2
-            gutter_x = min(10, max(4, width // 40))
+            # Stay safely past iOS's ~20 px left-edge interactive-pop zone while avoiding centered pickers.
+            gutter_x = max(28, min(40, width // 11))
             swipes = [(swipe_start, swipe_end)] * max_swipes + [(swipe_end, swipe_start)] * max_swipes
             for idx, (start, end) in enumerate(swipes):
-                # Alternate to left edge gutter after 4 swipes so tall native pickers don't eat drags.
+                # Alternate to left gutter after 4 swipes so tall native pickers don't eat drags.
                 swipe_x = gutter_x if (idx % max_swipes) >= 4 else center_x
                 self.command("pointer.swipe", x=swipe_x, y=height * start // 100, end_x=swipe_x,
                              end_y=height * end // 100, duration_ms=520, settle="off")

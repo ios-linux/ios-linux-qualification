@@ -1,6 +1,6 @@
 # iOS-on-Linux parity matrix and gap tracker
 
-**Wave 20 · 2026-12-06, 15:40 UTC.** **Implementation target:** standard GitHub-hosted `ubuntu-24.04` on x86-64. [Source-to-receipt ledger](ENGINEERING_CHECKPOINT.md#source-to-receipt-ledger) · [Open DoD](DOD_STATUS.md)
+**Wave 21 · 2026-12-06, 16:24 UTC.** **Implementation target:** standard GitHub-hosted `ubuntu-24.04` on x86-64. [Source-to-receipt ledger](ENGINEERING_CHECKPOINT.md#source-to-receipt-ledger) · [Open DoD](DOD_STATUS.md)
 
 **Status key:** Verified = named scope passed. Partial = named subchecks passed and the remaining acceptance failed or lacks evidence. Pending = implementation or experiment has no observed pass. In progress = GitHub reported an active job at the snapshot. Externally blocked = the listed input, hardware, access or authorization is required. Repositories identify proposed ownership for new gaps. A GitHub assignee appears only where the issue itself has one.
 

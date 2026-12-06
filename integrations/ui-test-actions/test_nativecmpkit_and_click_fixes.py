@@ -316,6 +316,157 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
         # Must tap "Don't Allow" (70+60, 500+22) = (130, 522), never "Allow".
         self.assertEqual(clicks, [("pointer.click", {"x": 130, "y": 522, "settle": "off"})])
 
+    def test_scroll_gutter_stays_outside_ios_edge_pop_zone(self):
+        qual_path = Path(__file__).parent / "production/suites/qualification_uita.py"
+        qual = _load_module("qualification_uita_gutter_test", qual_path, {})
+        swipes = []
+        state = {"calls": 0}
+
+        class FakeUI:
+            def screenshot(self):
+                return b"png"
+
+            def action(self, cmd, params, **_kw):
+                if cmd == "device.info":
+                    return {"ok": True, "result": {"viewport": {"width": 393, "height": 852}}}
+                if cmd == "pointer.swipe":
+                    swipes.append(params)
+                    return {"ok": True, "result": {"ok": True}}
+                return {"ok": True, "result": {"ok": True}}
+
+        dev = qual.Device(FakeUI())
+
+        def fake_nodes(_q, *, scope=None):
+            state["calls"] += 1
+            # Return target on the 6th swipe (idx=5, after switching to gutter_x at idx=4).
+            if state["calls"] >= 7:
+                return [{"bounds": {"x": 20, "y": 200, "width": 300, "height": 40}}]
+            return []
+
+        dev.nodes = fake_nodes
+        dev.wait = lambda _q, **_kw: {"bounds": {"x": 20, "y": 200, "width": 300, "height": 40}}
+
+        with mock.patch.object(qual.time, "sleep", lambda _s: None):
+            dev.scroll("Notification")
+
+        self.assertGreaterEqual(len(swipes), 5)
+        # Swipes 0..3 use center_x (196); swipe 4+ must use safe gutter_x >= 28 (not 9 px!).
+        self.assertEqual(swipes[0]["x"], 196)
+        self.assertGreaterEqual(swipes[4]["x"], 28)
+        self.assertLessEqual(swipes[4]["x"], 40)
+
+    def test_picker_wheels_matches_simax_adjustable_and_excludes_sliders(self):
+        mod = self._load_suite()
+        view = {"width": 393, "height": 852}
+
+        class FakeDevice:
+            def nodes(self, query, *, scope=None):
+                if query == {"role": "pickerwheel"}:
+                    return []
+                if query == {"role": "adjustable"}:
+                    return [
+                        # Horizontal UISlider (height 30 < 48) must be excluded.
+                        {"role": "adjustable", "bounds": {"x": 20, "y": 380, "width": 350, "height": 30}},
+                        # Tall UIDatePicker wheel columns (height >= 48) must match.
+                        {"role": "adjustable", "bounds": {"x": 140, "y": 420, "width": 90, "height": 180}},
+                        {"role": "adjustable", "bounds": {"x": 40, "y": 420, "width": 90, "height": 180}},
+                    ]
+                return []
+
+        wheels = mod._picker_wheels(FakeDevice(), view, min_y=360)
+        self.assertEqual(len(wheels), 2)
+        self.assertEqual([w["bounds"]["x"] for w in wheels], [40, 140])
+
+    def test_fresh_photo_tiles_tier2_and_tier3_fallbacks(self):
+        mod = self._load_suite()
+        view = {"width": 393, "height": 852}
+
+        class FakeTier2Device:
+            def nodes(self, query, *, scope=None):
+                if query == "~Photo,":
+                    return []
+                if query == {}:
+                    return [
+                        {"label": "Pick Image", "owner_app": mod.APP, "role": "button", "enabled": True,
+                         "bounds": {"x": 40, "y": 100, "width": 120, "height": 44}},
+                        {"label": "Image, Today 10:00", "owner_app": "com.apple.Photos.PhotosPicker",
+                         "role": "image", "enabled": True,
+                         "bounds": {"x": 10, "y": 200, "width": 120, "height": 120}},
+                    ]
+                return []
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            tiles = mod._fresh_photo_tiles(FakeTier2Device(), view)
+        self.assertEqual(len(tiles), 1)
+        self.assertEqual(tiles[0]["label"], "Image, Today 10:00")
+
+        class FakeTier3Device:
+            def nodes(self, query, *, scope=None):
+                if query == "~Photo,":
+                    return []
+                if query == {}:
+                    return [
+                        {"label": "Cancel", "owner_app": "com.apple.Photos.PhotosPicker",
+                         "role": "button", "enabled": True,
+                         "bounds": {"x": 16, "y": 50, "width": 64, "height": 36}},
+                        {"label": "", "owner_app": "com.apple.Photos.PhotosPicker",
+                         "role": "cell", "enabled": True,
+                         "bounds": {"x": 8, "y": 140, "width": 120, "height": 120}},
+                    ]
+                return []
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            tiles3 = mod._fresh_photo_tiles(FakeTier3Device(), view)
+        self.assertEqual(len(tiles3), 1)
+        self.assertEqual(tiles3[0]["role"], "cell")
+
+    def test_phone_share_dismiss_falls_back_to_swipe_when_sheet_has_no_close_label(self):
+        mod = self._load_suite()
+        view = {"width": 393, "height": 852}
+        commands = []
+        captures = []
+        state = {"dismissed": False}
+
+        class FakeDevice:
+            def scroll(self, _q, **_kw):
+                pass
+
+            def wait(self, _q, **_kw):
+                return {"bounds": {"x": 20, "y": 200, "width": 120, "height": 44}}
+
+            def tap(self, _q):
+                pass
+
+            def nodes(self, query, *, scope=None):
+                if query == "Copy" and scope == "all":
+                    return [{"label": "Copy", "enabled": True, "bounds": {"x": 20, "y": 500, "width": 300, "height": 44}}]
+                if query == "Last result: Dismissed":
+                    return [{"label": "Last result: Dismissed"}] if state["dismissed"] else []
+                return []
+
+            def command(self, name, **kwargs):
+                commands.append((name, kwargs))
+                if name == "pointer.swipe":
+                    state["dismissed"] = True
+                return {"ok": True}
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            mod._phone_share_dismiss(FakeDevice(), view, captures.append, button_label="Share Text")
+
+        self.assertEqual(captures, ["before", "sheet", "after"])
+        self.assertEqual(commands[0][0], "pointer.swipe")
+        self.assertGreater(commands[0][1]["end_y"], commands[0][1]["y"])
+
+    def test_simulator_permission_cards_promoted_to_phone_cases(self):
+        mod = self._load_suite()
+        for perm in (
+            "RemoteNotification", "BluetoothLe", "BluetoothScan", "BluetoothConnect",
+            "BluetoothAdvertise", "WifiAccessState", "WifiChangeState", "WifiNearbyDevices",
+        ):
+            name = "permission-" + perm
+            self.assertIn(name, mod.PHONE_CASES)
+            self.assertIsNone(mod.CASES[name][2])
+
 
 if __name__ == "__main__":
     unittest.main()

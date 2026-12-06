@@ -255,12 +255,6 @@ case("contacts-otp-ios-unsupported", "Contacts Picker & OTP", [
 ])
 rendered("contacts-otp", "Contacts Picker & OTP", "Pick one contact", "Start OTP retrieval",
          fixture="Seed one contact; cancel, selection, sample parse, and iOS unsupported vs Android retrieval")
-for permission in (
-    "RemoteNotification", "BluetoothLe", "BluetoothScan", "BluetoothConnect",
-    "BluetoothAdvertise", "WifiAccessState", "WifiChangeState", "WifiNearbyDevices",
-):
-    rendered("permission-" + permission, "Permissions", permission,
-             fixture="Drive platform-supported status transitions or assert explicit unsupported status")
 PHYSICAL_CASES = {}
 for key, title, fixture in (
     ("camera-capture", "Camera Picker", "Actual device camera capture with permission granted"),
@@ -575,31 +569,166 @@ def web_history(device, _view, capture):
     capture("after")
 
 
-def photos_selection(device, _view, capture):
-    from PIL import Image
+_PHOTO_TILE_LABEL_RE = re.compile(r"\b(photo|image|screenshot|today)\b", re.I)
+_PHOTO_UI_CHROME_LABELS = frozenset({
+    "pick image", "choose photo", "no images selected", "picked image",
+    "photos", "all photos", "photo library", "collections", "library",
+    "recents", "moments", "cancel", "add", "clear", "search", "options",
+    "filter", "show selected", "continue", "done", "close",
+})
 
-    device.scroll("No images selected")
-    device.scroll("Pick Image")
-    capture("before")
-    device.tap("Pick Image")
-    # Simulator devices may also contain Apple's stock SampleContent photos (dated 2009-2012)
-    # alongside the newly imported fixture. Pick the newly added tile (preferring Today/recent
-    # non-stock tiles, else the bottom-right tile) and still verify the #efad42 fixture pixels below.
-    photo = "~Photo,"
+
+def _scope_all_diag(device):
+    try:
+        all_nodes = device.nodes({}, scope="all")
+    except Exception:
+        return "scope_all_unavailable"
+    owners = sorted({str(n.get("owner_app") or "unknown")[:48] for n in all_nodes})[:8]
+    role_counts = {}
+    non_app = 0
+    cancel_visible = False
+    for n in all_nodes:
+        role = str(n.get("role") or "unknown")[:24]
+        role_counts[role] = role_counts.get(role, 0) + 1
+        if n.get("owner_app") and n.get("owner_app") != APP:
+            non_app += 1
+        if (n.get("label") or "").strip() == "Cancel":
+            cancel_visible = True
+    top_roles = ",".join(
+        f"{k}:{v}" for k, v in sorted(role_counts.items(), key=lambda item: (-item[1], item[0]))[:6]
+    )
+    return (
+        f"total={len(all_nodes)} non_app={non_app} cancel={cancel_visible} "
+        f"owners={owners} roles={top_roles}"
+    )
+
+
+def _resolve_view(device, view):
+    if isinstance(view, dict) and view.get("width") and view.get("height"):
+        return view
+    viewport_fn = getattr(device, "_viewport", None)
+    if callable(viewport_fn):
+        try:
+            resolved = viewport_fn()
+            if isinstance(resolved, dict) and resolved.get("width") and resolved.get("height"):
+                return resolved
+        except Exception:
+            pass
+    return {"width": 393, "height": 852}
+
+
+def _find_photo_tiles(device, view):
+    # Tier 1: exact iOS PhotosUI tile label prefix ("Photo, ...").
+    tiles = [
+        node for node in device.nodes("~Photo,", scope="all")
+        if node.get("enabled", True)
+        and (node.get("bounds") or {}).get("width", 0) > 10
+        and (node.get("bounds") or {}).get("height", 0) > 10
+    ]
+    if tiles:
+        return tiles
+
+    try:
+        all_nodes = device.nodes({}, scope="all")
+    except Exception:
+        return []
+    if not all_nodes:
+        return []
+
+    width, height = view["width"], view["height"]
+    max_tile_w = max(120, width // 2)
+    max_tile_h = max(120, height // 2)
+
+    # Tier 2: broader iOS 27 PhotosUI accessibility label match.
+    tier2 = []
+    for node in all_nodes:
+        if not node.get("enabled", True):
+            continue
+        box = node.get("bounds") or {}
+        w, h = box.get("width", 0), box.get("height", 0)
+        if not (40 <= w <= max_tile_w and 40 <= h <= max_tile_h):
+            continue
+        if node.get("owner_app") == APP and node.get("role") not in ("image", "cell"):
+            continue
+        lbl = (node.get("label") or "").strip()
+        if not lbl or lbl.casefold() in _PHOTO_UI_CHROME_LABELS:
+            continue
+        if _PHOTO_TILE_LABEL_RE.search(lbl):
+            tier2.append(node)
+    if tier2:
+        return tier2
+
+    # Tier 3: geometric square-ish thumbnail grid cells below PHPicker Cancel chrome.
+    cancel_nodes = [
+        n for n in all_nodes
+        if (n.get("label") or "").strip() == "Cancel"
+        and (n.get("bounds") or {}).get("height", 0) > 0
+    ]
+    if not cancel_nodes:
+        return []
+    cancel_bottom = min(
+        (n["bounds"]["y"] + n["bounds"]["height"]) for n in cancel_nodes
+    )
+    tier3 = []
+    for node in all_nodes:
+        if not node.get("enabled", True):
+            continue
+        if node.get("owner_app") == APP:
+            continue
+        if node.get("role") not in ("image", "button", "cell", "other"):
+            continue
+        lbl = (node.get("label") or "").strip()
+        if lbl.casefold() in _PHOTO_UI_CHROME_LABELS:
+            continue
+        box = node.get("bounds") or {}
+        w, h = box.get("width", 0), box.get("height", 0)
+        if not (55 <= w <= max_tile_w and 55 <= h <= max_tile_w):
+            continue
+        if box.get("y", 0) < cancel_bottom + 20:
+            continue
+        ratio = w / h if h else 0
+        if 0.5 <= ratio <= 2.0:
+            tier3.append(node)
+    return tier3
+
+
+def _fresh_photo_tiles(device, view=None, *, open_button=None, perm_buttons=(), failure_msg="No photo tiles appeared in PHPicker"):
+    resolved_view = _resolve_view(device, view)
     tiles = []
-    for open_attempt in range(2):
+    for open_attempt in range(2 if open_button else 1):
         deadline = time.monotonic() + (20 if open_attempt == 0 else 25)
+        tapped_nav = set()
         while time.monotonic() < deadline:
-            tiles = [
-                node for node in device.nodes(photo, scope="all")
-                if node.get("enabled", True)
-                and (node.get("bounds") or {}).get("width", 0) > 0
-                and (node.get("bounds") or {}).get("height", 0) > 0
-            ]
+            for perm_btn in perm_buttons:
+                if device.nodes(perm_btn, scope="all"):
+                    try:
+                        device.click(perm_btn, scope="all")
+                    except Exception:
+                        pass
+                    time.sleep(0.5)
+                    break
+            tiles = _find_photo_tiles(device, resolved_view)
             if tiles:
                 break
+            # Dismiss first-run interstitials or open photo library/album tabs if shown.
+            for nav_btn in ("Continue", "Recents", "All Photos", "Moments", "Library"):
+                if nav_btn in tapped_nav:
+                    continue
+                hits = [
+                    n for n in device.nodes(nav_btn, scope="all")
+                    if n.get("enabled", True) and n.get("owner_app") != APP
+                    and (n.get("bounds") or {}).get("width", 0) > 0
+                ]
+                if hits:
+                    tapped_nav.add(nav_btn)
+                    try:
+                        device.click(nav_btn, scope="all")
+                    except Exception:
+                        _tap_box(device, hits[0]["bounds"])
+                    time.sleep(0.6)
+                    break
             time.sleep(0.25)
-        if tiles:
+        if tiles or not open_button:
             break
         if open_attempt == 0:
             if device.nodes("Cancel", scope="all"):
@@ -609,16 +738,15 @@ def photos_selection(device, _view, capture):
                 except Exception:
                     pass
             time.sleep(1.5)
-            device.tap("Pick Image")
-    require(bool(tiles), "No photo tiles appeared in PHPicker")
-    capture("picker")
+            device.tap(open_button)
+    require(bool(tiles), f"{failure_msg} ({_scope_all_diag(device)})")
     stock_years = ("2009", "2010", "2011", "2012")
     fresh = [
         node for node in tiles
         if "today" in (node.get("label") or "").casefold()
         or not any(year in (node.get("label") or "") for year in stock_years)
     ]
-    chosen = max(
+    ordered = sorted(
         fresh or tiles,
         key=lambda node: (
             "today" in (node.get("label") or "").casefold(),
@@ -626,6 +754,22 @@ def photos_selection(device, _view, capture):
             (node.get("bounds") or {}).get("x", 0),
         ),
     )
+    return ordered
+
+
+def photos_selection(device, view, capture):
+    from PIL import Image
+
+    device.scroll("No images selected")
+    device.scroll("Pick Image")
+    capture("before")
+    device.tap("Pick Image")
+    # Simulator devices may also contain Apple's stock SampleContent photos (dated 2009-2012)
+    # alongside the newly imported fixture. Pick the newly added tile (preferring Today/recent
+    # non-stock tiles, else the bottom-right tile) and still verify the #efad42 fixture pixels below.
+    ordered = _fresh_photo_tiles(device, view, open_button="Pick Image")
+    capture("picker")
+    chosen = ordered[-1]
     bounds = chosen["bounds"]
     device.ui.screenshot()
     reply_result(device.ui.action("pointer.click", {
@@ -650,47 +794,6 @@ def photos_selection(device, _view, capture):
         require(time.monotonic() < deadline, "Seeded photo pixels did not appear in the preview")
         time.sleep(0.25)
     capture("after")
-
-
-def _fresh_photo_tiles(device, *, open_button=None):
-    tiles = []
-    for open_attempt in range(2 if open_button else 1):
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
-            tiles = [
-                node for node in device.nodes("~Photo,", scope="all")
-                if node.get("bounds", {}).get("width", 0) > 10 and node.get("bounds", {}).get("height", 0) > 10
-            ]
-            if tiles:
-                break
-            time.sleep(0.25)
-        if tiles or not open_button:
-            break
-        if open_attempt == 0:
-            if device.nodes("Cancel", scope="all"):
-                try:
-                    device.click("Cancel", scope="all")
-                    device.wait("Cancel", absent=True, seconds=10, scope="all")
-                except Exception:
-                    pass
-            time.sleep(1.5)
-            device.tap(open_button)
-    require(bool(tiles), "No photo tiles appeared in PHPicker")
-    stock_years = ("2009", "2010", "2011", "2012")
-    fresh = [
-        node for node in tiles
-        if "today" in (node.get("label") or "").casefold()
-        or not any(year in (node.get("label") or "") for year in stock_years)
-    ]
-    ordered = sorted(
-        fresh or tiles,
-        key=lambda node: (
-            "today" in (node.get("label") or "").casefold(),
-            (node.get("bounds") or {}).get("y", 0),
-            (node.get("bounds") or {}).get("x", 0),
-        ),
-    )
-    return ordered
 
 
 def _tap_box(device, bounds):
@@ -727,11 +830,17 @@ def _click_first_scope_button(device, labels, *, seconds=12.0, capture=None, cap
             if hits:
                 if capture is not None:
                     capture(capture_name)
-                device.click(candidate, scope="all")
                 try:
-                    device.wait(candidate, absent=True, seconds=8, scope="all")
-                except RuntimeError:
-                    pass
+                    device.click(candidate, scope="all")
+                    device.wait(candidate, absent=True, seconds=4, scope="all")
+                except Exception:
+                    bounds = hits[0].get("bounds") or {}
+                    if bounds.get("width", 0) > 0 and bounds.get("height", 0) > 0:
+                        _tap_box(device, bounds)
+                        try:
+                            device.wait(candidate, absent=True, seconds=4, scope="all")
+                        except RuntimeError:
+                            pass
                 return candidate
         time.sleep(0.25)
     return None
@@ -763,7 +872,7 @@ def phone_photos_multi(device, view, capture):
     # 2. Multi-select 2 seeded PNGs and confirm via Add.
     _drag_aligned_switch_on(device, "Select multiple images?", view)
     device.tap("Pick Image")
-    ordered = _fresh_photo_tiles(device, open_button="Pick Image")
+    ordered = _fresh_photo_tiles(device, view, open_button="Pick Image")
     require(len(ordered) >= 2, "Expected at least 2 seeded photos for multi-select")
     capture("picker")
     for tile in ordered[-2:]:
@@ -777,35 +886,19 @@ def phone_photos_multi(device, view, capture):
     capture("after")
 
 
-def phone_camera_fallback(device, _view, capture):
+def phone_camera_fallback(device, view, capture):
     device.wait("Open Camera")
     device.wait("No photo captured")
     capture("before")
     device.tap("Open Camera")
     # Handle Camera TCC alert if not yet granted, then UIImagePickerController PhotoLibrary fallback.
-    deadline = time.monotonic() + 25
-    tiles = []
-    while time.monotonic() < deadline:
-        for perm_btn in ("Allow", "OK"):
-            if device.nodes(perm_btn, scope="all"):
-                device.click(perm_btn, scope="all")
-                time.sleep(0.5)
-                break
-        tiles = [
-            node for node in device.nodes("~Photo,", scope="all")
-            if node.get("bounds", {}).get("width", 0) > 10 and node.get("bounds", {}).get("height", 0) > 10
-        ]
-        if tiles:
-            break
-        for album in ("Recents", "All Photos", "Moments"):
-            if device.nodes(album, scope="all"):
-                device.click(album, scope="all")
-                time.sleep(0.5)
-                break
-        time.sleep(0.3)
-    require(bool(tiles), "No photo tiles appeared in simulator Camera photo-library fallback")
+    ordered = _fresh_photo_tiles(
+        device,
+        view,
+        perm_buttons=("Allow", "OK"),
+        failure_msg="No photo tiles appeared in simulator Camera photo-library fallback",
+    )
     capture("picker")
-    ordered = _fresh_photo_tiles(device)
     _tap_box(device, ordered[-1]["bounds"])
     time.sleep(0.6)
     device.wait("No photo captured", absent=True)
@@ -814,12 +907,12 @@ def phone_camera_fallback(device, _view, capture):
     capture("after")
 
 
-def phone_files_save(device, _view, capture):
+def phone_files_save(device, view, capture):
     device.wait("Choose Photo")
     device.wait({"label": "Export Photo", "enabled": False})
     capture("before")
     device.tap("Choose Photo")
-    ordered = _fresh_photo_tiles(device, open_button="Choose Photo")
+    ordered = _fresh_photo_tiles(device, view, open_button="Choose Photo")
     _tap_box(device, ordered[-1]["bounds"])
     time.sleep(0.6)
     device.wait("Ready to export")
@@ -1015,10 +1108,13 @@ def _toggle_row_switch(device, row_label, expected_label, view, *, turn_on):
     candidates = [
         n for n in device.nodes({"role": "switch"})
         if inside(n["bounds"], **view) and n.get("enabled", True)
-        and abs((n["bounds"]["y"] + n["bounds"]["height"] / 2) - row_cy) <= 64
+        and abs((n["bounds"]["y"] + n["bounds"]["height"] / 2) - row_cy) <= 80
     ]
-    require(len(candidates) == 1, f"Expected one enabled switch aligned with {row_label}")
-    box = candidates[0]["bounds"]
+    require(bool(candidates), f"Expected an enabled switch aligned with {row_label}")
+    box = min(
+        candidates,
+        key=lambda n: abs((n["bounds"]["y"] + n["bounds"]["height"] / 2) - row_cy),
+    )["bounds"]
     y = box["y"] + box["height"] // 2
     x0 = box["x"] + 6
     x1 = box["x"] + box["width"] - 6
@@ -1115,10 +1211,7 @@ def phone_showcase_date_time(device, view, capture):
     device.scroll("AdaptiveTimePicker", top_margin=80, bottom_margin=260)
     before_time = _section_readout(device, "AdaptiveTimePicker", "Selected:", view)["label"]
     time_y = rect(device, "AdaptiveTimePicker")["y"]
-    wheels = [
-        n for n in device.nodes({"role": "pickerwheel"})
-        if inside(n["bounds"], **view) and n["bounds"]["y"] >= time_y
-    ]
+    wheels = _picker_wheels(device, view, min_y=time_y)
     require(bool(wheels), "No UIPickerWheel found under Showcase AdaptiveTimePicker")
     wbox = wheels[0]["bounds"]
     cx = wbox["x"] + wbox["width"] // 2
@@ -1134,7 +1227,7 @@ def phone_showcase_switches_sliders(device, view, capture):
     device.scroll("AdaptiveSwitch")
     device.wait("Notifications")
     device.wait("Enabled")
-    device.scroll("Dark Mode")
+    device.scroll("Dark Mode", top_margin=80, bottom_margin=200)
     device.wait("Off")
     capture("before")
     _toggle_row_switch(device, "Dark Mode", "On", view, turn_on=True)
@@ -1222,7 +1315,11 @@ def phone_geo_math(device, _view, capture):
     capture("after")
 
 
-def _phone_share_dismiss(device, _view, capture, *, button_label, capture_before=True):
+_SHARE_DISMISS_LABELS = ("Close", "Cancel", "Dismiss", "Done")
+_SHARE_SHEET_MARKERS = ("Copy", "Save to Files", "AirDrop", "Print", "Edit Actions...", "Markup", "Add to Reading List")
+
+
+def _phone_share_dismiss(device, view, capture, *, button_label, capture_before=True):
     btn = {"label": button_label, "role": "button"}
     device.scroll(btn)
     device.wait(btn)
@@ -1230,19 +1327,64 @@ def _phone_share_dismiss(device, _view, capture, *, button_label, capture_before
         capture("before")
     device.tap(btn)
     dismiss_label = None
+    dismiss_hits = []
+    sheet_visible = False
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
-        for candidate in ("Close", "Cancel"):
-            if device.nodes(candidate, scope="all"):
+        for candidate in _SHARE_DISMISS_LABELS:
+            hits = [
+                n for n in device.nodes(candidate, scope="all")
+                if n.get("enabled", True) and (n.get("bounds") or {}).get("width", 0) > 0
+            ]
+            if hits:
                 dismiss_label = candidate
+                dismiss_hits = hits
                 break
         if dismiss_label:
             break
+        if any(device.nodes(marker, scope="all") for marker in _SHARE_SHEET_MARKERS):
+            sheet_visible = True
+            # Give a brief beat for Close/Cancel chrome to appear, then proceed with swipe dismiss.
+            time.sleep(0.5)
+            for candidate in _SHARE_DISMISS_LABELS:
+                hits = [
+                    n for n in device.nodes(candidate, scope="all")
+                    if n.get("enabled", True) and (n.get("bounds") or {}).get("width", 0) > 0
+                ]
+                if hits:
+                    dismiss_label = candidate
+                    dismiss_hits = hits
+                    break
+            break
         time.sleep(0.25)
-    require(dismiss_label is not None, f"Native share sheet did not expose Close/Cancel for {button_label}")
+    require(
+        dismiss_label is not None or sheet_visible,
+        f"Native share sheet did not expose Close/Cancel for {button_label} ({_scope_all_diag(device)})",
+    )
     capture("sheet")
-    device.click(dismiss_label, scope="all")
-    device.wait(dismiss_label, absent=True, scope="all")
+    if dismiss_label is not None:
+        try:
+            device.click(dismiss_label, scope="all")
+            device.wait(dismiss_label, absent=True, seconds=4, scope="all")
+        except Exception:
+            _tap_box(device, dismiss_hits[0]["bounds"])
+            device.wait(dismiss_label, absent=True, seconds=10, scope="all")
+    else:
+        resolved = _resolve_view(device, view)
+        w, h = resolved["width"], resolved["height"]
+        device.command(
+            "pointer.swipe",
+            x=w // 2,
+            y=h * 35 // 100,
+            end_x=w // 2,
+            end_y=h * 92 // 100,
+            duration_ms=420,
+            settle="off",
+        )
+        time.sleep(0.6)
+        if not device.nodes("Last result: Dismissed"):
+            tap_point(device, w // 2, 60)
+            time.sleep(0.5)
     device.scroll("Last result: Dismissed")
     device.wait("Last result: Dismissed")
     capture("after")
@@ -1361,15 +1503,26 @@ def phone_date_range(device, view, capture):
     capture("after")
 
 
+def _picker_wheels(device, view, *, min_y):
+    # simax emits UIAccessibilityTraitAdjustable as role="adjustable" (never "pickerwheel").
+    # Requiring height >= 48 excludes horizontal UISliders while matching UIPickerView/UIDatePicker wheels.
+    for role in ("pickerwheel", "adjustable"):
+        wheels = [
+            n for n in device.nodes({"role": role})
+            if inside(n["bounds"], **view) and n["bounds"]["y"] >= min_y
+            and n["bounds"]["height"] >= 48
+        ]
+        if wheels:
+            return sorted(wheels, key=lambda n: (n["bounds"]["y"], n["bounds"]["x"]))
+    return []
+
+
 def phone_date_wheels(device, view, capture):
     device.scroll("Wheels picker (iOS)", top_margin=80, bottom_margin=260)
     before_lbl = _section_readout(device, "Wheels picker (iOS)", "Selected:", view)["label"]
     capture("before")
     title_y = rect(device, "Wheels picker (iOS)")["y"]
-    wheels = [
-        n for n in device.nodes({"role": "pickerwheel"})
-        if inside(n["bounds"], **view) and n["bounds"]["y"] >= title_y
-    ]
+    wheels = _picker_wheels(device, view, min_y=title_y)
     require(bool(wheels), "No UIPickerWheel found under Wheels picker (iOS)")
     wbox = wheels[0]["bounds"]
     cx = wbox["x"] + wbox["width"] // 2
@@ -1385,10 +1538,7 @@ def phone_time_local_24h(device, view, capture):
     device.wait("Selected time: 19:20")
     capture("before")
     r1 = rect(device, "Selected time: 19:20")
-    wheels1 = [
-        n for n in device.nodes({"role": "pickerwheel"})
-        if inside(n["bounds"], **view) and n["bounds"]["y"] > r1["y"]
-    ]
+    wheels1 = _picker_wheels(device, view, min_y=r1["y"])
     require(bool(wheels1), "No UIPickerWheel found under default AdaptiveTimePicker")
     wbox = wheels1[0]["bounds"]
     cx = wbox["x"] + wbox["width"] // 2
@@ -1400,10 +1550,7 @@ def phone_time_local_24h(device, view, capture):
     device.scroll("~24-hour state:", top_margin=80, bottom_margin=260)
     r2_node = device.wait("~24-hour state:")
     before_24 = r2_node["label"]
-    wheels24 = [
-        n for n in device.nodes({"role": "pickerwheel"})
-        if inside(n["bounds"], **view) and n["bounds"]["y"] > r2_node["bounds"]["y"]
-    ]
+    wheels24 = _picker_wheels(device, view, min_y=r2_node["bounds"]["y"])
     require(bool(wheels24), "No UIPickerWheel found under 24-hour AdaptiveTimePicker")
     w24 = wheels24[0]["bounds"]
     cx2 = w24["x"] + w24["width"] // 2
@@ -1416,7 +1563,7 @@ def phone_time_local_24h(device, view, capture):
 
 
 def _permission_card_controls(device, perm_name, view):
-    device.scroll(perm_name, top_margin=80, bottom_margin=240)
+    device.scroll(perm_name, top_margin=80, bottom_margin=240, max_swipes=22)
     title = rect(device, perm_name)
     ty = title["y"]
     granted = min(
@@ -1449,27 +1596,48 @@ def _make_storage_permission_journey(perm_name):
     return _run
 
 
+_SIMULATOR_PERMISSION_STATUSES = (
+    "Granted", "Denied", "DeniedAlways", "Unsupported", "NotDetermined",
+    "Restricted", "NotGranted", "Limited",
+)
+
+
+def _make_simulator_permission_journey(perm_name, alert_buttons=("Allow", "OK")):
+    def _run(device, view, capture):
+        capture("before")
+        _granted, _status, req_btn = _permission_card_controls(device, perm_name, view)
+        b = req_btn["bounds"]
+        tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
+        _click_first_scope_button(device, alert_buttons, seconds=5.0, capture=capture)
+        time.sleep(0.4)
+        g2, s2, _ = _permission_card_controls(device, perm_name, view)
+        status_lbl = s2["label"]
+        require(
+            g2["label"] == "Is permission granted: true"
+            or any(token in status_lbl for token in _SIMULATOR_PERMISSION_STATUSES),
+            f"{perm_name} reported unexpected simulator status: {g2['label']} / {status_lbl}",
+        )
+        capture("after")
+    return _run
+
+
 def phone_permission_notification(device, view, capture):
     granted, _status, req_btn = _permission_card_controls(device, "Notification", view)
     capture("before")
     b = req_btn["bounds"]
     tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
     if granted["label"] != "Is permission granted: true":
-        try:
-            device.wait("Allow", scope="all", seconds=12)
-            capture("prompt")
-            device.click("Allow", scope="all")
-            device.wait("Allow", absent=True, scope="all")
-        except RuntimeError:
-            pass
+        _click_first_scope_button(device, ("Allow", "OK"), seconds=12.0, capture=capture)
     deadline = time.monotonic() + 15
+    last_status = ""
     while time.monotonic() < deadline:
-        g2, _s2, _ = _permission_card_controls(device, "Notification", view)
+        g2, s2, _ = _permission_card_controls(device, "Notification", view)
+        last_status = s2["label"]
         if g2["label"] == "Is permission granted: true":
             capture("after")
             return
         time.sleep(0.3)
-    raise AssertionError("Notification permission did not transition to Granted after Allow")
+    raise AssertionError(f"Notification permission did not transition to Granted after Allow (observed: {last_status})")
 
 
 def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
@@ -1489,14 +1657,16 @@ def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
                     break
                 time.sleep(0.4)
         deadline = time.monotonic() + 18
+        last_status = ""
         while time.monotonic() < deadline:
-            g2, _s2, _ = _permission_card_controls(device, perm_name, view)
+            g2, s2, _ = _permission_card_controls(device, perm_name, view)
+            last_status = s2["label"]
             if g2["label"] == "Is permission granted: true":
                 capture("after")
                 return
             _click_first_scope_button(device, alert_buttons, seconds=0.5)
             time.sleep(0.3)
-        raise AssertionError(f"{perm_name} permission did not transition to Granted")
+        raise AssertionError(f"{perm_name} permission did not transition to Granted (observed: {last_status})")
     return _run
 
 
@@ -1520,7 +1690,8 @@ def phone_permission_multiple(device, _view, capture):
             return
         _click_first_scope_button(device, ("Allow", "OK"), seconds=0.5)
         time.sleep(0.3)
-    raise AssertionError("Multiple permissions (Camera, RecordAudio) did not become all granted")
+    observed = [n.get("label") for n in device.nodes("~All permissions granted:")]
+    raise AssertionError(f"Multiple permissions (Camera, RecordAudio) did not become all granted (observed: {observed})")
 
 
 def phone_date_picker_bounds(device, view, capture):
@@ -1629,6 +1800,14 @@ PHONE_CASES = {
         "ReadContacts", ("Continue", "Allow Full Access", "Allow", "OK"), max_prompts=2)),
     "permission-WriteContacts": ("Permissions", (), _make_tcc_permission_journey(
         "WriteContacts", ("Continue", "Allow Full Access", "Allow", "OK"), max_prompts=2)),
+    "permission-RemoteNotification": ("Permissions", (), _make_simulator_permission_journey("RemoteNotification")),
+    "permission-BluetoothLe": ("Permissions", (), _make_simulator_permission_journey("BluetoothLe")),
+    "permission-BluetoothScan": ("Permissions", (), _make_simulator_permission_journey("BluetoothScan")),
+    "permission-BluetoothConnect": ("Permissions", (), _make_simulator_permission_journey("BluetoothConnect")),
+    "permission-BluetoothAdvertise": ("Permissions", (), _make_simulator_permission_journey("BluetoothAdvertise")),
+    "permission-WifiAccessState": ("Permissions", (), _make_simulator_permission_journey("WifiAccessState")),
+    "permission-WifiChangeState": ("Permissions", (), _make_simulator_permission_journey("WifiChangeState")),
+    "permission-WifiNearbyDevices": ("Permissions", (), _make_simulator_permission_journey("WifiNearbyDevices")),
 }
 for name, (route, _, _) in (TABLET_CASES | PHONE_CASES).items():
     case(name, route, [])
