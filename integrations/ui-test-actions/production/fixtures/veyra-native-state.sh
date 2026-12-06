@@ -15,6 +15,7 @@ exec python3 - "$(dirname "$0")/../suites" "$@" <<'PY'
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import sqlite3
 import subprocess
@@ -53,14 +54,45 @@ def query(*args):
         return None
 
 
-def linux_proc_state(host_pid):
+_WCHAN_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+
+def linux_proc_info(host_pid):
+    state = "unknown"
+    wchan = "unknown"
+    task_states = {}
+    main_ticks = None
     try:
         stat = Path(f"/proc/{host_pid}/stat").read_text(encoding="ascii", errors="ignore")
-        tail = stat.rsplit(")", 1)[1].lstrip()
-        code = tail.split(" ", 1)[0]
-        return code if code in ("R", "S", "D", "T", "t", "Z", "X") else "unknown"
+        fields = stat.rsplit(")", 1)[1].lstrip().split()
+        code = fields[0]
+        if code in ("R", "S", "D", "T", "t", "Z", "X"):
+            state = code
+        if len(fields) > 12:
+            main_ticks = {"utime": int(fields[11]), "stime": int(fields[12])}
     except (OSError, IndexError, ValueError):
-        return "unknown"
+        pass
+    try:
+        raw_wchan = Path(f"/proc/{host_pid}/wchan").read_text(encoding="ascii", errors="ignore").strip()
+        if raw_wchan and _WCHAN_RE.match(raw_wchan):
+            wchan = raw_wchan
+    except OSError:
+        pass
+    try:
+        for entry in Path(f"/proc/{host_pid}/task").iterdir():
+            try:
+                tstat = (entry / "stat").read_text(encoding="ascii", errors="ignore")
+                tcode = tstat.rsplit(")", 1)[1].lstrip().split(" ", 1)[0]
+                key = tcode if tcode in ("R", "S", "D", "T", "t", "Z", "X") else "other"
+                task_states[key] = task_states.get(key, 0) + 1
+            except (OSError, IndexError, ValueError):
+                continue
+    except OSError:
+        pass
+    if main_ticks is not None:
+        task_states["main_utime"] = main_ticks["utime"]
+        task_states["main_stime"] = main_ticks["stime"]
+    return state, wchan, task_states
 
 
 def app_state(identity):
@@ -78,13 +110,18 @@ def app_state(identity):
                 or any(type(proc[key]) is not int or proc[key] <= 0
                        for proc in processes for key in ("pid", "host_pid"))):
             raise ValueError
-        return {"status": "observed", "installed": installed, "running": running,
-                "processes": [
-                    {"pid": proc["pid"], "host_pid": proc["host_pid"],
-                     "state": normalize_lifecycle(proc["state"]),
-                     "linux_state": linux_proc_state(proc["host_pid"])}
-                    for proc in processes
-                ]}
+        out_procs = []
+        for proc in processes:
+            lstate, lwchan, ltasks = linux_proc_info(proc["host_pid"])
+            out_procs.append({
+                "pid": proc["pid"],
+                "host_pid": proc["host_pid"],
+                "state": normalize_lifecycle(proc["state"]),
+                "linux_state": lstate,
+                "linux_wchan": lwchan,
+                "linux_task_states": ltasks,
+            })
+        return {"status": "observed", "installed": installed, "running": running, "processes": out_procs}
     except (ValueError, KeyError, TypeError):
         return {"status": "invalid-app-state"}
 
@@ -231,6 +268,8 @@ while True:
     publish({"schema": 1, "sample_seq": sampled,
              "pid": primary.get("pid"), "lifecycle": primary.get("state"),
              "linux_state": primary.get("linux_state"),
+             "linux_wchan": primary.get("linux_wchan"),
+             "linux_task_states": primary.get("linux_task_states"),
              "process": process, "room": room, "audio": audio_state, "journal": journal,
              "now_playing": now_playing,
              "playback_telemetry": {"status": "unavailable",

@@ -497,6 +497,22 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
         self.assertEqual(mod.PHONE_CASES["contacts-otp"][1], "PERM-CONTACT-PICKER-001")
         self.assertIsNone(mod.CASES["contacts-otp"][2])
 
+    def test_no_wait_calls_use_timeout_kwarg(self):
+        # Regression for runs 47673963399 & 47675348123: Device.wait() takes seconds=, not timeout=.
+        import ast
+
+        suite_path = Path(__file__).resolve().parent / "production/suites/nativecmpkit-uita-suite.py"
+        tree = ast.parse(suite_path.read_text(encoding="utf-8"))
+        bad = [
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "wait"
+            and any(kw.arg == "timeout" for kw in node.keywords)
+        ]
+        self.assertEqual(bad, [], f"Device.wait() calls must use seconds=, not timeout= (lines {bad})")
+
 
 if __name__ == "__main__":
     unittest.main()
