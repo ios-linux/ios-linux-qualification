@@ -33,6 +33,16 @@ on:
         type: choice
         options: [fast, 1x, high]
         default: fast
+      compose_build_config:
+        description: Compose fixture build configuration (debug or release)
+        type: choice
+        options: [debug, release]
+        default: debug
+      app_aot:
+        description: Enable X86SIM_APP_AOT for Compose guest ('0' or '1')
+        type: choice
+        options: ['0', '1']
+        default: '0'
       a64_jobs:
         description: Optional x86Sim A64_JOBS daemon profile (std or slim)
         type: choice
@@ -134,6 +144,7 @@ jobs:
           QUALIFICATION_COMPONENT_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
           QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
           GH_TOKEN: ${{ github.token }}
+          COMPOSE_BUILD_CONFIG: ${{ inputs.compose_build_config }}
         run: bash scripts/qualification/build-compose-graphics-fixture-ubuntu.sh "$RUNNER_TEMP/compose-app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -168,7 +179,7 @@ jobs:
       X86SIM_OCR: '0'
       X86SIM_NO_AUTO_AOT: '1'
       X86SIM_AOT_AUTOUPDATE: '0'
-      X86SIM_APP_AOT: '0'
+      X86SIM_APP_AOT: ${{ inputs.app_aot }}
       A64_JOBS: ${{ inputs.a64_jobs }}
       A64_BOOTWATCH: ${{ inputs.bootwatch }}
       A64_DROP: com.apple.PosterBoard
