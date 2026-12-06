@@ -356,11 +356,13 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             dev.scroll("Notification")
 
         self.assertGreaterEqual(len(swipes), 5)
-        # Swipes 0..2 use center_x (196); swipe 3+ uses right-edge gutter (width - 14 = 379),
-        # avoiding both iOS's left-edge interactive-pop zone and centered UIDatePicker cards.
+        # Swipes 0..2 use center_x (196); swipe 3+ uses right-side gutter (width - 24 = 369),
+        # staying inside 16dp LazyColumn padding ([16..width-16]) AND outside centered 320pt
+        # UIDatePicker cards and iOS's left-edge interactive-pop zone.
         self.assertEqual(swipes[0]["x"], 196)
-        self.assertGreaterEqual(swipes[4]["x"], 370)
-        self.assertLessEqual(swipes[4]["x"], 390)
+        self.assertEqual(swipes[4]["x"], 393 - 24)
+        self.assertLessEqual(swipes[4]["x"], 393 - 16)
+        self.assertGreaterEqual(swipes[4]["x"], 360)
 
     def test_picker_wheels_matches_simax_adjustable_and_excludes_sliders(self):
         mod = self._load_suite()
@@ -515,6 +517,70 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             and any(kw.arg == "timeout" for kw in node.keywords)
         ]
         self.assertEqual(bad, [], f"Device.wait() calls must use seconds=, not timeout= (lines {bad})")
+
+    def test_inv96_permissions_wheels_bounds_and_navigation_fixes(self):
+        mod = self._load_suite()
+        view = {"width": 402, "height": 874}
+
+        # 1. _picker_wheels matches a 216pt wheel near the bottom edge when center <= height - 16.
+        class ClippedWheelDevice:
+            def nodes(self, query, *, scope=None):
+                if query == {"role": "adjustable"}:
+                    return [
+                        {"role": "adjustable", "bounds": {"x": 40, "y": 700, "width": 90, "height": 216}},
+                    ]
+                return []
+
+        wheels = mod._picker_wheels(ClippedWheelDevice(), view, min_y=640)
+        self.assertEqual(len(wheels), 1)
+        self.assertEqual(wheels[0]["bounds"]["y"], 700)
+
+        # 2. _permission_card_controls nudges upward when "Request permission" starts below viewport.
+        swipes = []
+        state = {"n": 0}
+
+        class NudgedPermDevice:
+            def scroll(self, *_a, **_kw):
+                pass
+
+            def wait(self, _q, **_kw):
+                y = 650 if state["n"] == 0 else 450
+                return {"bounds": {"x": 20, "y": y, "width": 200, "height": 24}}
+
+            def nodes(self, q, *, scope=None):
+                if q == "ReadStorage":
+                    return [self.wait(q)]
+                if q == "~Is permission granted:":
+                    y = 680 if state["n"] == 0 else 480
+                    return [{"label": "Is permission granted: true", "bounds": {"x": 20, "y": y, "width": 240, "height": 20}}]
+                if q == "~Status:":
+                    y = 710 if state["n"] == 0 else 510
+                    return [{"label": "Status: Granted", "bounds": {"x": 20, "y": y, "width": 200, "height": 20}}]
+                if q == "Request permission":
+                    if state["n"] == 0:
+                        return [{"label": "Request permission", "bounds": {"x": 20, "y": 850, "width": 200, "height": 44}}]
+                    return [{"label": "Request permission", "bounds": {"x": 20, "y": 560, "width": 200, "height": 44}}]
+                return []
+
+            def command(self, cmd, **kw):
+                swipes.append((cmd, kw))
+                state["n"] += 1
+                return {"ok": True}
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            g, s, req = mod._permission_card_controls(NudgedPermDevice(), "ReadStorage", view)
+        self.assertEqual(len(swipes), 1)
+        self.assertEqual(g["label"], "Is permission granted: true")
+        self.assertEqual(s["label"], "Status: Granted")
+        self.assertEqual(req["bounds"]["y"], 560)
+
+        # 3. Suite source checks: no Android-only "Inline display:", uses "~Dashboard", and iOS 17-27 prompt labels.
+        src = (Path(__file__).resolve().parent / "production/suites/nativecmpkit-uita-suite.py").read_text(encoding="utf-8")
+        self.assertNotIn("Inline display:", src)
+        self.assertIn('device.scroll("~Dashboard")', src)
+        self.assertIn('"Add Events Only"', src)
+        self.assertIn('"Share All Contacts"', src)
+        self.assertIn('"Allow Notifications"', src)
 
 
 if __name__ == "__main__":

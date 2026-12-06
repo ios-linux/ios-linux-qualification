@@ -1107,7 +1107,7 @@ def phone_navigation_tabs(device, view, capture):
     capture("before")
     tap_point(device, tabs[0]["x"] + tabs[0]["width"] // 2, tabs[0]["y"] + tabs[0]["height"] // 2)
     device.wait("Welcome")
-    device.scroll("Dashboard")
+    device.scroll("~Dashboard")
     capture("home")
     tap_point(device, tabs[2]["x"] + tabs[2]["width"] // 2, tabs[2]["y"] + tabs[2]["height"] // 2)
     device.wait("ACCOUNT")
@@ -1184,11 +1184,28 @@ def phone_showcase_progress(device, _view, capture):
         require(time.monotonic() < deadline, "Showcase progress indicators did not animate across frames")
 
 
+def _open_showcase_pickers_tab(device, view):
+    device.wait("Clicked 0", seconds=15)
+    for attempt in range(3):
+        pickers_tab = scaffold_tab(device, "Pickers", view)
+        if attempt == 2:
+            try:
+                device.click("Pickers")
+            except Exception:
+                _tap_box(device, pickers_tab)
+        else:
+            _tap_box(device, pickers_tab)
+        try:
+            device.wait("Tap the button to open the menu", seconds=8 if attempt < 2 else 15)
+            return
+        except RuntimeError:
+            if attempt == 2:
+                raise
+            time.sleep(0.4)
+
+
 def phone_showcase_dropdown(device, view, capture):
-    pickers_tab = scaffold_tab(device, "Pickers", view)
-    tap_point(device, pickers_tab["x"] + pickers_tab["width"] // 2,
-              pickers_tab["y"] + pickers_tab["height"] // 2)
-    device.wait("Tap the button to open the menu")
+    _open_showcase_pickers_tab(device, view)
     device.scroll("Context actions")
     row = rect(device, "Context actions")
     row_cy = row["y"] + row["height"] / 2
@@ -1218,30 +1235,36 @@ def phone_showcase_dropdown(device, view, capture):
     capture("after")
 
 
-def _advance_picker_wheel(device, wbox, readout_fn, before):
-    cx = int(wbox["x"] + wbox["width"] // 2)
-    cy = int(wbox["y"] + wbox["height"] // 2)
-    # Fast vertical swipe avoids pointer.drag's 160ms hold + slow 650ms snap-back on UIPickerWheel.
-    device.command("pointer.swipe", x=cx, y=cy + 48, end_x=cx, end_y=cy - 56, duration_ms=260, settle="off")
-    time.sleep(0.55)
-    after = readout_fn()
-    if after != before:
-        return after
-    # Fallback: tap the adjacent lower/upper row on the UIPickerWheel directly.
-    for dy in (36, -36):
-        tap_point(device, cx, cy + dy)
-        time.sleep(0.55)
-        after = readout_fn()
-        if after != before:
-            return after
+def _advance_picker_wheel(device, target, readout_fn, before):
+    if isinstance(target, dict) and "x" in target:
+        boxes = [target]
+    else:
+        ordered = [w["bounds"] if isinstance(w, dict) and "bounds" in w else w for w in target]
+        # Prefer minute/day wheel (index 1) first when multiple wheels exist (avoids AM/PM bounce).
+        boxes = ([ordered[1], ordered[0]] + ordered[2:]) if len(ordered) >= 2 else ordered
+    device.ui.screenshot()
+    after = before
+    for wbox in boxes:
+        cx = int(wbox["x"] + wbox["width"] // 2)
+        cy = int(wbox["y"] + wbox["height"] // 2)
+        # Adjacent row taps trigger UIPickerTableView animated scroll without verticalScroll contention.
+        for dy in (32, -32, 64, -64):
+            _tap_box(device, {"x": cx - 4, "y": cy + dy - 4, "width": 8, "height": 8})
+            time.sleep(0.55)
+            after = readout_fn()
+            if after != before:
+                return after
+        for sy, ey in ((cy + 40, cy - 40), (cy - 40, cy + 40)):
+            device.command("pointer.swipe", x=cx, y=sy, end_x=cx, end_y=ey, duration_ms=420, settle="off")
+            time.sleep(0.55)
+            after = readout_fn()
+            if after != before:
+                return after
     return after
 
 
 def phone_showcase_date_time(device, view, capture):
-    pickers_tab = scaffold_tab(device, "Pickers", view)
-    tap_point(device, pickers_tab["x"] + pickers_tab["width"] // 2,
-              pickers_tab["y"] + pickers_tab["height"] // 2)
-    device.wait("Tap the button to open the menu", seconds=12)
+    _open_showcase_pickers_tab(device, view)
     device.scroll("AdaptiveDatePicker", top_margin=80, bottom_margin=260)
     before_date = _section_readout(device, "AdaptiveDatePicker", "Selected:", view)["label"]
     capture("before")
@@ -1258,13 +1281,13 @@ def phone_showcase_date_time(device, view, capture):
             updated = True
             break
     require(updated, "Showcase AdaptiveDatePicker selection did not update")
-    device.scroll("AdaptiveTimePicker", top_margin=80, bottom_margin=260)
+    device.scroll("AdaptiveTimePicker", top_margin=80, bottom_margin=320)
     before_time = _section_readout(device, "AdaptiveTimePicker", "Selected:", view)["label"]
     time_y = rect(device, "AdaptiveTimePicker")["y"]
     wheels = _picker_wheels(device, view, min_y=time_y)
     require(bool(wheels), "No UIPickerWheel found under Showcase AdaptiveTimePicker")
     after_time = _advance_picker_wheel(
-        device, wheels[0]["bounds"],
+        device, wheels,
         lambda: _section_readout(device, "AdaptiveTimePicker", "Selected:", view)["label"],
         before_time,
     )
@@ -1554,27 +1577,44 @@ def phone_date_range(device, view, capture):
 
 def _picker_wheels(device, view, *, min_y):
     # simax emits UIAccessibilityTraitAdjustable as role="adjustable" (never "pickerwheel").
-    # Requiring height >= 48 excludes horizontal UISliders while matching UIPickerView/UIDatePicker wheels.
+    # Requiring height >= 48 excludes horizontal UISliders while matching UIPickerView/UIDatePicker wheels;
+    # checking wheel center keeps 216pt wheels near the bottom edge selectable even when bottom clips.
+    w_lim = view["width"]
+    h_lim = view["height"]
     for role in ("pickerwheel", "adjustable"):
-        wheels = [
-            n for n in device.nodes({"role": role})
-            if inside(n["bounds"], **view) and n["bounds"]["y"] >= min_y
-            and n["bounds"]["height"] >= 48
-        ]
+        wheels = []
+        for n in device.nodes({"role": role}):
+            b = n.get("bounds") or {}
+            bw, bh = b.get("width", 0), b.get("height", 0)
+            bx, by = b.get("x", 0), b.get("y", 0)
+            cy = by + bh / 2
+            if bw > 0 and bh >= 48 and 0 <= bx < w_lim and by >= min_y - 20 and min_y <= cy <= h_lim - 16:
+                wheels.append(n)
         if wheels:
             return sorted(wheels, key=lambda n: (n["bounds"]["y"], n["bounds"]["x"]))
     return []
 
 
 def phone_date_wheels(device, view, capture):
-    device.scroll("Wheels picker (iOS)", top_margin=80, bottom_margin=260)
+    device.scroll("Wheels picker (iOS)", top_margin=80, bottom_margin=380)
     before_lbl = _section_readout(device, "Wheels picker (iOS)", "Selected:", view)["label"]
     capture("before")
     title_y = rect(device, "Wheels picker (iOS)")["y"]
     wheels = _picker_wheels(device, view, min_y=title_y)
+    for _ in range(2):
+        if wheels:
+            break
+        gx = max(view["width"] // 2, view["width"] - 24)
+        device.command(
+            "pointer.swipe", x=gx, y=view["height"] * 76 // 100,
+            end_x=gx, end_y=view["height"] * 28 // 100, duration_ms=520, settle="off",
+        )
+        time.sleep(0.55)
+        title_y = rect(device, "Wheels picker (iOS)")["y"]
+        wheels = _picker_wheels(device, view, min_y=title_y)
     require(bool(wheels), "No UIPickerWheel found under Wheels picker (iOS)")
     after_lbl = _advance_picker_wheel(
-        device, wheels[0]["bounds"],
+        device, wheels,
         lambda: _section_readout(device, "Wheels picker (iOS)", "Selected:", view)["label"],
         before_lbl,
     )
@@ -1589,18 +1629,27 @@ def phone_time_local_24h(device, view, capture):
     wheels1 = _picker_wheels(device, view, min_y=r1["y"])
     require(bool(wheels1), "No UIPickerWheel found under default AdaptiveTimePicker")
     after_12 = _advance_picker_wheel(
-        device, wheels1[0]["bounds"],
+        device, wheels1,
         lambda: device.wait("~Selected time:")["label"],
         "Selected time: 19:20",
     )
     require(after_12 != "Selected time: 19:20", "Default time picker readout did not change")
-    device.scroll("~24-hour state:", top_margin=80, bottom_margin=260)
+    device.scroll("~24-hour state:", top_margin=80, bottom_margin=320)
     r2_node = device.wait("~24-hour state:")
     before_24 = r2_node["label"]
     wheels24 = _picker_wheels(device, view, min_y=r2_node["bounds"]["y"])
+    if not wheels24:
+        gx = max(view["width"] // 2, view["width"] - 24)
+        device.command(
+            "pointer.swipe", x=gx, y=view["height"] * 76 // 100,
+            end_x=gx, end_y=view["height"] * 28 // 100, duration_ms=520, settle="off",
+        )
+        time.sleep(0.55)
+        r2_node = device.wait("~24-hour state:")
+        wheels24 = _picker_wheels(device, view, min_y=r2_node["bounds"]["y"])
     require(bool(wheels24), "No UIPickerWheel found under 24-hour AdaptiveTimePicker")
     after_24 = _advance_picker_wheel(
-        device, wheels24[0]["bounds"],
+        device, wheels24,
         lambda: device.wait("~24-hour state:")["label"],
         before_24,
     )
@@ -1609,22 +1658,39 @@ def phone_time_local_24h(device, view, capture):
 
 
 def _permission_card_controls(device, perm_name, view):
-    device.scroll(perm_name, top_margin=80, bottom_margin=240, max_swipes=22)
-    title = rect(device, perm_name)
-    ty = title["y"]
-    granted = min(
-        (n for n in device.nodes("~Is permission granted:") if inside(n["bounds"], **view) and n["bounds"]["y"] > ty),
-        key=lambda n: n["bounds"]["y"],
+    device.scroll(perm_name, top_margin=80, bottom_margin=320, max_swipes=26)
+    for attempt in range(3):
+        title = rect(device, perm_name)
+        ty = title["y"]
+        granted_hits = [
+            n for n in device.nodes("~Is permission granted:")
+            if inside(n["bounds"], **view) and n["bounds"]["y"] > ty
+        ]
+        status_hits = [
+            n for n in device.nodes("~Status:")
+            if inside(n["bounds"], **view) and n["bounds"]["y"] > ty
+        ]
+        req_hits = [
+            n for n in device.nodes("Request permission")
+            if inside(n["bounds"], **view) and n["bounds"]["y"] > ty
+        ]
+        if granted_hits and status_hits and req_hits:
+            return (
+                min(granted_hits, key=lambda n: n["bounds"]["y"]),
+                min(status_hits, key=lambda n: n["bounds"]["y"]),
+                min(req_hits, key=lambda n: n["bounds"]["y"]),
+            )
+        if attempt < 2:
+            cx = view["width"] // 2
+            device.command(
+                "pointer.swipe", x=cx, y=view["height"] * 62 // 100,
+                end_x=cx, end_y=view["height"] * 40 // 100, duration_ms=520, settle="off",
+            )
+            time.sleep(0.55)
+    raise RuntimeError(
+        f"Permission card controls for {perm_name} not fully visible below y={ty} "
+        f"(granted={len(granted_hits)}, status={len(status_hits)}, request={len(req_hits)})"
     )
-    status = min(
-        (n for n in device.nodes("~Status:") if inside(n["bounds"], **view) and n["bounds"]["y"] > ty),
-        key=lambda n: n["bounds"]["y"],
-    )
-    req_btn = min(
-        (n for n in device.nodes("Request permission") if inside(n["bounds"], **view) and n["bounds"]["y"] > ty),
-        key=lambda n: n["bounds"]["y"],
-    )
-    return granted, status, req_btn
 
 
 def _make_storage_permission_journey(perm_name):
@@ -1673,7 +1739,7 @@ def phone_permission_notification(device, view, capture):
     b = req_btn["bounds"]
     tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
     if granted["label"] != "Is permission granted: true":
-        _click_first_scope_button(device, ("Allow", "OK"), seconds=12.0, capture=capture)
+        _click_first_scope_button(device, ("Allow Notifications", "Allow", "OK"), seconds=12.0, capture=capture)
     deadline = time.monotonic() + 15
     last_status = ""
     while time.monotonic() < deadline:
@@ -1682,8 +1748,12 @@ def phone_permission_notification(device, view, capture):
         if g2["label"] == "Is permission granted: true":
             capture("after")
             return
+        _click_first_scope_button(device, ("Allow Notifications", "Allow", "OK"), seconds=0.5)
         time.sleep(0.3)
-    raise AssertionError(f"Notification permission did not transition to Granted after Allow (observed: {last_status})")
+    raise AssertionError(
+        f"Notification permission did not transition to Granted after Allow "
+        f"(observed: {last_status}; {_scope_all_diag(device)})"
+    )
 
 
 def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
@@ -1744,11 +1814,7 @@ def phone_date_picker_bounds(device, view, capture):
     device.scroll("Range: Any date")
     device.scroll("From today")
     device.scroll("Weekdays only")
-    inline_display = {"label_contains": "Inline display:"}
-    device.scroll(inline_display)
     capture("before")
-    device.tap(inline_display)
-    device.wait("Inline display: Input")
     device.scroll("From today")
     device.tap("From today")
     device.wait("Range: From today")
@@ -1903,16 +1969,18 @@ PHONE_CASES = {
         "FineLocation", ("Allow While Using App", "Allow"))),
     "permission-CoarseLocation": ("Permissions", (), _make_tcc_permission_journey(
         "CoarseLocation", ("Allow While Using App", "Allow"))),
-    "permission-BackgroundLocation": ("Permissions", (), _make_tcc_permission_journey(
-        "BackgroundLocation", ("Change to Always Allow", "Always Allow", "Allow While Using App"))),
+    # iOS 13-27 defers the "Change to Always Allow" prompt after WhenInUse is already granted
+    # (provisional-always), leaving CLLocationManager at WhenInUse on demand in the simulator.
+    "permission-BackgroundLocation": ("Permissions", (), _make_simulator_permission_journey(
+        "BackgroundLocation", alert_buttons=("Change to Always Allow", "Always Allow", "Allow While Using App"))),
     "permission-WriteCalendar": ("Permissions", (), _make_tcc_permission_journey(
-        "WriteCalendar", ("Allow", "OK", "Allow Full Access"))),
+        "WriteCalendar", ("Add Events Only", "Allow", "OK", "Allow Full Access"))),
     "permission-ReadCalendar": ("Permissions", "PERM-PIM-001", _make_tcc_permission_journey(
         "ReadCalendar", ("Allow Full Access", "Full Access", "Allow", "OK"))),
     "permission-ReadContacts": ("Permissions", (), _make_tcc_permission_journey(
-        "ReadContacts", ("Allow Full Access", "Full Access", "Allow", "OK", "Continue"), max_prompts=2)),
+        "ReadContacts", ("Share All Contacts", "Allow Full Access", "Full Access", "Allow", "OK", "Continue"), max_prompts=3)),
     "permission-WriteContacts": ("Permissions", (), _make_tcc_permission_journey(
-        "WriteContacts", ("Allow Full Access", "Full Access", "Allow", "OK", "Continue"), max_prompts=2)),
+        "WriteContacts", ("Share All Contacts", "Allow Full Access", "Full Access", "Allow", "OK", "Continue"), max_prompts=3)),
     "permission-RemoteNotification": ("Permissions", (), _make_simulator_permission_journey("RemoteNotification")),
     "permission-BluetoothLe": ("Permissions", "PERM-BT-001", _make_simulator_permission_journey("BluetoothLe")),
     "permission-BluetoothScan": ("Permissions", (), _make_simulator_permission_journey("BluetoothScan")),

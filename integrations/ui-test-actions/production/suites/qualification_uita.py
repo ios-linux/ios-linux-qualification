@@ -197,9 +197,9 @@ class Device:
             view = self._viewport()
             width, height = view["width"], view["height"]
             center_x = width // 2
-            # Use the right-edge gutter on fallback swipes so wide centered UIDatePicker cards
-            # do not swallow vertical drags, while staying clear of the left-edge pop gesture.
-            gutter_x = max(center_x, width - 14)
+            # Use a right-side gutter inside 16dp LazyColumn padding ([16..width-16]) yet outside
+            # centered 320pt UIDatePicker cards, staying clear of the left-edge pop gesture.
+            gutter_x = max(center_x, width - 24)
             swipes = [(swipe_start, swipe_end)] * max_swipes + [(swipe_end, swipe_start)] * max_swipes
             for idx, (start, end) in enumerate(swipes):
                 # Alternate to right gutter after 3 swipes so tall native pickers don't eat drags.
@@ -213,7 +213,7 @@ class Device:
 
         if len(nodes) == 1 and not self._safe_bounds(nodes[0], height, top_margin, bottom_margin):
             self.ui.screenshot()
-            nudge_x = max(x, width - 14)
+            nudge_x = max(x, width - 24)
             nudge_low = min(swipe_start, 62)
             nudge_high = max(swipe_end, 40)
             if nudge_low - nudge_high < 12:
