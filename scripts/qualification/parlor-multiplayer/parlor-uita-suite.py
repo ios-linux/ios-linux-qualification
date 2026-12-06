@@ -580,6 +580,9 @@ def play_state(devices, lobbies, away_pattern):
                 "playable_or_place_visible": bool(lobbies.matching(
                     nodes, r"Playable tile|Selected tile|Place opening tile|Place at [AB] · \d+"
                 )),
+                "playable_tile_visible": bool(lobbies.matching(nodes, r"Playable tile")),
+                "selected_tile_visible": bool(lobbies.matching(nodes, r"Selected tile")),
+                "place_cta_visible": bool(lobbies.matching(nodes, r"Place opening tile|Place at [AB] · \d+")),
                 "terminal_visible": bool(lobbies.matching(
                     nodes,
                     r"LAST LIGHT STANDING|Table champions|The secret is out|All rounds complete|"
@@ -726,6 +729,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
         host = devices[0]
         rack_steps = {id(d): 0 for d in devices}
         draw_search_steps = {id(d): 0 for d in devices}
+        vert_scroll_steps = {id(d): 0 for d in devices}
         domino_hand_state_re = r"Playable tile|Selected tile|Does not fit this turn"
         domino_playable_state_re = r"Playable tile|Selected tile"
         domino_active_turn_re = (
@@ -801,11 +805,15 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 clickable = bool(node.get("pinned_ref")) if has_pinned_refs else bool(node.get("actionable", True))
                 if not clickable or not node.get("actionable", True):
                     continue
+                cx = bounds["x"] + bounds["width"] / 2
+                cy = bounds["y"] + bounds["height"] / 2
                 if (
                     bounds["x"] >= 8
                     and bounds["x"] + bounds["width"] <= view["width"] - 8
-                    and bounds["y"] >= 88
-                    and bounds["y"] + bounds["height"] <= view["height"] - 44
+                    and bounds["y"] >= 64
+                    and cy >= 96
+                    and cy <= view["height"] - 34
+                    and bounds["y"] + bounds["height"] <= view["height"]
                 ):
                     on_screen.append((node, bounds))
                 else:
@@ -878,15 +886,28 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     if not selected_ready and not on_screen and off_screen and view is not None:
                         _, off_bounds = off_screen[0]
                         cx = off_bounds["x"] + off_bounds["width"] / 2
-                        if off_bounds["y"] < 88:
+                        cy = off_bounds["y"] + off_bounds["height"] / 2
+                        vert_key = id(device)
+                        if (off_bounds["y"] < 64 or cy < 96) and vert_scroll_steps[vert_key] < 2:
                             device.scroll("up")
-                        elif off_bounds["y"] + off_bounds["height"] > view["height"] - 44:
+                            vert_scroll_steps[vert_key] += 1
+                            return False
+                        if (
+                            (cy > view["height"] - 34 or off_bounds["y"] + off_bounds["height"] > view["height"])
+                            and vert_scroll_steps[vert_key] < 2
+                        ):
                             device.scroll("down")
-                        else:
+                            vert_scroll_steps[vert_key] += 1
+                            return False
+                        if off_bounds["x"] < 8 or off_bounds["x"] + off_bounds["width"] > view["width"] - 8:
                             direction = "right" if cx > view["width"] - 24 else "left"
                             _scroll_rack(device, direction, rack_y)
                             rack_steps[id(device)] += 1
-                        return False
+                            vert_scroll_steps[vert_key] = 0
+                            return False
+                        # At scroll limit after 2 vertical scrolls: fall through and click directly.
+                        on_screen = [off_screen[0]]
+                        vert_scroll_steps[vert_key] = 0
                     turn_advanced = False
                     for _ in range(2):
                         if selected_ready or turn_advanced:

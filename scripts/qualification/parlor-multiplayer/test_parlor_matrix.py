@@ -2375,7 +2375,8 @@ class SuiteHelpersTest(unittest.TestCase):
                         "pinned_ref": "snap-1/tile-1",
                         "label": "Tile 6 – 4",
                         "value": "Playable tile",
-                        "bounds": {"x": 20, "y": 730, "width": 52, "height": 100},
+                        # 100pt tile extending past 852pt viewport bottom (cy=820 > 818, y+h=870 > 852)
+                        "bounds": {"x": 20, "y": 770, "width": 52, "height": 100},
                     },
                 ]
 
@@ -2404,6 +2405,60 @@ class SuiteHelpersTest(unittest.TestCase):
         fake_matches.dominoes([FakeBottomDeadZoneSeat()])
         self.assertEqual(scrolls, ["down"])
         self.assertEqual(swipes, [])
+
+        # Bottom-of-scroll-limit 100pt tile (y=730..830, cy=780 <= 818) is clicked directly without scrolling down forever.
+        clicked = []
+        done2 = [False]
+        scrolls2 = []
+
+        def fake_drive2(devices, terminal, move, budget=180):
+            move()
+            done2[0] = True
+
+        fake_matches.drive = fake_drive2
+
+        class FakeBottomScrollLimitSeat(FakeBottomDeadZoneSeat):
+            def _nodes(self):
+                if done2[0]:
+                    return [
+                        {"owner_app": self.app_id, "visible": True, "label": "Table champions"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Points · 51"},
+                    ]
+                nodes = [
+                    {"owner_app": self.app_id, "visible": True, "label": "Leave table"},
+                    {"owner_app": self.app_id, "visible": True, "label": "Your move"},
+                    {"owner_app": self.app_id, "visible": True, "label": "Hide tiles"},
+                    {
+                        "owner_app": self.app_id,
+                        "visible": True,
+                        "enabled": True,
+                        "pinned_ref": "snap-1/tile-1",
+                        "label": "Tile 6 – 4",
+                        "value": "Playable tile",
+                        "bounds": {"x": 20, "y": 730, "width": 52, "height": 100},
+                    },
+                ]
+                if clicked:
+                    nodes.append({
+                        "owner_app": self.app_id,
+                        "visible": True,
+                        "enabled": True,
+                        "label": "Place at A · 6",
+                    })
+                return nodes
+
+            def click_node(self, node):
+                clicked.append(node["label"])
+
+            def scroll(self, direction):
+                scrolls2.append(direction)
+
+            def press(self, pattern, scroll=0, timeout=30):
+                done2[0] = True
+
+        fake_matches.dominoes([FakeBottomScrollLimitSeat()])
+        self.assertEqual(clicked, ["Tile 6 – 4"])
+        self.assertEqual(scrolls2, [])
 
 
 if __name__ == "__main__":

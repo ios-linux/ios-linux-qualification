@@ -70,6 +70,21 @@ on:
         type: choice
         options: [same, default, '1', '2', '3', '4']
         default: same
+      compose_build_config:
+        description: Compose graphics fixture build configuration (debug or release)
+        type: choice
+        options: [debug, release]
+        default: release
+      fidelity:
+        description: Device fidelity preset (fast=2x 804x1748, 1x=402x874, standard=3x)
+        type: choice
+        options: [fast, 1x, standard]
+        default: fast
+      x86sim_os_log:
+        description: Control X86SIM_OS_LOG (default or off)
+        type: choice
+        options: ['default', 'off']
+        default: 'default'
 
 permissions: {}
 
@@ -148,6 +163,7 @@ jobs:
       - name: Build the simulator Compose graphics fixture on Ubuntu
         if: env.BUILD_PLATFORM == 'ubuntu'
         env:
+          COMPOSE_BUILD_CONFIG: ${{ inputs.compose_build_config || 'release' }}
           QUALIFICATION_COMPONENT_REGISTRY_REF: ${{ vars.QUALIFICATION_COMPONENT_REGISTRY_REF }}
           QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
           GH_TOKEN: ${{ github.token }}
@@ -308,6 +324,8 @@ jobs:
           ARM_B_SIMFB_FILE_WRITE_MODE: ${{ inputs.arm_b_simfb_file_write || 'same' }}
           LP_NUM_THREADS_MODE: ${{ inputs.lp_num_threads || 'default' }}
           ARM_B_LP_NUM_THREADS_MODE: ${{ inputs.arm_b_lp_num_threads || 'same' }}
+          FIDELITY_MODE: ${{ inputs.fidelity || 'fast' }}
+          X86SIM_OS_LOG_MODE: ${{ inputs.x86sim_os_log || 'default' }}
         run: |
           /usr/bin/python3 scripts/qualification/run-mtlvk-paired-ab.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
@@ -315,7 +333,9 @@ jobs:
             --mesa-driver "$MESA_DRIVER" --arm-b-mesa-driver "$ARM_B_MESA_DRIVER" --boot-mode "$BOOT_MODE" \
             --app-aot "$APP_AOT" --arm-b-app-aot "$ARM_B_APP_AOT" \
             --simfb-file-write "$SIMFB_FILE_WRITE_MODE" --arm-b-simfb-file-write "$ARM_B_SIMFB_FILE_WRITE_MODE" \
-            --lp-num-threads "$LP_NUM_THREADS_MODE" --arm-b-lp-num-threads "$ARM_B_LP_NUM_THREADS_MODE"
+            --lp-num-threads "$LP_NUM_THREADS_MODE" --arm-b-lp-num-threads "$ARM_B_LP_NUM_THREADS_MODE" \
+            --fidelity "$FIDELITY_MODE" --arm-b-fidelity same \
+            --x86sim-os-log "$X86SIM_OS_LOG_MODE" --arm-b-x86sim-os-log same
 
       - name: Restore runner settings
         if: always()
