@@ -356,10 +356,11 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             dev.scroll("Notification")
 
         self.assertGreaterEqual(len(swipes), 5)
-        # Swipes 0..3 use center_x (196); swipe 4+ must use safe gutter_x >= 28 (not 9 px!).
+        # Swipes 0..2 use center_x (196); swipe 3+ uses right-edge gutter (width - 14 = 379),
+        # avoiding both iOS's left-edge interactive-pop zone and centered UIDatePicker cards.
         self.assertEqual(swipes[0]["x"], 196)
-        self.assertGreaterEqual(swipes[4]["x"], 28)
-        self.assertLessEqual(swipes[4]["x"], 40)
+        self.assertGreaterEqual(swipes[4]["x"], 370)
+        self.assertLessEqual(swipes[4]["x"], 390)
 
     def test_picker_wheels_matches_simax_adjustable_and_excludes_sliders(self):
         mod = self._load_suite()
@@ -482,10 +483,12 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             sheet_steps.index(("scope-tap", "Allow swipe to hide: off")),
             sheet_steps.index(("visible", "Sheet dismissals: 1")),
         )
-        # 2. icons-search targets the unique textfield role and text-role result.
+        # 2. icons-search targets the unique textfield role, checks "1 icons" then "conversation_bubble".
         _, icon_steps, _ = mod.CASES["icons-search"]
         self.assertIn(("text", {"role": "textfield"}, "QA_NoIcon_04"), icon_steps)
-        self.assertIn(("visible", {"label": "conversation_bubble", "role": "text"}), icon_steps)
+        self.assertIn(("visible", "1 icons"), icon_steps)
+        self.assertIn(("visible", "conversation_bubble"), icon_steps)
+        self.assertLess(icon_steps.index(("visible", "1 icons")), icon_steps.index(("visible", "conversation_bubble")))
         # 3. webview-reload verifies reload clears about:blank HTML then reloads cleanly.
         _, reload_steps, _ = mod.CASES["webview-reload"]
         self.assertIn(("gone", mod.WEB_SECOND), reload_steps)
