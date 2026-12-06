@@ -284,7 +284,8 @@ class TestPassVaultOnboarding(unittest.TestCase):
             if command == "text.replace":
                 state["replace_calls"] += 1
                 if state["replace_calls"] == 1:
-                    raise pv_mod.SessionRequestFailed({"http_status": 503, "error_code": "backend_failed"})
+                    err = types.SimpleNamespace(status=503, code="backend_failed", details=None)
+                    raise pv_mod.SessionRequestFailed("text.replace", err)
                 state["value"] = params["text"]
             return {"ok": True}
 
