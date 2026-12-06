@@ -1572,6 +1572,129 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertEqual(state["field_calls"], 2)
         self.assertTrue(state["approved"])
 
+    def test_dominoes_scrolled_swipes_offscreen_rack_and_guards_unselected_place(self):
+        # Regression for Investigation 66 (47672169888): horizontally clipped playable tiles
+        # in Row.horizontalScroll must trigger a rack swipe at rack_y instead of crashing
+        # unconditionally into _press_scrollable(place_re) when selected_ready stays False.
+        suite_path = Path(__file__).resolve().with_name("parlor-uita-suite.py")
+        spec = importlib.util.spec_from_file_location("parlor_uita_suite_rack_swipe_test", suite_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        swipes = []
+        place_calls = []
+
+        def fake_drive(devices, title, move, budget=2400):
+            # Tick 1: offscreen tile at x=410 -> swipes rack horizontally at y=520, returns False.
+            self.assertFalse(move())
+            # Tick 2: tile on-screen but tap fails to select -> guards against Place crash, returns False.
+            self.assertFalse(move())
+
+        fake_matches = types.SimpleNamespace(
+            LAST_LIGHT_CARD=r"Card",
+            DOMINO_TILE=r"Playable tile",
+            MAFIA_VERDICT=r"Mafia wins|Town wins",
+            WHODUNIT_VERDICT=r"The culprit is",
+            GHAMZA_ROLE=r"Winker",
+            GHAMZA_RESULT=r"wins",
+            GHAMZA_COMPLETE=r"complete",
+            WORD_ROLE=r"Impostor",
+            WORD_RESULT=r"Points",
+            WORD_CHAMPIONS=r"champions",
+            public_result=lambda *_a, **_kw: None,
+            drive=fake_drive,
+        )
+        mod.install_parlor_match_adapters(fake_matches)
+
+        state = {"tick": 0}
+
+        class FakeRackSeat:
+            app_id = "me.parlor.ios.debug"
+
+            def _viewport(self):
+                return {"width": 393, "height": 852}
+
+            def _settle(self):
+                return "off"
+
+            def _node_bounds(self, node):
+                return node.get("bounds")
+
+            def action(self, cmd, **kwargs):
+                if cmd == "pointer.swipe":
+                    swipes.append(kwargs)
+                    state["tick"] += 1
+                return {"ok": True}
+
+            def find(self, pattern, enabled=False):
+                if pattern in ("Your move", "Hide tiles", "Leave table"):
+                    return {"label": pattern}
+                if pattern == fake_matches.DOMINO_TILE:
+                    return {"label": "Playable tile", "enabled": True}
+                return None
+
+            def tree(self, fmt="full", scope="active"):
+                if state["tick"] == 0:
+                    return {
+                        "nodes": [
+                            {
+                                "owner_app": self.app_id,
+                                "visible": True,
+                                "enabled": True,
+                                "label": "Playable tile 6-6",
+                                "bounds": {"x": 410, "y": 490, "width": 56, "height": 60},
+                            }
+                        ]
+                    }
+                if state["tick"] == 1:
+                    return {
+                        "nodes": [
+                            {
+                                "owner_app": self.app_id,
+                                "visible": True,
+                                "enabled": True,
+                                "label": "Playable tile 6-6",
+                                "bounds": {"x": 120, "y": 490, "width": 56, "height": 60},
+                            }
+                        ]
+                    }
+                return {
+                    "nodes": [
+                        {"owner_app": self.app_id, "visible": True, "label": "Table champions"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Points · 51"},
+                    ]
+                }
+
+            def click_node(self, _node):
+                pass
+
+            def press(self, pattern, scroll=0):
+                if "Place at" in pattern:
+                    place_calls.append(pattern)
+                    raise AssertionError("Must not call Place when tile failed to select")
+
+            def scroll(self, _direction):
+                pass
+
+            def wait(self, pattern, scroll=0, timeout=30):
+                return {"label": pattern}
+
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 4.0
+            return clock[0]
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None), \
+             mock.patch.object(mod.time, "monotonic", fake_monotonic):
+            fake_matches.dominoes([FakeRackSeat()])
+
+        self.assertEqual(place_calls, [])
+        self.assertGreaterEqual(len(swipes), 2)
+        # First swipe targets rack_y = 490 + 30 = 520, swiping right (start_x > end_x).
+        self.assertEqual(swipes[0]["y"], 520)
+        self.assertGreater(swipes[0]["x"], swipes[0]["end_x"])
+
 
 if __name__ == "__main__":
     unittest.main()

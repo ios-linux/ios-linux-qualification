@@ -682,6 +682,64 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
         host = devices[0]
         rack_steps = {id(d): 0 for d in devices}
 
+        def _scroll_rack(device, direction, rack_y=None):
+            if (
+                rack_y is not None
+                and callable(getattr(device, "_viewport", None))
+                and callable(getattr(device, "action", None))
+            ):
+                view = device._viewport()
+                left, right = int(view["width"] * 0.22), int(view["width"] * 0.78)
+                start, end = (right, left) if direction == "right" else (left, right)
+                y = int(max(44, min(view["height"] - 44, rack_y)))
+                settle = device._settle() if callable(getattr(device, "_settle", None)) else "off"
+                device.action(
+                    "pointer.swipe",
+                    x=start,
+                    y=y,
+                    end_x=end,
+                    end_y=y,
+                    duration_ms=520,
+                    settle=settle,
+                )
+                time.sleep(0.45)
+                return
+            device.scroll(direction)
+
+        def _playable_tiles_partition(device):
+            if not (
+                callable(getattr(device, "_viewport", None))
+                and callable(getattr(device, "_node_bounds", None))
+            ):
+                return [], [], None, None
+            view = device._viewport()
+            on_screen = []
+            off_screen = []
+            rack_y = None
+            app_id = getattr(device, "app_id", None)
+            try:
+                nodes = device.tree().get("nodes", [])
+            except Exception:
+                return [], [], None, view
+            for node in nodes:
+                if app_id and node.get("owner_app") and node.get("owner_app") != app_id:
+                    continue
+                if not node.get("visible", True) or not node.get("enabled", True):
+                    continue
+                label = str(node.get("label") or "")
+                if not re.search(matches_mod.DOMINO_TILE, label):
+                    continue
+                bounds = device._node_bounds(node)
+                if not bounds or bounds.get("width", 0) <= 0 or bounds.get("height", 0) <= 0:
+                    continue
+                if rack_y is None:
+                    rack_y = bounds["y"] + bounds["height"] / 2
+                if bounds["x"] >= 8 and bounds["x"] + bounds["width"] <= view["width"] - 8:
+                    on_screen.append((node, bounds))
+                else:
+                    off_screen.append((node, bounds))
+            return on_screen, off_screen, rack_y, view
+
         def move():
             if host.find("Deal next hand"):
                 _press_scrollable(host, "Deal next hand", scroll=6, timeout=20.0, done_pattern=r"Table champions|Your move")
@@ -708,11 +766,38 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     selected_ready = bool(
                         device.find(place_re, enabled=True) or device.find(r"Selected tile")
                     )
+                    rack_y = None
+                    if not selected_ready:
+                        on_screen, off_screen, rack_y, view = _playable_tiles_partition(device)
+                        if not on_screen and off_screen and view is not None:
+                            _, off_bounds = off_screen[0]
+                            cx = off_bounds["x"] + off_bounds["width"] / 2
+                            cy = off_bounds["y"] + off_bounds["height"] / 2
+                            if cy < 88:
+                                device.scroll("up")
+                            elif cy > view["height"] - 44:
+                                device.scroll("down")
+                            else:
+                                direction = "right" if cx > view["width"] - 24 else "left"
+                                _scroll_rack(device, direction, rack_y)
+                                rack_steps[id(device)] += 1
+                            return False
                     turn_advanced = False
                     for _ in range(2):
                         if selected_ready or turn_advanced:
                             break
-                        device.press(matches_mod.DOMINO_TILE, scroll=4)
+                        on_screen, _, cur_rack_y, cur_view = _playable_tiles_partition(device)
+                        if cur_rack_y is not None:
+                            rack_y = cur_rack_y
+                        if (
+                            on_screen
+                            and cur_view is not None
+                            and callable(getattr(device, "click_node", None))
+                            and 88 <= (on_screen[0][1]["y"] + on_screen[0][1]["height"] / 2) <= cur_view["height"] - 44
+                        ):
+                            device.click_node(on_screen[0][0])
+                        else:
+                            device.press(matches_mod.DOMINO_TILE, scroll=4)
                         sel_deadline = time.monotonic() + 3.0
                         while time.monotonic() < sel_deadline:
                             if device.find(place_re, enabled=True) or device.find(r"Selected tile"):
@@ -725,6 +810,11 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     if turn_advanced:
                         rack_steps[id(device)] = 0
                         return True
+                    if not selected_ready:
+                        step = rack_steps[id(device)]
+                        _scroll_rack(device, "right" if (step % 6) < 3 else "left", rack_y)
+                        rack_steps[id(device)] = step + 1
+                        return False
                     _press_scrollable(
                         device,
                         place_re,
@@ -740,7 +830,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     rack_steps[id(device)] = 0
                     return True
                 step = rack_steps[id(device)]
-                device.scroll("right" if (step % 6) < 3 else "left")
+                _scroll_rack(device, "right" if (step % 6) < 3 else "left")
                 rack_steps[id(device)] = step + 1
             # DominoFrame preserves verticalScroll across turns within the same hand; if a seat
             # stayed scrolled down after tapping Place/Hide tiles, Leave table + Your move /
