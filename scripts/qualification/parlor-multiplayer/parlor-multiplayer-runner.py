@@ -217,7 +217,8 @@ def save_home_template(stack, device, template_id, config, report, lane):
     if saved_ok:
         listed = json.loads(run(["x86sim", "saved", "list", "--json"], env=config, timeout=30))
         saved_ok = any(
-            item.get("id") == template_id and item.get("home_reached") is True
+            (item.get("id") == template_id or item.get("name") == template_id)
+            and item.get("home_reached") is True
             for item in listed.get("saved", [])
         )
     if not saved_ok:
@@ -304,7 +305,7 @@ def boot_owned_seats(
               env=first_cfg, timeout=HOME_WAIT + HOME_MARGIN)
     boot_step(report, first_lane, "template-stop", ["x86sim", "stop", first_dev],
               env=first_cfg, timeout=120)
-    template_id = f"parlor-base-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+    template_id = f"pb-{os.environ['GITHUB_RUN_ID'][-10:]}-{os.environ['GITHUB_RUN_ATTEMPT']}"
     save_home_template(stack, first_dev, template_id, first_cfg, report, first_lane)
 
     for lane in owned_lanes[1:]:

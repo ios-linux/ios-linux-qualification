@@ -312,6 +312,8 @@ class ResourceTests(unittest.TestCase):
                         self.assertEqual(localized["CFBundleDisplayName"], "Parlor Debug")
                         self.assertIn(localized["NSLocalNetworkUsageDescription"],
                                       (src / (locale + ".lproj/InfoPlist.strings")).read_text())
+                    ent = plistlib.loads((work / "simulator.entitlements").read_bytes())
+                    self.assertEqual(ent["keychain-access-groups"], [ent["application-identifier"]])
 
     def assert_passvault_view(self, nib):
         top = nib.fields(NibRef(0), "NSObject")["UINibTopLevelObjectsKey"]

@@ -238,15 +238,15 @@ def _verify_bundle(
              "Development material in bundle resource: " + str(rel))
     if app in ("kirabot", "parlor", "passvault"):
         need((bundle / "Assets.car").read_bytes()[:8] == b"BOMStore", "Missing compiled catalog")
+    if app in ("passvault", "parlor") and expect_signed:
+        verifier = Path(__file__).resolve().parents[2] / "scripts/qualification/check-storage-entitlements.py"
+        verified = subprocess.run(
+            [sys.executable, str(verifier), str(bundle / product), ".option-a/simulator.entitlements", "signature"],
+            capture_output=True,
+        )
+        need(verified.returncode == 0, f"{app} signing entitlements mismatch")
     if app == "passvault":
         need(str(plist["CFBundleVersion"]) == spec["host"]["buildVersion"], "Wrong PassVault baseline build")
-        if expect_signed:
-            verifier = Path(__file__).resolve().parents[2] / "scripts/qualification/check-storage-entitlements.py"
-            verified = subprocess.run(
-                [sys.executable, str(verifier), str(bundle / product), ".option-a/simulator.entitlements", "signature"],
-                capture_output=True,
-            )
-            need(verified.returncode == 0, "PassVault signing entitlements mismatch")
         need(plist["UILaunchStoryboardName"] == "PassVaultLaunchScreen" and "UILaunchScreen" not in plist, "Wrong launch storyboard")
         story = bundle / "PassVaultLaunchScreen.storyboardc"
         need(len(list(story.glob("*.nib"))) == 2, "Missing compiled launch scene")

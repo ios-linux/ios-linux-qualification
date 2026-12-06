@@ -146,22 +146,27 @@ class TestParlorRunnerFixes(unittest.TestCase):
     def test_multi_seat_runner_uses_saved_template_restore(self):
         mod = self._load_runner()
         invoked = []
+        saved_names = []
 
         def fake_run(args, *, timeout=60, env=None):
             invoked.append(list(args))
             if args[:3] == ["x86sim", "saved", "list"]:
-                return json.dumps({"saved": [{"id": "parlor-base-99-1", "home_reached": True}]}).encode()
+                name = saved_names[-1]
+                # Simulate x86sim devlife::slug 24-char truncation id while preserving exact name.
+                return json.dumps({"saved": [{"id": name[:24].strip("-"), "name": name, "home_reached": True}]}).encode()
             return b""
 
         def fake_subproc_run(args, **_kw):
             invoked.append(list(args))
+            if args[:3] == ["x86sim", "saved", "save"]:
+                saved_names.append(args[4])
             return types.SimpleNamespace(returncode=0, stdout="saved", stderr="")
 
         with tempfile.TemporaryDirectory() as tmp, \
              mock.patch.object(mod, "run", fake_run), \
              mock.patch.object(mod.subprocess, "run", fake_subproc_run), \
              mock.patch.dict(os.environ, {
-                 "GITHUB_RUN_ID": "99", "GITHUB_RUN_ATTEMPT": "1",
+                 "GITHUB_RUN_ID": "47618976099", "GITHUB_RUN_ATTEMPT": "1",
                  "IOS_BUILD": "24B8117", "GITHUB_WORKSPACE": tmp,
              }):
             report = {}
@@ -172,9 +177,126 @@ class TestParlorRunnerFixes(unittest.TestCase):
                 )
 
         self.assertEqual(set(devices.keys()), {"host", "p2"})
+        self.assertEqual(len(saved_names), 1)
+        self.assertLessEqual(len(saved_names[0]), 24)
         self.assertTrue(any(cmd[:3] == ["x86sim", "saved", "save"] for cmd in invoked))
         self.assertTrue(any(cmd[:3] == ["x86sim", "saved", "restore"] for cmd in invoked))
         self.assertTrue(any(cmd[:3] == ["x86sim", "saved", "delete"] for cmd in invoked))
+
+
+class TestPassVaultSecurityFinish(unittest.TestCase):
+    def _load_passvault(self):
+        agent_mod = types.ModuleType("agent")
+        agent_mod.ClientError = type("ClientError", (Exception,), {})
+        ui_sdk = types.ModuleType("ui_sdk")
+        ui_sdk.LiveUI = object
+        qual = types.ModuleType("qualification_uita")
+        qual.Blocked = type("Blocked", (Exception,), {})
+        qual.data_container = lambda *_a, **_kw: None
+        qual.dump = lambda *_a, **_kw: None
+        qual.gate_summary = lambda *_a, **_kw: {}
+        suite_path = Path(__file__).parent / "production/suites/passvault-uita-suite.py"
+        return load_module_with_stubs(
+            "passvault_suite_test",
+            suite_path,
+            {"agent": agent_mod, "ui_sdk": ui_sdk, "qualification_uita": qual},
+        )
+
+    def test_security_finish_waits_for_argon2_before_scrolling_and_sanitizes_diagnostics(self):
+        mod = self._load_passvault()
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 1.0
+            return clock[0]
+
+        suite = object.__new__(mod.Suite)
+        suite.step = None
+        suite.step_diagnostics = {}
+        suite.results = {}
+        suite.keyboard_transitions = {"master": {}, "confirmation": {}}
+        suite.master = "SecretMaster!9"
+        suite.wrong = "WrongMaster!9"
+        suite.canaries = [suite.master, suite.wrong]
+
+        scrolls = []
+        taps = []
+        state = {"phase": "confirm", "argon_polls": 0, "scrolls_on_security": 0}
+
+        def fake_tree(*, app_only=True, require_foreground=False):
+            if state["phase"] == "confirm":
+                return [
+                    {"id": "c1", "accessibility_id": "onboard.next", "label": "Create encrypted vault",
+                     "enabled": True, "visible": True, "bounds": {"x": 20, "y": 500, "width": 300, "height": 48}},
+                ]
+            if state["phase"] == "loading":
+                state["argon_polls"] += 1
+                if state["argon_polls"] >= 8:  # > 35s elapsed while Argon2id runs
+                    state["phase"] = "security"
+                return [{"id": "s0", "accessibility_id": "auth.loading", "label": "Creating vault",
+                         "enabled": True, "visible": True, "bounds": {"x": 20, "y": 200, "width": 200, "height": 40}}]
+            if state["phase"] == "security":
+                return [
+                    {"id": "h1", "accessibility_id": "screen.auth.security-explanation",
+                     "label": "How PassVault protects you", "enabled": True, "visible": True,
+                     "bounds": {"x": 20, "y": 80, "width": 300, "height": 40}},
+                    {"id": "f1", "accessibility_id": "onboard.finish", "label": "Continue",
+                     "enabled": True, "visible": state["scrolls_on_security"] >= 2,
+                     "bounds": {"x": 20, "y": 780, "width": 300, "height": 48}},
+                ]
+            return [{"id": "v1", "accessibility_id": "vault.empty", "label": "Add credential",
+                     "enabled": True, "visible": True, "bounds": {"x": 20, "y": 300, "width": 200, "height": 44}}]
+
+        def fake_scroll():
+            scrolls.append(state["phase"])
+            if state["phase"] == "security":
+                state["scrolls_on_security"] += 1
+
+        def fake_tap(node):
+            taps.append(node["accessibility_id"])
+            if node["accessibility_id"] == "onboard.next" and node["label"] == "Create encrypted vault":
+                state["phase"] = "loading"
+            elif node["accessibility_id"] == "onboard.finish":
+                state["phase"] = "vault"
+
+        suite.tree = fake_tree
+        suite.scroll = fake_scroll
+        suite.tap = fake_tap
+        suite.dismiss_if_present = lambda: None
+        suite.secure = lambda *_a, **_kw: None
+        suite.enter_secret = lambda *_a, **_kw: None
+
+        orig_button = mod.Suite.button
+
+        def fake_button(tag, *labels, **kw):
+            if tag == "onboard.next" and labels == ("Get started",):
+                return
+            if tag == "onboard.next" and labels == ("Continue",):
+                return
+            return orig_button(suite, tag, *labels, **kw)
+
+        orig_find = mod.Suite.find
+
+        def fake_find(predicate, **kw):
+            if suite.step in ("master-continue", "confirmation-mismatch-indicator", "confirmation-create-disabled"):
+                return {"id": "stub", "bounds": {"x": 0, "y": 0, "width": 10, "height": 10}}
+            return orig_find(suite, predicate, **kw)
+
+        suite.button = fake_button
+        suite.find = fake_find
+
+        with mock.patch.object(mod, "sleep", lambda _s: None), \
+             mock.patch.object(mod, "monotonic", fake_monotonic):
+            suite.onboarding()
+
+        # Zero scrolls during Argon2id loading; exactly 2 scrolls after SecurityExplanationScreen mounted.
+        self.assertEqual(scrolls, ["security", "security"])
+        self.assertEqual(taps, ["onboard.next", "onboard.finish"])
+        self.assertTrue(suite.keyboard_transitions["confirmation"]["vault_reached"])
+        # Diagnostics schema must contain only bools/ints (zero canary or UI text).
+        for val in suite.step_diagnostics.values():
+            self.assertIsInstance(val, (bool, int))
+        self.assertNotIn(suite.master, json.dumps(suite.step_diagnostics))
 
 
 if __name__ == "__main__":

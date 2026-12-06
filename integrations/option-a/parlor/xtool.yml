@@ -12,6 +12,7 @@ host:
   infoPath: ".option-a/Info.plist"
   assetCatalogs: ["iosApp/iosApp/Assets.xcassets"]
   appIcon: "AppIcon"
+  entitlementsPath: ".option-a/simulator.entitlements"
 frameworks:
   - producer: "gradle"
     wrapper: ".option-a/gradle"

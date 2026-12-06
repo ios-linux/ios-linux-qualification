@@ -38,6 +38,11 @@ def prepare(work):
             entries["CFBundleDisplayName"] = info["CFBundleDisplayName"]
             (resources / relative.parent).mkdir()
             (resources / relative).write_bytes(plistlib.dumps(entries, fmt=plistlib.FMT_BINARY))
+        identifier = "PRLR000000.me.parlor.ios.debug"
+        (work / "simulator.entitlements").write_bytes(plistlib.dumps({
+            "application-identifier": identifier,
+            "keychain-access-groups": [identifier],
+        }))
     if app == "nativecmpkit":
         info = merge_plist(info, {"UILaunchScreen": {}})
         info["NCKPhysicalApnsVariant"] = "Unentitled Control Build"

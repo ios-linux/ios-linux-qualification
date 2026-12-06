@@ -251,6 +251,7 @@ class Suite:
         self.keyboard_transitions = {}
         # A fixed, code-defined step label for failed stages. It never carries UI text.
         self.step = None
+        self.step_diagnostics = {}
         self.frames_checked = 0
         self.capture_ready = False
         self.device = self.call("device.info")
@@ -521,6 +522,37 @@ class Suite:
             self.stage(name + "-keyboard-dismiss", lambda: self.blur(name))
             self.redaction(name + "-unfocused", tag, focus=False)
 
+    def _onboarding_diagnostics(self, nodes):
+        create_pred = labelled("onboard.next", "Create encrypted vault")
+        finish_pred = labelled("onboard.finish", "Continue")
+        error_phrases = (
+            "the vault could not be created",
+            "passvault could not",
+            "verification did not complete",
+        )
+        create_nodes = [n for n in nodes if create_pred(n)]
+        finish_nodes = [n for n in nodes if finish_pred(n)]
+        return {
+            "app_nodes": len(nodes),
+            "on_confirm_screen": any(
+                n.get("accessibility_id") == MASKED_EDITORS["confirmation"] or create_pred(n)
+                for n in nodes
+            ),
+            "create_button_visible": any(n.get("visible", True) for n in create_nodes),
+            "create_button_enabled": any(n.get("enabled", True) for n in create_nodes),
+            "confirm_error_visible": any(
+                any(phrase in (n.get("label") or "").casefold() for phrase in error_phrases)
+                for n in nodes
+            ),
+            "on_security_screen": bool(finish_nodes) or any(
+                n.get("accessibility_id") == "screen.auth.security-explanation"
+                or n.get("label") == "How PassVault protects you"
+                for n in nodes
+            ),
+            "finish_present_any": len(finish_nodes),
+            "finish_visible": sum(1 for n in finish_nodes if n.get("visible", True)),
+        }
+
     def onboarding(self):
         self.step = "welcome-continue"
         self.button("onboard.next", "Get started")
@@ -559,9 +591,45 @@ class Suite:
         self.step = "confirmation-entry"
         self.secure("confirmation", self.master, erase=len(self.wrong))
         self.step = "confirmation-create"
-        self.button("onboard.next", "Create encrypted vault", scroll=True, exact=True)
+        for create_attempt in range(2):
+            self.button("onboard.next", "Create encrypted vault", scroll=True, exact=True)
+            submitted = False
+            submit_until = monotonic() + 4.0
+            while monotonic() < submit_until:
+                diag = self._onboarding_diagnostics(self.tree())
+                if diag["on_security_screen"] or not (
+                    diag["create_button_visible"] and diag["create_button_enabled"]
+                ):
+                    submitted = True
+                    break
+                sleep(0.4)
+            if submitted or create_attempt == 1:
+                break
         self.step = "security-finish"
-        self.button("onboard.finish", "Continue", scroll=True, initial_timeout=25)
+        # Wait for 3x 64 MiB Argon2id derivations (8 passes) and navigation BEFORE scrolling.
+        arrive_until = monotonic() + 120.0
+        while True:
+            diag = self._onboarding_diagnostics(self.tree())
+            self.step_diagnostics = diag
+            if diag["on_security_screen"]:
+                break
+            if diag["confirm_error_visible"]:
+                raise CheckFailed("Vault setup reported an error banner before security explanation")
+            if monotonic() >= arrive_until:
+                raise CheckFailed("Security explanation screen did not appear after vault creation")
+            sleep(1.0)
+        finish_pred = lambda node: labelled("onboard.finish", "Continue")(node) and node.get("enabled", True)
+        for attempt in range(6):
+            try:
+                node = self.find(finish_pred, timeout=4, visible=True)
+            except CheckFailed:
+                self.step_diagnostics = self._onboarding_diagnostics(self.tree())
+                if attempt == 5:
+                    raise
+                self.scroll()
+            else:
+                self.tap(node)
+                break
         self.step = "vault-empty"
         self.find(named("vault.empty", "Add credential"))
         self.keyboard_transitions["confirmation"]["vault_reached"] = True
@@ -929,12 +997,17 @@ class Suite:
 
     def stage(self, name, callback):
         outer, self.step = self.step, None
+        outer_diag, self.step_diagnostics = self.step_diagnostics, {}
         try:
             self.run_stage(name, callback)
-            if self.results[name]["status"] != "pass" and self.step:
-                self.results[name]["step"] = self.step
+            if self.results[name]["status"] != "pass":
+                if self.step:
+                    self.results[name]["step"] = self.step
+                if self.step_diagnostics:
+                    self.results[name]["diagnostics"] = dict(self.step_diagnostics)
         finally:
             self.step = outer
+            self.step_diagnostics = outer_diag
         return self.results[name]["status"] == "pass"
 
     def run_stage(self, name, callback):
