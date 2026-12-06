@@ -328,6 +328,32 @@ class Device:
                                     self.activate_foreground()
                                 except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                                     record["last_activate_error"] = str(exc)
+                            elif (
+                                foreground_attempts >= 4
+                                and probe.get("app_suspended")
+                                and not prior
+                                and relaunch_attempts < 1
+                                and now - last_activate >= 10.0
+                            ):
+                                launch_args = getattr(self, "_last_launch_args", None)
+                                if launch_args is not None:
+                                    relaunch_attempts += 1
+                                    last_activate = now
+                                    record["cold_launch_relaunches"] = relaunch_attempts
+                                    try:
+                                        seconds, label, extra_headroom = launch_args
+                                        self.launch(seconds, f"{label}-retry-{relaunch_attempts}",
+                                                    extra_headroom=extra_headroom)
+                                    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                                        record["last_relaunch_error"] = str(exc)
+                            elif foreground_attempts < 8 and now - last_activate >= 10.0:
+                                foreground_attempts += 1
+                                last_activate = now
+                                record["foreground_activations"] = foreground_attempts
+                                try:
+                                    self.activate_foreground()
+                                except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                                    record["last_activate_error"] = str(exc)
                         elif not prior and relaunch_attempts < 1:
                             launch_args = getattr(self, "_last_launch_args", None)
                             if launch_args is not None:

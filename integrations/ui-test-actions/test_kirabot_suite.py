@@ -1822,10 +1822,13 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertEqual(state["text"], "KIRA-QA-CHAT-ACTIONS / Kira fixture renamed chat")
 
     def test_open_settings_falls_back_to_element_click_and_theme_menu_pointer_fallback(self):
-        # 1. open_settings falls back from pointer.click (attempt 0) to element.click (attempt 1).
+        # 1. open_settings uses pointer.click on attempts 0..1 and falls back to element.click on attempt 2.
         os_state = {"menu": False, "settings": False, "clicks": []}
 
         class FakeOpenSettingsUI:
+            def screenshot(self):
+                return {"ok": True}
+
             def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
                 aid = (selector or {}).get("accessibility_id")
                 lbl = (selector or {}).get("label")
@@ -1861,22 +1864,25 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         suite = self._make_suite(FakeOpenSettingsUI())
         clock = [0.0]
 
-        def fast_mono():
-            clock[0] += 7.0
-            return clock[0]
+        def advance_sleep(_s):
+            clock[0] += 4.0
 
-        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
-             mock.patch.object(kirabot_mod, "monotonic", fast_mono):
+        with mock.patch.object(kirabot_mod, "sleep", advance_sleep), \
+             mock.patch.object(kirabot_mod, "monotonic", lambda: clock[0]):
             suite.open_settings()
         self.assertTrue(os_state["settings"])
-        self.assertTrue(any(c[0] == "pointer" for c in os_state["clicks"]))
+        self.assertEqual(sum(1 for c in os_state["clicks"] if c[0] == "pointer"), 2)
         self.assertTrue(any(c[0] == "element" and c[2] == "Settings" for c in os_state["clicks"]))
 
-        # 2. theme_menu falls back from element.click (open_attempt 0) to pointer.click (open_attempt 1).
-        tm_state = {"menu": False}
+        # 2. theme_menu uses element.click on open_attempts 0..1 and falls back to pointer.click on open_attempt 2.
+        tm_state = {"menu": False, "element_clicks": 0}
 
         class FakeThemeFallbackUI:
+            def screenshot(self):
+                return {"ok": True}
+
             def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                tm_state["element_clicks"] += 1
                 # Element click fails to open UIMenu after dark->light toggle.
                 return {"ok": True}
 
@@ -1899,18 +1905,18 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         suite2 = self._make_suite(FakeThemeFallbackUI())
         clock2 = [0.0]
 
-        def fast_mono2():
+        def advance_sleep2(_s):
             clock2[0] += 4.0
-            return clock2[0]
 
-        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
-             mock.patch.object(kirabot_mod, "monotonic", fast_mono2):
+        with mock.patch.object(kirabot_mod, "sleep", advance_sleep2), \
+             mock.patch.object(kirabot_mod, "monotonic", lambda: clock2[0]):
             action, _, _, _ = suite2.theme_menu("dark_to_light", "Dark mode")
         self.assertEqual(action, "Dark mode")
+        self.assertEqual(tm_state["element_clicks"], 2)
         self.assertEqual(suite2.menu_transitions["dark_to_light"]["anchor_click_mode"], "pointer")
 
     def test_capture_playback_converts_socket_timeout_to_assertion_error(self):
-        audio_path = pathlib.Path(kirabot_mod.__file__).with_name("kirabot_audio.py")
+        audio_path = Path(kirabot_mod.__file__).with_name("kirabot_audio.py")
         spec = importlib.util.spec_from_file_location("kirabot_audio_test_mod", audio_path)
         audio_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(audio_mod)

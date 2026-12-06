@@ -638,11 +638,11 @@ class Suite:
         for attempt in range(3):
             try:
                 _, settings_node = self.reopen_menu()
-                if attempt == 0:
+                if attempt < 2:
                     self._tap_menu_node(settings_node)
                 else:
                     # On populated chats, AX point hit-testing behind UIMenu can collide with
-                    # message actions; fall back to direct AX element activation.
+                    # message actions; fall back to direct AX element activation on final retry.
                     self._click_node(settings_node, "nav.settings", "Settings", enabled=True)
                 self.found(target_id, target_label, timeout=12)
                 return
@@ -973,7 +973,7 @@ class Suite:
                 if previous_bounds is not None and bounds is not None:
                     evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
             else:
-                click_mode = "pointer" if open_attempt >= 1 else "element"
+                click_mode = "pointer" if open_attempt >= 2 else "element"
                 for attempt in range(3):
                     tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=20)
                     evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
@@ -1465,7 +1465,7 @@ class Suite:
         self.contains("Kira fixture renamed chat")
 
     def configure_native_fixture(self, provider, *, live=False):
-        if self.nodes(self.tree(), "chat.new", "New chat"):
+        if hasattr(self.ui, "action") and self.nodes(self.tree(), "chat.new", "New chat"):
             self.new_chat()
         self.open_settings()
         self.tap("settings.models", "Model setup")
