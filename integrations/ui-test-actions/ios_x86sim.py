@@ -522,11 +522,32 @@ class X86Sim:
                     raise CommandError("element_not_actionable", denied, 422)
                 sleep(0.15)
 
-        if self._is_secure_focus(self._native_focus(snapshot, field)):
+        focus_before = self._native_focus(snapshot, field)
+        if self._is_secure_focus(focus_before):
             raise CommandError("element_not_actionable", denied, 422)
 
         # x86Sim's software route clears UIKit text or selects all and deletes before inserting.
-        self._run("type", "--into", reference, "--clear", "--after", "none", entry, timeout=25)
+        try:
+            self._run("type", "--into", reference, "--clear", "--after", "none", entry, timeout=25)
+        except CommandError as error:
+            if isinstance(error.details, dict):
+                pre_bound = int(
+                    focus_before.get("expected_oid") == field.get("oid")
+                    and isinstance(focus_before.get("input_binding"), str)
+                    and bool(focus_before.get("input_binding"))
+                )
+                pre_miss = focus_before.get("binding_miss")
+                if not isinstance(pre_miss, str) or not re.fullmatch(r"[a-z0-9_]{1,24}", pre_miss):
+                    pre_miss = "none"
+                pre_kind = focus_before.get("kind")
+                if pre_kind not in (*TEXT_ROLES, "keyinput", "securefield", "web", "other"):
+                    pre_kind = "other"
+                pre_priv = focus_before.get("privacy")
+                if pre_priv not in ("plain", "secure", "unknown"):
+                    pre_priv = "other"
+                base = error.details.get("backend_reason") or "type_err"
+                error.details["backend_reason"] = f"{base}|b={pre_bound}|m={pre_miss}|k={pre_kind}|p={pre_priv}"[:64]
+            raise
         deadline = monotonic() + 5
         while True:
             snapshot = self._snapshot(timeout=15)
