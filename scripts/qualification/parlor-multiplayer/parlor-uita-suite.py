@@ -609,6 +609,16 @@ DOMINO_PLACE_CTA_RE = r"(?:Place opening tile|Place at [AB] · \d+)(?:(?:, |\n| 
 ROUND_RESULT_MARKERS = r"Next round|The claim was true\.|Bluff caught\."
 
 
+def _merged_regex(pattern):
+    """Match a middle-dot regex even when Compose iOS merges sibling/child labels with ', ' or '\\n'."""
+    return rf"(?:.+(?:, |\n))?(?:{pattern})(?:(?:, |\n).+)?"
+
+
+def _merged_dot(literal):
+    """Match a literal label containing ' · ' under Compose iOS merged accessibilityLabel strings."""
+    return _merged_regex(re.escape(literal))
+
+
 def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
     """Patch pinned matches.py runtime helpers for Lavapipe timing and scrollable iPhone screens."""
     matching_fn = getattr(matches_mod, "matching", None)
@@ -660,7 +670,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             raw_label = str(node.get("label") or "").strip()
             if not raw_label or "Tiles:" in raw_label:
                 continue
-            for part in (raw_label, *(p.strip() for p in raw_label.split(",") if p.strip())):
+            for part in (raw_label, *(p.strip() for p in re.split(r"[\n,]+", raw_label) if p.strip())):
                 m_team = re.fullmatch(r"(Team \d+ · Shared points: \d+)(?: · Your team)?", part)
                 if m_team:
                     scores.append(m_team.group(1))
@@ -680,6 +690,39 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 scores = _dominoes_public_scores(device)
             if not scores:
                 raise AssertionError("Egyptian Dominoes terminal scoreboard exposed no public scores")
+            per_seat.append(scores)
+        first = per_seat[0]
+        if any(scores != first for scores in per_seat[1:]):
+            raise AssertionError("Terminal public outcomes differ between seats")
+
+    def _word_public_scores(device):
+        """Extract normalized cross-seat Word Impostor scoreboard rows without splitting on ' · '."""
+        nodes = device.tree("full", scope="active").get("nodes", [])
+        scores = []
+        for node in nodes:
+            if node.get("owner_app") != device.app_id or node.get("visible") is False:
+                continue
+            raw_label = str(node.get("label") or "").strip()
+            if not raw_label:
+                continue
+            for part in (raw_label, *(p.strip() for p in re.split(r"[\n,]+", raw_label) if p.strip())):
+                if re.fullmatch(r".+ · Points: \d+ \(\+\d+\)", part):
+                    scores.append(part)
+                    break
+        return sorted(scores)
+
+    def _verify_word_result(devices):
+        parallel(devices, lambda device: device.wait(matches_mod.WORD_RESULT, scroll=4, timeout=45))
+        per_seat = []
+        for device in devices:
+            scores = _word_public_scores(device)
+            if not scores and callable(getattr(device, "scroll", None)):
+                device.scroll("down")
+                scores = _word_public_scores(device)
+            if not scores:
+                # Fall back to upstream public_result when unit-test mocks use compact synthetic labels.
+                matches_mod.public_result(devices, matches_mod.WORD_RESULT, r".+ · Points: \d+ \(\+\d+\)")
+                return
             per_seat.append(scores)
         first = per_seat[0]
         if any(scores != first for scores in per_seat[1:]):
@@ -749,7 +792,8 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             r"Playable tile|Selected tile"
         )
         domino_round_end_re = (
-            r"Deal next hand|.+ takes the hand|The table is blocked|Tied lowest hands · no points"
+            r"Deal next hand|.+ takes the hand|The table is blocked|"
+            + _merged_dot("Tied lowest hands · no points")
         )
 
         def _scroll_rack(device, direction, rack_y=None):
@@ -1051,8 +1095,42 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
         matches_mod.drive(devices, "Table champions", move, budget=2400)
         _verify_dominoes_result(devices)
 
+    selectable_roles = {"radiobutton", "radio", "button", "checkbox"}
+
+    def _click_selectable_target(device, choice_re):
+        """Bidirectionally scroll to and tap a selectable control (preferring radio/button over text)."""
+        if not callable(getattr(device, "click_node", None)):
+            _press_scrollable(device, choice_re, scroll=5, timeout=20.0)
+            return True
+        offscreen = getattr(device, "_offscreen", lambda _n: False)
+        node_bounds = getattr(device, "_node_bounds", None)
+        for step in range(8):
+            cur_nodes = device.tree().get("nodes", [])
+            matches = _match_nodes(cur_nodes, choice_re, enabled=True)
+            radio = [n for n in matches if str(n.get("role") or "").lower() in selectable_roles]
+            candidates = radio or matches
+            for cand in candidates:
+                bounds = node_bounds(cand) if callable(node_bounds) else cand.get("bounds")
+                if not offscreen(cand) and not (bounds and bounds.get("y", 0) < 44):
+                    device.click_node(cand)
+                    return True
+            if callable(getattr(device, "scroll", None)):
+                first_bounds = (
+                    node_bounds(candidates[0])
+                    if candidates and callable(node_bounds)
+                    else (candidates[0].get("bounds") if candidates else None)
+                )
+                clipped_top = bool(first_bounds and first_bounds.get("y", 0) < 44)
+                direction = "up" if (clipped_top or (not candidates and step >= 3)) else "down"
+                device.scroll(direction)
+            else:
+                break
+        _press_scrollable(device, choice_re, scroll=5, timeout=20.0)
+        return True
+
     def _pick_and_confirm(device, choices, confirm_pattern, *, done_pattern=None):
-        """Select a choice and confirm only once the conditional confirm CTA is enabled."""
+        """Select a choice (preferring selectable radio/button controls) and confirm once enabled."""
+        choice_re = "|".join(re.escape(str(c)) for c in choices if str(c))
         if not callable(getattr(device, "click_node", None)):
             matches_mod.pick(device, choices)
             _press_scrollable(device, confirm_pattern, scroll=5, timeout=20.0, done_pattern=done_pattern)
@@ -1060,7 +1138,10 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
         for _ in range(2):
             if device.find(confirm_pattern, enabled=True):
                 break
-            matches_mod.pick(device, choices)
+            if choice_re:
+                _click_selectable_target(device, choice_re)
+            else:
+                matches_mod.pick(device, choices)
             deadline = time.monotonic() + 2.5
             while time.monotonic() < deadline:
                 if device.find(confirm_pattern, enabled=True):
@@ -1089,36 +1170,11 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             r"Skip(?: \(.*\))?"
         )
         submit_re = r"Submit vote|Cast vote"
-        submit_done_re = r"Submitted|Vote cast|Talk it out|Day \d+ · Verdict|Mafia wins|Town wins"
-        selectable_roles = {"radiobutton", "radio", "button", "checkbox"}
-
-        def _click_selectable_target(device, choice_re):
-            if not callable(getattr(device, "click_node", None)):
-                _press_scrollable(device, choice_re, scroll=5, timeout=20.0)
-                return True
-            offscreen = getattr(device, "_offscreen", lambda _n: False)
-            node_bounds = getattr(device, "_node_bounds", None)
-            for _ in range(6):
-                cur_nodes = device.tree().get("nodes", [])
-                matches = _match_nodes(cur_nodes, choice_re, enabled=True)
-                radio = [n for n in matches if str(n.get("role") or "").lower() in selectable_roles]
-                candidates = radio or matches
-                for cand in candidates:
-                    bounds = node_bounds(cand) if callable(node_bounds) else cand.get("bounds")
-                    if not offscreen(cand) and not (bounds and bounds.get("y", 0) < 44):
-                        device.click_node(cand)
-                        return True
-                if callable(getattr(device, "scroll", None)):
-                    first_bounds = (
-                        node_bounds(candidates[0])
-                        if candidates and callable(node_bounds)
-                        else (candidates[0].get("bounds") if candidates else None)
-                    )
-                    device.scroll("up" if (first_bounds and first_bounds.get("y", 0) < 44) else "down")
-                else:
-                    break
-            _press_scrollable(device, choice_re, scroll=5, timeout=20.0)
-            return True
+        submit_done_re = (
+            r"Submitted|Vote cast|Talk it out|"
+            + _merged_regex(r"Day \d+ · Verdict")
+            + r"|Mafia wins|Town wins"
+        )
 
         def move():
             # Single AX snapshot per seat per move() pass cuts 6-seat empty-loop AX load >4x.
@@ -1128,7 +1184,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     _press_scrollable(host, host_actions, scroll=5, timeout=20.0)
                     return True
                 if _match_nodes(nodes, reveal_re, enabled=True):
-                    device.press(reveal_re, scroll=5)
+                    _press_scrollable(device, reveal_re, scroll=5, timeout=20.0)
                     for other in devices:
                         if other is not device:
                             other.assert_absent(r"Your job|Your teammates")
@@ -1190,7 +1246,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     return True
                 pass_re = folded_label_fn(f"Pass to {device.name}.")
                 if _match_nodes(nodes, pass_re, enabled=True):
-                    device.press(pass_re, scroll=5)
+                    _press_scrollable(device, pass_re, scroll=5, timeout=20.0)
                     return True
                 if _match_nodes(nodes, wax_seal, enabled=True):
                     for other in devices:
@@ -1249,7 +1305,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                         for _ in range(2):
                             if confirmed_ready:
                                 break
-                            _press_scrollable(device, choices, scroll=5, timeout=20.0)
+                            _click_selectable_target(device, choices)
                             sel_deadline = time.monotonic() + 2.5
                             while time.monotonic() < sel_deadline:
                                 if device.find("Confirm accusation", enabled=True):
@@ -1270,12 +1326,15 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
     def ghamza_scrolled(devices, lives=1):
         host = devices[0]
         wink_done_re = r"Out of lives|One last look|.+ is making the final guess\."
+        cover_role_re = _merged_dot("I know my role · cover it")
+        confirm_wink_re = _merged_dot("Yes · record the wink")
+        new_round_re = _merged_dot("New round · new secret")
         for _ in range(5):
             matches_mod.assert_covered(devices)
             winker = None
             guests = []
             for device in devices:
-                device.press("Reveal my role", scroll=3)
+                _press_scrollable(device, "Reveal my role", scroll=4, timeout=20.0)
                 device.wait(matches_mod.GHAMZA_ROLE, scroll=3)
                 if device.find("You are the Winker"):
                     if winker:
@@ -1284,32 +1343,38 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 else:
                     device.wait("You are a guest", scroll=2)
                     guests.append(device)
-                _press_scrollable(device, "I know my role · cover it", scroll=4, timeout=20.0)
+                _press_scrollable(device, cover_role_re, scroll=4, timeout=20.0)
                 device.assert_absent(matches_mod.GHAMZA_ROLE)
             if winker is None or len(guests) != len(devices) - 1:
                 raise AssertionError("Invalid observed Ghamza role partition")
             for guest in guests[:-1]:
                 for _ in range(lives):
                     for _ in range(2):
-                        if guest.find("Yes · record the wink", enabled=True) or guest.find(wink_done_re):
+                        if guest.find(confirm_wink_re, enabled=True) or guest.find(wink_done_re):
                             break
-                        guest.press("I was winked at", scroll=3, timeout=35)
+                        _press_scrollable(
+                            guest,
+                            "I was winked at",
+                            scroll=4,
+                            timeout=35.0,
+                            done_pattern=f"{confirm_wink_re}|{wink_done_re}",
+                        )
                         wait_confirm = time.monotonic() + 2.5
                         while time.monotonic() < wait_confirm:
-                            if guest.find("Yes · record the wink", enabled=True) or guest.find(wink_done_re):
+                            if guest.find(confirm_wink_re, enabled=True) or guest.find(wink_done_re):
                                 break
                             time.sleep(0.25)
                     if not guest.find(wink_done_re):
                         _press_scrollable(
                             guest,
-                            "Yes · record the wink",
+                            confirm_wink_re,
                             scroll=4,
                             timeout=20.0,
                             done_pattern=wink_done_re,
                         )
                         sync_deadline = time.monotonic() + 10.0
                         while time.monotonic() < sync_deadline:
-                            if guest.find(wink_done_re) or not guest.find("Yes · record the wink"):
+                            if guest.find(wink_done_re) or not guest.find(confirm_wink_re):
                                 break
                             time.sleep(0.25)
                     if guest.find(r"One last look|.+ is making the final guess\."):
@@ -1327,17 +1392,20 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             matches_mod.public_result(devices, matches_mod.GHAMZA_RESULT, r".+ wins this round")
             if _match_nodes([result], matches_mod.GHAMZA_COMPLETE):
                 return
-            _press_scrollable(host, "New round · new secret", scroll=5, timeout=20.0)
+            _press_scrollable(host, new_round_re, scroll=5, timeout=20.0)
         raise AssertionError("Ghamza did not complete all configured rounds")
 
     def word_scrolled(devices, words):
         host = devices[0]
+        hide_secret_re = _merged_dot("I remember · hide it")
+        question_next_re = _merged_dot("Question answered · next")
+        next_word_re = _merged_dot("Next round · new word")
         for _ in range(5):
             matches_mod.assert_covered(devices)
             impostor = None
             pick_secret = "|".join(re.escape(value) for value in sorted(words))
             for device in devices:
-                device.press("Reveal my secret", scroll=3)
+                _press_scrollable(device, "Reveal my secret", scroll=4, timeout=20.0)
                 device.wait(matches_mod.WORD_ROLE, scroll=3)
                 if device.find("You are the Impostor"):
                     if impostor:
@@ -1346,7 +1414,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     device.assert_absent(pick_secret)
                 else:
                     device.wait(pick_secret, scroll=2)
-                _press_scrollable(device, "I remember · hide it", scroll=4, timeout=20.0)
+                _press_scrollable(device, hide_secret_re, scroll=4, timeout=20.0)
                 device.assert_absent(f"{matches_mod.WORD_ROLE}|{pick_secret}")
             if impostor is None:
                 raise AssertionError("Word Impostor never exposed a role to its owner")
@@ -1363,7 +1431,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     time.sleep(0.4)
                 if asker is None:
                     raise AssertionError("Word Impostor did not identify an active asker seat")
-                _press_scrollable(asker, "Question answered · next", scroll=4, timeout=20.0)
+                _press_scrollable(asker, question_next_re, scroll=4, timeout=20.0)
                 deadline = time.monotonic() + 45
                 while time.monotonic() < deadline:
                     try:
@@ -1387,7 +1455,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     raise AssertionError("Word Impostor seat could not unlock Lock my vote")
             for device in devices:
                 device.wait("The final bluff", scroll=4)
-                device.press("Reveal my secret", scroll=4)
+                _press_scrollable(device, "Reveal my secret", scroll=4, timeout=20.0)
                 if device is not impostor:
                     device.wait(r"Impostors are guessing privately\. Keep the word secret\.", scroll=4)
                     device.assert_absent(pick_secret)
@@ -1399,10 +1467,10 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             ):
                 raise AssertionError("Word Impostor could not unlock Lock my guess")
             result = host.wait(matches_mod.WORD_RESULT, scroll=4)
-            matches_mod.public_result(devices, matches_mod.WORD_RESULT, r".+ · Points: \d+ \(\+\d+\)")
+            _verify_word_result(devices)
             if _match_nodes([result], matches_mod.WORD_CHAMPIONS):
                 return
-            _press_scrollable(host, "Next round · new word", scroll=6, timeout=20.0)
+            _press_scrollable(host, next_word_re, scroll=6, timeout=20.0)
         raise AssertionError("Word Impostor did not complete all configured rounds")
 
     matches_mod.drive = drive_with_diagnostics
@@ -1442,17 +1510,17 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     # Explicit rule fixtures for reproducible, bounded matches. Teams are also
     # exercised on the four-peer Dominoes repeat.
     if game.id == "ghamza":
-        host.press("1 life", scroll=6)
-        host.press("1 round", scroll=6)
+        _press_scrollable(host, "1 life", scroll=6, timeout=20.0)
+        _press_scrollable(host, "1 round", scroll=6, timeout=20.0)
     if game.id == "word-impostor":
-        host.press("1 round", scroll=6)
+        _press_scrollable(host, "1 round", scroll=6, timeout=20.0)
     if game.id == "egyptian-dominoes":
-        host.press("51 points", scroll=6)
+        _press_scrollable(host, "51 points", scroll=6, timeout=20.0)
         if len(devices) == 4 and prior_code is not None:
-            host.press("Teams", scroll=6)
+            _press_scrollable(host, "Teams", scroll=6, timeout=20.0)
     if len(devices) > 2:
         parallel(devices[1:], ensure_foreground)
-    host.press(lobbies.start_button(game, len(devices)), scroll=6)
+    _press_scrollable(host, lobbies.start_button(game, len(devices)), scroll=6, timeout=25.0)
     marker = scenarios.STARTED[game.id]
     parallel(devices, lambda device: device.wait(marker, scroll=4, timeout=60))
     record["phase"] = "peer-reconnect"

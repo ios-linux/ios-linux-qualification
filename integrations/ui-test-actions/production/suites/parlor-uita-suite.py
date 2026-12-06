@@ -2,6 +2,7 @@
 """Draft coordinator for real Parlor devices backed by ui-test-actions."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,20 @@ import time
 from urllib.parse import urlsplit
 
 from qualification_uita import Blocked, UITA_PIN, ci_only, dump, gate_summary, reply_result, restart_app, wait_app
+
+
+def _load_shared_parlor_suite():
+    shared_path = (
+        Path(__file__).resolve().parents[4]
+        / "scripts/qualification/parlor-multiplayer/parlor-uita-suite.py"
+    )
+    spec = importlib.util.spec_from_file_location("shared_parlor_uita_suite", shared_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_SHARED = _load_shared_parlor_suite()
 
 SOURCE = "719926cb872267b2f7be3c07d2da12114bef465f"
 APPS = {"ios": "me.parlor.ios.debug", "android": "me.parlor.android.debug"}
@@ -105,8 +120,7 @@ def leave(devices, game):
 def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     host = devices[0]
     record["phase"] = "host-code"
-    lobbies.open_host(host, game)
-    code = lobbies.code_on(host)
+    code = _SHARED.open_host_room(host, game, record, lobbies)
     if prior_code is not None and code == prior_code:
         # Room codes are short and random. A collision here is inconclusive.
         raise Blocked("Fresh-room check needs another room code")
@@ -117,32 +131,37 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
         record["invitation_verified"] = True
     record["phase"] = "admission"
     for peer in devices[1:]:
-        lobbies.join(host, peer, game, code)
+        _SHARED.ensure_foreground(peer)
+        _SHARED.admit_peer(host, peer, game, code, lobbies)
     lobbies.assert_covered(devices)
     record["admitted_seats"] = len(devices)
 
     # Explicit rule fixtures for reproducible, bounded matches. Teams are also
     # exercised on the four-peer Dominoes repeat.
     if game.id == "ghamza":
-        host.press("1 life", scroll=6)
-        host.press("1 round", scroll=6)
+        _SHARED._press_scrollable(host, "1 life", scroll=6, timeout=20.0)
+        _SHARED._press_scrollable(host, "1 round", scroll=6, timeout=20.0)
     if game.id == "word-impostor":
-        host.press("1 round", scroll=6)
+        _SHARED._press_scrollable(host, "1 round", scroll=6, timeout=20.0)
     if game.id == "egyptian-dominoes":
-        host.press("51 points", scroll=6)
+        _SHARED._press_scrollable(host, "51 points", scroll=6, timeout=20.0)
         if len(devices) == 4 and prior_code is not None:
-            host.press("Teams", scroll=6)
-    host.press(lobbies.start_button(game, len(devices)), scroll=6)
+            _SHARED._press_scrollable(host, "Teams", scroll=6, timeout=20.0)
+    if len(devices) > 2:
+        parallel(devices[1:], _SHARED.ensure_foreground)
+    _SHARED._press_scrollable(host, lobbies.start_button(game, len(devices)), scroll=6, timeout=25.0)
     marker = scenarios.STARTED[game.id]
-    parallel(devices, lambda device: device.wait(marker, scroll=4))
+    parallel(devices, lambda device: device.wait(marker, scroll=4, timeout=60))
     record["phase"] = "peer-reconnect"
-    recover(host, devices[1], marker, lobbies, combined_away_pattern(scenarios.AWAY))
+    _SHARED.recover(host, devices[1], marker, lobbies, combined_away_pattern(scenarios.AWAY), record=record)
+    if len(devices) > 2:
+        parallel(devices[2:], _SHARED.ensure_foreground)
     record["peer_rejoined"] = True
     record["phase"] = "play-and-compare-terminal-state"
     scenarios.play(devices, game, args.source)
     record["terminal_state_verified"] = True
     record["phase"] = "close-room"
-    leave(devices, game.id)
+    _SHARED.leave(devices, game.id)
     record["status"] = "passed"
     return code
 
@@ -173,8 +192,11 @@ def main():
 
     sys.path.insert(0, str(args.source / "scripts/verification/installed-suite"))
     import lobbies
+    import matches
     import scenarios
     from ui_driver import Device, actionable, matching
+
+    _SHARED.install_parlor_match_adapters(matches)
 
     class Seat(Device):
         def _dismiss_ios_keyboard(self):
@@ -193,6 +215,55 @@ def main():
                 if time.monotonic() >= deadline:
                     return
                 time.sleep(0.4)
+
+        def scroll(self, direction):
+            view = self._viewport()
+            x = int(view["width"] * 0.5)
+            if direction in {"left", "right"}:
+                left, right = int(view["width"] * 0.25), int(view["width"] * 0.75)
+                start, end = (right, left) if direction == "right" else (left, right)
+                y = int(view["height"] * 0.62)
+                self.action("pointer.swipe", x=start, y=y, end_x=end, end_y=y,
+                            duration_ms=520, settle=self._settle())
+                if self.platform == "ios":
+                    time.sleep(0.45)
+                return
+            phase = getattr(self, "_scroll_phase", 0)
+            self._scroll_phase = phase + 1
+            top_frac, bottom_frac = (0.20, 0.68) if phase % 2 == 0 else (0.26, 0.74)
+            top, bottom = int(view["height"] * top_frac), int(view["height"] * bottom_frac)
+            start, end = (bottom, top) if direction == "down" else (top, bottom)
+            self.action("pointer.swipe", x=x, y=start, end_x=x, end_y=end,
+                        duration_ms=650, settle=self._settle())
+            time.sleep(0.45 if self.platform == "ios" else 0.18)
+
+        def click_node(self, node):
+            if not node.get("pinned_ref"):
+                label = str(node.get("label") or "")
+                if label:
+                    fresh = self.find(re.escape(label), enabled=True)
+                    if fresh and fresh.get("pinned_ref"):
+                        node = fresh
+            for attempt in range(3):
+                try:
+                    return super().click_node(node)
+                except Exception as error:
+                    status = getattr(error, "status", None)
+                    code = getattr(error, "code", None)
+                    if attempt == 2 or not (status in (503, 504) or (status == 409 and code == "stale_snapshot")):
+                        raise
+                    time.sleep(0.4)
+
+        def press(self, pattern, *args, **kwargs):
+            for attempt in range(3):
+                try:
+                    return super().press(pattern, *args, **kwargs)
+                except Exception as error:
+                    status = getattr(error, "status", None)
+                    code = getattr(error, "code", None)
+                    if attempt == 2 or not (status in (503, 504) or (status == 409 and code == "stale_snapshot")):
+                        raise
+                    time.sleep(0.4)
 
         def tree(self, fmt="compact", scope="active"):
             deadline = time.monotonic() + 18

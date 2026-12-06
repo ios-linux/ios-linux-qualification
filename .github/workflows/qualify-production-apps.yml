@@ -30,6 +30,16 @@ on:
         description: Successful main-branch ios-linux/x86sim CI run ID for the opt-in reference guest
         type: string
         default: ""
+      x86sim_image_ref:
+        description: Optional immutable GHCR x86Sim CI image override for Option A Ubuntu UITA acceptance
+        type: string
+        required: false
+        default: ""
+      x86sim_source_ref:
+        description: Optional ios-linux/x86sim commit SHA matching x86sim_image_ref for Option A Ubuntu UITA acceptance
+        type: string
+        required: false
+        default: ""
 
 permissions: {}
 
@@ -71,6 +81,8 @@ jobs:
       producer_sha: ${{ needs.option-a-build.outputs.producer_sha }}
       nativecmpkit_devices: both
       strict_all_gates: ${{ inputs.strict_all_gates }}
+      x86sim_image_ref: ${{ inputs.x86sim_image_ref }}
+      x86sim_source_ref: ${{ inputs.x86sim_source_ref }}
     secrets:
       QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
       QUALIFICATION_UITA_PARLOR_REPOSITORY: ${{ secrets.QUALIFICATION_UITA_PARLOR_REPOSITORY }}

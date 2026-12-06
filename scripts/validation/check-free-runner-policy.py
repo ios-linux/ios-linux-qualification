@@ -32,7 +32,7 @@ APPLE_SCHEDULING = {
     ("qualification", "mtlvk-paired-ab.yml"): "851c5d48ecdfe630c35a5645bc6265810356dc3432294b666102c86823e6daaa",
     ("qualification", "private-container-transfer-probe.yml"): "a657a44e682cd45f908afa77b02c129e96be339871e671cc83ff7c78f9c7e149",
     ("qualification", "private-xcode-registry-handoff.yml"): "cb6adfef89b62006c707999f063009583d602b3fcc46cdd8c241d05d92d09df2",
-    ("qualification", "qualify-production-apps.yml"): "517155ea7a11c56efb5139b2632988055bb3853bdefa510ca820bce68e317b3f",
+    ("qualification", "qualify-production-apps.yml"): "76cdd2b1553bb63e8f0e1679803508ce3c49f75687f07d89e0ddaccbfe5f9289",
     ("qualification", "release-crash-symbolication.yml"): "465c5459ae0823b4b475b2fb9a3de71ef6d8f4b88b895fbc7e58768b4fdab636",
     ("qualification", "runner-inventory.yml"): "4e8becf247dc2f0afb2ce506a86f450f2d19b2db7e2e7ae26d42f82e713a57bd",
     ("qualification", "ui-test-actions-reference.yml"): "9973500c2019135deb6f1f09e89c815d9549a504a48bec90daf39f2e0dc826f5",
