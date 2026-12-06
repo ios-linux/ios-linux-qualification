@@ -938,7 +938,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         calls = {"theme_menu": 0, "clicks": 0}
         state = {"menu_open": True, "action": "Light mode"}
 
-        def fake_theme_menu(phase, expected=None, previous_bounds=None):
+        def fake_theme_menu(phase, expected=None, previous_bounds=None, **_kw):
             calls["theme_menu"] += 1
             state["menu_open"] = True
             if expected in ("Light mode", "Dark mode"):
@@ -1165,10 +1165,11 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertEqual(state["clicks"], 4)
         self.assertGreaterEqual(state["stabilized"], 3)
 
-    def test_chat_actions_scrolls_above_keyboard_and_agents_scrolls_cancel(self):
-        # Part A: chat_actions scrolls in upper safe zone (swipe_start=20, swipe_end=46) when chat.actions is offscreen.
+    def test_chat_actions_dismisses_keyboard_and_agents_scrolls_cancel(self):
+        # Part A: chat_actions dismisses keyboard via chat.composer.voice -> voice.close (zero scroll)
+        # when chat.actions is hidden behind keyboardVisible.
         scroll_calls = []
-        state = {"scrolled": False, "sheet_open": False, "renamed": False, "title": "Chat"}
+        state = {"keys_up": True, "in_voice": False, "sheet_open": False, "renamed": False, "title": "Chat"}
 
         class FakeDevice:
             def __init__(self, _ui):
@@ -1176,15 +1177,18 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
 
             def scroll(self, target, **kw):
                 scroll_calls.append((target, kw))
-                if target == "#chat.actions":
-                    state["scrolled"] = True
-                elif target == "#machines.pair.cancel":
+                if target == "#machines.pair.cancel":
                     state["cancel_scrolled"] = True
 
         class FakeChatUI:
             def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
                 aid = (selector or {}).get("accessibility_id")
-                if aid == "chat.actions":
+                if aid == "chat.composer.voice":
+                    state["in_voice"] = True
+                    state["keys_up"] = False
+                elif aid == "voice.close":
+                    state["in_voice"] = False
+                elif aid == "chat.actions":
                     state["sheet_open"] = True
                 elif aid == "chat.actions.rename":
                     state["renamed"] = True
@@ -1196,11 +1200,17 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
                 if command == "text.insert":
                     state["title"] += params["text"]
                     return {"ok": True}
+                if state["in_voice"]:
+                    nodes = [make_node("vc", aid="voice.close", label="Back")]
+                    return {"snapshot_id": "s-voice", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
                 nodes = [
                     make_node("comp", aid="chat.composer.input", label="Message Kira", role="textfield"),
+                    make_node("voice", aid="chat.composer.voice", label="Voice"),
                     make_node("reply", label="Fixture complete chat", role="text"),
                 ]
-                if state["scrolled"]:
+                if state["keys_up"]:
+                    nodes.append(make_node("k1", label="a", role="key", bounds={"x": 10, "y": 650, "width": 32, "height": 44}))
+                else:
                     nodes.append(make_node("ca", aid="chat.actions", label="Chat options"))
                 if state["sheet_open"]:
                     nodes.extend([
@@ -1222,9 +1232,9 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
              mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
             suite.chat_actions()
 
-        self.assertEqual(scroll_calls[0][0], "#chat.actions")
-        self.assertEqual(scroll_calls[0][1]["swipe_start"], 20)
-        self.assertEqual(scroll_calls[0][1]["swipe_end"], 46)
+        self.assertEqual(scroll_calls, [])
+        self.assertFalse(state["keys_up"])
+        self.assertTrue(state["renamed"])
 
         # Part B: agents scrolls #machines.pair.cancel and retries until machines.pair.address disappears.
         pair_state = {"open": False, "cancel_taps": 0}
@@ -1579,6 +1589,206 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         suite3._tap_menu_node(make_node("row", label="Light mode", bounds={"x": 100, "y": 200, "width": 160, "height": 40}))
         self.assertEqual(retry_state["screenshots"], 2)
         self.assertEqual(retry_state["clicks"], 2)
+
+    def test_record_voice_message_focuses_unfocused_transcript_and_clears_restored_draft(self):
+        # Regression for Investigation 41 (47650336409): unfocused BasicTextField omits value
+        # (simax privacy=2) until tapped; failures and launch()/found() must discard restored drafts.
+        state = {"phase": "idle", "transcript_focused": False, "played": False, "discarded_review": 0}
+        counts = {
+            "transcription.offline": 0,
+            "transcription.wav": 0,
+            "transcription.tone733": 0,
+            "voice.transcript_echo": 0,
+        }
+
+        class FakeVoiceUI:
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                if aid == "chat.composer.record":
+                    state["phase"] = "recording"
+                elif aid == "chat.voice.discard":
+                    state["phase"] = "idle"
+                elif aid == "chat.voice.stop":
+                    state["phase"] = "failure"
+                    counts["transcription.offline"] += 1
+                elif aid == "chat.voice.retry":
+                    state["phase"] = "review"
+                    counts["transcription.wav"] += 1
+                    counts["transcription.tone733"] += 1
+                elif aid == "chat.voice.transcript":
+                    state["transcript_focused"] = True
+                elif aid == "chat.voice.review.discard":
+                    state["discarded_review"] += 1
+                    state["phase"] = "idle"
+                elif aid == "chat.voice.send":
+                    state["phase"] = "sent"
+                    counts["voice.transcript_echo"] += 1
+                elif aid == "chat.message.voice.play":
+                    state["played"] = True
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command != "tree.snapshot":
+                    return {"ok": True}
+                nodes = [
+                    make_node("composer", aid="chat.composer.input", label="Message Kira", role="textfield"),
+                    make_node("rec", aid="chat.composer.record", label="Record a voice message"),
+                ]
+                if state["phase"] == "recording":
+                    nodes.extend([
+                        make_node("status", aid="chat.voice.status", label="0:01", role="text"),
+                        make_node("discard", aid="chat.voice.discard", label="Discard"),
+                        make_node("stop", aid="chat.voice.stop", label="Stop"),
+                    ])
+                elif state["phase"] == "failure":
+                    nodes.extend([
+                        make_node("fail", aid="chat.voice.failure", label="Offline", role="text"),
+                        make_node("retry", aid="chat.voice.retry", label="Retry"),
+                    ])
+                elif state["phase"] == "review":
+                    # Value is redacted (empty) until focused via tap("chat.voice.transcript").
+                    val = "Kira fixture audio transcript" if state["transcript_focused"] else None
+                    nodes.extend([
+                        make_node("tr", aid="chat.voice.transcript", label="", value=val, role="textfield"),
+                        make_node("rdisc", aid="chat.voice.review.discard", label="Discard"),
+                        make_node("send", aid="chat.voice.send", label="Send"),
+                    ])
+                elif state["phase"] == "sent":
+                    nodes.extend([
+                        make_node("echo", label="Fixture received reviewed voice transcript", role="text"),
+                        make_node("play", aid="chat.message.voice.play", label="Play"),
+                    ])
+                return {"snapshot_id": state["phase"], "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        opts = types.SimpleNamespace(bundle_id=BUNDLE, microphone_socket=None)
+        suite = kirabot_mod.Suite(FakeVoiceUI(), opts, {})
+        suite.store_ready = True
+        suite.provider_ready = True
+        suite.new_chat = lambda: None
+        suite.fixture = lambda endpoint="state", *, write=False, native=False: dict(counts)
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.record_voice_message()
+
+        self.assertTrue(state["transcript_focused"])
+        self.assertEqual(state["phase"], "sent")
+        self.assertTrue(state["played"])
+
+        # Part B: found() dismisses a restored VoiceDraftSheet overlay when searching for shell.more.
+        draft_state = {"draft_open": True, "discard_taps": 0}
+
+        class FakeRestoredDraftUI:
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                if (selector or {}).get("accessibility_id") == "chat.voice.review.discard":
+                    draft_state["discard_taps"] += 1
+                    draft_state["draft_open"] = False
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if draft_state["draft_open"]:
+                    nodes = [
+                        make_node("tr", aid="chat.voice.transcript", label="", role="textfield"),
+                        make_node("rd", aid="chat.voice.review.discard", label="Discard"),
+                        make_node("sn", aid="chat.voice.send", label="Send"),
+                    ]
+                else:
+                    nodes = [make_node("more", aid="shell.more", label="More options")]
+                return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        suite2 = self._make_suite(FakeRestoredDraftUI())
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            _, node = suite2.found("shell.more", "More options", timeout=5)
+        self.assertEqual(node["accessibility_id"], "shell.more")
+        self.assertEqual(draft_state["discard_taps"], 1)
+
+    def test_theme_menu_recovers_from_accidental_settings_navigation_and_menu_without_settings(self):
+        # Regression for Investigation 41 (47650336409): menu open on KiraRoute.Settings omits
+        # "Settings" row; theme_menu must dismiss it, pop shell.back, and reopen on ChatScreen.
+        state = {"menu_open": True, "on_settings": True, "pointer_clicks": 0, "back_taps": 0, "more_taps": 0}
+
+        class FakeSettingsMenuUI:
+            def screenshot(self):
+                return {"ok": True}
+
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                if aid == "shell.back":
+                    state["back_taps"] += 1
+                    state["on_settings"] = False
+                elif aid == "shell.more":
+                    state["more_taps"] += 1
+                    state["menu_open"] = True
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    state["pointer_clicks"] += 1
+                    state["menu_open"] = False
+                    return {"ok": True}
+                nodes = []
+                if state["on_settings"]:
+                    if state["menu_open"]:
+                        nodes.extend([
+                            make_node("n1", label="New chat"),
+                            make_node("n2", label="Dark mode", bounds={"x": 200, "y": 180, "width": 160, "height": 40}),
+                        ])
+                    else:
+                        nodes.append(make_node("bk", aid="shell.back", label="Back"))
+                else:
+                    nodes.append(make_node("m", aid="shell.more", label="More options",
+                                           bounds={"x": 338, "y": 66, "width": 44, "height": 36}))
+                    if state["menu_open"]:
+                        nodes.extend([
+                            make_node("n1", label="New chat", bounds={"x": 200, "y": 130, "width": 160, "height": 40}),
+                            make_node("n2", label="Settings", bounds={"x": 200, "y": 174, "width": 160, "height": 40}),
+                            make_node("n3", label="Dark mode", bounds={"x": 200, "y": 218, "width": 160, "height": 40}),
+                        ])
+                return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        suite = self._make_suite(FakeSettingsMenuUI())
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            action, _, _, _ = suite.theme_menu("light_to_dark", "Dark mode")
+
+        self.assertEqual(action, "Dark mode")
+        self.assertEqual(state["pointer_clicks"], 1)
+        self.assertEqual(state["back_taps"], 1)
+        self.assertEqual(state["more_taps"], 1)
+
+    def test_dismiss_chat_keyboard_tolerates_503_and_contains_emits_sanitized_diag(self):
+        # 503 on tree() inside dismiss_chat_keyboard_if_up() returns False cleanly instead of raising.
+        suite = self._make_suite(types.SimpleNamespace())
+        suite.tree = lambda: (_ for _ in ()).throw(StubClientError(503, "backend_failed", "busy"))
+        self.assertFalse(suite.dismiss_chat_keyboard_if_up())
+
+        # contains() timeout attaches sanitized diagnostics without leaking arbitrary UI labels.
+        class FakeDiagUI:
+            def action(self, command, params=None, timeout=80):
+                if command == "tree.snapshot":
+                    return {
+                        "snapshot_id": "s",
+                        "foreground_app": BUNDLE,
+                        "truncated": False,
+                        "nodes": [
+                            make_node("c1", aid="chat.composer.input", label="SECRET_CHAT_BUBBLE_TEXT", role="textfield"),
+                            make_node("k1", label="a", role="key"),
+                        ],
+                    }
+                return {"running": True}
+
+        suite2 = self._make_suite(FakeDiagUI())
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 5.0
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fake_monotonic):
+            with self.assertRaises(AssertionError) as ctx:
+                suite2.contains("Fixture received t3_status result", timeout=6)
+        msg = str(ctx.exception)
+        self.assertIn('"has_keys": true', msg)
+        self.assertIn('"chat.composer.input"', msg)
+        self.assertNotIn("SECRET_CHAT_BUBBLE_TEXT", msg)
 
 
 if __name__ == "__main__":

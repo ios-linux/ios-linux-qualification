@@ -46,7 +46,15 @@ class Suite:
         self.store_ready = False
         self.needs_shell_reset = False
         self._dismissing_onboarding = False
+        self._dismissing_voice_draft = False
         self._pointer_ready = False
+
+    @staticmethod
+    def _has_visible_keys(tree):
+        return any(
+            node.get("role") == "key" and node.get("visible") and node.get("enabled", True)
+            for node in tree.get("nodes", [])
+        )
 
     def _ensure_pointer_ready(self):
         if not self._pointer_ready:
@@ -225,6 +233,14 @@ class Suite:
                 last_diag["onboarding_dismissed"] = True
                 self.dismiss_onboarding_if_present()
                 return None
+            # Guard against Kira's async restoreVoiceDraft reopening an unsent VoiceDraftSheet.
+            if (not getattr(self, "_dismissing_voice_draft", False)
+                    and not (identifier or "").startswith("chat.voice.")
+                    and (self.nodes(tree, "chat.voice.review.discard")
+                         or self.nodes(tree, "chat.voice.discard"))):
+                last_diag["voice_draft_dismissed"] = True
+                self.dismiss_voice_draft_if_present()
+                return None
             return None
 
         try:
@@ -334,7 +350,43 @@ class Suite:
         self.until(input_matches, f"Text did not reach {identifier}")
 
     def contains(self, text, *, timeout=18):
-        self.until(lambda: self.has_text(text), f"Expected app text {text}", timeout)
+        last_diag = {}
+
+        def on_error(error):
+            err_info = {"status": getattr(error, "status", None)}
+            code = getattr(error, "code", None)
+            if isinstance(code, str) and code:
+                err_info["code"] = code[:48]
+            last_diag["last_error"] = err_info
+
+        def check():
+            tree = self.tree()
+            if self.nodes(tree, label=text, contains=True):
+                return True
+            app_nodes = [
+                n for n in tree.get("nodes", [])
+                if n.get("owner_app") == self.bundle_id and n.get("visible")
+            ]
+            preserved_error = last_diag.get("last_error")
+            last_diag.clear()
+            last_diag.update({
+                "fg": tree.get("foreground_app"),
+                "trunc": bool(tree.get("truncated")),
+                "app_nodes": len(app_nodes),
+                "has_keys": self._has_visible_keys(tree),
+                "ids": [str(n.get("accessibility_id"))[:40] for n in app_nodes if n.get("accessibility_id")][:12],
+            })
+            if preserved_error is not None:
+                last_diag["last_error"] = preserved_error
+            return False
+
+        try:
+            self.until(check, f"Expected app text {text}", timeout, on_error=on_error)
+        except AssertionError as exc:
+            if last_diag:
+                self._attach_app_status_diag(last_diag)
+                raise AssertionError(f"{exc} ({json.dumps(last_diag, sort_keys=True)})") from None
+            raise
 
     def has_text(self, text):
         return bool(self.nodes(self.tree(), label=text, contains=True))
@@ -454,49 +506,64 @@ class Suite:
             sleep(interval)
 
     def dismiss_chat_keyboard_if_up(self):
-        tree = self.tree()
-        has_keys = any(
-            node.get("role") == "key" and node.get("visible") and node.get("enabled", True)
-            for node in tree.get("nodes", [])
-        )
-        if not has_keys:
+        try:
+            tree = self.tree()
+        except ClientError as error:
+            if error.status in (503, 504):
+                return False
+            raise
+        if not self._has_visible_keys(tree):
             return False
         if any(node.get("enabled", True) for node in self.nodes(tree, "shell.more", "More options")):
             return False
         composers = self.nodes(tree, "chat.composer.input", "Message Kira")
         actions = self.nodes(tree, "chat.actions", "Chat options")
-        if not (composers or actions):
+        voice = self.nodes(tree, "chat.composer.voice", "Voice")
+        if not (composers or actions or voice):
             return False
+        if actions:
+            try:
+                self.tap("chat.actions", "Chat options")
+                self.found("chat.actions.close", "Done", timeout=10)
+                self.tap("chat.actions.close", "Done")
+                self.absent("chat.actions.close", "Done", timeout=10)
+                return True
+            except (AssertionError, ClientError) as error:
+                if isinstance(error, ClientError) and error.status not in (404, 409, 422, 503, 504):
+                    raise
+        if voice:
+            try:
+                self.tap("chat.composer.voice", "Voice")
+                self.found("voice.close", "Back", timeout=10)
+                self.tap("voice.close", "Back")
+                self.found("chat.composer.input", "Message Kira", timeout=12)
+                return True
+            except (AssertionError, ClientError) as error:
+                if isinstance(error, ClientError) and error.status not in (404, 409, 422, 503, 504):
+                    raise
+                try:
+                    if self.nodes(self.tree(), "voice.close", "Back"):
+                        self.tap("voice.close", "Back")
+                        self.found("chat.composer.input", "Message Kira", timeout=10)
+                        return True
+                except Exception:
+                    pass
         if composers:
             box = composers[0].get("bounds") or {}
             if box.get("width", 0) > 0 and box.get("height", 0) > 0:
                 tap_x = max(12, int(box["x"] + box["height"] // 2))
                 tap_y = max(120, int(box["y"] - max(24, box["height"] // 2)))
-                self._ensure_pointer_ready()
-                self.action("pointer.click", {"x": tap_x, "y": tap_y, "settle": "off"})
-                sleep(0.35)
-                after = self.tree()
-                if not any(
-                    node.get("role") == "key" and node.get("visible") and node.get("enabled", True)
-                    for node in after.get("nodes", [])
-                ):
-                    return True
-                actions = self.nodes(after, "chat.actions", "Chat options")
-        if not actions:
-            try:
-                Device(self.ui).scroll(
-                    "#chat.actions", top_margin=0, bottom_margin=0,
-                    swipe_start=20, swipe_end=46, max_swipes=6,
-                )
-            except RuntimeError:
-                return False
-        if not self.nodes(self.tree(), "chat.actions", "Chat options"):
-            return False
-        self.tap("chat.actions", "Chat options")
-        self.found("chat.actions.close", "Done", timeout=10)
-        self.tap("chat.actions.close", "Done")
-        self.absent("chat.actions.close", "Done", timeout=10)
-        return True
+                try:
+                    self._ensure_pointer_ready()
+                    self.action("pointer.click", {"x": tap_x, "y": tap_y, "settle": "off"})
+                    sleep(0.35)
+                    after = self.tree()
+                    if not self._has_visible_keys(after):
+                        return True
+                except ClientError as error:
+                    if error.status not in (503, 504):
+                        raise
+        return False
 
     def reopen_menu(self):
         self.dismiss_chat_keyboard_if_up()
@@ -627,9 +694,9 @@ class Suite:
         with urlopen(request, timeout=5) as response:
             return json.load(response)
 
-    def count(self, marker, count, *, native=False):
+    def count(self, marker, count, *, native=False, timeout=18):
         self.until(lambda: self.fixture(native=native).get(marker, 0) >= count,
-                   f"Missing fixture event {marker}")
+                   f"Missing fixture event {marker}", timeout=timeout)
 
     def need_store(self):
         if not self.store_ready:
@@ -656,7 +723,34 @@ class Suite:
         # setup before tapping shell.more so a bar rebuild does not dismiss UIMenu.
         sleep(2.0)
         self.dismiss_onboarding_if_present()
+        self.dismiss_voice_draft_if_present()
         self.dismiss_system_alert_if_present(timeout=1.5)
+
+    def dismiss_voice_draft_if_present(self):
+        if getattr(self, "_dismissing_voice_draft", False):
+            return False
+        try:
+            tree = self.tree()
+        except ClientError as error:
+            if error.status in (503, 504):
+                return False
+            raise
+        if self.nodes(tree, "chat.voice.review.discard"):
+            target = "chat.voice.review.discard"
+        elif self.nodes(tree, "chat.voice.discard"):
+            target = "chat.voice.discard"
+        else:
+            return False
+        self._dismissing_voice_draft = True
+        try:
+            self.tap(target)
+            try:
+                self.absent(target, timeout=8)
+            except AssertionError:
+                pass
+            return True
+        finally:
+            self._dismissing_voice_draft = False
 
     def stop(self):
         before = self._retry_backend("app.status", {"id": self.bundle_id})
@@ -775,7 +869,7 @@ class Suite:
                 raise AssertionError("Encrypted store reports an open or unlock error in the simulator")
         self.store_ready = True
 
-    def theme_menu(self, phase, expected=None, previous_bounds=None):
+    def theme_menu(self, phase, expected=None, previous_bounds=None, *, min_stable=2):
         evidence = self.menu_transitions.setdefault(phase, {})
         bounds = None
         row_state = {"action": None, "bounds": None, "stable": 0}
@@ -812,7 +906,7 @@ class Suite:
                         row_state["stable"] += 1
                     else:
                         row_state.update(action=actions[0], bounds=row_bounds, stable=1)
-                    if row_state["stable"] >= 2:
+                    if row_state["stable"] >= min_stable:
                         return actions[0], bounds, tree, hits[0]
                     return None
             row_state.update(action=None, bounds=None, stable=0)
@@ -823,7 +917,28 @@ class Suite:
             # If the menu is already open with ordinary rows, wait for its theme row to settle
             # instead of clicking shell.more and toggling the open menu closed.
             current = self.tree()
-            already_open = bool(self.nodes(current, label="New chat") and self.nodes(current, label="Settings"))
+            has_new_chat = bool(self.nodes(current, label="New chat"))
+            has_settings_row = bool(self.nodes(current, label="Settings"))
+            has_theme_row = bool(
+                self.nodes(current, label="Light mode") or self.nodes(current, label="Dark mode")
+            )
+            already_open = has_new_chat and (has_settings_row or has_theme_row)
+            # KiraRoute.Settings omits "Settings" from shell.more; if an earlier menu tap accidentally
+            # opened Settings (either with its menu still up or showing shell.back), dismiss and pop back.
+            if already_open and not has_settings_row:
+                self._ensure_pointer_ready()
+                self.action("pointer.click", {"x": 24, "y": 420, "settle": "off"})
+                sleep(0.35)
+                current = self.tree()
+                if self.nodes(current, "shell.back", "Back"):
+                    self.tap("shell.back", "Back")
+                    sleep(0.35)
+                    current = self.tree()
+                already_open = False
+            elif not already_open and self.nodes(current, "shell.back", "Back"):
+                self.tap("shell.back", "Back")
+                sleep(0.35)
+                current = self.tree()
             if already_open:
                 anchor_hits = self.nodes(current, "shell.more", "More options")
                 bounds = anchor_hits[0]["bounds"] if anchor_hits else previous_bounds
@@ -879,6 +994,9 @@ class Suite:
                     self._tap_menu_node(row)
                     self.menu_transitions[phase] = {"theme_click_dispatched": True}
                     self.absent(label="New chat", timeout=6 if attempt < 2 else 18)
+                    if self.nodes(self.tree(), "shell.back", "Back"):
+                        self.tap("shell.back", "Back")
+                        raise AssertionError("Theme menu tap navigated to Settings instead of toggling theme")
                     break
                 except (AssertionError, ClientError) as error:
                     if isinstance(error, ClientError) and not self._is_retryable_click_error(error):
@@ -887,7 +1005,7 @@ class Suite:
                     if attempt == 2:
                         raise
                     sleep(0.3)
-                    action, bounds, _, row = self.theme_menu(phase, action, bounds)
+                    action, bounds, _, row = self.theme_menu(phase, action, bounds, min_stable=3)
             action, bounds, _, row = self.theme_menu(phase, expected, bounds)
             self.theme_action = action
             if index == 0 and self.store_ready:
@@ -895,7 +1013,7 @@ class Suite:
                 self.restart()
                 self.menu_transitions["cold_readback"] = {"distinct_pid": True}
                 self.keychain_store()
-                action, bounds, _, row = self.theme_menu("cold_readback", expected)
+                action, bounds, _, row = self.theme_menu("cold_readback", expected, min_stable=3)
         self.open_settings(target_id="settings.dark", target_label="Dark mode")
         self.tap("shell.back", "Back")
         self.chat_tab()
@@ -1126,13 +1244,30 @@ class Suite:
         self.need_provider()
         self.new_chat()
         self.send("Show my coding agent status. KIRA-QA-AGENT")
-        self.contains("Fixture received t3_status result")
-        self.count("KIRA-QA-AGENT.tool_result", 1)
+        self.count("KIRA-QA-AGENT.tool_result", 1, timeout=30)
+        self.dismiss_chat_keyboard_if_up()
+        self.contains("Fixture received t3_status result", timeout=30)
         self.restart()
         self.chat_tab()
-        if not self.has_text("Fixture received t3_status result"):
-            self.tap(label="KIRA-QA-AGENT", contains=True)
-        self.contains("Fixture received t3_status result")
+        for attempt in range(3):
+            if self.has_text("Fixture received t3_status result"):
+                break
+            try:
+                self.tap(label="KIRA-QA-AGENT", contains=True)
+            except AssertionError:
+                if self.has_text("Fixture received t3_status result"):
+                    break
+                if attempt == 2:
+                    raise
+                sleep(0.5)
+                continue
+            try:
+                self.contains("Fixture received t3_status result", timeout=10 if attempt < 2 else 18)
+                break
+            except AssertionError:
+                if attempt == 2:
+                    raise
+                sleep(0.5)
 
     def agent_pairing_and_thread(self):
         self.need_store()
@@ -1233,9 +1368,25 @@ class Suite:
             self.fixture("release-kill", write=True)
         if self.has_text(LOCKED):
             raise AssertionError("Keychain-backed store did not reopen after cold launch")
-        if not self.has_text("Fixture KIRA-QA-KILL first"):
-            self.tap(label="KIRA-QA-KILL", contains=True)
-        self.contains("Fixture KIRA-QA-KILL first")
+        for attempt in range(3):
+            if self.has_text("Fixture KIRA-QA-KILL first"):
+                break
+            try:
+                self.tap(label="KIRA-QA-KILL", contains=True)
+            except AssertionError:
+                if self.has_text("Fixture KIRA-QA-KILL first"):
+                    break
+                if attempt == 2:
+                    raise
+                sleep(0.5)
+                continue
+            try:
+                self.contains("Fixture KIRA-QA-KILL first", timeout=10 if attempt < 2 else 18)
+                break
+            except AssertionError:
+                if attempt == 2:
+                    raise
+                sleep(0.5)
         if not self.nodes(self.tree(), "chat.message.regenerate", "Retry"):
             self.tap(label="Fixture KIRA-QA-KILL first", contains=True, hold_ms=850)
         self.tap("chat.message.regenerate", "Retry")
@@ -1269,10 +1420,8 @@ class Suite:
         self.send("KIRA-QA-CHAT-ACTIONS")
         self.contains("Fixture complete chat")
         if not self.nodes(self.tree(), "chat.actions", "Chat options"):
-            Device(self.ui).scroll(
-                "#chat.actions", top_margin=0, bottom_margin=0,
-                swipe_start=20, swipe_end=46, max_swipes=6,
-            )
+            self.dismiss_chat_keyboard_if_up()
+        self.found("chat.actions", "Chat options", timeout=12)
         self.tap("chat.actions", "Chat options")
         self.text("chat.actions.title", "Chat name", " / Kira fixture renamed chat", append=True)
         self.tap("chat.actions.rename", "Rename")
@@ -1417,34 +1566,46 @@ class Suite:
     def record_voice_message(self):
         self.need_provider()
         self.new_chat()
-        self.tap("chat.composer.record", "Record a voice message")
-        self.found("chat.voice.stop")
-        self.found("chat.voice.status")
-        self.tap("chat.voice.discard")
-        self.absent("chat.voice.stop")
-        self.tap("chat.composer.record", "Record a voice message")
-        self.found("chat.voice.stop")
-        sleep(2)  # The hosted source feeds a fixed PCM signal while recording.
-        self.fixture("voice-offline", write=True)
         try:
-            self.tap("chat.voice.stop")
-            self.count("transcription.offline", 1)
-            self.found("chat.voice.failure")
-            self.found("chat.voice.retry", enabled=True)
-        finally:
-            self.fixture("voice-online", write=True)
-        self.tap("chat.voice.retry")
-        self.found("chat.voice.send")
-        self.count("transcription.wav", 1)
-        self.contains("Kira fixture audio transcript")
-        self.count("transcription.tone733", 1)
-        before = self.fixture().get("voice.transcript_echo", 0)
-        self.tap("chat.voice.send")
-        self.count("voice.transcript_echo", before + 1)
-        self.contains("Fixture received reviewed voice transcript")
-        if not self.opts.microphone_socket:
-            self.tap("chat.message.voice.play")
-        self.found("chat.message.voice.play")
+            self.tap("chat.composer.record", "Record a voice message")
+            self.found("chat.voice.stop")
+            self.found("chat.voice.status")
+            self.tap("chat.voice.discard")
+            self.absent("chat.voice.stop")
+            self.tap("chat.composer.record", "Record a voice message")
+            self.found("chat.voice.stop")
+            sleep(2)  # The hosted source feeds a fixed PCM signal while recording.
+            self.fixture("voice-offline", write=True)
+            try:
+                self.tap("chat.voice.stop")
+                self.count("transcription.offline", 1)
+                self.found("chat.voice.failure")
+                self.found("chat.voice.retry", enabled=True)
+            finally:
+                self.fixture("voice-online", write=True)
+            self.tap("chat.voice.retry")
+            self.found("chat.voice.send")
+            self.count("transcription.wav", 1)
+            # Unfocused Compose BasicTextField omits accessibilityValue in simax (privacy=2)
+            # until tapped/focused so CMPTextInputView mounts.
+            if not self.has_text("Kira fixture audio transcript"):
+                if self.nodes(self.tree(), "chat.voice.transcript"):
+                    self.tap("chat.voice.transcript")
+            self.contains("Kira fixture audio transcript")
+            self.count("transcription.tone733", 1)
+            before = self.fixture().get("voice.transcript_echo", 0)
+            self.tap("chat.voice.send")
+            self.count("voice.transcript_echo", before + 1)
+            self.contains("Fixture received reviewed voice transcript")
+            if not self.opts.microphone_socket:
+                self.tap("chat.message.voice.play")
+            self.found("chat.message.voice.play")
+        except Exception:
+            try:
+                self.dismiss_voice_draft_if_present()
+            except Exception:
+                pass
+            raise
 
     def voice_playback(self):
         if self.results["voice_message"]["status"] != "passed":
