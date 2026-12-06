@@ -280,8 +280,9 @@ class Journey:
                         if getattr(error, "status", None) not in (503, 504):
                             raise
                 return None
-            if st.get("lifecycle") in ("suspended", "background") or (
-                last_fg is not None and last_fg != APP and not last_incomplete
+            if not last_incomplete and (
+                st.get("lifecycle") in ("suspended", "background")
+                or (last_fg is not None and last_fg != APP)
             ):
                 state["fg_attempts"] = state.get("fg_attempts", 0) + 1
                 self._last_launch_probe = {

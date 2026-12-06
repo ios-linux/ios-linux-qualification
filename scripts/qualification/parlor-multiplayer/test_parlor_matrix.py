@@ -1337,19 +1337,15 @@ class SuiteHelpersTest(unittest.TestCase):
                 sys.modules["contract"] = prior_contract
 
         driver = object.__new__(module.X86Sim)
+        driver.device = "p2"
         driver.app_ids = frozenset({"me.parlor.ios.debug"})
-        driver._run_json = lambda *a, **kw: {
-            "apps": [{
-                "bundle": "me.parlor.ios.debug",
-                "installed": True,
-                "running": False,
-                "processes": [],
-                "last_exit": {
-                    "how": "SIGABRT | sent by Parlor[123]",
-                    "reason": "namespace 21 code 0x66: MTLSimDriver XPC connection interrupted (sensitive-token-xyz)",
-                },
-            }]
-        }
+        driver._run = lambda *a, **kw: (
+            '{"schema": 1, "phone": "p2", "apps": [{'
+            '"bundle_id": "me.parlor.ios.debug", "installed": true, "running": false, "processes": [], '
+            '"last_exit": {"how": "SIGABRT | sent by Parlor[123]", '
+            '"reason": "namespace 21 code 0x66: MTLSimDriver XPC connection interrupted (sensitive-token-xyz)"}'
+            '}]}'
+        )
         status = driver._app_status("me.parlor.ios.debug")
         le = status["last_exit"]
         self.assertEqual(le["how"], "SIGABRT")
