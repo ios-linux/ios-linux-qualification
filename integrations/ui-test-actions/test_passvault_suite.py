@@ -788,6 +788,31 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertEqual(state["kb_polls"], 2)
         self.assertEqual(state["submit_taps"], 2)
 
+    def test_delete_confirm_selects_button_over_matching_dialog_title(self):
+        # Regression for run 47674551172 (21/22): DeleteCredentialDialog exposes both title
+        # Text("Move to trash") and Button("Move to trash") (match_count=2).
+        suite = pv_mod.Suite.__new__(pv_mod.Suite)
+        suite.step = None
+        suite.last_tree_meta = {}
+        suite.step_diagnostics = {}
+        tapped = []
+        dialog_nodes = [
+            make_node("dlg-title", label="Move to trash", role="text", y=300),
+            make_node("dlg-body", label="You can restore this later.", role="text", y=350),
+            make_node("dlg-cancel", aid="dialog.cancel", label="Cancel", role="button", y=460),
+            make_node("dlg-confirm", aid="dialog.confirm", label="Move to trash", role="button", y=460),
+        ]
+        suite.detail = lambda _u: None
+        suite.button = lambda *_a, **_kw: None
+        suite.tree = lambda app_only=True: dialog_nodes
+        suite.tap = lambda node: tapped.append(node["id"])
+        suite.assert_empty_vault = lambda: None
+        suite.terminated = lambda: {101}
+        suite.relaunch_locked = lambda _p: None
+        suite.unlock = lambda: None
+        suite.delete()
+        self.assertEqual(tapped, ["dlg-confirm"])
+
 
 if __name__ == "__main__":
     unittest.main()

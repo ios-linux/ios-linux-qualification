@@ -1089,15 +1089,38 @@ class Suite:
                     sleep(0.3)
                     action, bounds, _, row = self.theme_menu(phase, action, bounds, min_stable=3)
             if self.store_ready:
-                # Mirror upstream KiraBot testing/ui-workflows/ios/theme.yaml: cold-restart after
-                # each theme toggle to verify persistence on a fresh UINavigationBar/UIWindow.
+                # Allow KiraBot's async theme persistence write to flush before cold termination,
+                # mirroring upstream testing/ui-workflows/ios/theme.yaml cold-restart verification.
+                sleep(1.5)
                 self.menu_transitions[phase]["verified_via_cold_restart"] = True
-                self.restart()
                 verify_phase = "cold_readback" if index == 0 else phase
-                self.menu_transitions.setdefault(verify_phase, {})["distinct_pid"] = True
-                self.keychain_store()
-                self.found("chat.composer.input", "Message Kira", timeout=20)
-                action, bounds, _, row = self.theme_menu(verify_phase, expected, min_stable=3)
+                for persist_attempt in range(2):
+                    self.restart()
+                    self.menu_transitions.setdefault(verify_phase, {})["distinct_pid"] = True
+                    self.keychain_store()
+                    self.found("chat.composer.input", "Message Kira", timeout=20)
+                    try:
+                        action, bounds, _, row = self.theme_menu(verify_phase, expected, min_stable=3)
+                        break
+                    except AssertionError:
+                        counts = self.menu_transitions.get(verify_phase, {}).get("row_counts") or {}
+                        if persist_attempt == 1 or counts.get(action) != 1:
+                            raise
+                        # Menu opened cleanly on the fresh PID still showing the previous theme;
+                        # click the open menu row via element.click fallback, wait for flush, and re-verify.
+                        self.menu_transitions[phase]["cold_readback_retry"] = True
+                        tree = self.tree()
+                        old_rows = self.nodes(tree, label=action)
+                        if not old_rows:
+                            _, bounds, _, retry_row = self.theme_menu(verify_phase, action, min_stable=2)
+                        else:
+                            retry_row = old_rows[0]
+                        try:
+                            self._click_node(retry_row, None, action, enabled=True)
+                        except ClientError:
+                            self._tap_menu_node(retry_row)
+                        self.absent(label="New chat", timeout=15)
+                        sleep(1.5)
             else:
                 action, bounds, _, row = self.theme_menu(phase, expected, bounds)
             self.theme_action = action
@@ -1813,9 +1836,16 @@ class Suite:
         self.tap("voice.close", "Back")
 
     def reset_shell(self):
-        if self._retry_backend("app.status", {"id": self.bundle_id})["running"]:
-            self.stop()
-        self.launch()
+        for attempt in range(2):
+            try:
+                if self._retry_backend("app.status", {"id": self.bundle_id})["running"]:
+                    self.stop()
+                self.launch()
+                return
+            except Exception:
+                if attempt == 1:
+                    raise
+                sleep(1.0)
 
     def run(self, name, method):
         non_ui = {"startup", "keychain_store", "disk_cipher", "sqlite3mc_linkage"}

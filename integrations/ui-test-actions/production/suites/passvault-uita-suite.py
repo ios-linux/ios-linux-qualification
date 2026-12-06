@@ -1319,9 +1319,17 @@ class Suite:
         self.step = "delete-open-dialog"
         self.button("credential.delete", "Delete credential", "Delete")
         # VaultRouteAdapters passes encryptedTrash=true, so DeleteCredentialDialog labels
-        # dialog.confirm "Move to trash" (and avoids colliding with toolbar "Delete credential").
+        # both the dialog title and dialog.confirm "Move to trash" (match_count=2 on run 47674551172).
+        # Filter to role=="button" (falling back to aid=="dialog.confirm") so we never tap the title.
         self.step = "delete-confirm"
-        self.button("dialog.confirm", "Move to trash", "Delete permanently")
+        confirm_pred = named("dialog.confirm", "Move to trash", "Delete permanently")
+        confirm_node = self.find(
+            lambda node: confirm_pred(node) and node.get("enabled", True) and (
+                node.get("role") == "button" or node.get("accessibility_id") == "dialog.confirm"
+            ),
+            first=True,
+        )
+        self.tap(confirm_node)
         self.step = "delete-verify-empty-1"
         self.assert_empty_vault()
         self.step = "delete-relaunch"

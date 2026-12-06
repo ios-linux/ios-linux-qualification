@@ -2043,6 +2043,23 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         suite3.restart()
         self.assertFalse(suite3._pointer_ready)
 
+    def test_reset_shell_retries_transient_launch_failure(self):
+        suite = self._make_suite(types.SimpleNamespace())
+        calls = {"launch": 0, "stop": 0}
+        suite._retry_backend = lambda _cmd, _params=None: {"running": calls["launch"] == 0}
+        suite.stop = lambda: calls.__setitem__("stop", calls["stop"] + 1)
+
+        def flaky_launch():
+            calls["launch"] += 1
+            if calls["launch"] == 1:
+                raise AssertionError("Expected one visible app element for shell.more")
+
+        suite.launch = flaky_launch
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.reset_shell()
+        self.assertEqual(calls["launch"], 2)
+        self.assertEqual(calls["stop"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
