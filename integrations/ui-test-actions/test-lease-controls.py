@@ -113,7 +113,7 @@ while not (control / "stop").exists():
                 self.assertEqual(list(root.iterdir()), [])
 
     def test_expired_session_returns_410_and_mismatch_returns_409(self):
-        token = "lease-contract-test-token"
+        token = "a" * 64
         digest = hashlib.sha256(token.encode()).hexdigest()
 
         class DummyBackend:
@@ -137,7 +137,7 @@ while not (control / "stop").exists():
             body_409 = json.loads(ctx_409.exception.read().decode("utf-8"))
             self.assertEqual(body_409["error"]["code"], "session_mismatch")
 
-            # Past deadline -> HTTP 410 session_ended on both GET /v1/session and POST /v1/action.
+            # Past deadline -> HTTP 410 session_ended on both GET /v1/session and POST /v2/action.
             srv.deadline = time.monotonic() - 1.0
             req_get = Request(base + "/v1/session", headers={"Authorization": "Bearer " + token})
             with self.assertRaises(HTTPError) as ctx_get:
@@ -146,7 +146,7 @@ while not (control / "stop").exists():
             self.assertEqual(json.loads(ctx_get.exception.read().decode("utf-8"))["error"]["code"], "session_ended")
 
             req_post = Request(
-                base + "/v1/action",
+                base + "/v2/action",
                 data=json.dumps({"command": "device.info", "params": {}}).encode("utf-8"),
                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
                 method="POST",
