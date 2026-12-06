@@ -473,6 +473,30 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             self.assertIn(name, mod.PHONE_CASES)
             self.assertIsNone(mod.CASES[name][2])
 
+    def test_bucket4_nativecmpkit_fixes_sheet_icons_webview_contacts(self):
+        mod = self._load_suite()
+        # 1. sheet-detents-nested-alert-gesture re-enables hide before closing.
+        _, sheet_steps, _ = mod.CASES["sheet-detents-nested-alert-gesture"]
+        self.assertIn(("scope-tap", "Allow swipe to hide: off"), sheet_steps)
+        self.assertLess(
+            sheet_steps.index(("scope-tap", "Allow swipe to hide: off")),
+            sheet_steps.index(("visible", "Sheet dismissals: 1")),
+        )
+        # 2. icons-search targets the unique textfield role and text-role result.
+        _, icon_steps, _ = mod.CASES["icons-search"]
+        self.assertIn(("text", {"role": "textfield"}, "QA_NoIcon_04"), icon_steps)
+        self.assertIn(("visible", {"label": "conversation_bubble", "role": "text"}), icon_steps)
+        # 3. webview-reload verifies reload clears about:blank HTML then reloads cleanly.
+        _, reload_steps, _ = mod.CASES["webview-reload"]
+        self.assertIn(("gone", mod.WEB_SECOND), reload_steps)
+        # 4. contacts-picker-cancel waits directly without zero-wait scroll; contacts-otp promoted.
+        _, cancel_steps, _ = mod.CASES["contacts-picker-cancel"]
+        self.assertNotIn(("scroll", "Contact result: Cancelled"), cancel_steps)
+        self.assertIn(("visible", "Contact result: Cancelled"), cancel_steps)
+        self.assertIn("contacts-otp", mod.PHONE_CASES)
+        self.assertEqual(mod.PHONE_CASES["contacts-otp"][1], "PERM-CONTACT-PICKER-001")
+        self.assertIsNone(mod.CASES["contacts-otp"][2])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1158,12 +1158,14 @@ class Suite:
                       and node.get("enabled") is False, visible=False)
 
     def lock(self):
-        nodes = self.tree()
-        if (not any(named("nav.lock", "Lock vault", "Lock")(n) for n in nodes)
-                and any(named("nav.vault", "Vault")(n) for n in nodes)):
-            self.button("nav.vault", "Vault", first=True)
         for attempt in range(3):
-            self.button("nav.lock", "Lock vault", "Lock")
+            try:
+                self.button("nav.lock", "Lock vault", "Lock")
+            except CheckFailed:
+                if attempt < 2 and any(named("nav.vault", "Vault")(n) for n in self.tree()):
+                    self.button("nav.vault", "Vault", first=True)
+                    continue
+                raise
             try:
                 self.assert_locked(timeout=12 if attempt < 2 else 35)
                 return

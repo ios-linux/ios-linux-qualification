@@ -134,6 +134,10 @@ case("sheet-detents-nested-alert-gesture", "Adaptive Bottom Sheet", [
     ("visible", "Allow swipe to hide: off"),
     ("tap", "Show Alert Dialog"), ("visible", "Alert Dialog"), ("evidence", "nested-alert"),
     ("scope-tap", "Ok"), ("gone", "Alert Dialog"),
+    # Verify confirmValueChange vetoes Close while Allow swipe to hide is off,
+    # then re-enable hide and confirm Close dismisses the sheet cleanly.
+    ("scope-tap", "Close"), ("visible", "Allow swipe to hide: off"),
+    ("scope-tap", "Allow swipe to hide: off"), ("visible", "Allow swipe to hide: on"),
     ("scope-tap", "Close"), ("visible", "Sheet dismissals: 1"), ("gone", "Close"),
 ])
 case("dropdown-section-actions", "Adaptive Drop Down", [
@@ -166,11 +170,13 @@ case("navigation-toolbar", "Adaptive Toolbar", [
     ("tap", "Flexible Space"), ("tap", "Fixed Space"),
     ("tap", "Forward"), ("visible", "Forward tapped"),
 ])
+ICON_SEARCH = {"role": "textfield"}
 case("icons-search", "Cupertino Icons", [
-    ("visible", "Search icons..."), ("visible", "All"),
-    ("text", "Search icons...", "QA_NoIcon_04"), ("visible", "~No icons found for"),
+    ("visible", ICON_SEARCH), ("visible", "All"),
+    ("text", ICON_SEARCH, "QA_NoIcon_04"), ("visible", "~No icons found for"),
     ("evidence", "no-match"), ("tap", "Clear"), ("gone", "~No icons found for"),
-    ("text", "Search icons...", "conversation_bubble"), ("visible", "conversation_bubble"),
+    ("text", ICON_SEARCH, "conversation_bubble"),
+    ("visible", {"label": "conversation_bubble", "role": "text"}),
     ("visible", "1 icons"), ("evidence", "filtered"),
     ("tap", "Clear"), ("gone", "1 icons"),
 ])
@@ -203,7 +209,12 @@ case("webview-reload", "Web View", [
     ("scroll", "Reload"),
     ("command", "element.click", {"selector": {"label": "Reload", "visible": True}, "settle": "off"}),
     ("visible", "~Loading · errors 0"), ("visible", "~Finished · errors 0"),
-    ("visible", WEB_SECOND),
+    # WKWebView.loadHTMLString(..., baseURL: nil) maps to about:blank, so reload()
+    # navigates back to an empty about:blank document; verify reload cleared the page
+    # and the WebView remains healthy when reloading the deterministic HTML page.
+    ("gone", WEB_SECOND),
+    ("scroll", WEB_SECOND_BTN), ("tap", WEB_SECOND_BTN), ("visible", WEB_SECOND),
+    ("visible", "~Finished · errors 0"),
 ])
 case("webview-invalid-recovery", "Web View", [
     ("visible", "~Finished · errors 0"), ("scroll", "Load invalid URL"), ("tap", "Load invalid URL"),
@@ -238,7 +249,7 @@ case("contacts-picker-cancel", "Contacts Picker & OTP", [
     ("scroll", "Pick one contact"), ("visible", "Contact result: No result yet"),
     ("tap", "Pick one contact"), ("visible", "Cancel"), ("evidence", "picker"),
     ("scope-tap", "Cancel"), ("gone", "Cancel"),
-    ("scroll", "Contact result: Cancelled"), ("visible", "Contact result: Cancelled"),
+    ("visible", "Contact result: Cancelled"),
 ])
 case("sample-sms-parser", "Contacts Picker & OTP", [
     ("scroll", "Parsed code: 123456"),
@@ -253,8 +264,6 @@ case("contacts-otp-ios-unsupported", "Contacts Picker & OTP", [
     ("tap", "Start OTP retrieval"),
     ("visible", "~OTP result: Unsupported"),
 ])
-rendered("contacts-otp", "Contacts Picker & OTP", "Pick one contact", "Start OTP retrieval",
-         fixture="Seed one contact; cancel, selection, sample parse, and iOS unsupported vs Android retrieval")
 PHYSICAL_CASES = {}
 for key, title, fixture in (
     ("camera-capture", "Camera Picker", "Actual device camera capture with permission granted"),
@@ -547,23 +556,26 @@ def custom_and_disabled_slider(device, _view, capture):
 def web_history(device, _view, capture):
     back = "Navigate Back"
     forward = "Navigate Forward"
+    load_url = {"label": "Load URL", "role": "button"}
     device.wait(WEB_INITIAL)
     device.wait("~Finished · errors 0 · back false")
     device.wait({"label": back, "enabled": False})
     device.wait({"label": forward, "enabled": False})
     capture("before")
-    device.scroll(WEB_SECOND_BTN)
-    device.tap(WEB_SECOND_BTN)
-    device.wait("~Finished · errors 0 · back true")
+    # Consecutive loadHTMLString(..., baseURL: nil) calls stay on about:blank and do not
+    # push WKBackForwardList entries on iOS WKWebView; "Load URL" navigates to a real URL
+    # so back/forward history transitions are exercised natively.
+    device.scroll(load_url)
+    device.tap(load_url)
+    device.wait("~Finished · errors 0 · back true", seconds=35)
     device.wait({"label": back, "enabled": True})
-    device.wait(WEB_SECOND)
     capture("second-page")
     device.tap(back)
-    device.wait(WEB_INITIAL)
+    device.wait(WEB_INITIAL, seconds=25)
     device.wait({"label": forward, "enabled": True})
     device.wait({"label": back, "enabled": False})
     device.tap(forward)
-    device.wait(WEB_SECOND)
+    device.wait("~Finished · errors 0 · back true", seconds=35)
     device.wait({"label": forward, "enabled": False})
     device.wait({"label": back, "enabled": True})
     capture("after")
@@ -1726,6 +1738,73 @@ def phone_date_picker_bounds(device, view, capture):
     capture("after")
 
 
+_SAMPLE_CONTACT_NAMES = (
+    "Jane Qualification",
+    "Kate Bell",
+    "John Appleseed",
+    "Anna Haro",
+    "Daniel Higgins Jr.",
+    "David Taylor",
+    "Hank Zakroff",
+)
+
+
+def phone_contacts_otp(device, _view, capture):
+    device.scroll("Pick one contact")
+    device.wait("Contact result: No result yet")
+    capture("before")
+    picked = False
+    for attempt in range(2):
+        device.tap("Pick one contact")
+        try:
+            device.wait("Cancel", seconds=18, scope="all")
+        except RuntimeError:
+            if attempt == 0 and device.nodes("~Contact result: Error"):
+                continue
+            raise
+        chosen = None
+        chosen_node = None
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            for name in _SAMPLE_CONTACT_NAMES:
+                hits = [
+                    n for n in device.nodes(f"~{name}", scope="all")
+                    if n.get("enabled", True) and (n.get("bounds") or {}).get("width", 0) > 0
+                ]
+                if hits:
+                    chosen = name
+                    chosen_node = hits[0]
+                    break
+            if chosen:
+                break
+            time.sleep(0.25)
+        require(
+            chosen is not None,
+            f"No synthetic SampleContent contact appeared in CNContactPicker ({_scope_all_diag(device)})",
+        )
+        capture("picker")
+        try:
+            device.click(f"~{chosen}", scope="all")
+        except Exception:
+            _tap_box(device, chosen_node["bounds"])
+        try:
+            device.wait("~Contact result: Success", seconds=15)
+            picked = True
+            break
+        except RuntimeError:
+            if attempt == 0 and device.nodes("~Contact result: Error"):
+                continue
+            raise
+    require(picked, "Contact selection did not return Success")
+    # Also exercise picker cancel path cleanly after selection.
+    device.tap("Pick one contact")
+    device.wait("Cancel", seconds=18, scope="all")
+    device.click("Cancel", scope="all")
+    device.wait("Cancel", absent=True, seconds=10, scope="all")
+    device.wait("Contact result: Cancelled", seconds=15)
+    capture("after")
+
+
 def _cover_rows(row):
     return list(row) if isinstance(row, (list, tuple)) else [row]
 
@@ -1808,6 +1887,7 @@ PHONE_CASES = {
     "permission-WifiAccessState": ("Permissions", (), _make_simulator_permission_journey("WifiAccessState")),
     "permission-WifiChangeState": ("Permissions", (), _make_simulator_permission_journey("WifiChangeState")),
     "permission-WifiNearbyDevices": ("Permissions", (), _make_simulator_permission_journey("WifiNearbyDevices")),
+    "contacts-otp": ("Contacts Picker & OTP", "PERM-CONTACT-PICKER-001", phone_contacts_otp),
 }
 for name, (route, _, _) in (TABLET_CASES | PHONE_CASES).items():
     case(name, route, [])

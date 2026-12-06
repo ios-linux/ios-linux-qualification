@@ -748,6 +748,7 @@ class TestPassVaultOnboarding(unittest.TestCase):
         suite = pv_mod.Suite.__new__(pv_mod.Suite)
         suite.master = "QaMaster#2026!"
         suite.wrong = "QaWrong#2026!"
+        suite.step = None
         suite.last_tree_meta = {}
         suite.step_diagnostics = {}
         state = {"kb_polls": 0, "done_taps": 0, "submit_taps": 0}
