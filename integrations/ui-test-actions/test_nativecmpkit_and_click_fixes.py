@@ -64,6 +64,7 @@ class TestIosX86SimHoldClickAndMultiFocus(unittest.TestCase):
         driver = object.__new__(mod.X86Sim)
         driver.native_secure_focus = True
         driver.app_ids = frozenset({"com.example.app"})
+        driver.secure_field_ids = frozenset()
         snapshot = {
             "front": ["com.example.app"],
             "elements": [

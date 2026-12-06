@@ -13,7 +13,7 @@ import time
 import traceback
 from pathlib import Path
 
-from qualification_uita import Blocked, Device, UITA_PIN, ci_only, dump, gate_summary, restart_app
+from qualification_uita import Blocked, Device, UITA_PIN, ci_only, dump, gate_summary, reply_result, restart_app
 
 WEB_INITIAL = {"label": "NativeCmpKit WebView Demo", "role": "text"}
 WEB_SECOND = {"label": "NativeCmpKit Second Page", "role": "text"}
