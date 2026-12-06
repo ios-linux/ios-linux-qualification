@@ -221,21 +221,27 @@ class Suite:
                 "duration_ms": hold_ms, "settle": "off",
             })
             return
-        for attempt in range(3):
-            tree, node = self.found(identifier, label, contains=contains, enabled=True)
+        need_stable = False
+        for attempt in range(5):
+            if need_stable:
+                tree, node = self._wait_bounds_stable(identifier, label, contains=contains, enabled=True, timeout=8)
+            else:
+                tree, node = self.found(identifier, label, contains=contains, enabled=True)
             try:
                 reply_result(self.ui.click(id=node["id"], snapshot_id=tree["snapshot_id"],
                                            settle="off"), "element.click")
                 return
             except ClientError as error:
-                if attempt == 2 or not self._is_retryable_click_error(error):
+                if attempt == 4 or not self._is_retryable_click_error(error):
                     raise
+                if error.status == 409 and error.code == "stale_snapshot":
+                    need_stable = True
                 sleep(0.3)
 
     def text(self, identifier, label, value, *, append=False):
         tree, field = self._wait_bounds_stable(identifier, label)
         expected = str(field.get("value") or "") + value if append else value
-        for attempt in range(3):
+        for attempt in range(4):
             try:
                 if append:
                     self.tap(identifier, label)
@@ -251,7 +257,7 @@ class Suite:
                     })
                 break
             except ClientError as error:
-                if attempt == 2 or not self._is_retryable_text_error(error):
+                if attempt == 3 or not self._is_retryable_text_error(error):
                     raise
                 sleep(0.5)
                 tree, field = self._wait_bounds_stable(identifier, label)
@@ -271,14 +277,14 @@ class Suite:
     def has_text(self, text):
         return bool(self.nodes(self.tree(), label=text, contains=True))
 
-    def absent(self, identifier=None, label=None, *, contains=False):
+    def absent(self, identifier=None, label=None, *, contains=False, timeout=18):
         def absent_from_app():
             tree = self.tree()
             return tree.get("foreground_app") == self.bundle_id and not tree.get("truncated") and not self.nodes(
                 tree, identifier, label, contains=contains,
             )
 
-        self.until(absent_from_app, f"Expected {identifier or label} to disappear")
+        self.until(absent_from_app, f"Expected {identifier or label} to disappear", timeout)
 
     @staticmethod
     def _find_notification_permission_allow(tree):
@@ -347,7 +353,8 @@ class Suite:
                 continue
             new_chat = self.nodes(tree, "menu.new-chat", "New chat")
             settings = self.nodes(tree, "nav.settings", "Settings")
-            if len(new_chat) == 1 and len(settings) == 1 and settings[0].get("enabled", True):
+            if (len(new_chat) == 1 and new_chat[0].get("enabled", True)
+                    and len(settings) == 1 and settings[0].get("enabled", True)):
                 node = settings[0]
                 bounds = node.get("bounds")
                 if bounds == previous:
@@ -384,7 +391,32 @@ class Suite:
                 )
             sleep(interval)
 
+    def dismiss_chat_keyboard_if_up(self):
+        tree = self.tree()
+        has_keys = any(
+            node.get("role") == "key" and node.get("visible") and node.get("enabled", True)
+            for node in tree.get("nodes", [])
+        )
+        if not has_keys:
+            return False
+        if not (self.nodes(tree, "chat.composer.input", "Message Kira")
+                or self.nodes(tree, "chat.actions", "Chat options")):
+            return False
+        if not self.nodes(tree, "chat.actions", "Chat options"):
+            Device(self.ui).scroll(
+                "#chat.actions", top_margin=0, bottom_margin=0,
+                swipe_start=20, swipe_end=46, max_swipes=6,
+            )
+        if not self.nodes(self.tree(), "chat.actions", "Chat options"):
+            return False
+        self.tap("chat.actions", "Chat options")
+        self.found("chat.actions.close", "Done", timeout=10)
+        self.tap("chat.actions.close", "Done")
+        self.absent("chat.actions.close", "Done", timeout=10)
+        return True
+
     def reopen_menu(self):
+        self.dismiss_chat_keyboard_if_up()
         for attempt in range(3):
             self.dismiss_system_alert_if_present()
             tree = self.tree()
@@ -409,6 +441,29 @@ class Suite:
                     raise
                 sleep(0.4)
 
+    def tap_menu_item(self, identifier, label, *, verify=None):
+        for attempt in range(3):
+            try:
+                menu_tree, _ = self.reopen_menu()
+                hits = [
+                    node for node in self.nodes(menu_tree, identifier, label)
+                    if node.get("enabled", True)
+                ]
+                if len(hits) != 1:
+                    raise AssertionError(f"Expected one visible menu item for {identifier or label}")
+                reply_result(self.ui.click(id=hits[0]["id"], snapshot_id=menu_tree["snapshot_id"],
+                                           settle="off"), "element.click")
+                if verify is not None:
+                    verify()
+                return
+            except (AssertionError, ClientError) as error:
+                if isinstance(error, ClientError) and not self._is_retryable_click_error(error):
+                    raise
+                self.dismiss_system_alert_if_present()
+                if attempt == 2:
+                    raise
+                sleep(0.4)
+
     def open_settings(self, *, target_id="settings.models", target_label="Model setup"):
         for attempt in range(3):
             try:
@@ -426,9 +481,12 @@ class Suite:
                 sleep(0.4)
 
     def open_tab(self, identifier, label):
+        self.dismiss_chat_keyboard_if_up()
         for attempt in range(3):
             self.dismiss_system_alert_if_present()
             tree, node = self._wait_bounds_stable(identifier, label, enabled=True, timeout=10)
+            if node.get("selected") is True:
+                return
             try:
                 reply_result(self.ui.click(id=node["id"], snapshot_id=tree["snapshot_id"],
                                            settle="off"), "element.click")
@@ -449,16 +507,27 @@ class Suite:
                 return
             except AssertionError:
                 if attempt == 2:
-                    return
+                    raise
                 sleep(0.4)
 
     def chat_tab(self):
+        if self.nodes(self.tree(), "chat.composer.input", "Message Kira"):
+            return
         self.open_tab("nav.chat", "Chats")
         self.found("chat.composer.input", "Message Kira", timeout=35)
 
     def new_chat(self):
-        self.reopen_menu()
-        self.tap("menu.new-chat", "New chat")
+        self.dismiss_chat_keyboard_if_up()
+        current = self.tree()
+        if self.nodes(current, "chat.new"):
+            self.tap("chat.new")
+            self.absent("chat.new")
+            self.found("chat.composer.input", "Message Kira", timeout=35)
+            return
+        self.tap_menu_item(
+            "menu.new-chat", "New chat",
+            verify=lambda: self.absent(label="Settings", timeout=6),
+        )
         self.found("chat.composer.input", "Message Kira", timeout=35)
 
     def send(self, text):
@@ -625,6 +694,7 @@ class Suite:
     def theme_menu(self, phase, expected=None, previous_bounds=None):
         evidence = self.menu_transitions.setdefault(phase, {})
         bounds = None
+        row_state = {"action": None, "bounds": None, "stable": 0}
 
         def observe():
             tree = self.tree()
@@ -636,6 +706,7 @@ class Suite:
                 if n.get("owner_app") == "com.apple.springboard" and n.get("visible") and n.get("role") == "button"
             )
             if not evidence["guest_foreground"] or tree.get("truncated"):
+                row_state.update(action=None, bounds=None, stable=0)
                 if not evidence["guest_foreground"]:
                     try:
                         evidence["app_running"] = bool(
@@ -652,9 +723,19 @@ class Suite:
                     counts[actions[0]] == 1 and expected in (None, actions[0])):
                 hits = self.nodes(tree, label=actions[0])
                 if hits[0].get("enabled"):
-                    return actions[0], bounds, tree, hits[0]
+                    row_bounds = hits[0].get("bounds")
+                    if row_bounds is not None and row_state["action"] == actions[0] and row_state["bounds"] == row_bounds:
+                        row_state["stable"] += 1
+                    else:
+                        row_state.update(action=actions[0], bounds=row_bounds, stable=1)
+                    if row_state["stable"] >= 2:
+                        return actions[0], bounds, tree, hits[0]
+                    return None
+            row_state.update(action=None, bounds=None, stable=0)
+            return None
 
         for open_attempt in range(3):
+            row_state.update(action=None, bounds=None, stable=0)
             for attempt in range(3):
                 tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=20)
                 evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
@@ -671,14 +752,11 @@ class Suite:
                     sleep(0.3)
             evidence["anchor_click_dispatched"] = True
             try:
-                action, bounds, _, _ = self.until(
+                return self.until(
                     observe,
                     "Expected ordinary menu rows and exactly one enabled theme action",
-                    timeout=5 if open_attempt < 2 else 18,
+                    timeout=7 if open_attempt < 2 else 18,
                 )
-                # Wait for Liquid Glass UIMenu spring animation to settle before tapping the theme row.
-                tree, row = self._wait_bounds_stable(label=action, enabled=True, timeout=8)
-                return action, bounds, tree, row
             except AssertionError:
                 self.dismiss_system_alert_if_present()
                 if open_attempt == 2:
@@ -706,14 +784,17 @@ class Suite:
                 try:
                     reply_result(self.ui.click(id=row["id"], snapshot_id=tree["snapshot_id"],
                                                settle="off"), "element.click")
+                    self.menu_transitions[phase] = {"theme_click_dispatched": True}
+                    self.absent(label="New chat", timeout=6 if attempt < 2 else 18)
                     break
-                except ClientError as error:
-                    if attempt == 2 or not self._is_retryable_click_error(error):
+                except (AssertionError, ClientError) as error:
+                    if isinstance(error, ClientError) and not self._is_retryable_click_error(error):
+                        raise
+                    self.dismiss_system_alert_if_present()
+                    if attempt == 2:
                         raise
                     sleep(0.3)
-                    tree, row = self._wait_bounds_stable(label=action, enabled=True, timeout=8)
-            self.menu_transitions[phase] = {"theme_click_dispatched": True}
-            self.absent(label="New chat")
+                    action, bounds, tree, row = self.theme_menu(phase, action, bounds)
             action, bounds, tree, row = self.theme_menu(phase, expected, bounds)
             self.theme_action = action
             if index == 0 and self.store_ready:
@@ -727,14 +808,52 @@ class Suite:
         self.chat_tab()
         self.need_store()
 
+    def select_model_provider(self, provider_key, provider_label):
+        def row_selected(node):
+            parts = [part.strip() for part in str(node.get("label") or "").casefold().split(",")]
+            return provider_label.casefold() in parts
+
+        _, row = self._wait_bounds_stable("model.provider", enabled=True, timeout=12)
+        if row_selected(row):
+            return
+        candidates = (
+            ("compatible", "model.provider.compatible", "OpenAI-compatible"),
+            ("anthropic", "model.provider.anthropic", "Anthropic"),
+            ("gemini", "model.provider.gemini", "Gemini"),
+        )
+        current_parts = [part.strip() for part in str(row.get("label") or "").casefold().split(",")]
+        sentinel = next(
+            (cid, clabel) for ckey, cid, clabel in candidates
+            if ckey != provider_key and clabel.casefold() not in current_parts
+        )
+        target_id = "model.provider." + provider_key
+        for attempt in range(3):
+            try:
+                self.tap("model.provider", contains=True)
+                item_tree, item = self._wait_bounds_stable(target_id, provider_label, enabled=True, timeout=10)
+                reply_result(self.ui.click(id=item["id"], snapshot_id=item_tree["snapshot_id"],
+                                           settle="off"), "element.click")
+                self.absent(*sentinel, timeout=8)
+                self.until(
+                    lambda: any(row_selected(node) for node in self.nodes(self.tree(), "model.provider")),
+                    f"Expected model.provider to reflect {provider_label}",
+                    timeout=8,
+                )
+                return
+            except (AssertionError, ClientError) as error:
+                if isinstance(error, ClientError) and not self._is_retryable_click_error(error):
+                    raise
+                self.dismiss_system_alert_if_present()
+                if attempt == 2:
+                    raise
+                sleep(0.4)
+
     def secure_field(self):
         # The OpenAI form requires both a model ID and a nonempty key to enable Save.
         self.restart()
         self.open_settings()
         self.tap("settings.models", "Model setup")
-        self.tap("model.provider", contains=True)
-        self.tap("model.provider.openai", "OpenAI")
-        self.absent("model.provider.openai", "OpenAI")
+        self.select_model_provider("openai", "OpenAI")
         device = Device(self.ui)
         device.scroll("#model.id")
         self.text("model.id", "Chat model ID", "fixture-chat")
@@ -778,17 +897,22 @@ class Suite:
         first_box = None
         for focus_attempt in range(3):
             device.scroll("Secure field")
-            self._wait_bounds_stable(label="Secure field", enabled=True, timeout=8)
-            self.tap(label="Secure field")
             try:
+                sec_tree, sec_node = self._wait_bounds_stable(label="Secure field", enabled=True, timeout=8)
+                reply_result(self.ui.click(id=sec_node["id"], snapshot_id=sec_tree["snapshot_id"],
+                                           settle="off"), "element.click")
                 first_box = self.until(
                     lambda: keyboard_target(marker[0]),
                     "Expected a redacted focused field and native keyboard",
                     timeout=10,
                 )
                 break
-            except AssertionError:
+            except (AssertionError, ClientError) as error:
+                if isinstance(error, ClientError) and not self._is_retryable_click_error(error):
+                    raise
                 if focus_attempt == 2:
+                    if isinstance(error, ClientError):
+                        raise
                     raise AssertionError(
                         "Expected a redacted focused field and native keyboard "
                         f"(fg={diag.get('fg')}, trunc={diag.get('trunc')}, "
@@ -808,16 +932,7 @@ class Suite:
         self.need_store()
         self.open_settings()
         self.tap("settings.models", "Model setup")
-        for attempt in range(3):
-            self.tap("model.provider", "OpenAI", contains=True)
-            try:
-                self.found("model.provider.compatible", "OpenAI-compatible", timeout=10)
-                break
-            except AssertionError:
-                if attempt == 2:
-                    raise
-                sleep(0.4)
-        self.tap("model.provider.compatible", "OpenAI-compatible")
+        self.select_model_provider("compatible", "OpenAI-compatible")
         endpoint = self.opts.fixture_control.rstrip("/") + "/uita-key/v1" if keyed else self.opts.base_url
         self.text("model.endpoint", "Server base URL", endpoint)
         if keyed:
@@ -897,9 +1012,18 @@ class Suite:
         self.open_tab("nav.machines", "Agents")
         self.found("machines.add", "Pair machine")
         self.tap("machines.add", "Pair machine")
-        self.found("machines.pair.address")
-        self.tap("machines.pair.cancel", "Cancel")
-        self.absent("machines.pair.address")
+        self._wait_bounds_stable("machines.pair.address", timeout=12)
+        device = Device(self.ui)
+        for attempt in range(3):
+            device.scroll("#machines.pair.cancel")
+            self._wait_bounds_stable("machines.pair.cancel", "Cancel", enabled=True, timeout=8)
+            self.tap("machines.pair.cancel", "Cancel")
+            try:
+                self.absent("machines.pair.address", timeout=6)
+                break
+            except AssertionError:
+                if attempt == 2:
+                    raise
         if self.opts.agent_thread:
             # Seed only an authorized, mock-projected thread before starting the suite.
             self.contains(self.opts.agent_thread)
@@ -926,9 +1050,9 @@ class Suite:
         Device(self.ui).scroll("#machines.pair.start")
         self.tap("machines.pair.start")
         self.contains("Kira fixture machine", timeout=55)
-        self.absent("machines.pair.sheet")
+        self.absent("machines.pair.address")
         self.tap(label="Refresh")
-        self.found("machines.thread.kira-local-thread")
+        self.found("machines.thread.raw.kira-local-thread")
         self.chat_tab()
         self.agent_thread_persistence()
 
@@ -947,10 +1071,10 @@ class Suite:
             if self.opts.agent_port:
                 self.contains("Kira fixture machine")
             thread = self.opts.agent_thread_id
-            self.found("machines.thread." + thread)
+            self.found("machines.thread.raw." + thread)
             Device(self.ui).scroll("#machines.thread.raw." + thread)
             self.tap("machines.thread.raw." + thread)
-            self.found("machines.raw.sheet")
+            self.found("machines.raw.close", "Done")
             if self.opts.agent_port:
                 self.contains("Kira fixture thread")
                 self.contains("No source activity is cached for this thread.")
@@ -966,16 +1090,41 @@ class Suite:
         self.text("inbox.reminder.title", "Reminder title", REMINDER)
         self.tap("inbox.reminder.tomorrow", "Tomorrow at 09:00")
         self.tap("inbox.reminder.save", "Schedule reminder")
+        self.absent("inbox.reminder.save", "Schedule reminder")
         # Saving the first reminder triggers UNUserNotificationCenter.requestAuthorizationWithOptions
         # via LaunchedEffect(hasReminders); accept SpringBoard's modal alert before interacting with rows.
         dismissed = self.dismiss_system_alert_if_present(timeout=4.0)
         self.contains(REMINDER)
         if not dismissed:
             self.dismiss_system_alert_if_present(timeout=1.5)
-        self.tap(label="Snooze 15m")
-        self.contains("Snoozed")
-        self.tap(label="Done")
-        self.absent(label="Snooze 15m")
+        for attempt in range(3):
+            hits = self.nodes(self.tree(), label="Snooze 15m")
+            if (not hits or (hits[0].get("bounds") or {}).get("y", 0)
+                    + (hits[0].get("bounds") or {}).get("height", 0) > 680):
+                Device(self.ui).scroll("Snooze 15m")
+            self._wait_bounds_stable(label="Snooze 15m", enabled=True, timeout=8)
+            self.tap(label="Snooze 15m")
+            try:
+                self.contains("Snoozed", timeout=8)
+                break
+            except AssertionError:
+                self.dismiss_system_alert_if_present(timeout=1.5)
+                if attempt == 2:
+                    raise
+        for attempt in range(3):
+            hits = self.nodes(self.tree(), label="Done")
+            if (not hits or (hits[0].get("bounds") or {}).get("y", 0)
+                    + (hits[0].get("bounds") or {}).get("height", 0) > 680):
+                Device(self.ui).scroll("Done")
+            self._wait_bounds_stable(label="Done", enabled=True, timeout=8)
+            self.tap(label="Done")
+            try:
+                self.absent(label="Snooze 15m", timeout=8)
+                break
+            except AssertionError:
+                self.dismiss_system_alert_if_present(timeout=1.5)
+                if attempt == 2:
+                    raise
         self.chat_tab()
 
     def recovery(self):
@@ -999,9 +1148,21 @@ class Suite:
         self.count("KIRA-QA-KILL", 2)
         self.contains("Fixture KIRA-QA-KILL first and final")
         if self.theme_action:
-            self.reopen_menu()
-            self.found(label=self.theme_action)
-            self.tap("nav.settings", "Settings")
+            for attempt in range(3):
+                try:
+                    menu_tree, settings_node = self.reopen_menu()
+                    if len(self.nodes(menu_tree, label=self.theme_action)) != 1:
+                        raise AssertionError(f"Expected theme menu row {self.theme_action}")
+                    reply_result(self.ui.click(id=settings_node["id"], snapshot_id=menu_tree["snapshot_id"],
+                                               settle="off"), "element.click")
+                    self.found("shell.back", "Back", timeout=10)
+                    break
+                except (AssertionError, ClientError) as error:
+                    if isinstance(error, ClientError) and not self._is_retryable_click_error(error):
+                        raise
+                    if attempt == 2:
+                        raise
+                    sleep(0.4)
             self.tap("shell.back", "Back")
         self.open_tab("nav.memory", "Memory")
         self.contains(MEMORY)
@@ -1014,19 +1175,23 @@ class Suite:
         self.new_chat()
         self.send("KIRA-QA-CHAT-ACTIONS")
         self.contains("Fixture complete chat")
+        if not self.nodes(self.tree(), "chat.actions", "Chat options"):
+            Device(self.ui).scroll(
+                "#chat.actions", top_margin=0, bottom_margin=0,
+                swipe_start=20, swipe_end=46, max_swipes=6,
+            )
         self.tap("chat.actions", "Chat options")
         self.text("chat.actions.title", "Chat name", " / Kira fixture renamed chat", append=True)
         self.tap("chat.actions.rename", "Rename")
         self.tap("chat.actions.pin", "Pin chat")
         self.tap("chat.actions.close", "Done")
+        self.absent("chat.actions.close", "Done")
         self.contains("Kira fixture renamed chat")
 
     def configure_native_fixture(self, provider, *, live=False):
         self.open_settings()
         self.tap("settings.models", "Model setup")
-        self.tap("model.provider", contains=True)
-        self.tap("model.provider." + provider.lower(), provider)
-        self.absent("model.provider." + provider.lower(), provider)
+        self.select_model_provider(provider.lower(), provider)
         device = Device(self.ui)
         self.enter_fixture_key(device)
         device.scroll("#model.id")
@@ -1160,11 +1325,12 @@ class Suite:
         self.need_provider()
         self.new_chat()
         self.tap("chat.composer.record", "Record a voice message")
-        self.found("chat.voice.bar")
+        self.found("chat.voice.stop")
+        self.found("chat.voice.status")
         self.tap("chat.voice.discard")
-        self.absent("chat.voice.bar")
+        self.absent("chat.voice.stop")
         self.tap("chat.composer.record", "Record a voice message")
-        self.found("chat.voice.bar")
+        self.found("chat.voice.stop")
         sleep(2)  # The hosted source feeds a fixed PCM signal while recording.
         self.fixture("voice-offline", write=True)
         try:
@@ -1175,7 +1341,7 @@ class Suite:
         finally:
             self.fixture("voice-online", write=True)
         self.tap("chat.voice.retry")
-        self.found("chat.voice.review")
+        self.found("chat.voice.send")
         self.count("transcription.wav", 1)
         self.contains("Kira fixture audio transcript")
         self.count("transcription.tone733", 1)
@@ -1185,7 +1351,7 @@ class Suite:
         self.contains("Fixture received reviewed voice transcript")
         if not self.opts.microphone_socket:
             self.tap("chat.message.voice.play")
-        self.found("chat.message.voice")
+        self.found("chat.message.voice.play")
 
     def voice_playback(self):
         if self.results["voice_message"]["status"] != "passed":

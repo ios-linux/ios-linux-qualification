@@ -64,7 +64,7 @@ BUNDLE = "dev.kira.app.uitest"
 
 
 def make_node(node_id, *, aid=None, label="", role="button", bounds=None, enabled=True,
-              visible=True, value=None, focused=False, password=False, owner_app=BUNDLE):
+              visible=True, value=None, focused=False, password=False, selected=False, owner_app=BUNDLE):
     node = {
         "id": node_id,
         "role": role,
@@ -82,6 +82,8 @@ def make_node(node_id, *, aid=None, label="", role="button", bounds=None, enable
         node["focused"] = True
     if password:
         node["password"] = True
+    if selected:
+        node["selected"] = True
     return node
 
 
@@ -400,8 +402,8 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
                     return {"ok": True, "verified": True}
                 if command == "tree.snapshot":
                     nodes = [
-                        make_node("nav-inbox", aid="nav.inbox", label="Inbox"),
-                        make_node("nav-chat", aid="nav.chat", label="Chats"),
+                        make_node("nav-inbox", aid="nav.inbox", label="Inbox", selected=(state["tab"] == "inbox")),
+                        make_node("nav-chat", aid="nav.chat", label="Chats", selected=(state["tab"] == "chat")),
                     ]
                     if state["tab"] == "chat":
                         nodes.append(make_node("composer", aid="chat.composer.input", label="Message Kira", role="textfield"))
@@ -747,6 +749,498 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             suite.open_tab("nav.machines", "Agents")
 
         self.assertEqual(len(clicks), 2)
+
+    def test_voice_message_uses_leaf_voice_tags(self):
+        state = {"phase": "idle", "played": False}
+        counts = {
+            "transcription.offline": 0,
+            "transcription.wav": 0,
+            "transcription.tone733": 0,
+            "voice.transcript_echo": 0,
+        }
+
+        class FakeUI:
+            def click(self, *, id, snapshot_id, settle="off"):
+                if id == "rec":
+                    state["phase"] = "recording"
+                elif id == "discard":
+                    state["phase"] = "idle"
+                elif id == "stop":
+                    state["phase"] = "failure"
+                    counts["transcription.offline"] += 1
+                elif id == "retry":
+                    state["phase"] = "review"
+                    counts["transcription.wav"] += 1
+                    counts["transcription.tone733"] += 1
+                elif id == "send":
+                    state["phase"] = "sent"
+                    counts["voice.transcript_echo"] += 1
+                elif id == "play":
+                    state["played"] = True
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command != "tree.snapshot":
+                    return {"ok": True}
+                nodes = [
+                    make_node("composer", aid="chat.composer.input", label="Message Kira", role="textfield"),
+                    make_node("rec", aid="chat.composer.record", label="Record a voice message"),
+                ]
+                # Only leaf tags exist (no chat.voice.bar / chat.voice.review / chat.message.voice containers).
+                if state["phase"] == "recording":
+                    nodes.extend([
+                        make_node("status", aid="chat.voice.status", label="0:01", role="text"),
+                        make_node("discard", aid="chat.voice.discard", label="Discard"),
+                        make_node("stop", aid="chat.voice.stop", label="Stop"),
+                    ])
+                elif state["phase"] == "failure":
+                    nodes.extend([
+                        make_node("fail", aid="chat.voice.failure", label="Offline", role="text"),
+                        make_node("retry", aid="chat.voice.retry", label="Retry"),
+                    ])
+                elif state["phase"] == "review":
+                    nodes.extend([
+                        make_node("tr", aid="chat.voice.transcript", label="Kira fixture audio transcript", role="text"),
+                        make_node("send", aid="chat.voice.send", label="Send"),
+                    ])
+                elif state["phase"] == "sent":
+                    nodes.extend([
+                        make_node("echo", label="Fixture received reviewed voice transcript", role="text"),
+                        make_node("play", aid="chat.message.voice.play", label="Play"),
+                    ])
+                return {"snapshot_id": state["phase"], "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        opts = types.SimpleNamespace(bundle_id=BUNDLE, microphone_socket=None)
+        suite = kirabot_mod.Suite(FakeUI(), opts, {})
+        suite.store_ready = True
+        suite.provider_ready = True
+        suite.new_chat = lambda: None
+        suite.fixture = lambda endpoint="state", *, write=False, native=False: dict(counts)
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.record_voice_message()
+
+        self.assertEqual(state["phase"], "sent")
+        self.assertTrue(state["played"])
+
+    def test_agent_pairing_and_persistence_use_leaf_thread_and_raw_close_tags(self):
+        state = {"tab": "chat", "pair_open": False, "paired": False, "refreshed": False, "raw_open": False,
+                 "name": "", "address": ""}
+
+        class FakeUI:
+            def click(self, *, id, snapshot_id, settle="off"):
+                if id == "nav-agents":
+                    state["tab"] = "agents"
+                elif id == "nav-chat":
+                    state["tab"] = "chat"
+                elif id == "add":
+                    state["pair_open"] = True
+                elif id == "mode-ro":
+                    pass
+                elif id == "start":
+                    state["pair_open"] = False
+                    state["paired"] = True
+                elif id == "refresh":
+                    state["refreshed"] = True
+                elif id == "raw-btn":
+                    state["raw_open"] = True
+                elif id == "raw-close":
+                    state["raw_open"] = False
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "text.replace":
+                    if params["id"] == "pair-name":
+                        state["name"] = params["text"]
+                    elif params["id"] == "pair-addr":
+                        state["address"] = params["text"]
+                    return {"ok": True}
+                if command == "tree.snapshot":
+                    nodes = [
+                        make_node("nav-agents", aid="nav.machines", label="Agents", selected=(state["tab"] == "agents")),
+                        make_node("nav-chat", aid="nav.chat", label="Chats", selected=(state["tab"] == "chat")),
+                    ]
+                    if state["tab"] == "chat":
+                        nodes.append(make_node("composer", aid="chat.composer.input", label="Message Kira", role="textfield"))
+                    else:
+                        nodes.append(make_node("add", aid="machines.add", label="Pair machine"))
+                        nodes.append(make_node("refresh", label="Refresh"))
+                        if state["pair_open"]:
+                            nodes.extend([
+                                make_node("pair-name", aid="machines.pair.name", role="textfield", value=state["name"]),
+                                make_node("pair-addr", aid="machines.pair.address", role="textfield", value=state["address"]),
+                                make_node("mode-ro", aid="machines.pair.mode.read_only", label="Read only"),
+                                make_node("start", aid="machines.pair.start", label="Pair"),
+                            ])
+                        if state["paired"]:
+                            nodes.append(make_node("mach", label="Kira fixture machine", role="text"))
+                        if state["refreshed"]:
+                            # Only leaf button machines.thread.raw.<id> exists (no machines.thread.<id> container).
+                            nodes.append(make_node("raw-btn", aid="machines.thread.raw.kira-local-thread", label="Raw"))
+                        if state["raw_open"]:
+                            # Only leaf button machines.raw.close exists (no machines.raw.sheet container).
+                            nodes.extend([
+                                make_node("raw-t1", label="Kira fixture thread", role="text"),
+                                make_node("raw-t2", label="No source activity is cached for this thread.", role="text"),
+                                make_node("raw-close", aid="machines.raw.close", label="Done"),
+                            ])
+                    return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+                return {"ok": True}
+
+        class FakeDevice:
+            def __init__(self, _ui):
+                pass
+
+            def scroll(self, _target, **_kw):
+                return None
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def read(self):
+                return b'{"offline": true}'
+
+        opts = types.SimpleNamespace(
+            bundle_id=BUNDLE, agent_port=9123, agent_thread_id="kira-local-thread", agent_item_position=0,
+        )
+        suite = kirabot_mod.Suite(FakeUI(), opts, {})
+        suite.store_ready = True
+        suite.restart = lambda: state.update(tab="chat")
+        with mock.patch.object(kirabot_mod, "Device", FakeDevice), \
+             mock.patch.object(kirabot_mod, "urlopen", lambda *_a, **_kw: FakeResponse()), \
+             mock.patch.dict(kirabot_mod.os.environ, {"KIRA_FIXTURE_TOKEN": "tok"}), \
+             mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.agent_pairing_and_thread()
+
+        self.assertTrue(state["paired"])
+        self.assertTrue(state["refreshed"])
+        self.assertFalse(state["raw_open"])
+
+    def test_theme_menu_stabilizes_inside_observe_and_reopens_on_dismissal(self):
+        suite = self._make_suite(types.SimpleNamespace())
+        calls = {"theme_menu": 0, "clicks": 0}
+        state = {"menu_open": True, "action": "Light mode"}
+
+        def fake_theme_menu(phase, expected=None, previous_bounds=None):
+            calls["theme_menu"] += 1
+            state["menu_open"] = True
+            if expected in ("Light mode", "Dark mode"):
+                state["action"] = expected
+            return (
+                state["action"],
+                {"x": 338, "y": 66, "width": 44, "height": 36},
+                {"snapshot_id": f"snap-{calls['theme_menu']}"},
+                {"id": "theme-row", "bounds": {"x": 200, "y": 220, "width": 160, "height": 40}},
+            )
+
+        def fake_click(*, id, snapshot_id, settle="off"):
+            calls["clicks"] += 1
+            if calls["clicks"] == 1:
+                state["menu_open"] = False
+                raise StubClientError(409, "stale_snapshot", "UIMenu dismissed")
+            state["menu_open"] = False
+            return {"ok": True}
+
+        suite.ui = types.SimpleNamespace(click=fake_click, screenshot=lambda: {"ok": True})
+        suite.theme_menu = fake_theme_menu
+        suite.found = lambda *a, **kw: ({"snapshot_id": "c"}, {"id": "c", "bounds": {"x": 16, "y": 760, "width": 340, "height": 44}})
+        suite.action = lambda *a, **kw: {"ok": True}
+        suite.tree = lambda: {
+            "snapshot_id": "t", "foreground_app": BUNDLE, "truncated": False,
+            "nodes": [make_node("n", label="New chat")] if state["menu_open"] else [],
+        }
+        suite.open_settings = lambda **_kw: None
+        suite.tap = lambda *a, **kw: None
+        suite.chat_tab = lambda: None
+        suite.store_ready = False
+        suite.need_store = lambda: None
+        suite.dismiss_system_alert_if_present = lambda: False
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.theme()
+
+        # First toggle retried after 409 by calling theme_menu again, then completed both toggles.
+        self.assertGreaterEqual(calls["clicks"], 3)
+        self.assertGreaterEqual(calls["theme_menu"], 5)
+
+    def test_new_chat_prefers_chat_new_and_reopens_menu_when_dismissed(self):
+        # Part A: populated chat exposes chat.new -> taps chat.new directly without opening shell.more.
+        taps = []
+        state = {"has_chat_new": True}
+        suite = self._make_suite(types.SimpleNamespace())
+        suite.tree = lambda: {
+            "snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False,
+            "nodes": (
+                [make_node("cn", aid="chat.new", label="New chat")] if state["has_chat_new"] else []
+            ) + [make_node("comp", aid="chat.composer.input", label="Message Kira", role="textfield")],
+        }
+
+        def fake_tap(identifier=None, label=None, **_kw):
+            taps.append(identifier or label)
+            if identifier == "chat.new":
+                state["has_chat_new"] = False
+
+        suite.tap = fake_tap
+        suite.reopen_menu = lambda: (_ for _ in ()).throw(AssertionError("Should not open menu when chat.new exists"))
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.new_chat()
+        self.assertEqual(taps, ["chat.new"])
+
+        # Part B: empty chat without chat.new uses tap_menu_item directly from reopen_menu() and retries 409.
+        menu_state = {"reopens": 0, "clicks": 0, "menu_open": False}
+
+        class FakeMenuUI:
+            def click(self, *, id, snapshot_id, settle="off"):
+                menu_state["clicks"] += 1
+                if menu_state["clicks"] == 1:
+                    menu_state["menu_open"] = False
+                    raise StubClientError(409, "stale_snapshot", "menu animated")
+                menu_state["menu_open"] = False
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                nodes = [make_node("comp", aid="chat.composer.input", label="Message Kira", role="textfield")]
+                if menu_state["menu_open"]:
+                    nodes.extend([
+                        make_node("nc", aid="menu.new-chat", label="New chat"),
+                        make_node("st", aid="nav.settings", label="Settings"),
+                    ])
+                return {"snapshot_id": f"m-{menu_state['reopens']}", "foreground_app": BUNDLE,
+                        "truncated": False, "nodes": nodes}
+
+        suite2 = self._make_suite(FakeMenuUI())
+
+        def fake_reopen():
+            menu_state["reopens"] += 1
+            menu_state["menu_open"] = True
+            return (
+                {"snapshot_id": f"menu-{menu_state['reopens']}", "foreground_app": BUNDLE, "truncated": False,
+                 "nodes": [
+                     make_node("nc", aid="menu.new-chat", label="New chat"),
+                     make_node("st", aid="nav.settings", label="Settings"),
+                 ]},
+                make_node("st", aid="nav.settings", label="Settings"),
+            )
+
+        suite2.reopen_menu = fake_reopen
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite2.new_chat()
+        self.assertEqual(menu_state["reopens"], 2)
+        self.assertEqual(menu_state["clicks"], 2)
+
+    def test_select_model_provider_short_circuits_and_checks_sibling_absence(self):
+        state = {"selected": "OpenAI", "menu_open": False, "clicks": []}
+
+        class FakeUI:
+            def click(self, *, id, snapshot_id, settle="off"):
+                state["clicks"].append(id)
+                if id == "mp":
+                    state["menu_open"] = True
+                elif id == "opt-gemini":
+                    state["selected"] = "Gemini"
+                    state["menu_open"] = False
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                nodes = [make_node("mp", aid="model.provider", label=f"{state['selected']}, Change provider")]
+                if state["menu_open"]:
+                    # Native UIMenu rows have empty accessibility_id, matching by label fallback.
+                    nodes.extend([
+                        make_node("opt-openai", label="OpenAI"),
+                        make_node("opt-anthropic", label="Anthropic"),
+                        make_node("opt-gemini", label="Gemini"),
+                        make_node("opt-compat", label="OpenAI-compatible"),
+                    ])
+                return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        suite = self._make_suite(FakeUI())
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            # Already OpenAI -> must short-circuit with zero clicks (never hang on absent("OpenAI")).
+            suite.select_model_provider("openai", "OpenAI")
+            self.assertEqual(state["clicks"], [])
+            # Switching to Gemini opens dropdown, clicks Gemini, verifies sibling absence, confirms label.
+            suite.select_model_provider("gemini", "Gemini")
+            self.assertEqual(state["clicks"], ["mp", "opt-gemini"])
+            self.assertEqual(state["selected"], "Gemini")
+
+    def test_open_tab_short_circuits_when_already_selected_and_fails_on_wrong_tab(self):
+        # Part A: already selected -> zero clicks.
+        clicks = []
+        suite = self._make_suite(types.SimpleNamespace(click=lambda **kw: clicks.append(kw) or {"ok": True}))
+        suite.dismiss_system_alert_if_present = lambda: False
+        suite.tree = lambda: {
+            "snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False,
+            "nodes": [make_node("tab-chat", aid="nav.chat", label="Chats", selected=True)],
+        }
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.open_tab("nav.chat", "Chats")
+        self.assertEqual(clicks, [])
+
+        # Part B: tab never becomes selected -> raises AssertionError instead of silent return.
+        suite2 = self._make_suite(types.SimpleNamespace(click=lambda **kw: clicks.append(kw) or {"ok": True}))
+        suite2.dismiss_system_alert_if_present = lambda: False
+        suite2.tree = lambda: {
+            "snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False,
+            "nodes": [
+                make_node("tab-chat", aid="nav.chat", label="Chats", selected=False),
+                make_node("tab-mem", aid="nav.memory", label="Memory", selected=True),
+            ],
+        }
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 2.5
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fake_monotonic):
+            with self.assertRaises(AssertionError):
+                suite2.open_tab("nav.chat", "Chats")
+        self.assertEqual(len(clicks), 3)
+
+    def test_tap_stabilizes_bounds_after_409_stale_snapshot(self):
+        state = {"clicks": 0, "stabilized": 0}
+
+        class FakeUI:
+            def click(self, *, id, snapshot_id, settle="off"):
+                state["clicks"] += 1
+                if state["clicks"] <= 3:
+                    raise StubClientError(409, "stale_snapshot", "animating")
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                return {
+                    "snapshot_id": f"s-{state['clicks']}",
+                    "foreground_app": BUNDLE,
+                    "truncated": False,
+                    "nodes": [make_node("btn", aid="model.save", label="Save provider")],
+                }
+
+        suite = self._make_suite(FakeUI())
+        orig_stable = suite._wait_bounds_stable
+
+        def tracked_stable(*args, **kwargs):
+            state["stabilized"] += 1
+            return orig_stable(*args, **kwargs)
+
+        suite._wait_bounds_stable = tracked_stable
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.tap("model.save", "Save provider")
+
+        self.assertEqual(state["clicks"], 4)
+        self.assertGreaterEqual(state["stabilized"], 3)
+
+    def test_chat_actions_scrolls_above_keyboard_and_agents_scrolls_cancel(self):
+        # Part A: chat_actions scrolls in upper safe zone (swipe_start=20, swipe_end=46) when chat.actions is offscreen.
+        scroll_calls = []
+        state = {"scrolled": False, "sheet_open": False, "renamed": False, "title": "Chat"}
+
+        class FakeDevice:
+            def __init__(self, _ui):
+                pass
+
+            def scroll(self, target, **kw):
+                scroll_calls.append((target, kw))
+                if target == "#chat.actions":
+                    state["scrolled"] = True
+                elif target == "#machines.pair.cancel":
+                    state["cancel_scrolled"] = True
+
+        class FakeChatUI:
+            def click(self, *, id, snapshot_id, settle="off"):
+                if id == "ca":
+                    state["sheet_open"] = True
+                elif id == "ca-rename":
+                    state["renamed"] = True
+                elif id == "ca-close":
+                    state["sheet_open"] = False
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "text.insert":
+                    state["title"] += params["text"]
+                    return {"ok": True}
+                nodes = [
+                    make_node("comp", aid="chat.composer.input", label="Message Kira", role="textfield"),
+                    make_node("reply", label="Fixture complete chat", role="text"),
+                ]
+                if state["scrolled"]:
+                    nodes.append(make_node("ca", aid="chat.actions", label="Chat options"))
+                if state["sheet_open"]:
+                    nodes.extend([
+                        make_node("ca-title", aid="chat.actions.title", label="Chat name", role="textfield", value=state["title"]),
+                        make_node("ca-rename", aid="chat.actions.rename", label="Rename"),
+                        make_node("ca-pin", aid="chat.actions.pin", label="Pin chat"),
+                        make_node("ca-close", aid="chat.actions.close", label="Done"),
+                    ])
+                if state["renamed"]:
+                    nodes.append(make_node("ren", label="Kira fixture renamed chat", role="text"))
+                return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        suite = self._make_suite(FakeChatUI())
+        suite.store_ready = True
+        suite.provider_ready = True
+        suite.new_chat = lambda: None
+        suite.send = lambda _t: None
+        with mock.patch.object(kirabot_mod, "Device", FakeDevice), \
+             mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.chat_actions()
+
+        self.assertEqual(scroll_calls[0][0], "#chat.actions")
+        self.assertEqual(scroll_calls[0][1]["swipe_start"], 20)
+        self.assertEqual(scroll_calls[0][1]["swipe_end"], 46)
+
+        # Part B: agents scrolls #machines.pair.cancel and retries until machines.pair.address disappears.
+        pair_state = {"open": False, "cancel_taps": 0}
+
+        class FakeAgentUI:
+            def click(self, *, id, snapshot_id, settle="off"):
+                if id == "add":
+                    pair_state["open"] = True
+                elif id == "cancel":
+                    pair_state["cancel_taps"] += 1
+                    if pair_state["cancel_taps"] >= 2:
+                        pair_state["open"] = False
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                nodes = [
+                    make_node("nav-a", aid="nav.machines", label="Agents", selected=True),
+                    make_node("add", aid="machines.add", label="Pair machine"),
+                    make_node("res", label="Fixture received t3_status result", role="text"),
+                ]
+                if pair_state["open"]:
+                    nodes.extend([
+                        make_node("addr", aid="machines.pair.address", role="textfield"),
+                        make_node("cancel", aid="machines.pair.cancel", label="Cancel"),
+                    ])
+                return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        opts2 = types.SimpleNamespace(bundle_id=BUNDLE, agent_thread=None)
+        suite2 = kirabot_mod.Suite(FakeAgentUI(), opts2, {})
+        suite2.store_ready = True
+        suite2.provider_ready = True
+        suite2.chat_tab = lambda: None
+        suite2.new_chat = lambda: None
+        suite2.send = lambda _t: None
+        suite2.count = lambda *_a, **_kw: None
+        suite2.restart = lambda: None
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 3.5
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "Device", FakeDevice), \
+             mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fake_monotonic):
+            suite2.agents()
+
+        self.assertEqual(pair_state["cancel_taps"], 2)
+        self.assertTrue(any(call[0] == "#machines.pair.cancel" for call in scroll_calls))
 
 
 if __name__ == "__main__":
