@@ -202,6 +202,7 @@ class X86Sim:
 
     def _native_focus(self, snapshot, field, *, allow_unfocused=False):
         stage = "focused-element"
+        reason = None
         try:
             pid, oid = field["pid"], field["oid"]
             if snapshot["phone"] != self.device or type(pid) is not int or pid <= 0 or not isinstance(oid, str) or not oid:
@@ -271,11 +272,31 @@ class X86Sim:
                     or not matched_owner or focus.get("error")
                     or kind not in (*TEXT_ROLES, "keyinput", "securefield")
                     or (focus.get("id") is not None and not isinstance(focus["id"], str))):
+                code = (
+                    "simax_err" if focus.get("error") else
+                    "unfocused" if focus.get("focused") is not True else
+                    "not_text" if focus.get("text_input") is not True else
+                    "owner_mismatch" if not matched_owner else
+                    "bad_kind" if kind not in (*TEXT_ROLES, "keyinput", "securefield") else
+                    "bad_id"
+                )
+                miss = focus.get("binding_miss")
+                if not isinstance(miss, str) or not re.fullmatch(r"[a-z0-9_]{1,24}", miss):
+                    miss = "none"
+                safe_kind = kind if kind in (*TEXT_ROLES, "keyinput", "securefield", "web", "other") else "other"
+                safe_priv = focus.get("privacy") if focus.get("privacy") in ("plain", "secure", "unknown") else "other"
+                reason = (
+                    f"{code}|f={int(focus.get('focused') is True)}|t={int(focus.get('text_input') is True)}"
+                    f"|b={int(bound)}|m={miss}|k={safe_kind}|p={safe_priv}"
+                )[:64]
                 raise ValueError("native first responder does not match the focused element")
         except (AttributeError, KeyError, OSError, TypeError, ValueError):
             # A refresh can settle a focus transition. Do not return the unverified field.
+            details = {"operation": "native_focus", "stage": stage}
+            if reason:
+                details["backend_reason"] = reason
             raise CommandError("backend_failed", "x86Sim could not verify native text focus.", 503,
-                               details={"operation": "native_focus", "stage": stage}) from None
+                               details=details) from None
         return focus
 
     def _tree(self, params):
