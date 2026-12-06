@@ -208,8 +208,15 @@ class X86Sim:
                     stage = "native-focus-identity"
                     connection.sendall((json.dumps({"op": "focus", "expected_oid": oid}) + "\n").encode())
                     focus = json.loads(response.readline(65536))
-            if allow_unfocused and focus.get("focused") is False and not focus.get("error"):
-                return None
+            if allow_unfocused and not focus.get("error"):
+                if focus.get("focused") is False or (
+                    focus.get("text_input") is False
+                    and focus.get("kind") == "other"
+                    and focus.get("privacy") == "plain"
+                ):
+                    return None
+                if focus.get("focused") is True and self._is_secure_focus(focus):
+                    return focus
             kind = focus.get("kind")
             bound = (
                 focus.get("expected_oid") == oid

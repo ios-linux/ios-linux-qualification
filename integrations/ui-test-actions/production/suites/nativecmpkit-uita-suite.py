@@ -849,6 +849,13 @@ def main():
                     entry["http_status"] = error.status
                 if getattr(error, "code", None):
                     entry["error_code"] = str(error.code)[:64]
+                payload = getattr(error, "payload", None)
+                if isinstance(payload, dict):
+                    err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+                    details = err_obj.get("details") if isinstance(err_obj.get("details"), dict) else {}
+                    for k in ("operation", "stage", "backend_reason"):
+                        if details.get(k):
+                            entry[f"backend_{k}"] = str(details[k])[:64]
                 report["cases"]["simulator-window-class"] = entry
                 dump(args.output / "report.json", report)
         # Observe every supported route once. A route visit earns no functional row credit.
