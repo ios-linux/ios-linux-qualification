@@ -305,6 +305,9 @@ def configure_mc_ethernet(stack, role, exchange):
     stack.callback(run, [*ip, "link", "del", MC_INTERFACE], timeout=10)
     run([*ip, "addr", "add", f"{local}/30", "brd", "+", "dev", MC_INTERFACE])
     run([*ip, "link", "set", "dev", MC_INTERFACE, "mtu", "1360", "up"])
+    # Expose a high-metric default route on en9 (leaving eth0 metric 100 untouched) so
+    # Darling NET_RT_DUMP / Apple ICE includes en9 as a routable interface candidate.
+    run([*ip, "route", "add", "default", "via", remote, "dev", MC_INTERFACE, "metric", "9000"])
     route = json.loads(run(["ip", "-j", "-4", "route", "get", remote, "from", local]))
     require(route[0]["dev"] == MC_INTERFACE, "Multipeer Ethernet route is unavailable")
     exchange("mc-ethernet-ready")

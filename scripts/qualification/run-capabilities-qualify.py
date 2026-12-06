@@ -817,6 +817,9 @@ def wireguard(args, host):
         stack.callback(diagnostic_command, ["sudo", "-n", "ip", "link", "del", link])
         command(["sudo", "-n", "ip", "addr", "add", f"{mc_local}/30", "brd", "+", "dev", link])
         command(["sudo", "-n", "ip", "link", "set", "dev", link, "mtu", "1360", "up"])
+        # Expose a high-metric default route on en9 (leaving eth0 metric 100 untouched) so
+        # Darling NET_RT_DUMP / Apple ICE includes en9 as a routable interface candidate.
+        command(["sudo", "-n", "ip", "route", "add", "default", "via", mc_remote, "dev", link, "metric", "9000"])
         route = command(["ip", "-j", "route", "get", mc_remote, "from", mc_local]).stdout
         require(json.loads(route)[0]["dev"] == link, "Multipeer Ethernet route is unavailable")
         exchange("mc-ethernet-ready")

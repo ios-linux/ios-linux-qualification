@@ -959,6 +959,15 @@ def main():
                                       if frame.filename == __file__]
                 if type(getattr(error, "status", None)) is int:
                     row["http_status"] = error.status
+                if getattr(error, "code", None):
+                    row["error_code"] = str(error.code)[:64]
+                payload = getattr(error, "payload", None)
+                if isinstance(payload, dict):
+                    err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+                    details = err_obj.get("details") if isinstance(err_obj.get("details"), dict) else {}
+                    for k in ("operation", "stage", "backend_reason"):
+                        if details.get(k):
+                            row[f"backend_{k}"] = str(details[k])[:64]
             finally:
                 row["evidence_errors"] = (
                     [] if row["status"] == "passed" and "after" in row.get("captures", {})
