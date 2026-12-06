@@ -28,8 +28,8 @@ RANGES = {
 }
 EXITS = {
     "last-light": r"Leave table|Leave match|Back to (?:games|the library)|Return to (?:games|home)",
-    "mafia": r"Back to (?:games|the library)|Home|Return to (?:games|home)",
-    "whodunit": r"Back to the Library|Back to games|Home",
+    "mafia": r"Back to (?:home|games|the library)|Exit Mafia game|Home|Return to (?:games|home)",
+    "whodunit": r"Back to the Library|Back to games|Leave room|Leave|Home",
     "word-impostor": r"Leave circle|Leave|Back to games",
     "egyptian-dominoes": r"Leave table|Leave|Back to games",
     "ghamza": r"Leave circle|Leave|Back to games",
@@ -310,8 +310,37 @@ def reconnect_state(host, peer, wait_marker, away, lobbies):
         return "unavailable"
 
 
+def _press_scrollable(device, pattern, *, scroll=6, timeout=25.0, done_pattern=None):
+    """Scroll down and tap bottom-clipped verticalScroll CTAs directly once on-screen."""
+    if callable(getattr(device, "click_node", None)) and callable(getattr(device, "scroll", None)):
+        offscreen = getattr(device, "_offscreen", lambda _n: False)
+        deadline = time.monotonic() + timeout
+        for _ in range(max(scroll + 4, 10)):
+            node = device.find(pattern, enabled=True)
+            if node and not offscreen(node):
+                device.click_node(node)
+                return True
+            if done_pattern and device.find(done_pattern):
+                return True
+            if time.monotonic() >= deadline:
+                break
+            device.scroll("down")
+    device.press(pattern, scroll=scroll)
+    return True
+
+
 def leave(devices, game):
-    # Scroll to reach bottom-clipped terminal exit controls (e.g. "Leave table" / "Back to games")
+    # Whodunit finishes on RevealStageScreen where only host's "Continue" advances to
+    # PostGameScreen ("Back to the Library" / "Leave room").
+    if game == "whodunit" and devices:
+        whodunit_continue = r"Continue|Acknowledge the reveal and continue to post-game\."
+        try:
+            if devices[0].find(whodunit_continue):
+                _press_scrollable(devices[0], whodunit_continue, scroll=6, timeout=15.0, done_pattern=EXITS[game])
+                time.sleep(0.5)
+        except Exception:
+            pass
+    # Scroll to reach bottom-clipped terminal exit controls (e.g. "Leave table" / "Back to home")
     # so Parlor clears its saved active session before Session 2 restarts, avoiding a stale
     # ResumeMultiplayer / Local Network rationale screen on relaunch.
     for device in reversed(devices):
@@ -320,12 +349,15 @@ def leave(devices, game):
             exited = True
         else:
             try:
-                device.press(EXITS[game], scroll=6, timeout=15)
+                if callable(getattr(device, "click_node", None)) and callable(getattr(device, "scroll", None)):
+                    _press_scrollable(device, EXITS[game], scroll=6, timeout=15.0)
+                else:
+                    device.press(EXITS[game], scroll=6, timeout=15)
                 exited = True
             except Exception:
                 pass
         if exited:
-            device.maybe(r"Leave table|Leave circle|Leave room|End room")
+            device.maybe(r"Leave table|Leave circle|Leave room|End room|Exit Mafia game")
             deadline = time.monotonic() + 4.0
             while time.monotonic() < deadline and device.find(EXITS[game]):
                 time.sleep(0.25)
@@ -520,6 +552,41 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             f"Game did not reach its expected terminal UI (reason={reason}, moves={count}/{budget})"
         )
 
+    def _dominoes_public_scores(device):
+        """Extract normalized cross-seat public scores from DominoResults (excluding opponent-only Tiles rows)."""
+        nodes = device.tree("full", scope="active").get("nodes", [])
+        scores = []
+        for node in nodes:
+            if node.get("owner_app") != device.app_id or node.get("visible") is False:
+                continue
+            raw_label = str(node.get("label") or "").strip()
+            if not raw_label or "Tiles:" in raw_label:
+                continue
+            for part in (raw_label, *(p.strip() for p in raw_label.split(",") if p.strip())):
+                m_team = re.fullmatch(r"(Team \d+ · Shared points: \d+)(?: · Your team)?", part)
+                if m_team:
+                    scores.append(m_team.group(1))
+                    break
+                if re.fullmatch(r"Points · \d+", part) or re.fullmatch(r".+ · Points: \d+", part):
+                    scores.append(part)
+                    break
+        return sorted(scores)
+
+    def _verify_dominoes_result(devices):
+        parallel(devices, lambda device: device.wait("Table champions", scroll=4, timeout=45))
+        per_seat = []
+        for device in devices:
+            scores = _dominoes_public_scores(device)
+            if not scores and callable(getattr(device, "scroll", None)):
+                device.scroll("down")
+                scores = _dominoes_public_scores(device)
+            if not scores:
+                raise AssertionError("Egyptian Dominoes terminal scoreboard exposed no public scores")
+            per_seat.append(scores)
+        first = per_seat[0]
+        if any(scores != first for scores in per_seat[1:]):
+            raise AssertionError("Terminal public outcomes differ between seats")
+
     def last_light_scrolled(devices):
         host = devices[0]
 
@@ -533,20 +600,10 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 host.find(ROUND_RESULT_MARKERS)
                 and not host.find(r"Your turn|.+['’]s turn|One hand left\.")
             ):
-                if callable(getattr(host, "click_node", None)) and callable(getattr(host, "scroll", None)):
-                    offscreen = getattr(host, "_offscreen", lambda _n: False)
-                    deadline = time.monotonic() + 25.0
-                    for _ in range(10):
-                        node = host.find("Next round", enabled=True)
-                        if node and not offscreen(node):
-                            host.click_node(node)
-                            return True
-                        if host.find("LAST LIGHT STANDING") or host.find(r"Your turn|.+['’]s turn|One hand left\."):
-                            return True
-                        if time.monotonic() >= deadline:
-                            break
-                        host.scroll("down")
-                host.press("Next round", scroll=6)
+                _press_scrollable(
+                    host, "Next round", scroll=6, timeout=25.0,
+                    done_pattern=r"LAST LIGHT STANDING|Your turn|.+['’]s turn|One hand left\.",
+                )
                 return True
             for device in devices:
                 if not device.find(r"Your turn|One hand left\."):
@@ -581,7 +638,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
 
         def move():
             if host.find("Deal next hand"):
-                host.press("Deal next hand", scroll=6)
+                _press_scrollable(host, "Deal next hand", scroll=6, timeout=20.0, done_pattern=r"Table champions|Your move")
                 return True
             for device in devices:
                 if not device.find("Your move"):
@@ -612,9 +669,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             return False
 
         matches_mod.drive(devices, "Table champions", move, budget=2400)
-        matches_mod.public_result(
-            devices, "Table champions", r".+ · (?:Tiles: \d+ · Points|Shared points): \d+"
-        )
+        _verify_dominoes_result(devices)
 
     def mafia_scrolled(devices):
         host = devices[0]
@@ -635,7 +690,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             for index, device in enumerate(devices):
                 nodes = device.tree()["nodes"]
                 if index == 0 and _match_nodes(nodes, host_actions, enabled=True):
-                    host.press(host_actions, scroll=5)
+                    _press_scrollable(host, host_actions, scroll=5, timeout=20.0)
                     return True
                 if _match_nodes(nodes, reveal_re, enabled=True):
                     device.press(reveal_re, scroll=5)
@@ -643,16 +698,18 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                         if other is not device:
                             other.assert_absent(r"Your job|Your teammates")
                     return True
-                if _match_nodes(nodes, hide_re, enabled=True):
-                    device.press(hide_re, scroll=5)
-                    return True
+                # Check target selection BEFORE hide_re (which includes "Skip (no target)") so
+                # Mafia kills at night instead of always skipping and doubling round count.
                 if _match_nodes(nodes, r"Choose your target|Cast your vote"):
                     choices = [re.escape(player) for player in players if player != device.name]
                     choice_re = "|".join(choices)
                     if choice_re:
-                        device.press(choice_re, scroll=5)
-                        device.press(r"Submit vote|Cast vote", scroll=5)
+                        _press_scrollable(device, choice_re, scroll=5, timeout=20.0)
+                        _press_scrollable(device, r"Submit vote|Cast vote", scroll=5, timeout=20.0)
                         return True
+                if _match_nodes(nodes, hide_re, enabled=True):
+                    _press_scrollable(device, hide_re, scroll=5, timeout=20.0)
+                    return True
             return False
 
         matches_mod.drive(devices, matches_mod.MAFIA_VERDICT, move, budget=360)
@@ -660,7 +717,6 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
 
     def whodunit_scrolled(devices):
         host = devices[0]
-        players = "|".join(re.escape(device.name) for device in devices)
         host_actions = (
             r"Continue|Advance from the public intro to the rules briefing\.|"
             r"Advance to the next briefing card\.|Begin the Investigation\.?|"
@@ -669,12 +725,13 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             r"Begin the Revote|Open the revote between the tied suspects\."
         )
         wax_seal = r"Press and hold the wax seal to reveal your dossier\."
+        dossier_done = r"I['’]m Done|Hide the dossier and pass the phone\."
 
         def move():
             for index, device in enumerate(devices):
                 nodes = device.tree()["nodes"]
                 if index == 0 and _match_nodes(nodes, host_actions, enabled=True):
-                    host.press(host_actions, scroll=5)
+                    _press_scrollable(host, host_actions, scroll=5, timeout=20.0)
                     return True
                 pass_re = folded_label_fn(f"Pass to {device.name}.")
                 if _match_nodes(nodes, pass_re, enabled=True):
@@ -684,25 +741,39 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     for other in devices:
                         if other is not device:
                             other.assert_absent(r"YOUR SECRET\.|YOUR MOTIVE\.|YOUR ALIBI\.")
-                    seal = device.wait(wax_seal, enabled=True, scroll=4)
-                    bounds = seal.get("bounds")
-                    if not bounds:
-                        full_nodes = _match_nodes(device.tree("full")["nodes"], wax_seal)
-                        bounds = next((n.get("bounds") for n in full_nodes if n.get("bounds")), None)
-                    if not bounds:
-                        return False
-                    device.action(
-                        "pointer.long_press",
-                        x=int(bounds["x"] + bounds["width"] / 2),
-                        y=int(bounds["y"] + bounds["height"] / 2),
-                        duration_ms=2600,
-                    )
-                    device.press(r"I['’]m Done|Hide the dossier and pass the phone\.", scroll=24)
+                    for seal_attempt in range(2):
+                        seal = device.wait(wax_seal, enabled=True, scroll=4)
+                        bounds = seal.get("bounds")
+                        if not bounds:
+                            full_nodes = _match_nodes(device.tree("full")["nodes"], wax_seal)
+                            bounds = next((n.get("bounds") for n in full_nodes if n.get("bounds")), None)
+                        if not bounds:
+                            return False
+                        try:
+                            device.action(
+                                "pointer.long_press",
+                                x=int(bounds["x"] + bounds["width"] / 2),
+                                y=int(bounds["y"] + bounds["height"] / 2),
+                                duration_ms=3000,
+                                settle="off",
+                            )
+                        except Exception as error:
+                            if getattr(error, "status", None) not in (503, 504) or seal_attempt == 1:
+                                raise
+                            time.sleep(0.5)
+                            continue
+                        if device.find(dossier_done) or seal_attempt == 1:
+                            break
+                        time.sleep(0.5)
+                    _press_scrollable(device, dossier_done, scroll=24, timeout=25.0)
                     return True
                 if _match_nodes(nodes, r".+, cast your vote\."):
-                    device.press(players, scroll=5)
-                    device.press("Confirm accusation", scroll=5)
-                    return True
+                    # Exclude self so ", "-split headline ("QA Seat X, cast your vote.") never collides.
+                    choices = "|".join(re.escape(other.name) for other in devices if other is not device)
+                    if choices:
+                        _press_scrollable(device, choices, scroll=5, timeout=20.0)
+                        _press_scrollable(device, "Confirm accusation", scroll=5, timeout=20.0)
+                        return True
             return False
 
         matches_mod.drive(devices, matches_mod.WHODUNIT_VERDICT, move, budget=260)
@@ -724,25 +795,25 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 else:
                     device.wait("You are a guest", scroll=2)
                     guests.append(device)
-                device.press("I know my role · cover it", scroll=3)
+                _press_scrollable(device, "I know my role · cover it", scroll=4, timeout=20.0)
                 device.assert_absent(matches_mod.GHAMZA_ROLE)
             if winker is None or len(guests) != len(devices) - 1:
                 raise AssertionError("Invalid observed Ghamza role partition")
             for guest in guests[:-1]:
                 for _ in range(lives):
                     guest.press("I was winked at", scroll=3, timeout=35)
-                    guest.press("Yes · record the wink", scroll=3)
+                    _press_scrollable(guest, "Yes · record the wink", scroll=4, timeout=20.0)
                     if guest.find(r"One last look|.+ is making the final guess\."):
                         break
             finalist = guests[-1]
             finalist.wait(r"Who is the Winker\? Choose carefully\.", scroll=3)
             matches_mod.pick(finalist, [winker.name])
-            finalist.press("Lock my guess", scroll=5)
+            _press_scrollable(finalist, "Lock my guess", scroll=5, timeout=20.0)
             result = host.wait(matches_mod.GHAMZA_RESULT, scroll=4)
             matches_mod.public_result(devices, matches_mod.GHAMZA_RESULT, r".+ wins this round")
             if _match_nodes([result], matches_mod.GHAMZA_COMPLETE):
                 return
-            host.press("New round · new secret", scroll=5)
+            _press_scrollable(host, "New round · new secret", scroll=5, timeout=20.0)
         raise AssertionError("Ghamza did not complete all configured rounds")
 
     def word_scrolled(devices, words):
@@ -761,25 +832,39 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     device.assert_absent(pick_secret)
                 else:
                     device.wait(pick_secret, scroll=2)
-                device.press("I remember · hide it", scroll=4)
+                _press_scrollable(device, "I remember · hide it", scroll=4, timeout=20.0)
                 device.assert_absent(f"{matches_mod.WORD_ROLE}|{pick_secret}")
             if impostor is None:
                 raise AssertionError("Word Impostor never exposed a role to its owner")
             for _ in devices:
-                pair = host.wait(r".+ asks .+", scroll=3)
-                asker = next(
-                    device for device in devices if _match_nodes([pair], rf"{re.escape(device.name)} asks .+")
-                )
-                asker.press("Question answered · next", scroll=3)
+                asker = None
+                for pair_attempt in range(3):
+                    pair = host.wait(r".+ asks .+", scroll=3)
+                    asker = next(
+                        (device for device in devices if _match_nodes([pair], rf"{re.escape(device.name)} asks .+")),
+                        None,
+                    )
+                    if asker is not None:
+                        break
+                    time.sleep(0.4)
+                if asker is None:
+                    raise AssertionError("Word Impostor did not identify an active asker seat")
+                _press_scrollable(asker, "Question answered · next", scroll=4, timeout=20.0)
                 deadline = time.monotonic() + 45
-                while host.find(rf"{re.escape(asker.name)} asks .+"):
-                    if time.monotonic() >= deadline:
-                        raise AssertionError("Word Impostor question did not advance")
+                while time.monotonic() < deadline:
+                    try:
+                        if not host.find(rf"{re.escape(asker.name)} asks .+"):
+                            break
+                    except Exception as error:
+                        if getattr(error, "status", None) not in (503, 504):
+                            raise
                     time.sleep(0.3)
-            host.press(r"Ready\? Start voting", scroll=4)
+                else:
+                    raise AssertionError("Word Impostor question did not advance")
+            _press_scrollable(host, r"Ready\? Start voting", scroll=4, timeout=20.0)
             for device in devices:
                 matches_mod.pick(device, [item.name for item in devices if item is not device])
-                device.press("Lock my vote", scroll=5)
+                _press_scrollable(device, "Lock my vote", scroll=5, timeout=20.0)
             for device in devices:
                 device.wait("The final bluff", scroll=4)
                 device.press("Reveal my secret", scroll=4)
@@ -787,12 +872,12 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     device.wait(r"Impostors are guessing privately\. Keep the word secret\.", scroll=4)
                     device.assert_absent(pick_secret)
             matches_mod.pick(impostor, words)
-            impostor.press("Lock my guess", scroll=5)
+            _press_scrollable(impostor, "Lock my guess", scroll=5, timeout=20.0)
             result = host.wait(matches_mod.WORD_RESULT, scroll=4)
             matches_mod.public_result(devices, matches_mod.WORD_RESULT, r".+ · Points: \d+ \(\+\d+\)")
             if _match_nodes([result], matches_mod.WORD_CHAMPIONS):
                 return
-            host.press("Next round · new word", scroll=6)
+            _press_scrollable(host, "Next round · new word", scroll=6, timeout=20.0)
         raise AssertionError("Word Impostor did not complete all configured rounds")
 
     matches_mod.drive = drive_with_diagnostics
@@ -844,7 +929,7 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
         parallel(devices[1:], ensure_foreground)
     host.press(lobbies.start_button(game, len(devices)), scroll=6)
     marker = scenarios.STARTED[game.id]
-    parallel(devices, lambda device: device.wait(marker, scroll=4))
+    parallel(devices, lambda device: device.wait(marker, scroll=4, timeout=60))
     record["phase"] = "peer-reconnect"
     with during_play(host, devices[1], args.topology) as transport:
         recover(host, devices[1], marker, lobbies, combined_away_pattern(scenarios.AWAY), record=record)
@@ -979,6 +1064,28 @@ def main():
                         raise
                     time.sleep(0.4)
 
+        def click_node(self, node):
+            for attempt in range(3):
+                try:
+                    return super().click_node(node)
+                except Exception as error:
+                    status = getattr(error, "status", None)
+                    code = getattr(error, "code", None)
+                    if attempt == 2 or not (status in (503, 504) or (status == 409 and code == "stale_snapshot")):
+                        raise
+                    time.sleep(0.4)
+
+        def press(self, pattern, *args, **kwargs):
+            for attempt in range(3):
+                try:
+                    return super().press(pattern, *args, **kwargs)
+                except Exception as error:
+                    status = getattr(error, "status", None)
+                    code = getattr(error, "code", None)
+                    if attempt == 2 or not (status in (503, 504) or (status == 409 and code == "stale_snapshot")):
+                        raise
+                    time.sleep(0.4)
+
         def field(self, pattern, text, *, clear=False, scroll=4, dismiss=True):
             # Target the located plain field by pinned_ref so ios_x86sim.replace_text
             # focuses it, polls for native SIMAX focus, clears/replaces text, and
@@ -1103,13 +1210,13 @@ def main():
 
     def renew():
         consecutive_failures = 0
-        while not done.wait(4):
+        while not done.wait(5):
             try:
                 parallel(expected, lambda lane: group.device(lane).heartbeat())
                 consecutive_failures = 0
             except Exception:
                 consecutive_failures += 1
-                if consecutive_failures >= 3:
+                if consecutive_failures >= 6:
                     heartbeat_lost.set()
                     return
                 if done.wait(2):

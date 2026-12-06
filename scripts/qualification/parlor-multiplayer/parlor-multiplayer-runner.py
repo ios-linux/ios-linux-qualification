@@ -574,8 +574,8 @@ def qualify(report, temp, evidence):
         "X86SIM_MAX_DEVICES": str(len(owned)),
         # 13G on the standard 16G runner, as in the six-guest Compose budget.
         "X86SIM_TOTAL_MEM_MAX": f"{memory - 3}G",
-        "X86SIM_MIN_FREE_MEM": "2G" if len(owned) >= 4 else "5G",
-        "X86SIM_MAX_LOAD": "6x" if len(owned) >= 4 else "4x",
+        "X86SIM_MIN_FREE_MEM": "2G" if len(owned) >= 4 else ("3G" if len(owned) >= 3 else "5G"),
+        "X86SIM_MAX_LOAD": "6x" if len(owned) >= 4 else ("5x" if len(owned) >= 3 else "4x"),
     }
     report["seats_on_runner"] = len(owned)
     receipt = suite.binding()

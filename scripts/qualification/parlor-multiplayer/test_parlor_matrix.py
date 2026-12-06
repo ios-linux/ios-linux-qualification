@@ -1010,6 +1010,167 @@ class SuiteHelpersTest(unittest.TestCase):
             self.assertTrue(mod._dismiss_startup_overlays(FakeRationaleSeat(), lobbies))
         self.assertEqual(state["dismiss_taps"], 1)
 
+    def test_parlor_346_seat_dominoes_mafia_whodunit_preflight_fixes(self):
+        mod = _load_parlor_uita_suite()
+
+        # 1. EXITS patterns match Mafia "Back to home"/"Exit Mafia game" and Whodunit "Leave room".
+        self.assertIsNotNone(re.search(mod.EXITS["mafia"], "Back to home"))
+        self.assertIsNotNone(re.search(mod.EXITS["mafia"], "Exit Mafia game"))
+        self.assertIsNotNone(re.search(mod.EXITS["whodunit"], "Leave room"))
+
+        # 2. leave(devices, "whodunit") advances host from RevealStageScreen via Continue before exiting.
+        whodunit_events = []
+
+        class FakeWhodunitSeat:
+            def __init__(self, name, is_host):
+                self.name = name
+                self.is_host = is_host
+                self.on_reveal = is_host
+                self.exited = False
+
+            def find(self, pattern, enabled=False):
+                if self.on_reveal and "Continue" in pattern:
+                    return {"label": "Continue"}
+                if not self.on_reveal and not self.exited and "Leave room" in pattern:
+                    return {"label": "Leave room"}
+                return None
+
+            def maybe(self, pattern):
+                if not self.on_reveal and "Leave room" in pattern:
+                    self.exited = True
+                    whodunit_events.append((self.name, "exit"))
+                    return True
+                return False
+
+            def press(self, pattern, scroll=0, timeout=15):
+                if self.on_reveal and "Continue" in pattern:
+                    self.on_reveal = False
+                    whodunit_events.append((self.name, "continue"))
+
+            def restart(self):
+                whodunit_events.append((self.name, "restart"))
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            mod.leave([FakeWhodunitSeat("QA Seat 1", True), FakeWhodunitSeat("QA Seat 2", False)], "whodunit")
+        self.assertEqual(whodunit_events[0], ("QA Seat 1", "continue"))
+        self.assertIn(("QA Seat 2", "exit"), whodunit_events)
+        self.assertIn(("QA Seat 1", "exit"), whodunit_events)
+
+        # 3. Dominoes terminal verifier normalizes Teams " · Your team" and ignores opponent-only "Tiles:" rows.
+        fake_matches = types.SimpleNamespace(
+            LAST_LIGHT_CARD=r"Card",
+            DOMINO_TILE=r"Playable tile",
+            MAFIA_VERDICT=r"Mafia wins|Town wins",
+            WHODUNIT_VERDICT=r"The culprit is",
+            GHAMZA_ROLE=r"Winker",
+            GHAMZA_RESULT=r"wins",
+            GHAMZA_COMPLETE=r"complete",
+            WORD_ROLE=r"Impostor",
+            WORD_RESULT=r"Points",
+            WORD_CHAMPIONS=r"champions",
+            public_result=lambda *_a, **_kw: None,
+        )
+        mod.install_parlor_match_adapters(fake_matches)
+
+        class FakeDominoSeat:
+            app_id = "me.parlor.ios.debug"
+
+            def __init__(self, labels):
+                self._labels = labels
+
+            def find(self, pattern, enabled=False):
+                return {"label": "Table champions"} if "Table champions" in pattern else None
+
+            def wait(self, pattern, scroll=0, timeout=30):
+                return {"label": pattern}
+
+            def tree(self, fmt="full", scope="active"):
+                return {
+                    "nodes": [
+                        {"owner_app": self.app_id, "visible": True, "label": lbl}
+                        for lbl in self._labels
+                    ]
+                }
+
+        # Individual: opponent-only Tiles rows differ, shared DominoResults Points rows match!
+        s1 = FakeDominoSeat(["Table champions", "QA Seat 2 · Tiles: 3 · Points: 12", "Points · 54", "Points · 12"])
+        s2 = FakeDominoSeat(["Table champions", "QA Seat 1 · Tiles: 0 · Points: 54", "Points · 54", "Points · 12"])
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.dominoes([s1, s2])
+
+        # 4-seat Teams: " · Your team" suffix differs per seat, normalized scoreboard matches!
+        t1 = FakeDominoSeat(["Table champions", "Team 1 · Shared points: 54 · Your team", "Team 2 · Shared points: 18"])
+        t2 = FakeDominoSeat(["Table champions", "Team 1 · Shared points: 54", "Team 2 · Shared points: 18 · Your team"])
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.dominoes([t1, t2, t1, t2])
+
+        # Divergent terminal scores must still fail!
+        bad = FakeDominoSeat(["Table champions", "Team 1 · Shared points: 99", "Team 2 · Shared points: 18"])
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            with self.assertRaises(AssertionError):
+                fake_matches.dominoes([t1, bad])
+
+        # 4. Mafia checks "Choose your target" BEFORE "Skip (no target)" so Mafia kills at night.
+        mafia_presses = []
+        mafia_done = [False]
+
+        class FakeMafiaSeat:
+            def __init__(self, name, has_target):
+                self.name = name
+                self.has_target = has_target
+
+            def find(self, pattern, enabled=False):
+                return {"label": "Mafia wins"} if mafia_done[0] and "Mafia wins" in pattern else None
+
+            def tree(self):
+                if not self.has_target:
+                    return {"nodes": []}
+                return {
+                    "nodes": [
+                        {"label": "Choose your target", "enabled": True, "visible": True},
+                        {"label": "Skip (no target)", "enabled": True, "visible": True},
+                        {"label": "QA Seat 2", "enabled": True, "visible": True},
+                        {"label": "Submit vote", "enabled": True, "visible": True},
+                    ]
+                }
+
+            def press(self, pattern, scroll=0):
+                mafia_presses.append((self.name, pattern))
+                if "Submit vote" in pattern:
+                    mafia_done[0] = True
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.mafia([FakeMafiaSeat("QA Seat 1", True), FakeMafiaSeat("QA Seat 2", False)])
+        self.assertEqual(mafia_presses[0], ("QA Seat 1", r"QA\ Seat\ 2"))
+        self.assertEqual(mafia_presses[1], ("QA Seat 1", r"Submit vote|Cast vote"))
+
+        # 5. Whodunit vote excludes self so headline never collides.
+        whodunit_votes = []
+        whodunit_done = [False]
+
+        class FakeWhodunitVoter:
+            def __init__(self, name, voting):
+                self.name = name
+                self.voting = voting
+
+            def find(self, pattern, enabled=False):
+                return {"label": "The culprit is"} if whodunit_done[0] and "The culprit is" in pattern else None
+
+            def tree(self):
+                if not self.voting:
+                    return {"nodes": []}
+                return {"nodes": [{"label": f"{self.name}, cast your vote.", "enabled": True, "visible": True}]}
+
+            def press(self, pattern, scroll=0):
+                whodunit_votes.append((self.name, pattern))
+                if pattern == "Confirm accusation":
+                    whodunit_done[0] = True
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.whodunit([FakeWhodunitVoter("QA Seat 1", True), FakeWhodunitVoter("QA Seat 2", False)])
+        self.assertNotIn("Seat\\ 1", whodunit_votes[0][1])
+        self.assertIn("Seat\\ 2", whodunit_votes[0][1])
+
 
 if __name__ == "__main__":
     unittest.main()

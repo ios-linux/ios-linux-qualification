@@ -34,7 +34,7 @@ if [[ "$app" == parlor ]]; then
   devices=(host p2 p3 p4 p5 p6)
   # Match the six-guest Compose admission budget and renderer thread count.
   # The workflow provisions bounded zram and enables x86Sim device swap.
-  export X86SIM_MAX_DEVICES=6 X86SIM_TOTAL_MEM_MAX=13G X86SIM_MIN_FREE_MEM=5G X86SIM_MAX_LOAD=4x
+  export X86SIM_MAX_DEVICES=6 X86SIM_TOTAL_MEM_MAX=13G X86SIM_MIN_FREE_MEM=2G X86SIM_MAX_LOAD=6x
   export LP_NUM_THREADS=1
   unset SIMFB_RING SIMFB_RING_LINUX
 fi
