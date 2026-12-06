@@ -555,7 +555,7 @@ def run_leg(args, fixture, image, folder, work, leg):
                X86SIM_CI_DIR=str(install), X86SIM_MAX_DEVICES="1", X86SIM_OCR="0",
                X86SIM_NO_AUTO_AOT="1", A64_BOOTWATCH="0",
                MESA_SHADER_CACHE_DIR=str(cache / "mesa"))
-    for key in ("GITHUB_PATH", "LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "MTLVK_VRAM_TARGETS", "MTLVK_TIMING", "SIMFB_RING", "SIMFB_RING_LINUX"):
+    for key in ("GITHUB_PATH", "LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "MTLVK_VRAM_TARGETS", "MTLVK_TIMING", "SIMFB_RING", "SIMFB_RING_LINUX", "X86SIM_METAL"):
         env.pop(key, None)
 
     def sim(*argv, **options):
@@ -597,6 +597,11 @@ def run_leg(args, fixture, image, folder, work, leg):
         mtlvk_vram_targets = leg.get("mtlvk_vram_targets", "default")
         if mtlvk_vram_targets in ("0", "1"):
             env["MTLVK_VRAM_TARGETS"] = mtlvk_vram_targets
+        x86sim_metal = leg.get("x86sim_metal", "default")
+        if x86sim_metal != "default":
+            env["X86SIM_METAL"] = x86sim_metal
+        system_aot_only = leg.get("system_aot_only", "none")
+        features_preset = leg.get("features_preset", "default")
         env["VK_DRIVER_FILES"] = str(manifests[0])
         env["MTLVK_PIPELINE_CACHE"] = str(cache / "mtlvk-pipelines")
         keys = ("VK_DRIVER_FILES", "MESA_SHADER_CACHE_DIR", "MTLVK_PIPELINE_CACHE")
@@ -606,6 +611,8 @@ def run_leg(args, fixture, image, folder, work, leg):
             f"mesa_driver={driver}\nboot_mode={args.boot_mode}\napp_aot={leg['app_aot']}\n"
             f"simfb_file_write={simfb_file_write}\nlp_num_threads={lp_num_threads}\n"
             f"lp_native_vector_width={lp_native_vector_width}\nmtlvk_vram_targets={mtlvk_vram_targets}\n"
+            f"x86sim_metal={x86sim_metal}\nsystem_aot_only={system_aot_only}\n"
+            f"features_preset={features_preset}\n"
             f"MESA_SHADER_CACHE_DISABLE=unset\n"
             + "".join(f"{key}={env[key]}\n" for key in keys))
         create_attempted = True
@@ -614,6 +621,24 @@ def run_leg(args, fixture, image, folder, work, leg):
         if Path(sim("device", "path", DEVICE)).resolve() != device_dir.resolve():
             raise ValueError("Device state escaped the leg data directory")
         sim("fidelity", DEVICE, "fast", log=folder / "fidelity.log")
+        if features_preset in ("lean", "minimal"):
+            sim("aot", "features", "preset", features_preset, "--device", str(device_dir),
+                timeout=60, log=folder / "features-preset.log")
+        if system_aot_only == "top16":
+            top16 = (
+                "UIKitCore,QuartzCore,CoreFoundation,Foundation,CoreGraphics,CoreText,"
+                "Metal,MTLSimDriver,libobjc,libsystem_c,libsystem_malloc,libsystem_pthread,"
+                "libdispatch,libswiftCore,backboardd"
+            )
+            aot_started = time.monotonic()
+            aot_env = dict(env)
+            aot_env.pop("X86SIM_NO_AUTO_AOT", None)
+            command(
+                [str(install / "bin/x86sim"), "aot", "--device", str(device_dir),
+                 "build", "--workers", "4", "--only", top16],
+                timeout=420, env=aot_env, log=folder / "system-aot-build.log",
+            )
+            leg["system_aot_seconds"] = round(time.monotonic() - aot_started, 3)
         sim("start", DEVICE, "--wait", "120", timeout=300, log=folder / "boot.log")
         phone("wait", "home", "600", timeout=620, log=folder / "home.log")
         limits = json.loads(sim("limits", "--json", log=folder / "limits.json"))
@@ -874,6 +899,12 @@ def main():
     parser.add_argument("--arm-b-lp-native-vector-width", choices=("same", "default", "256", "512"), default="same")
     parser.add_argument("--mtlvk-vram-targets", choices=("default", "0", "1"), default="default")
     parser.add_argument("--arm-b-mtlvk-vram-targets", choices=("same", "default", "0", "1"), default="same")
+    parser.add_argument("--x86sim-metal", choices=("default", "Qualification"), default="default")
+    parser.add_argument("--arm-b-x86sim-metal", choices=("same", "default", "Qualification"), default="same")
+    parser.add_argument("--system-aot-only", choices=("none", "top16"), default="none")
+    parser.add_argument("--arm-b-system-aot-only", choices=("same", "none", "top16"), default="same")
+    parser.add_argument("--features-preset", choices=("default", "lean", "minimal"), default="default")
+    parser.add_argument("--arm-b-features-preset", choices=("same", "default", "lean", "minimal"), default="same")
     parser.add_argument("--perf-profile", choices=("0", "1"), default="0")
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
@@ -937,6 +968,21 @@ def main():
                 args.arm_b_mtlvk_vram_targets
                 if arm == "B" and args.arm_b_mtlvk_vram_targets != "same"
                 else args.mtlvk_vram_targets
+            )
+            leg["x86sim_metal"] = (
+                args.arm_b_x86sim_metal
+                if arm == "B" and args.arm_b_x86sim_metal != "same"
+                else args.x86sim_metal
+            )
+            leg["system_aot_only"] = (
+                args.arm_b_system_aot_only
+                if arm == "B" and args.arm_b_system_aot_only != "same"
+                else args.system_aot_only
+            )
+            leg["features_preset"] = (
+                args.arm_b_features_preset
+                if arm == "B" and args.arm_b_features_preset != "same"
+                else args.features_preset
             )
             report["legs"].append(leg)
             run_leg(args, fixture, images[arm], folder, work, leg)

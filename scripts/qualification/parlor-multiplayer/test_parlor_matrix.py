@@ -1805,6 +1805,109 @@ class SuiteHelpersTest(unittest.TestCase):
             fake_matches.mafia([seat1, seat2])
         self.assertEqual(clicked, ["radio-seat2", "submit"])
 
+    def test_dominoes_skips_422_non_actionable_tile_to_next_on_screen_tile(self):
+        mod = _load_parlor_uita_suite()
+        fake_matches = types.SimpleNamespace(
+            DOMINO_TILE=r"Playable tile",
+            dominoes=None,
+        )
+        mod.install_parlor_match_adapters(fake_matches)
+        clicked = []
+        state = {"selected": False, "done": False}
+
+        class Fake422Error(RuntimeError):
+            status = 422
+            code = "element_not_actionable"
+
+        class Fake422DominoSeat:
+            app_id = "me.parlor.ios.debug"
+
+            def _viewport(self):
+                return {"width": 393, "height": 852}
+
+            def _settle(self):
+                return "off"
+
+            def _node_bounds(self, node):
+                return node.get("bounds")
+
+            def _offscreen(self, _node):
+                return False
+
+            def find(self, pattern, enabled=False):
+                if state["done"] and "Table champions" in pattern:
+                    return {"label": "Table champions"}
+                if state["selected"] and "Place opening tile" in pattern:
+                    return {"id": "place", "label": "Place opening tile", "bounds": {"x": 40, "y": 400, "width": 200, "height": 48}}
+                if pattern in ("Your move", "Hide tiles", "Leave table"):
+                    return {"label": pattern}
+                if pattern == fake_matches.DOMINO_TILE:
+                    return {"label": "Playable tile", "enabled": True}
+                return None
+
+            def tree(self, fmt="full", scope="active"):
+                if state["done"]:
+                    return {"nodes": [{"owner_app": self.app_id, "visible": True, "label": "Table champions"}]}
+                return {
+                    "nodes": [
+                        {
+                            "id": "tile-non-actionable-flag",
+                            "owner_app": self.app_id,
+                            "visible": True,
+                            "enabled": True,
+                            "actionable": False,
+                            "label": "Playable tile 1-1",
+                            "bounds": {"x": 20, "y": 490, "width": 56, "height": 60},
+                        },
+                        {
+                            "id": "tile-422",
+                            "owner_app": self.app_id,
+                            "visible": True,
+                            "enabled": True,
+                            "actionable": True,
+                            "label": "Playable tile 6-6",
+                            "bounds": {"x": 90, "y": 490, "width": 56, "height": 60},
+                        },
+                        {
+                            "id": "tile-ok",
+                            "owner_app": self.app_id,
+                            "visible": True,
+                            "enabled": True,
+                            "actionable": True,
+                            "label": "Playable tile 5-5",
+                            "bounds": {"x": 160, "y": 490, "width": 56, "height": 60},
+                        },
+                    ]
+                }
+
+            def click_node(self, node):
+                clicked.append(node["id"])
+                if node["id"] == "tile-422":
+                    raise Fake422Error("element_not_actionable")
+                if node["id"] == "tile-ok":
+                    state["selected"] = True
+                elif node["id"] == "place":
+                    state["done"] = True
+
+            def press(self, pattern, scroll=0):
+                if "Place opening tile" in pattern:
+                    clicked.append("press-place")
+                    state["done"] = True
+                elif pattern == "Hide tiles":
+                    clicked.append("hide")
+
+            def scroll(self, _direction):
+                pass
+
+            def wait(self, pattern, scroll=0, timeout=30):
+                return {"label": pattern}
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.dominoes([Fake422DominoSeat()])
+
+        self.assertNotIn("tile-non-actionable-flag", clicked)
+        self.assertEqual(clicked[:2], ["tile-422", "tile-ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

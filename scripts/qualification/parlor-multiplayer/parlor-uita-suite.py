@@ -743,7 +743,13 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     continue
                 if rack_y is None:
                     rack_y = bounds["y"] + bounds["height"] / 2
-                if bounds["x"] >= 8 and bounds["x"] + bounds["width"] <= view["width"] - 8:
+                if (
+                    node.get("actionable", True)
+                    and bounds["x"] >= 8
+                    and bounds["x"] + bounds["width"] <= view["width"] - 8
+                    and bounds["y"] >= 88
+                    and bounds["y"] + bounds["height"] <= view["height"] - 44
+                ):
                     on_screen.append((node, bounds))
                 else:
                     off_screen.append((node, bounds))
@@ -798,15 +804,27 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                         on_screen, _, cur_rack_y, cur_view = _playable_tiles_partition(device)
                         if cur_rack_y is not None:
                             rack_y = cur_rack_y
+                        clicked_tile = False
                         if (
                             on_screen
                             and cur_view is not None
                             and callable(getattr(device, "click_node", None))
-                            and 88 <= (on_screen[0][1]["y"] + on_screen[0][1]["height"] / 2) <= cur_view["height"] - 44
                         ):
-                            device.click_node(on_screen[0][0])
-                        else:
-                            device.press(matches_mod.DOMINO_TILE, scroll=4)
+                            for candidate_node, _ in on_screen:
+                                try:
+                                    device.click_node(candidate_node)
+                                    clicked_tile = True
+                                    break
+                                except Exception as error:
+                                    if getattr(error, "status", None) != 422:
+                                        raise
+                        if not clicked_tile:
+                            try:
+                                device.press(matches_mod.DOMINO_TILE, scroll=4)
+                            except Exception as error:
+                                if getattr(error, "status", None) != 422:
+                                    raise
+                                continue
                         sel_deadline = time.monotonic() + 3.0
                         while time.monotonic() < sel_deadline:
                             if device.find(place_re, enabled=True) or device.find(r"Selected tile"):
