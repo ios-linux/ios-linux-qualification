@@ -437,15 +437,17 @@ def tablet_home(device, view, capture):
     device.wait("Clicked 1 times")
     device.tap("Back")
     device.wait(search)
-    for attempt in range(2):
-        device.scroll(button_entry)
-        device.tap(button_entry)
+    for attempt in range(3):
         try:
-            device.wait("Clicked 0 times", seconds=10 if attempt == 0 else 20)
+            device.scroll(button_entry)
+            device.tap(button_entry)
+            device.wait("Clicked 0 times", seconds=10 if attempt < 2 else 20)
             break
-        except RuntimeError:
-            if attempt == 1:
+        except Exception as exc:
+            status = getattr(exc, "status", None)
+            if attempt == 2 or not (isinstance(exc, RuntimeError) or status in (404, 409, 422, 503, 504)):
                 raise
+            time.sleep(0.4)
     device.wait("Clicked 1 times", absent=True)
     capture("after")
 

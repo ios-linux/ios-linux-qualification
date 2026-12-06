@@ -761,10 +761,10 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 if rack_y is None:
                     rack_y = bounds["y"] + bounds["height"] / 2
                 clickable = bool(node.get("pinned_ref")) if has_pinned_refs else bool(node.get("actionable", True))
+                if not clickable or not node.get("actionable", True):
+                    continue
                 if (
-                    clickable
-                    and node.get("actionable", True)
-                    and bounds["x"] >= 8
+                    bounds["x"] >= 8
                     and bounds["x"] + bounds["width"] <= view["width"] - 8
                     and bounds["y"] >= 88
                     and bounds["y"] + bounds["height"] <= view["height"] - 44
