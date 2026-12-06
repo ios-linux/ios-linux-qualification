@@ -2585,6 +2585,11 @@ class SuiteHelpersTest(unittest.TestCase):
 
             def click_node(self, node):
                 clicked.append(node["label"])
+                if node["label"] == "Hide tiles":
+                    done[0] = True
+
+            def _dominoes_public_scores_noop(self):
+                return None
 
             def scroll(self, direction):
                 swipes.append(direction)
@@ -2592,6 +2597,18 @@ class SuiteHelpersTest(unittest.TestCase):
             def wait(self, pattern, scroll=0, timeout=30):
                 return {"label": pattern}
 
+        # Include a public score node on terminal screen so _verify_dominoes_result passes too.
+        orig_nodes = FakeRightEdgeTileSeat._nodes
+
+        def nodes_with_score(self):
+            if done[0]:
+                return [
+                    {"owner_app": self.app_id, "visible": True, "label": "Table champions"},
+                    {"owner_app": self.app_id, "visible": True, "label": "Points · 101"},
+                ]
+            return orig_nodes(self)
+
+        FakeRightEdgeTileSeat._nodes = nodes_with_score
         fake_matches.dominoes([FakeRightEdgeTileSeat()])
         # Must swipe "right" (never "left"), cap at 3 retries, then click the tile directly and place it!
         self.assertEqual(swipes, ["right", "right", "right"])
