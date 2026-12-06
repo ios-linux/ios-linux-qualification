@@ -106,6 +106,54 @@ class TestVeyraUitaFixes(unittest.TestCase):
         self.assertTrue(any(sec >= 150 and iv >= 1.5 for sec, iv, _ in seen_calls))
         self.assertTrue(any(sec >= 90 and iv >= 1.0 for sec, iv, _ in seen_calls))
 
+    def test_settings_offline_and_recovery_avoid_non_leaf_and_native_button_ids(self):
+        # Verify veyra-uita-suite.py never queries SIMAX-omitted container/NativeButton IDs.
+        suite_path = Path(__file__).parent / "production/suites/veyra-uita-suite.py"
+        src = suite_path.read_text()
+        for bad_id in ("settings-list", "podcast-offline-notice", "recovery-restore"):
+            self.assertNotIn(f'identifier="{bad_id}"', src)
+
+        mod = self._load_veyra()
+        journey = object.__new__(mod.Journey)
+        journey.args = types.SimpleNamespace(app=Path("/tmp/Veyra.app"), build_source="ubuntu-option-a")
+        journey.observed = []
+        swipes = []
+
+        # Simulate SIMAX leaf walk: Settings heading is leaf, no settings-list container id;
+        # ToggleSetting settings-offline appears after 1 swipe.
+        def fake_tree():
+            nodes = [
+                {"id": "h-settings", "owner_app": mod.APP, "visible": True, "role": "heading", "label": "Settings"},
+            ]
+            if len(swipes) >= 1:
+                nodes.append({
+                    "id": "sw-offline", "owner_app": mod.APP, "visible": True,
+                    "role": "switch", "accessibility_id": "settings-offline", "label": "Offline only",
+                })
+            return {"foreground_app": mod.APP, "truncated": False, "nodes": nodes}
+
+        def fake_command(cmd, params=None, *, timeout=80):
+            if cmd == "device.info":
+                return {"viewport": {"width": 390, "height": 844}}
+            if cmd == "pointer.swipe":
+                swipes.append(params)
+                return {"ok": True}
+            return {"ok": True}
+
+        journey.home = lambda: None
+        journey.tap = lambda **_kw: None
+        journey.tree = fake_tree
+        journey.command = fake_command
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            journey.settings_target("settings-offline")
+
+        self.assertEqual(len(swipes), 1)
+
+        # Verify recovery() polls Restore last valid backup by native button label/role with >=150s, >=1.5s cadence.
+        self.assertIn('self.seen(label="Restore last valid backup", role="button", seconds=150, interval=1.5)', src)
+        self.assertIn('self.seen(label="Online sources are unavailable. Your saved library and downloaded audio remain here.")', src)
+
 
 class TestParlorRunnerFixes(unittest.TestCase):
     def _load_runner(self):

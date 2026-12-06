@@ -331,14 +331,15 @@ class Journey:
     def settings_target(self, identifier):
         self.home()
         self.tap(label="Settings", role="button")
-        self.seen(identifier="settings-list")
+        # settings-list is on a non-leaf LazyColumn (omitted by SIMAX leaf walk); wait on the leaf heading instead.
+        self.seen(label="Settings", role="heading")
         viewport = self.command("device.info")["viewport"]
         require(viewport["width"] > 0 and viewport["height"] > 0, "Settings viewport unavailable")
         x, height = viewport["width"] // 2, viewport["height"]
-        for attempt in range(12):
+        for attempt in range(16):
             if self.unique(identifier=identifier):
                 return
-            if attempt < 11:
+            if attempt < 15:
                 self.command("pointer.swipe", {"x": x, "y": height * 7 // 10, "end_x": x,
                                                "end_y": height * 3 // 10, "settle": "off"})
                 time.sleep(0.35)
@@ -410,7 +411,8 @@ class Journey:
         self.seen(label="This playlist is empty")
         require(self.row(offline) == row, "Offline library reopen changed the committed row")
         self.tap(label="Podcasts", role="button")
-        self.seen(identifier="podcast-offline-notice")
+        # podcast-offline-notice is an unmerged Surface container (omitted by SIMAX leaf walk); match its leaf Text.
+        self.seen(label="Online sources are unavailable. Your saved library and downloaded audio remain here.")
         _, add = until(lambda: self.unique(label="Add RSS feed", role="button"),
                        description="offline Add RSS feed control")
         require(add.get("enabled") is False, "Offline setting allowed feed admission in the UI")
@@ -479,11 +481,12 @@ class Journey:
             output.write(corrupt)
         quarantined = set(db.parent.glob("veyra.corrupt-*.db"))
         self.command("app.launch", {"id": APP})
-        self.seen(identifier="recovery-restore")
+        # NativeButton.ios.kt wraps UIButton without propagating testTag; match native label/role with cold-launch budget.
+        self.seen(label="Restore last valid backup", role="button", seconds=150, interval=1.5)
         self.assert_new_process(previous)
-        self.tap(identifier="recovery-restore")
+        self.tap(label="Restore last valid backup", role="button")
         self.seen(label="Cancel", role="button")
-        self.tap(label="Restore last valid backup", role="button", exclude_identifier="recovery-restore")
+        self.tap(label="Restore last valid backup", role="button")
         self.home()
         self.by_name(TITLE)
         require(self.row(TITLE) == [(identifier,)] and not self.row(sentinel),
@@ -955,7 +958,15 @@ class Journey:
                     details = err_obj.get("details") if isinstance(err_obj.get("details"), dict) else {}
                     for k in ("operation", "stage", "backend_reason"):
                         if details.get(k):
-                            entry[f"backend_{k}"] = str(details[k])[:64]
+                            key = k if k.startswith("backend_") else f"backend_{k}"
+                            entry[key] = str(details[k])[:64]
+                suite_frames = [
+                    f"{frame.f_code.co_name}:{lineno}"
+                    for frame, lineno in walk_tb(error.__traceback__)
+                    if Path(frame.f_code.co_filename).name == Path(__file__).name
+                ]
+                if suite_frames:
+                    entry["suite_frames"] = suite_frames[-6:]
                 self.results[name] = entry
                 if isinstance(error, (MissingMediaRoute, MissingPlaybackTelemetry)):
                     self.results[name]["reason"] = str(error)
