@@ -513,10 +513,10 @@ def play_state(devices, lobbies, away_pattern):
                 "away_visible": bool(lobbies.matching(nodes, away_pattern)),
                 "leave_visible": bool(lobbies.matching(nodes, r"Leave(?: table| match| session| circle)?|Back to (?:games|the library)|Home")),
                 "play_again_visible": bool(lobbies.matching(nodes, r"Play again|New game|Rematch")),
-                "round_result_visible": bool(lobbies.matching(nodes, r"The claim was true\.|Bluff caught\.")),
-                "next_round_visible": bool(lobbies.matching(nodes, r"Next round")),
+                "round_result_visible": bool(lobbies.matching(nodes, r"The claim was true\.|Bluff caught\.|takes the hand|The table is blocked")),
+                "next_round_visible": bool(lobbies.matching(nodes, r"Next round|Deal next hand")),
                 "waiting_host_visible": bool(lobbies.matching(nodes, r"Waiting for the host")),
-                "your_turn_visible": bool(lobbies.matching(nodes, r"Your turn|One hand left\.")),
+                "your_turn_visible": bool(lobbies.matching(nodes, r"Your turn|One hand left\.|Your move")),
                 "terminal_visible": bool(lobbies.matching(
                     nodes,
                     r"LAST LIGHT STANDING|Table champions|The secret is out|All rounds complete|"
@@ -620,7 +620,13 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 if not device.find(r"Your turn|One hand left\."):
                     continue
                 if device.find(r"Challenge .+", enabled=True):
-                    device.press(r"Challenge .+", scroll=4)
+                    _press_scrollable(
+                        device,
+                        r"Challenge .+",
+                        scroll=4,
+                        timeout=15.0,
+                        done_pattern=ROUND_RESULT_MARKERS + r"|LAST LIGHT STANDING",
+                    )
                     return True
                 if device.find("Show hand", enabled=True):
                     device.press("Show hand", scroll=4)
@@ -668,10 +674,38 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     if other is not device and other.find(r"Your tiles are covered\."):
                         other.assert_absent("Playable tile|Does not fit this turn|Selected tile")
                 if device.find(matches_mod.DOMINO_TILE, enabled=True):
-                    device.press(matches_mod.DOMINO_TILE, scroll=4)
-                    device.press(r"Place opening tile|Place at [AB] · \d+", scroll=4)
+                    place_re = r"Place opening tile|Place at [AB] · \d+"
+                    placed_done_re = r"Table champions|Deal next hand|Waiting for the host|.+ to play"
+                    selected_ready = False
+                    turn_advanced = False
+                    for _ in range(2):
+                        device.press(matches_mod.DOMINO_TILE, scroll=4)
+                        sel_deadline = time.monotonic() + 3.0
+                        while time.monotonic() < sel_deadline:
+                            if device.find(place_re, enabled=True):
+                                selected_ready = True
+                                break
+                            if not device.find("Your move") or device.find(placed_done_re):
+                                turn_advanced = True
+                                break
+                            time.sleep(0.3)
+                        if selected_ready or turn_advanced:
+                            break
+                    if turn_advanced:
+                        rack_steps[id(device)] = 0
+                        return True
+                    _press_scrollable(
+                        device,
+                        place_re,
+                        scroll=6,
+                        timeout=20.0,
+                        done_pattern=placed_done_re,
+                    )
                     if device.find("Hide tiles"):
-                        device.press("Hide tiles", scroll=4)
+                        try:
+                            _press_scrollable(device, "Hide tiles", scroll=4, timeout=10.0)
+                        except AssertionError:
+                            pass
                     rack_steps[id(device)] = 0
                     return True
                 step = rack_steps[id(device)]

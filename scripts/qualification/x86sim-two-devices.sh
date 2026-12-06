@@ -31,6 +31,30 @@ cleanup() {
 # Device selection must resolve the framebuffer for each phone independently.
 unset SIMFB_RING SIMFB_RING_LINUX
 export X86SIM_NO_AUTO_AOT=1
+export X86SIM_JETSAM_SCENE_SETTLE="${X86SIM_JETSAM_SCENE_SETTLE:-90}"
+export X86SIM_JETSAM_LAST="${X86SIM_JETSAM_LAST:-300}"
+export SIMFB_FILE_WRITE="${SIMFB_FILE_WRITE:-0}"
+
+launch_and_wait_counter() {
+  local device=$1
+  local target_bundle=$2
+  local attempt timeout_s
+  for attempt in 1 2; do
+    if (( attempt == 1 )); then
+      timeout_s=60
+    else
+      echo "Retrying foreground launch on $device ($target_bundle) after initial wait timeout..."
+      x86sim --phone "$device" status || true
+      x86sim --phone "$device" snapshot || true
+      timeout_s=90
+    fi
+    x86sim --phone "$device" launch --terminate-running-process "$target_bundle"
+    if X86SIM_OCR=0 x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout "$timeout_s"; then
+      return 0
+    fi
+  done
+  return 1
+}
 case "$BOOT_EXPERIMENT" in
   no-watchdog|v0.11.0-no-watchdog*) export A64_BOOTWATCH=0 ;;
   extended-watchdog|v0.11.0-extended-watchdog) export A64_STALL_NOFRAME=420 ;;
@@ -91,11 +115,8 @@ info["CFBundleIdentifier"] = "org.ioslinuxqualification.peer"
 manifest.write_bytes(plistlib.dumps(info))
 PYTHON
     x86sim --phone "$peer" install "$peer_app"
-    x86sim --phone "$peer" launch org.ioslinuxqualification.peer
-    x86sim --phone "$primary" launch --terminate-running-process "$bundle"
-    for device in "$primary" "$peer"; do
-      x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 120
-    done
+    launch_and_wait_counter "$primary" "$bundle"
+    launch_and_wait_counter "$peer" org.ioslinuxqualification.peer
     bash integrations/ui-test-actions/lease-contract.sh guest "$evidence/leases" \
       "$(command -v x86sim)" "$primary" "$peer"
     exit 0
@@ -119,8 +140,7 @@ PYTHON
   fi
   x86sim --phone "$primary" terminate "$bundle" || true
   for device in "$primary" "$peer"; do
-    x86sim --phone "$device" launch "$bundle"
-    x86sim --phone "$device" wait-for 'Qualification count: 0' --timeout 120
+    launch_and_wait_counter "$device" "$bundle"
   done
   if [[ "${UI_TEST_MATCHED_CONCURRENCY:-false}" == true ]]; then
     for device in "$primary" "$peer"; do

@@ -384,6 +384,9 @@ jobs:
       WARM_DISTRIBUTED: ${{ inputs.distributed == '3-ready' || endsWith(inputs.distributed, '-recover') }}
       FANOUT_FIXTURE_STATE: ${{ inputs.distributed == '3-fresh' && 'installed' || (inputs.distributed == '3-ready' || endsWith(inputs.distributed, '-recover')) && 'native-ready' || 'interacted' }}
       WIREGUARD_ROLE: ${{ (inputs.peer_network == 'overlay' || inputs.peer_network == 'overlay-room') && matrix.slot == 2 && 'peer' || 'host' }}
+      X86SIM_JETSAM_SCENE_SETTLE: '90'
+      X86SIM_JETSAM_LAST: '300'
+      SIMFB_FILE_WRITE: '0'
     strategy:
       fail-fast: false
       matrix:

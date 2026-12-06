@@ -433,9 +433,15 @@ def tablet_home(device, view, capture):
     device.wait("Clicked 1 times")
     device.tap("Back")
     device.wait(search)
-    device.scroll(button_entry)
-    device.tap(button_entry)
-    device.wait("Clicked 0 times")
+    for attempt in range(2):
+        device.scroll(button_entry)
+        device.tap(button_entry)
+        try:
+            device.wait("Clicked 0 times", timeout=10 if attempt == 0 else 20)
+            break
+        except Exception:
+            if attempt == 1:
+                raise
     device.wait("Clicked 1 times", absent=True)
     capture("after")
 

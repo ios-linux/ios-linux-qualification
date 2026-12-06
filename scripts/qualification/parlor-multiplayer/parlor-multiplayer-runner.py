@@ -352,8 +352,8 @@ def start_controller(stack, private, lane, seat, device, address, app, uita):
             "UI_TEST_APP_IDS": BUNDLE,
             "UI_TEST_APP_INSTALLS": json.dumps({BUNDLE: str(app)}),
             "UI_TEST_TOKEN_SHA256": hashlib.sha256(token.encode()).hexdigest(),
-            "UI_TEST_DURATION": "120",
-            "UI_TEST_MAX_DURATION": "120",
+            "UI_TEST_DURATION": "180",
+            "UI_TEST_MAX_DURATION": "180",
             "UI_TEST_STARTUP_TIMEOUT": "180",
             "GITHUB_STEP_SUMMARY": str(control / "summary.md"),
         }

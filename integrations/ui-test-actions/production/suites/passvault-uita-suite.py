@@ -497,6 +497,14 @@ class Suite:
                     self.find(lambda item: predicate(item) and focused(item), timeout=8)
                 except CheckFailed:
                     if attempt == 2:
+                        all_nodes = self.tree()
+                        fields = [n for n in all_nodes if predicate(n)]
+                        self.step_diagnostics = {
+                            **getattr(self, "step_diagnostics", {}),
+                            "plain_phase": "focus",
+                            "field_count": len(fields),
+                            "focused_count": sum(1 for n in fields if focused(n)),
+                        }
                         raise
                     sleep(0.4)
                     continue
@@ -508,7 +516,44 @@ class Suite:
                 if attempt == 2 or error.report.get("http_status") not in (422, 503, 504):
                     raise
                 sleep(0.5)
-        self.find(lambda item: predicate(item) and self._field_has_text(item, before + value))
+        expected = before + value
+        try:
+            self.find(lambda item: predicate(item) and self._field_has_text(item, expected),
+                      timeout=8 if append else 35)
+        except CheckFailed:
+            if not append:
+                raise
+            # Tapping a pre-filled Compose OutlinedTextField places the caret near center,
+            # so text.insert can splice ".updated" mid-string instead of at the end. Once
+            # hydration of `before` was verified above, fall back to native text.replace.
+            for replace_attempt in range(2):
+                try:
+                    self.call("text.replace",
+                              {"text": expected, "method": "native", "settle": "off"})
+                    break
+                except SessionRequestFailed as error:
+                    if replace_attempt == 1 or error.report.get("http_status") not in (422, 503, 504):
+                        raise
+                    node = self.find(predicate)
+                    self.tap(node)
+                    self.find(lambda item: predicate(item) and focused(item), timeout=8)
+            try:
+                self.find(lambda item: predicate(item) and self._field_has_text(item, expected))
+            except CheckFailed:
+                all_nodes = self.tree()
+                fields = [n for n in all_nodes if predicate(n)]
+                sample = fields[0] if fields else {}
+                raw_val = str(sample.get("value") or "")
+                self.step_diagnostics = {
+                    **getattr(self, "step_diagnostics", {}),
+                    "plain_phase": "verify_after_edit",
+                    "field_count": len(fields),
+                    "focused_count": sum(1 for n in fields if focused(n)),
+                    "value_len": len(raw_val),
+                    "value_matches_before": raw_val == before,
+                    "value_has_suffix": value in raw_val,
+                }
+                raise
         self.dismiss_if_present()
 
     def secure_node(self, wanted=None):

@@ -503,6 +503,52 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertEqual(calls[0][0], "text.insert")
         self.assertEqual(state["value"], pv_mod.EDITED)
 
+    def test_plain_append_falls_back_to_replace_when_caret_inserts_mid_string(self):
+        # Regression for 47661389166: center-tapping a pre-filled Compose OutlinedTextField
+        # can place the caret mid-string so text.insert splices ".updated" inside USER.
+        # plain(append=True) must detect the mismatch and fall back to text.replace(EDITED).
+        suite = object.__new__(pv_mod.Suite)
+        suite.step = "credential-edit-username"
+        suite.step_diagnostics = {}
+        suite.last_tree_meta = {}
+        state = {"focused": False, "value": pv_mod.USER}
+        calls = []
+
+        def fake_tree(*, app_only=True, require_foreground=False):
+            node = make_node("usr", aid="credential.username", role="textfield", label="Username", y=240)
+            node["value"] = state["value"]
+            node["focused"] = state["focused"]
+            return [node]
+
+        def fake_tap(node):
+            state["focused"] = True
+
+        def fake_call(cmd, params=None):
+            calls.append((cmd, params))
+            if cmd == "text.insert":
+                mid = len(state["value"]) // 2
+                state["value"] = state["value"][:mid] + params["text"] + state["value"][mid:]
+            elif cmd == "text.replace":
+                state["value"] = params["text"]
+            return {"ok": True}
+
+        suite.tree = fake_tree
+        suite.tap = fake_tap
+        suite.call = fake_call
+        suite.dismiss_if_present = lambda: None
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 3.0
+            return clock[0]
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None), \
+             mock.patch.object(pv_mod, "monotonic", fake_monotonic):
+            suite.plain("credential.username", "Username", ".updated", append=True)
+        self.assertEqual([c[0] for c in calls], ["text.insert", "text.replace"])
+        self.assertEqual(calls[1][1]["text"], pv_mod.EDITED)
+        self.assertEqual(state["value"], pv_mod.EDITED)
+
     def test_stage_records_last_exit_and_sanitized_snapshot_backend_details(self):
         # Regression for Investigation 30 (47642248434): SessionRequestFailed records sanitized
         # snapshot backend_operation/backend_failure, and stage() preserves last_exit + lifecycle.
