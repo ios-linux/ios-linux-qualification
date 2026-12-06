@@ -448,7 +448,7 @@ case "$app" in
       --build-source "$build_source" --device qualification --origin "$origin" \
       "${strict_gates[@]}" "${options[@]}" > "$work/suite.log" 2>&1 || status=$?
     if [[ -s "$work/veyra/results.json" ]]; then
-      jq '.cases |= map_values({status, type, http_status, error_code, observed, reason, evidence} | with_entries(select(.value != null)))' \
+      jq '.cases |= map_values({status, type, http_status, error_code, backend_operation, backend_stage, backend_reason, suite_frames, observed, reason, evidence} | with_entries(select(.value != null)))' \
         "$work/veyra/results.json" > "$evidence/veyra.json"
     fi
     if [[ -s "$work/native-state.json" ]]; then

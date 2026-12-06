@@ -61,6 +61,7 @@ rendered("showcase-topbar-about-source-share", "Showcase", "Component Showcase",
          fixture="Record overflow About and Source dismissal, native share and back")
 case("navigation-pop-resets-button", "Adaptive Buttons", [
     ("tap", "Clicked 0 times"), ("visible", "Clicked 1 times"),
+    ("evidence", "clicked"),
     ("tap", "Back"), ("visible", "#home.search"),
     ("scroll", "#home.entry.Button"), ("tap", "#home.entry.Button"),
     ("visible", "Clicked 0 times"), ("gone", "Clicked 1 times"),
@@ -160,27 +161,28 @@ for kind in ("Text", "URL", "File", "Multiple Files"):
              fixture="Use synthetic payload and system target, verify result or cancel")
 case("webview-load-html", "Web View", [
     ("visible", WEB_INITIAL), ("visible", "~Finished · errors 0"),
-    ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("scroll", "Load second HTML page"), ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
     ("visible", "Second deterministic page"), ("visible", "~Finished · errors 0"),
     ("gone", WEB_INITIAL),
 ])
 case("webview-navigation-js", "Web View", [
     ("visible", "~No cookie operation"), ("visible", "JavaScript: on"),
-    ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
-    ("tap", "Evaluate JavaScript title"),
+    ("scroll", "Load second HTML page"), ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("scroll", "Evaluate JavaScript title"), ("tap", "Evaluate JavaScript title"),
     ("visible", "~JS: NativeCmpKit Second Page · Second deterministic page"),
 ])
 case("webview-reload", "Web View", [
-    ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("scroll", "Load second HTML page"), ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
     ("visible", "~Finished · errors 0"), ("evidence", "second-page"),
+    ("scroll", "Reload"),
     ("command", "element.click", {"selector": {"label": "Reload", "visible": True}, "settle": "off"}),
     ("visible", "~Loading · errors 0"), ("visible", "~Finished · errors 0"),
     ("visible", WEB_SECOND),
 ])
 case("webview-invalid-recovery", "Web View", [
-    ("visible", "~Finished · errors 0"), ("tap", "Load invalid URL"),
+    ("visible", "~Finished · errors 0"), ("scroll", "Load invalid URL"), ("tap", "Load invalid URL"),
     ("visible", "~errors 1"), ("evidence", "invalid"),
-    ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("scroll", "Load second HTML page"), ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
     ("visible", "~Finished · errors 0"),
 ])
 case("webview-cookies", "Web View", [
@@ -189,14 +191,15 @@ case("webview-cookies", "Web View", [
     ("tap", "Clear cookies"), ("visible", "~Cookies cleared"), ("gone", "~nativecmpkit=1"),
 ])
 case("webview-javascript-toggle", "Web View", [
-    ("visible", "JavaScript: on"), ("tap", "Evaluate JavaScript title"),
+    ("visible", "JavaScript: on"), ("scroll", "Evaluate JavaScript title"), ("tap", "Evaluate JavaScript title"),
     ("visible", "~JS: NativeCmpKit WebView Demo"),
-    ("tap", "JavaScript: on"), ("visible", "JavaScript: off"),
-    ("tap", "Evaluate JavaScript title"), ("visible", "~JS: null"),
+    ("scroll", "JavaScript: on"), ("tap", "JavaScript: on"), ("visible", "JavaScript: off"),
+    ("scroll", "Evaluate JavaScript title"), ("tap", "Evaluate JavaScript title"), ("visible", "~JS: null"),
     ("gone", "~JS: NativeCmpKit WebView Demo"), ("evidence", "disabled"),
-    ("tap", "JavaScript: off"), ("visible", "JavaScript: on"),
-    ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
-    ("tap", "Evaluate JavaScript title"), ("visible", "~JS: NativeCmpKit Second Page"),
+    ("scroll", "JavaScript: off"), ("tap", "JavaScript: off"), ("visible", "JavaScript: on"),
+    ("scroll", "Load second HTML page"), ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("scroll", "Evaluate JavaScript title"), ("tap", "Evaluate JavaScript title"),
+    ("visible", "~JS: NativeCmpKit Second Page"),
 ])
 case("files-picker-cancel", "File Picker", [
     ("scroll", "No files selected"), ("visible", "No files selected"),
@@ -521,6 +524,7 @@ def web_history(device, _view, capture):
     device.wait({"label": back, "enabled": False})
     device.wait({"label": forward, "enabled": False})
     capture("before")
+    device.scroll("Load second HTML page")
     device.tap("Load second HTML page")
     device.wait("~Finished · errors 0 · back true")
     device.wait({"label": back, "enabled": True})
@@ -544,12 +548,45 @@ def photos_selection(device, _view, capture):
     device.scroll("Pick Image")
     capture("before")
     device.tap("Pick Image")
-    # Fresh guest with one imported image. The native picker may localize the
-    # rest of the tile label (date/time); never guess a pixel coordinate.
+    # Simulator devices may also contain Apple's stock SampleContent photos (dated 2009-2012)
+    # alongside the newly imported fixture. Pick the newly added tile (preferring Today/recent
+    # non-stock tiles, else the bottom-right tile) and still verify the #efad42 fixture pixels below.
     photo = "~Photo,"
-    device.wait(photo, scope="all")
+    deadline = time.monotonic() + 30
+    while True:
+        tiles = [
+            node for node in device.nodes(photo, scope="all")
+            if node.get("enabled", True)
+            and (node.get("bounds") or {}).get("width", 0) > 0
+            and (node.get("bounds") or {}).get("height", 0) > 0
+        ]
+        if tiles:
+            break
+        require(time.monotonic() < deadline, "No photo tiles appeared in PHPicker")
+        time.sleep(0.25)
     capture("picker")
-    device.click(photo, scope="all")
+    stock_years = ("2009", "2010", "2011", "2012")
+    fresh = [
+        node for node in tiles
+        if "today" in (node.get("label") or "").casefold()
+        or not any(year in (node.get("label") or "") for year in stock_years)
+    ]
+    chosen = max(
+        fresh or tiles,
+        key=lambda node: (
+            "today" in (node.get("label") or "").casefold(),
+            (node.get("bounds") or {}).get("y", 0),
+            (node.get("bounds") or {}).get("x", 0),
+        ),
+    )
+    bounds = chosen["bounds"]
+    device.ui.screenshot()
+    reply_result(device.ui.action("pointer.click", {
+        "x": bounds["x"] + bounds["width"] // 2,
+        "y": bounds["y"] + bounds["height"] // 2,
+        "settle": "off",
+    }), "pointer.click")
+    time.sleep(0.58)
     device.wait("1 image picked:")
     device.scroll("Picked image")
     preview = rect(device, "Picked image")
@@ -872,7 +909,7 @@ def main():
                         enter_home_search(device, title)
                         open_home_entry(device, "#home.entry." + route_id, view, search_active=True)
                         marker = {"ScaffoldDemo": "Favorites", "NavigationBar": "Profile",
-                                  "WebView": "#screen.web-view"}.get(route_id, title)
+                                  "WebView": WEB_INITIAL}.get(route_id, title)
                         device.wait(marker)
                     errors = device.capture(args.output / ("route-" + route_id))
                     if errors:
@@ -909,6 +946,8 @@ def main():
                     return row["captures"][label]["screen.png"]
 
             try:
+                device.last_step_index = None
+                device.last_step_action = None
                 if name == "photos-single-fixture" and not args.photo_fixture_sha256:
                     raise Blocked("Fresh guest Photos fixture import was not verified")
                 ui.heartbeat()
@@ -957,6 +996,10 @@ def main():
                 # Keep local call sites, excluding exception text and request data.
                 row["suite_lines"] = [frame.lineno for frame in traceback.extract_tb(error.__traceback__)
                                       if frame.filename == __file__]
+                if getattr(device, "last_step_index", None) is not None:
+                    row["failed_step_index"] = device.last_step_index
+                if getattr(device, "last_step_action", None):
+                    row["failed_step_action"] = device.last_step_action
                 if type(getattr(error, "status", None)) is int:
                     row["http_status"] = error.status
                 if getattr(error, "code", None):

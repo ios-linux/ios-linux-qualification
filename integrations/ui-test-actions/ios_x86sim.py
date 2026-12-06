@@ -188,7 +188,16 @@ class X86Sim:
         if not fields:
             return None
         if len(fields) != 1:
-            raise CommandError("backend_failed", "x86Sim could not verify native text focus.", 503)
+            raise CommandError(
+                "backend_failed",
+                "x86Sim could not verify native text focus.",
+                503,
+                details={
+                    "operation": "native_secure_field",
+                    "stage": "multiple-focused-fields",
+                    "backend_reason": f"focused_count_{len(fields)}",
+                },
+            )
         field = fields[0]
         focus = self._native_focus(snapshot, field, allow_unfocused=True)
         if focus is None:
@@ -725,12 +734,17 @@ class X86Sim:
             return self._tree(params)
         if command in ("pointer.click", "pointer.double_tap"):
             count = 2 if command == "pointer.double_tap" else params.get("count", 1)
-            if params.get("button", "left") != "left" or count not in (1, 2) or params.get("hold_ms", 0):
-                raise CommandError("invalid_arguments", "x86Sim supports one or two taps without custom holds.")
+            hold_ms = params.get("hold_ms", 0)
+            if (params.get("button", "left") != "left" or count not in (1, 2)
+                    or type(hold_ms) not in (int, float) or hold_ms < 0 or hold_ms > 10000
+                    or (hold_ms > 0 and count != 1)):
+                raise CommandError("invalid_arguments", "x86Sim supports one tap (optionally held) or two taps.")
             x, y = params["x"], params["y"]
             self._validate_point(x, y)
             started = monotonic()
-            if self.direct_tap:
+            if hold_ms > 0:
+                self._run("long-press", f"{x} {y}", "--ms", str(int(hold_ms)), "--after", "none")
+            elif self.direct_tap:
                 px, py = self._pixels(x, y)
                 self._run("tap", px, py)
                 if count == 2:

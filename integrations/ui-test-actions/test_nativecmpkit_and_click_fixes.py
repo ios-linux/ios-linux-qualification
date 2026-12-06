@@ -1,0 +1,185 @@
+"""Unit tests for Investigation 11 fixes in ios_x86sim.py and nativecmpkit-uita-suite.py."""
+
+import importlib.util
+from io import BytesIO
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest import mock
+
+
+def _load_module(name, path, stubs):
+    saved = {}
+    for k, v in stubs.items():
+        saved[k] = sys.modules.get(k)
+        sys.modules[k] = v
+    try:
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    finally:
+        for k, prev in saved.items():
+            if prev is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = prev
+
+
+class TestIosX86SimHoldClickAndMultiFocus(unittest.TestCase):
+    def _load_driver(self):
+        class FakeCommandError(Exception):
+            def __init__(self, code, message, status=400, details=None):
+                super().__init__(message)
+                self.code = code
+                self.status = status
+                self.details = details
+
+        contract = types.ModuleType("contract")
+        contract.CommandError = FakeCommandError
+        path = Path(__file__).parent / "ios_x86sim.py"
+        return _load_module("ios_x86sim_inv11_test", path, {"contract": contract}), FakeCommandError
+
+    def test_pointer_click_with_hold_ms_routes_to_long_press(self):
+        mod, cmd_err = self._load_driver()
+        driver = object.__new__(mod.X86Sim)
+        driver.viewport = (402, 874)
+        driver.capture_size = (402, 874)
+        driver.direct_tap = False
+        calls = []
+        driver._run = lambda *args, **kw: calls.append(args) or ""
+
+        res = driver.execute("pointer.click", {"x": 120, "y": 240, "hold_ms": 700})
+        self.assertTrue(res["ok"])
+        self.assertEqual(calls, [("long-press", "120 240", "--ms", "700", "--after", "none")])
+
+        with self.assertRaises(cmd_err) as ctx:
+            driver.execute("pointer.click", {"x": 120, "y": 240, "count": 2, "hold_ms": 700})
+        self.assertEqual(ctx.exception.code, "invalid_arguments")
+        self.assertEqual(ctx.exception.status, 400)
+
+    def test_native_secure_field_multi_focus_attaches_sanitized_details(self):
+        mod, cmd_err = self._load_driver()
+        driver = object.__new__(mod.X86Sim)
+        driver.native_secure_focus = True
+        driver.app_ids = frozenset({"com.example.app"})
+        snapshot = {
+            "front": ["com.example.app"],
+            "elements": [
+                {"ref": "e1", "role": "textfield", "focused": True, "app": "com.example.app"},
+                {"ref": "e2", "role": "textfield", "focused": True, "app": "com.example.app"},
+            ],
+        }
+        with self.assertRaises(cmd_err) as ctx:
+            driver._native_secure_field(snapshot)
+        self.assertEqual(ctx.exception.status, 503)
+        self.assertEqual(ctx.exception.code, "backend_failed")
+        self.assertEqual(
+            ctx.exception.details,
+            {
+                "operation": "native_secure_field",
+                "stage": "multiple-focused-fields",
+                "backend_reason": "focused_count_2",
+            },
+        )
+
+
+class TestNativeCmpKitPhoneFixes(unittest.TestCase):
+    def _load_suite(self):
+        qual_path = Path(__file__).parent / "production/suites/qualification_uita.py"
+        qual = _load_module("qualification_uita_inv11_test", qual_path, {})
+        suite_path = Path(__file__).parent / "production/suites/nativecmpkit-uita-suite.py"
+        return _load_module("nativecmpkit_suite_inv11_test", suite_path, {"qualification_uita": qual})
+
+    def test_navigation_pop_and_webview_scroll_and_route_marker(self):
+        mod = self._load_suite()
+        _, nav_steps, _ = mod.CASES["navigation-pop-resets-button"]
+        self.assertIn(("evidence", "clicked"), nav_steps)
+
+        for name in (
+            "webview-load-html",
+            "webview-navigation-js",
+            "webview-reload",
+            "webview-invalid-recovery",
+            "webview-javascript-toggle",
+        ):
+            _, steps, _ = mod.CASES[name]
+            idx = steps.index(("tap", "Load second HTML page"))
+            self.assertGreater(idx, 0)
+            self.assertEqual(steps[idx - 1], ("scroll", "Load second HTML page"))
+
+        src = (Path(__file__).parent / "production/suites/nativecmpkit-uita-suite.py").read_text()
+        self.assertNotIn('"WebView": "#screen.web-view"', src)
+        self.assertIn('"WebView": WEB_INITIAL', src)
+
+    def test_photos_selection_picks_imported_fixture_over_stock_sample_content(self):
+        mod = self._load_suite()
+
+        class FakeImage:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def convert(self, _mode):
+                return self
+
+            def getpixel(self, _xy):
+                return (239, 173, 66)
+
+        pil_img = types.SimpleNamespace(open=lambda _bio: FakeImage())
+        pil_mod = types.ModuleType("PIL")
+        pil_mod.Image = pil_img
+
+        clicks = []
+        captures = []
+
+        class FakeUI:
+            def screenshot(self):
+                return b"png"
+
+            def action(self, cmd, params):
+                clicks.append((cmd, params))
+                return {"ok": True, "result": {"ok": True}}
+
+        class FakeDevice:
+            def __init__(self):
+                self.ui = FakeUI()
+
+            def scroll(self, _q):
+                pass
+
+            def tap(self, _q):
+                pass
+
+            def wait(self, _q):
+                return {"bounds": {"x": 20, "y": 200, "width": 100, "height": 100}}
+
+            def nodes(self, query, *, scope=None):
+                if query == "~Photo,":
+                    return [
+                        {"label": "Photo, August 8, 2012, 6:52 PM", "enabled": True,
+                         "bounds": {"x": 0, "y": 120, "width": 100, "height": 100}},
+                        {"label": "Photo, October 9, 2009, 9:09 PM", "enabled": True,
+                         "bounds": {"x": 102, "y": 120, "width": 100, "height": 100}},
+                        {"label": "Photo, Today, 8:00 AM", "enabled": True,
+                         "bounds": {"x": 204, "y": 222, "width": 100, "height": 100}},
+                    ]
+                return [{"bounds": {"x": 20, "y": 200, "width": 100, "height": 100}}]
+
+        with mock.patch.dict(sys.modules, {"PIL": pil_mod}), \
+             mock.patch.object(mod.time, "sleep", lambda _s: None):
+            mod.photos_selection(FakeDevice(), None, captures.append)
+
+        self.assertEqual(captures, ["before", "picker", "after"])
+        self.assertEqual(len(clicks), 1)
+        cmd, params = clicks[0]
+        self.assertEqual(cmd, "pointer.click")
+        # Must click center of the "Today" tile (204+50, 222+50) = (254, 272), not a 2012 stock photo.
+        self.assertEqual((params["x"], params["y"]), (254, 272))
+
+
+if __name__ == "__main__":
+    unittest.main()

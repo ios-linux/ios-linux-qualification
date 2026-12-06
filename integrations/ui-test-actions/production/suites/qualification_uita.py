@@ -183,9 +183,13 @@ class Device:
             self.ui.screenshot()  # Ensures native coordinate scaling is initialized.
             view = self._viewport()
             width, height = view["width"], view["height"]
-            x = width // 2
-            for start, end in [(swipe_start, swipe_end)] * max_swipes + [(swipe_end, swipe_start)] * max_swipes:
-                self.command("pointer.swipe", x=x, y=height * start // 100, end_x=x,
+            center_x = width // 2
+            gutter_x = min(24, max(8, width // 12))
+            swipes = [(swipe_start, swipe_end)] * max_swipes + [(swipe_end, swipe_start)] * max_swipes
+            for idx, (start, end) in enumerate(swipes):
+                # Alternate to left edge gutter after 4 swipes so tall native pickers don't eat drags.
+                swipe_x = gutter_x if (idx % max_swipes) >= 4 else center_x
+                self.command("pointer.swipe", x=swipe_x, y=height * start // 100, end_x=swipe_x,
                              end_y=height * end // 100, duration_ms=520, settle="off")
                 time.sleep(0.55)
                 nodes = self.nodes(query)
@@ -265,8 +269,12 @@ class Device:
         return errors
 
     def steps(self, steps, *, app, checkpoint=None):
-        for step in steps:
+        self.last_step_index = None
+        self.last_step_action = None
+        for index, step in enumerate(steps):
             action, *args = step
+            self.last_step_index = index
+            self.last_step_action = str(action)[:32]
             if action == "tap":
                 self.tap(*args)
             elif action == "visible":
