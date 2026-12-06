@@ -1627,6 +1627,8 @@ class SuiteHelpersTest(unittest.TestCase):
                 return {"ok": True}
 
             def find(self, pattern, enabled=False):
+                if pattern == "Table champions" and state["tick"] >= 2:
+                    return {"label": "Table champions"}
                 if pattern in ("Your move", "Hide tiles", "Leave table"):
                     return {"label": pattern}
                 if pattern == fake_matches.DOMINO_TILE:
