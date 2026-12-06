@@ -151,16 +151,22 @@ class X86Sim:
         return result.stdout
 
     def _snapshot(self, *, native_details=False, timeout=30):
+        command = "ax-inspect" if native_details else "snapshot"
+        raw = self._run(command, "--json", timeout=timeout)
         try:
-            command = "ax-inspect" if native_details else "snapshot"
-            data = json.loads(self._run(command, "--json", timeout=timeout))
+            data = json.loads(raw)
             width, height = data["screen"]
             if (data["schema"] != 1 or data.get("platform", "ios") != "ios"
                     or not isinstance(data["elements"], list)
                     or not all(type(n) in (float, int) and 1 <= n <= 8192 for n in (width, height))):
                 raise ValueError("unsupported x86Sim observation")
         except (ValueError, KeyError, TypeError):
-            raise CommandError("backend_failed", "x86Sim returned an invalid native observation.", 503) from None
+            raise CommandError(
+                "backend_failed",
+                "x86Sim returned an invalid native observation.",
+                503,
+                details={"operation": command, "backend_reason": "invalid_observation"},
+            ) from None
         self.viewport = (round(width), round(height))
         return data
 
@@ -180,6 +186,8 @@ class X86Sim:
                     output = BytesIO()
                     image.resize(self.viewport, Image.Resampling.BILINEAR).save(output, "PNG")
                     return output.getvalue()
+            except CommandError:
+                raise
             except (OSError, ValueError):
                 raise CommandError("backend_failed", "x86Sim frame and accessibility viewport are unavailable or misaligned.", 503) from None
 
@@ -457,8 +465,9 @@ class X86Sim:
             raise CommandError("invalid_arguments", "The touch lies outside the x86Sim viewport.")
 
     def _app_status(self, app_id, *, timeout=15):
+        raw = self._run("app-state", app_id, "--json", timeout=timeout)
         try:
-            response = json.loads(self._run("app-state", app_id, "--json", timeout=timeout))
+            response = json.loads(raw)
             if response["schema"] != 1 or response["phone"] != self.device:
                 raise ValueError("unsupported x86Sim application state envelope")
             status, = response["apps"]
@@ -547,7 +556,7 @@ class X86Sim:
             time_left = deadline - monotonic()
             if time_left <= 0:
                 raise CommandError("app_transition_timeout", "x86Sim did not verify the requested app transition.", 504)
-            return min(5, time_left)
+            return min(12, time_left)
 
         before = self._app_status(app_id, timeout=remaining())
         pids = set(before["process_ids"])
@@ -556,7 +565,12 @@ class X86Sim:
         observed = self._snapshot(timeout=remaining())
         active = [bundle for bundle in observed["front"] if bundle != INPUT_UI]
         if observed.get("phone") != self.device or not active or observed.get("locked"):
-            raise CommandError("backend_failed", "x86Sim could not identify the active app.", 503)
+            raise CommandError(
+                "backend_failed",
+                "x86Sim could not identify the active app.",
+                503,
+                details={"operation": "app_move", "backend_reason": "active_app_unidentified"},
+            )
         # If another app is in front while this one is still visible (iPad), avoid sending Home to it.
         if not foreground and app_id in active and active[0] != app_id:
             raise CommandError("app_not_foreground", "The app is visible but is not the active app.", 409)

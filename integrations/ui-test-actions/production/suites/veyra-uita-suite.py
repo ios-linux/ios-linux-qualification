@@ -218,7 +218,7 @@ class Journey:
 
     def move(self, *, foreground, pids):
         verb = "foreground" if foreground else "background"
-        params = {"id": APP, "wait_ready": True} if foreground else {"id": APP}
+        params = {"id": APP, "timeout_ms": 30000, **({"wait_ready": True} if foreground else {})}
         result = self.command("app." + verb, params)
         require(result["verified"] and set(result["process_ids"]) == pids
                 and result["foreground"] is foreground

@@ -12,7 +12,7 @@ import types
 import unittest
 
 
-class StubCommandError(Exception):
+class StubCommandError(ValueError):
     def __init__(self, code, message, status=500, details=None):
         super().__init__(message)
         self.code = code
@@ -367,6 +367,51 @@ class TestNativeFocusWait(unittest.TestCase):
         self.assertNotIn("lifecycle", second)
         self.assertEqual(second["last_exit"], {"how": "exit(1)", "category": "dyld-symbol-not-found"})
         self.assertNotIn("_SecretSym", json.dumps(second))
+
+    def test_snapshot_and_app_status_preserve_command_error_details_and_move_timeout(self):
+        # Regression for Investigation 21 (47631991314): CommandError subclasses ValueError, so
+        # _snapshot() and _app_status() must not swallow _run() CommandError details, and
+        # _move_app() must allow >=12s per snapshot (above x86sim's 6.25s simax deadline).
+        driver = ios_x86sim.X86Sim.__new__(ios_x86sim.X86Sim)
+        driver.device = "phone1"
+        driver.app_ids = frozenset(("me.parlor.ios.debug",))
+        driver.long_install = False
+
+        snap_err = StubCommandError(
+            "backend_failed", "x86Sim snapshot failed (TimeoutExpired).", 503,
+            details={"operation": "snapshot", "failure": "TimeoutExpired"},
+        )
+        driver._run = lambda *args, timeout=15: (_ for _ in ()).throw(snap_err)
+        with self.assertRaises(StubCommandError) as ctx_snap:
+            driver._snapshot(timeout=12)
+        self.assertEqual(ctx_snap.exception.details, {"operation": "snapshot", "failure": "TimeoutExpired"})
+
+        status_err = StubCommandError(
+            "backend_failed", "x86Sim app-state failed (TimeoutExpired).", 503,
+            details={"operation": "app-state", "failure": "TimeoutExpired"},
+        )
+        driver._run = lambda *args, timeout=15: (_ for _ in ()).throw(status_err)
+        with self.assertRaises(StubCommandError) as ctx_status:
+            driver._app_status("me.parlor.ios.debug", timeout=12)
+        self.assertEqual(ctx_status.exception.details, {"operation": "app-state", "failure": "TimeoutExpired"})
+
+        seen_timeouts = []
+        driver._app_status = lambda app_id, timeout=15: {
+            "id": app_id, "installed": True, "running": True, "process_ids": [101],
+        }
+
+        def fake_snapshot(*, native_details=False, timeout=30):
+            seen_timeouts.append(timeout)
+            return {"schema": 1, "phone": "phone1", "front": [], "elements": []}
+
+        driver._snapshot = fake_snapshot
+        with self.assertRaises(StubCommandError) as ctx_move:
+            driver._move_app("me.parlor.ios.debug", foreground=True, timeout=20)
+        self.assertGreaterEqual(seen_timeouts[0], 11.5)
+        self.assertEqual(
+            ctx_move.exception.details,
+            {"operation": "app_move", "backend_reason": "active_app_unidentified"},
+        )
 
 
 if __name__ == "__main__":

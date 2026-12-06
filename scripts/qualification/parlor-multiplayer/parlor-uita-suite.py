@@ -184,7 +184,7 @@ def _ax_diag(snap, app_id):
     }
 
 
-def ensure_foreground(seat, *, timeout_ms=20000):
+def ensure_foreground(seat, *, timeout_ms=30000):
     # If a running seat lost foreground to SpringBoard while waiting on a slower peer runner
     # (triggering ContentView's scenePhase != .active privacy shield -> app_nodes == 0), restore
     # foreground in place without restarting or changing PID.
@@ -204,8 +204,15 @@ def ensure_foreground(seat, *, timeout_ms=20000):
         and not perf.get("x86sim_foreground_incomplete")
         and seat.tag()
     ):
-        seat.action("app.foreground", id=seat.app_id, wait_ready=True, timeout_ms=timeout_ms)
-        return True
+        for attempt in range(2):
+            try:
+                seat.action("app.foreground", id=seat.app_id, wait_ready=True, timeout_ms=timeout_ms)
+                return True
+            except Exception as err:
+                if attempt == 0 and getattr(err, "status", None) in (503, 504):
+                    time.sleep(0.5)
+                    continue
+                raise
     return False
 
 
@@ -348,10 +355,14 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
         lobbies.invitation(host, code, game)
     record.pop("subphase", None)
     record["phase"] = "admission"
-    for peer in devices[1:]:
+    for peer_index, peer in enumerate(devices[1:], 2):
+        record["subphase"] = f"seat-{peer_index}-fg"
         ensure_foreground(peer)
+        record["subphase"] = f"seat-{peer_index}-join"
         lobbies.join(host, peer, game, code)
+    record["subphase"] = "assert-covered"
     lobbies.assert_covered(devices)
+    record.pop("subphase", None)
     record["admitted_seats"] = len(devices)
 
     # Explicit rule fixtures for reproducible, bounded matches. Teams are also
