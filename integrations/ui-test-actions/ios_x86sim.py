@@ -623,6 +623,23 @@ class X86Sim:
                         raw_code.lower() if raw_code.lower().startswith("0x")
                         else hex(int(raw_code))
                     )
+                    if last_exit["namespace"] == 21:
+                        # Closed zero-PII enum classification for Darwin OS_REASON_METAL (namespace 21).
+                        tail = reason[ns_match.end():].lower()
+                        metal_reason = "other"
+                        for needle, tag in (
+                            ("xpc", "xpc-connection"),
+                            ("connection", "xpc-connection"),
+                            ("command buffer", "command-buffer"),
+                            ("commandbuffer", "command-buffer"),
+                            ("mtlsim", "mtlsim"),
+                            ("validation", "validation"),
+                            ("assert", "assertion"),
+                        ):
+                            if needle in tail:
+                                metal_reason = tag
+                                break
+                        last_exit["metal_reason"] = metal_reason
             result["last_exit"] = last_exit
         return result
 

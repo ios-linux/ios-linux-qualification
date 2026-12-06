@@ -216,6 +216,17 @@ class Device:
             result.update(app_identity=identity, app_ready_monotonic_s=time.monotonic())
             if expected_identity is not None and identity != expected_identity:
                 raise ValueError("Compose PID/start-time changed during AX confirmation")
+            # During initial cold bring-up, avoid contending with Skiko's main thread via immediate
+            # snapshot --json RPCs while app-state still reports running/busy and no clock batch exists yet.
+            if (
+                startup_record is not None
+                and (time.monotonic() - startup_record["started_monotonic_s"]) < 15.0
+                and any(str(e.get("state") or "").startswith(("running", "busy")) for e in entries)
+            ):
+                try:
+                    self.clock_tail()
+                except (OSError, ValueError):
+                    raise ValueError("Compose app is still initializing") from None
             labels = self.snapshot_labels(app, result, deadline, snapshot_timeout=snapshot_timeout)
             result.update(labels=labels, ax_ready_monotonic_s=time.monotonic())
             result["clock"] = self.clock_tail()
@@ -342,6 +353,11 @@ class Device:
                                     record["cold_launch_relaunches"] = relaunch_attempts
                                     try:
                                         seconds, label, extra_headroom = launch_args
+                                        try:
+                                            self.phone("terminate", BUNDLE, timeout=20,
+                                                       log=self.evidence / f"{label}-terminate-{relaunch_attempts}.log")
+                                        except (OSError, RuntimeError, subprocess.SubprocessError):
+                                            pass
                                         self.launch(seconds, f"{label}-retry-{relaunch_attempts}",
                                                     extra_headroom=extra_headroom)
                                     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
@@ -372,6 +388,12 @@ class Device:
                            log=self.evidence / f"{phase}-app.log")
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 record["app_log_error"] = str(exc)
+            openurl_src = self.device_dir / "data/var/log/x86sim-openurl.log"
+            if openurl_src.is_file():
+                try:
+                    shutil.copyfile(openurl_src, self.evidence / f"{phase}-openurl.log")
+                except OSError:
+                    pass
             raise TimeoutError(f"{self.name} never produced native AX and a Compose clock batch: {problem}")
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             record["error"] = str(exc)

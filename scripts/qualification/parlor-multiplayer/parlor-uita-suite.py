@@ -1409,6 +1409,9 @@ def main():
                             raw_code = state["last_exit"].get("code")
                             if isinstance(raw_code, str) and re.fullmatch(r"0x[0-9a-f]{1,16}", raw_code):
                                 exit_info["code"] = raw_code
+                            metal_reason = state["last_exit"].get("metal_reason")
+                            if metal_reason in ("xpc-connection", "command-buffer", "mtlsim", "validation", "assertion", "other"):
+                                exit_info["metal_reason"] = metal_reason
                             record[f"seat_{index}_last_exit"] = exit_info
                     except Exception:
                         record[f"seat_{index}_running"] = None

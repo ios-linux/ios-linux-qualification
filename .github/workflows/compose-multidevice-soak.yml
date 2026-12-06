@@ -166,7 +166,10 @@ jobs:
       X86SIM_APP_AOT: '0'
       A64_JOBS: ${{ inputs.a64_jobs }}
       A64_BOOTWATCH: ${{ inputs.bootwatch }}
-      X86SIM_JETSAM_SCENE_SETTLE: ${{ matrix.devices >= 6 && '90' || '45' }}
+      X86SIM_JETSAM_SCENE_SETTLE: '90'
+      X86SIM_JETSAM_LAST: '600'
+      X86SIM_JETSAM_APP: '300'
+      X86SIM_JETSAM_INPUT: '180'
       SIMFB_FILE_WRITE: '0'
       DEVICE_COUNT: ${{ matrix.devices }}
       ALLOW_FEASIBILITY: ${{ inputs.allow_feasibility }}
@@ -259,7 +262,21 @@ jobs:
           FEATURE_PRESET: ${{ inputs.feature_preset }}
         run: |
           if [[ "$LP_NUM_THREADS" == unset ]]; then unset LP_NUM_THREADS; fi
+          unset VK_ICD_FILENAMES VK_ADD_DRIVER_FILES MESA_SHADER_CACHE_DISABLE MESA_GLSL_CACHE_DISABLE
           unset SIMFB_RING SIMFB_RING_LINUX
+          shopt -s nullglob
+          mapfile -t icds < <(find "$X86SIM_CI_DIR/appimage" -path '*/lavapipe/lvp_icd.json')
+          if (( ${#icds[@]} != 1 )); then
+            printf 'Expected exactly one bundled lavapipe ICD, found %s\n' "${#icds[@]}" >&2
+            exit 1
+          fi
+          export VK_DRIVER_FILES=${icds[0]}
+          export MESA_SHADER_CACHE_DIR=$RUNNER_TEMP/compose-multidevice-mesa-shaders
+          export MTLVK_PIPELINE_CACHE=$RUNNER_TEMP/compose-multidevice-mtlvk-cache
+          mkdir -p "$MESA_SHADER_CACHE_DIR" "$MTLVK_PIPELINE_CACHE"
+          printf 'mesa_driver=bundled\nVK_DRIVER_FILES=%s\nLP_NUM_THREADS=%s\nMESA_SHADER_CACHE_DIR=%s\nMTLVK_PIPELINE_CACHE=%s\n' \
+            "$VK_DRIVER_FILES" "${LP_NUM_THREADS:-unset}" "$MESA_SHADER_CACHE_DIR" "$MTLVK_PIPELINE_CACHE" \
+            > "$EVIDENCE/mesa-selection.txt"
           flags=()
           if [[ "$ALLOW_FEASIBILITY" == true ]]; then flags+=(--allow-feasibility); fi
           /usr/bin/python3 -B scripts/qualification/run-compose-multidevice-soak.py \

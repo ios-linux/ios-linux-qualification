@@ -1317,6 +1317,48 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertEqual(state["scroll_ups"], 1)
         self.assertTrue(state["drawn"])
 
+    def test_ios_x86sim_classifies_os_reason_metal_closed_enum_without_free_text(self):
+        repo_root = Path(__file__).resolve().parents[3]
+        driver_path = repo_root / "integrations" / "ui-test-actions" / "ios_x86sim.py"
+        had_contract = "contract" in sys.modules
+        prior_contract = sys.modules.get("contract")
+        if not had_contract:
+            stub = types.ModuleType("contract")
+            stub.CommandError = RuntimeError
+            sys.modules["contract"] = stub
+        try:
+            spec = importlib.util.spec_from_file_location("ios_x86sim_metal_test", driver_path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        finally:
+            if not had_contract:
+                sys.modules.pop("contract", None)
+            elif prior_contract is not None:
+                sys.modules["contract"] = prior_contract
+
+        driver = object.__new__(module.X86Sim)
+        driver.app_ids = frozenset({"me.parlor.ios.debug"})
+        driver._run_json = lambda *a, **kw: {
+            "apps": [{
+                "bundle": "me.parlor.ios.debug",
+                "installed": True,
+                "running": False,
+                "processes": [],
+                "last_exit": {
+                    "how": "SIGABRT | sent by Parlor[123]",
+                    "reason": "namespace 21 code 0x66: MTLSimDriver XPC connection interrupted (sensitive-token-xyz)",
+                },
+            }]
+        }
+        status = driver._app_status("me.parlor.ios.debug")
+        le = status["last_exit"]
+        self.assertEqual(le["how"], "SIGABRT")
+        self.assertEqual(le["category"], "abort-with-payload")
+        self.assertEqual(le["namespace"], 21)
+        self.assertEqual(le["code"], "0x66")
+        self.assertEqual(le["metal_reason"], "xpc-connection")
+        self.assertNotIn("sensitive-token-xyz", str(status))
+
 
 if __name__ == "__main__":
     unittest.main()
