@@ -1847,7 +1847,12 @@ class SuiteHelpersTest(unittest.TestCase):
 
             def tree(self, fmt="full", scope="active"):
                 if state["done"]:
-                    return {"nodes": [{"owner_app": self.app_id, "visible": True, "label": "Table champions"}]}
+                    return {
+                        "nodes": [
+                            {"owner_app": self.app_id, "visible": True, "label": "Table champions"},
+                            {"owner_app": self.app_id, "visible": True, "label": "Points · 51"},
+                        ]
+                    }
                 return {
                     "nodes": [
                         {
