@@ -34,7 +34,7 @@ env:
   FIXTURE_BUILDER: scripts/qualification/build-capabilities-fixture.sh
   QUAL_HARNESS: scripts/qualification/run-capabilities-qualify.py
   QUALIFICATION_IOS_BUILD: '24B8117'
-  X86SIM_SOURCE_REF: 5f086362995c94ada607c94a90bd4e7610d7b99b
+  X86SIM_SOURCE_REF: 5ef4ae56626905846d041cedbfed02180bbfb02d
 
 jobs:
   resolve-image:
