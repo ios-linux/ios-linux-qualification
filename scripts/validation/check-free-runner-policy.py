@@ -18,7 +18,7 @@ APPLE = {"macos-15", "macos-26", "xcode-27"}
 # qualification lanes and docs/UPSTREAM_MAINTENANCE_AND_CI.md for the fork lanes.
 APPLE_SCHEDULING = {
     ("qualification", "linux-hosted-xcode-sdk.yml"): "11bf26cebe0a494a90ae0e5afefd28da26a9f667ed56666f31224c3c609b0ea0",
-    ("qualification", "linux-x86sim-runtime.yml"): "2e44cc2c666d8e74dd8ec53d9a999c89a37ead207631343530636d28eebb2ac2",
+    ("qualification", "linux-x86sim-runtime.yml"): "a8be52a1027b0889fbbc942e78507445a1a210db38068d8494559f9bb0266a7d",
     ("qualification", "macos-compose.yml"): "a09cfe5e6749dacb83ee3383103510a0d0f901eb4796adc56431a8606ac55201",
     ("qualification", "macos-graphics-replay.yml"): "4254cf2f04fa3ca3133145dc30d8f121d5bcc7fda2b5aa18719ded5ff03bd63b",
     ("qualification", "macos-interface-builder.yml"): "0b8e7ce89577e9403f9f1df1d9d71da8b9d44bf5bf62b84fcbe0832fbeb497c0",
