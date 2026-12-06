@@ -31,7 +31,7 @@ def load_module_with_stubs(mod_name, path, stubs):
 
 
 class TestVeyraUitaFixes(unittest.TestCase):
-    def test_install_timeout_and_home_poll_cadence(self):
+    def _load_veyra(self):
         qual = types.ModuleType("qualification_uita")
         qual.Blocked = type("Blocked", (Exception,), {})
         qual.data_container = lambda *a, **kw: Path("/nonexistent")
@@ -51,11 +51,14 @@ class TestVeyraUitaFixes(unittest.TestCase):
         pil.Image = types.SimpleNamespace(open=lambda *_a, **_kw: None)
 
         veyra_path = Path(__file__).parent / "production/suites/veyra-uita-suite.py"
-        mod = load_module_with_stubs(
+        return load_module_with_stubs(
             "veyra_uita_suite_test",
             veyra_path,
             {"qualification_uita": qual, "veyra_observations": obs, "ui_sdk": ui_sdk, "PIL": pil},
         )
+
+    def test_install_timeout_and_home_poll_cadence(self):
+        mod = self._load_veyra()
 
         recorded_timeouts = {}
 
