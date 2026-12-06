@@ -9,11 +9,27 @@ host:
   sources: ["iosApp/iosApp/PassVaultApp.swift", "iosApp/iosApp/ContentView.swift"]
   debugSwiftDefines: ["DEBUG"]
   emitDSYM: true
-  infoPath: ".option-a/Info.plist"
+  infoPath: "iosApp/iosApp/Info.plist"
+  infoOverrides:
+    CFBundleDisplayName: "PassVault Dev"
+    UIApplicationSupportsIndirectInputEvents: true
+    UISupportedInterfaceOrientations:
+      - "UIInterfaceOrientationPortrait"
+      - "UIInterfaceOrientationLandscapeLeft"
+      - "UIInterfaceOrientationLandscapeRight"
+    UISupportedInterfaceOrientations~ipad:
+      - "UIInterfaceOrientationPortrait"
+      - "UIInterfaceOrientationLandscapeLeft"
+      - "UIInterfaceOrientationLandscapeRight"
+      - "UIInterfaceOrientationPortraitUpsideDown"
   assetCatalogs: ["iosApp/iosApp/Assets.xcassets"]
   appIcon: "AppIcon"
   storyboards: ["iosApp/iosApp/PassVaultLaunchScreen.storyboard"]
-  entitlementsPath: ".option-a/simulator.entitlements"
+  entitlementsPath: "iosApp/iosApp/iosApp.entitlements"
+  simulatorEntitlementsOverrides:
+    application-identifier: "PVTEST0000.com.passvault.ios.debug"
+    keychain-access-groups:
+      - "PVTEST0000.com.passvault.ios.debug"
   extraLinkerFlags: ["-map", ".option-a/host-link.map"]
 frameworks:
   - producer: "gradle"

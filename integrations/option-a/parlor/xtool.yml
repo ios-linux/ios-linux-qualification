@@ -9,7 +9,9 @@ host:
   sources: ["iosApp/iosApp/iOSApp.swift", "iosApp/iosApp/ContentView.swift", "iosApp/iosApp/ComposeContainerViewController.swift"]
   debugSwiftDefines: ["DEBUG"]
   emitDSYM: true
-  infoPath: ".option-a/Info.plist"
+  infoPath: "iosApp/iosApp/Info.plist"
+  infoOverrides:
+    CFBundleDisplayName: "Parlor Debug"
   assetCatalogs: ["iosApp/iosApp/Assets.xcassets"]
   appIcon: "AppIcon"
   stringsFiles:
@@ -17,7 +19,10 @@ host:
     - "iosApp/iosApp/ar.lproj/InfoPlist.strings"
   stringsOverrides:
     CFBundleDisplayName: "Parlor Debug"
-  entitlementsPath: ".option-a/simulator.entitlements"
+  simulatorEntitlementsOverrides:
+    application-identifier: "PRLR000000.me.parlor.ios.debug"
+    keychain-access-groups:
+      - "PRLR000000.me.parlor.ios.debug"
 frameworks:
   - producer: "gradle"
     wrapper: ".option-a/gradle"

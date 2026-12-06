@@ -36,7 +36,6 @@ fi
 if [[ $phase == framework ]]; then
   exec xtool dev build --configuration debug --triple arm64-apple-ios-simulator --framework-only
 fi
-if [[ $APP != veyra ]]; then /usr/bin/python3 "$OPTION_A/native-resources.py"; fi
 if [[ $phase == device-ipa ]]; then
   xtool dev build --configuration release --triple arm64-apple-ios --ipa --receipt .option-a/receipt.json
 else

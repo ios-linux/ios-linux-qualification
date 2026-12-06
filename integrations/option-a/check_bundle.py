@@ -240,10 +240,19 @@ def _verify_bundle(
         need((bundle / "Assets.car").read_bytes()[:8] == b"BOMStore", "Missing compiled catalog")
     if app in ("passvault", "parlor") and expect_signed:
         verifier = Path(__file__).resolve().parents[2] / "scripts/qualification/check-storage-entitlements.py"
-        verified = subprocess.run(
-            [sys.executable, str(verifier), str(bundle / product), ".option-a/simulator.entitlements", "signature"],
-            capture_output=True,
-        )
+        expected_ent = {}
+        base_ent = spec["host"].get("entitlementsPath")
+        if base_ent:
+            expected_ent.update(plistlib.loads(Path(base_ent).read_bytes()))
+        expected_ent.update(spec["host"].get("entitlementsOverrides") or {})
+        expected_ent.update(spec["host"].get("simulatorEntitlementsOverrides") or {})
+        with TemporaryDirectory() as ent_dir:
+            ent_file = Path(ent_dir) / "expected.entitlements"
+            ent_file.write_bytes(plistlib.dumps(expected_ent))
+            verified = subprocess.run(
+                [sys.executable, str(verifier), str(bundle / product), str(ent_file), "signature"],
+                capture_output=True,
+            )
         need(verified.returncode == 0, f"{app} signing entitlements mismatch")
     if app == "passvault":
         need(str(plist["CFBundleVersion"]) == spec["host"]["buildVersion"], "Wrong PassVault baseline build")

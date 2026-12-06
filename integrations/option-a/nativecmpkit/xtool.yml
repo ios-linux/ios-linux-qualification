@@ -9,7 +9,22 @@ host:
   sources: ["sample/ios/NativeCmpKit/NativeCmpKitApp.swift", "sample/ios/NativeCmpKit/ContentView.swift"]
   debugSwiftDefines: ["DEBUG"]
   emitDSYM: true
-  infoPath: ".option-a/Info.plist"
+  infoPath: "sample/ios/NativeCmpKit/Info.plist"
+  infoDefaults:
+    UIApplicationSceneManifest:
+      UIApplicationSupportsMultipleScenes: false
+  infoOverrides:
+    NCKPhysicalApnsVariant: "Unentitled Control Build"
+    UIApplicationSupportsIndirectInputEvents: true
+    UISupportedInterfaceOrientations:
+      - "UIInterfaceOrientationPortrait"
+      - "UIInterfaceOrientationLandscapeLeft"
+      - "UIInterfaceOrientationLandscapeRight"
+    UISupportedInterfaceOrientations~ipad:
+      - "UIInterfaceOrientationPortrait"
+      - "UIInterfaceOrientationLandscapeLeft"
+      - "UIInterfaceOrientationLandscapeRight"
+      - "UIInterfaceOrientationPortraitUpsideDown"
   entitlementsPath: "sample/ios/NativeCmpKit/NativeCmpKit-Unentitled.entitlements"
 frameworks:
   - producer: "gradle"

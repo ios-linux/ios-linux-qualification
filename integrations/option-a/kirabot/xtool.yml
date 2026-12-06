@@ -10,7 +10,8 @@ host:
   debugSwiftDefines: ["DEBUG", "UI_TEST"]
   emitDSYM: true
   extraLinkerFlags: ["-map", ".option-a/host-link.map"]
-  infoPath: ".option-a/Info.plist"
+  xcodegenSpecPath: "app/ios/project.yml"
+  xcodegenTarget: "Kira"
   assetCatalogs: ["app/ios/Kira/Assets.xcassets"]
   appIcon: "AppIcon"
   entitlementsPath: "testing/ci/ios-uitest.entitlements"
