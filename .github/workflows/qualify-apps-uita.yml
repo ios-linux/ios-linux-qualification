@@ -53,7 +53,7 @@ on:
       nativecmpkit_devices:
         description: NativeCmpKit simulator lanes for the calling workflow
         type: string
-        default: phone
+        default: both
       app:
         type: string
         required: true
@@ -67,6 +67,14 @@ on:
       strict_all_gates:
         type: boolean
         default: false
+      x86sim_image_ref:
+        description: Optional GHCR x86Sim CI AppImage digest override (empty keeps pinned X86SIM_IMAGE)
+        type: string
+        default: ''
+      x86sim_source_ref:
+        description: Optional ios-linux/x86sim 40-hex commit SHA matching x86sim_image_ref
+        type: string
+        default: ''
     secrets:
       QUALIFICATION_COMPONENT_AGE_IDENTITY:
         required: true
@@ -84,8 +92,8 @@ defaults:
     shell: bash
 
 env:
-  X86SIM_SOURCE_REF: f8bd295b8e9d387a5f502433b1cccfc14c04f3be
-  X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:031c28296755abe1bc61fe63576f60ce58c8c4323c686a569eda09aa0c0d0828
+  X86SIM_SOURCE_REF: 1d6c2eed76189b1d501a43777f341b54dfbce4df
+  X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:be9424f6145f34a246f9cf07bed6224f966174e70d478a67188b85ddf7d39eb7
   QUALIFICATION_IOS_BUILD: '24B8117'
   X86SIM_DATA: /mnt/x86sim/data
   X86SIM_CACHE: /mnt/x86sim/cache

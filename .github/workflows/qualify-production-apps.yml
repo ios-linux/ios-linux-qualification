@@ -69,6 +69,7 @@ jobs:
     with:
       app: ${{ inputs.app == 'kira' && 'kirabot' || inputs.app }}
       producer_sha: ${{ needs.option-a-build.outputs.producer_sha }}
+      nativecmpkit_devices: both
       strict_all_gates: ${{ inputs.strict_all_gates }}
     secrets:
       QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
