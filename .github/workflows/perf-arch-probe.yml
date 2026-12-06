@@ -119,13 +119,13 @@ on:
       x86sim_os_log:
         description: Control X86SIM_OS_LOG for Arm A (default or off — quiets system daemons while keeping app os_log enabled)
         type: choice
-        options: [default, off]
-        default: default
+        options: ['default', 'off']
+        default: 'default'
       arm_b_x86sim_os_log:
         description: Override Arm B X86SIM_OS_LOG
         type: choice
-        options: [same, default, off]
-        default: same
+        options: ['same', 'default', 'off']
+        default: 'same'
 
 permissions: {}
 
