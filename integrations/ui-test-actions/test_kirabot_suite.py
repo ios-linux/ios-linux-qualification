@@ -620,6 +620,134 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertEqual(taps, ["onboarding.skip"])
         self.assertTrue(state["dismissed"])
 
+    def test_found_preserves_503_and_onboarding_diag_and_last_exit(self):
+        # Regression for Investigation 22 (47631618932): found() must report last_error when
+        # tree() hits 503/504 and include last_exit when the app is not foreground.
+        suite = _make_suite()
+        suite._dismissing_onboarding = False
+        err_503 = kirabot_mod.ClientError(503, "backend_failed")
+        suite.tree = lambda: (_ for _ in ()).throw(err_503)
+        suite.action = lambda cmd, params=None: (
+            {"running": False, "process_ids": [], "last_exit": {"how": "SIGKILL", "category": "unclassified"}}
+            if cmd == "app.status" else {}
+        )
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 5.0
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fake_monotonic):
+            with self.assertRaises(AssertionError) as ctx:
+                suite.found("shell.more", "More options", timeout=12)
+        self.assertIn("last_error", str(ctx.exception))
+        self.assertIn("SIGKILL", str(ctx.exception))
+
+    def test_launch_recovers_single_cold_launch_exit(self):
+        # Regression for Investigation 22 (disk/secure_field cold-launch exits).
+        suite = _make_suite()
+        suite._dismissing_onboarding = False
+        launches = []
+        found_calls = []
+
+        def fake_action(cmd, params=None):
+            if cmd == "app.launch":
+                launches.append(params["id"])
+                return {"ok": True}
+            if cmd == "app.status":
+                return {"running": False, "process_ids": []}
+            return {}
+
+        def fake_found(identifier=None, label=None, **_kw):
+            found_calls.append(identifier)
+            if len(found_calls) == 1:
+                raise AssertionError("Expected one visible app element for shell.more")
+            return ({"snapshot_id": "s1"}, {"id": "e1"})
+
+        suite.action = fake_action
+        suite.found = fake_found
+        suite.dismiss_onboarding_if_present = lambda: None
+        suite.dismiss_system_alert_if_present = lambda timeout=1.5: None
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.launch()
+
+        self.assertEqual(len(launches), 2)
+        self.assertEqual(found_calls, ["shell.more", "shell.more", "chat.composer.input"])
+
+    def test_reopen_menu_reuses_stabilized_anchor_and_emits_diag_on_timeout(self):
+        suite = _make_suite()
+        clicked = []
+        suite.dismiss_system_alert_if_present = lambda: None
+        suite.ui = types.SimpleNamespace(
+            click=lambda **kw: clicked.append(kw) or {"result": {"ok": True}}
+        )
+        anchor_tree = {"snapshot_id": "snap-anchor", "foreground_app": "dev.kira.app.uitest", "nodes": []}
+        anchor_node = {"id": "e9", "bounds": {"x": 340, "y": 54, "width": 44, "height": 44}}
+        suite._wait_bounds_stable = lambda *a, **kw: (anchor_tree, anchor_node)
+        suite.tree = lambda: {
+            "snapshot_id": "snap-after",
+            "foreground_app": "dev.kira.app.uitest",
+            "truncated": False,
+            "performance": {"x86sim_busy_count": 0},
+            "nodes": [],
+        }
+        suite.action = lambda cmd, params=None: {"running": True, "process_ids": [7]} if cmd == "app.status" else {}
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 6.0
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fake_monotonic):
+            with self.assertRaises(AssertionError) as ctx:
+                suite.reopen_menu()
+
+        self.assertGreaterEqual(len(clicked), 1)
+        self.assertEqual(clicked[0]["id"], "e9")
+        self.assertEqual(clicked[0]["snapshot_id"], "snap-anchor")
+        self.assertIn("new_chat_hits", str(ctx.exception))
+        self.assertIn("anchor_bounds", str(ctx.exception))
+
+    def test_open_tab_stabilizes_and_retries_dropped_tab_tap(self):
+        suite = _make_suite()
+        clicks = []
+        selected_state = {"count": 0}
+        suite.dismiss_system_alert_if_present = lambda: None
+        suite._wait_bounds_stable = lambda *a, **kw: (
+            {"snapshot_id": f"snap-{len(clicks)}"},
+            {"id": "e22", "owner_app": "dev.kira.app.uitest", "label": "Agents", "visible": True, "enabled": True},
+        )
+
+        def fake_click(**kw):
+            clicks.append(kw)
+            selected_state["count"] += 1
+            return {"result": {"ok": True}}
+
+        suite.ui = types.SimpleNamespace(click=fake_click)
+        suite.tree = lambda: {
+            "foreground_app": "dev.kira.app.uitest",
+            "truncated": False,
+            "nodes": [{
+                "id": "e22", "owner_app": "dev.kira.app.uitest", "accessibility_id": "",
+                "role": "button", "label": "Agents", "visible": True, "enabled": True,
+                "selected": selected_state["count"] >= 2,
+            }],
+        }
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 2.5
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fake_monotonic):
+            suite.open_tab("nav.machines", "Agents")
+
+        self.assertEqual(len(clicks), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

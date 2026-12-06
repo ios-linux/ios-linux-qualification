@@ -674,9 +674,11 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
             journey.tree = lambda: {
                 "foreground_app": "com.apple.springboard",
                 "truncated": False,
-                "x86sim_foreground_incomplete": True,
-                "x86sim_incomplete_reason": "busy",
-                "x86sim_busy_count": 1,
+                "performance": {
+                    "x86sim_foreground_incomplete": True,
+                    "x86sim_incomplete_reason": "busy",
+                    "x86sim_busy_count": 1,
+                },
                 "nodes": [
                     {
                         "id": "sw", "owner_app": mod.APP, "visible": True,
@@ -705,6 +707,32 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
                 self.assertEqual(ev["ax"]["x86sim_incomplete_reason"], "busy")
                 self.assertEqual(ev["ax"]["visible_veyra_nodes"], 1)
                 self.assertEqual(ev["ax"]["settings_offline_y"], 810.0)
+
+    def test_veyra_replace_text_waits_for_stable_bounds_and_skips_redundant_tap(self):
+        # Regression for Investigation 22 (47632343778): UIAlertController slides upward when
+        # cold InputUI opens, so pre-tapping via coordinate click hit Cancel.
+        mod = TestVeyraUitaFixes._load_veyra(self)
+        journey = mod.Journey.__new__(mod.Journey)
+        polls = [
+            ({"snapshot_id": "s1"}, {"id": "e10", "bounds": {"x": 40, "y": 420, "width": 260, "height": 34}}),
+            ({"snapshot_id": "s2"}, {"id": "e10", "bounds": {"x": 40, "y": 260, "width": 260, "height": 34}}),
+            ({"snapshot_id": "s3"}, {"id": "e10", "bounds": {"x": 40, "y": 260, "width": 260, "height": 34}}),
+        ]
+        commands = []
+        journey.unique = lambda **sel: polls.pop(0)
+        journey.tap = lambda **_kw: (_ for _ in ()).throw(AssertionError("replace_text must not pre-tap"))
+        journey.command = lambda cmd, params=None, timeout=80: commands.append((cmd, params)) or {"ok": True}
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            journey.replace_text({"label": "Playlist name", "role": "textfield"}, "QA Playlist")
+
+        self.assertEqual(len(commands), 1)
+        cmd, params = commands[0]
+        self.assertEqual(cmd, "text.replace")
+        self.assertEqual(params["id"], "e10")
+        self.assertEqual(params["snapshot_id"], "s3")
+        self.assertEqual(params["text"], "QA Playlist")
+        self.assertNotIn("selector", params)
 
 
 if __name__ == "__main__":

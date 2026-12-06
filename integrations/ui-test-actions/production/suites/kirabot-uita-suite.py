@@ -55,7 +55,8 @@ class Suite:
         return reply_result(self.ui.action(command, params or {}, timeout=80), command)
 
     def tree(self):
-        deadline = monotonic() + 18
+        budget = getattr(self, "_tree_budget", None)
+        deadline = monotonic() + (18 if budget is None else max(1.0, float(budget)))
         while True:
             try:
                 return self.action("tree.snapshot", {"scope": "active", "include_hidden": False,
@@ -84,7 +85,7 @@ class Suite:
                    for value in (node.get("label"), node.get("value")))
         ]
 
-    def until(self, predicate, description, timeout=18):
+    def until(self, predicate, description, timeout=18, *, on_error=None):
         deadline = monotonic() + timeout
         while monotonic() < deadline:
             try:
@@ -94,32 +95,54 @@ class Suite:
             except ClientError as error:
                 if error.status not in (503, 504):
                     raise
+                if on_error is not None:
+                    on_error(error)
             sleep(0.3)
         raise AssertionError(description)
 
+    def _attach_app_status_diag(self, diag):
+        if diag.get("fg") != self.bundle_id or diag.get("app_nodes") == 0:
+            try:
+                status = self.action("app.status", {"id": self.bundle_id})
+                diag["app_running"] = bool(status.get("running"))
+                if status.get("lifecycle") in ("busy", "foreground", "background", "suspended", "running", "other"):
+                    diag["lifecycle"] = status["lifecycle"]
+                if isinstance(status.get("last_exit"), dict):
+                    diag["last_exit"] = {
+                        "how": status["last_exit"].get("how", "other"),
+                        "category": status["last_exit"].get("category", "unclassified"),
+                    }
+            except Exception:
+                pass
+
     def found(self, identifier=None, label=None, *, contains=False, enabled=False, timeout=18):
         last_diag = {}
+        deadline = monotonic() + timeout
+        prev_budget = getattr(self, "_tree_budget", None)
+
+        def on_error(error):
+            err_info = {"status": getattr(error, "status", None)}
+            code = getattr(error, "code", None)
+            if isinstance(code, str) and code:
+                err_info["code"] = code[:48]
+            last_diag["last_error"] = err_info
 
         def read():
+            self._tree_budget = min(18.0, max(2.0, deadline - monotonic()))
             tree = self.tree()
             hits = self.nodes(tree, identifier, label, contains=contains)
             if enabled:
                 hits = [node for node in hits if node.get("enabled")]
             if len(hits) == 1:
                 return (tree, hits[0])
-            # Guard against Kira's late async DataStore redirect to onboarding after startup/launch.
-            if (not self._dismissing_onboarding
-                    and not (identifier or "").startswith("onboarding.")
-                    and (self.nodes(tree, "onboarding.next", "Continue")
-                         or self.nodes(tree, "onboarding.skip", "Skip for now"))):
-                self.dismiss_onboarding_if_present()
-                return None
             app_nodes = [n for n in tree.get("nodes", []) if n.get("owner_app") == self.bundle_id and n.get("visible")]
             sb_btns = sum(
                 1 for n in tree.get("nodes", [])
                 if n.get("owner_app") == "com.apple.springboard" and n.get("visible") and n.get("role") == "button"
             )
             perf = tree.get("performance") or {}
+            preserved_error = last_diag.get("last_error")
+            preserved_onboarding = last_diag.get("onboarding_dismissed")
             last_diag.clear()
             last_diag.update({
                 "fg": tree.get("foreground_app"),
@@ -130,20 +153,30 @@ class Suite:
                 "sb_btns": sb_btns,
                 "ids": [str(n.get("accessibility_id"))[:40] for n in app_nodes if n.get("accessibility_id")][:12],
             })
+            if preserved_error is not None:
+                last_diag["last_error"] = preserved_error
+            if preserved_onboarding:
+                last_diag["onboarding_dismissed"] = True
+            # Guard against Kira's late async DataStore redirect to onboarding after startup/launch.
+            if (not getattr(self, "_dismissing_onboarding", False)
+                    and not (identifier or "").startswith("onboarding.")
+                    and (self.nodes(tree, "onboarding.next", "Continue")
+                         or self.nodes(tree, "onboarding.skip", "Skip for now"))):
+                last_diag["onboarding_dismissed"] = True
+                self.dismiss_onboarding_if_present()
+                return None
             return None
 
         try:
-            return self.until(read, f"Expected one visible app element for {identifier or label}", timeout)
+            return self.until(read, f"Expected one visible app element for {identifier or label}",
+                              timeout, on_error=on_error)
         except AssertionError as exc:
             if last_diag:
-                if last_diag.get("fg") != self.bundle_id or last_diag.get("app_nodes") == 0:
-                    try:
-                        status = self.action("app.status", {"id": self.bundle_id})
-                        last_diag["app_running"] = bool(status.get("running"))
-                    except Exception:
-                        pass
+                self._attach_app_status_diag(last_diag)
                 raise AssertionError(f"{exc} ({json.dumps(last_diag, sort_keys=True)})") from None
             raise
+        finally:
+            self._tree_budget = prev_budget
 
     @staticmethod
     def _is_retryable_text_error(error):
@@ -294,12 +327,25 @@ class Suite:
                 return False
             sleep(0.3)
 
-    def _wait_menu_settings_stable(self, *, checks=2, interval=0.25, timeout=10):
+    def _wait_menu_settings_stable(self, *, checks=2, interval=0.25, timeout=10, anchor_bounds=None):
         deadline = monotonic() + timeout
         previous = None
         stable = 0
+        last_diag = {}
         while True:
-            tree = self.tree()
+            try:
+                tree = self.tree()
+            except ClientError as error:
+                if error.status not in (503, 504):
+                    raise
+                last_diag["last_error"] = {"status": error.status, "code": str(getattr(error, "code", "") or "")[:48]}
+                if monotonic() >= deadline:
+                    self._attach_app_status_diag(last_diag)
+                    raise AssertionError(
+                        f"Expected visible stable menu.new-chat and nav.settings rows ({json.dumps(last_diag, sort_keys=True)})"
+                    ) from None
+                sleep(interval)
+                continue
             new_chat = self.nodes(tree, "menu.new-chat", "New chat")
             settings = self.nodes(tree, "nav.settings", "Settings")
             if len(new_chat) == 1 and len(settings) == 1 and settings[0].get("enabled", True):
@@ -315,8 +361,28 @@ class Suite:
             else:
                 previous = None
                 stable = 0
+            app_nodes = [n for n in tree.get("nodes", []) if n.get("owner_app") == self.bundle_id and n.get("visible")]
+            sb_btns = sum(
+                1 for n in tree.get("nodes", [])
+                if n.get("owner_app") == "com.apple.springboard" and n.get("visible") and n.get("role") == "button"
+            )
+            perf = tree.get("performance") or {}
+            last_diag.update({
+                "fg": tree.get("foreground_app"),
+                "trunc": bool(tree.get("truncated")),
+                "app_nodes": len(app_nodes),
+                "new_chat_hits": len(new_chat),
+                "settings_hits": len(settings),
+                "busy": int(perf.get("x86sim_busy_count") or 0),
+                "sb_btns": sb_btns,
+            })
+            if anchor_bounds is not None:
+                last_diag["anchor_bounds"] = anchor_bounds
             if monotonic() >= deadline:
-                raise AssertionError("Expected visible stable menu.new-chat and nav.settings rows")
+                self._attach_app_status_diag(last_diag)
+                raise AssertionError(
+                    f"Expected visible stable menu.new-chat and nav.settings rows ({json.dumps(last_diag, sort_keys=True)})"
+                )
             sleep(interval)
 
     def reopen_menu(self):
@@ -325,10 +391,19 @@ class Suite:
             tree = self.tree()
             if self.nodes(tree, "menu.new-chat", "New chat") and self.nodes(tree, "nav.settings", "Settings"):
                 return self._wait_menu_settings_stable(timeout=6)
-            self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=10)
-            self.tap("shell.more", "More options")
+            anchor_tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=12)
+            for click_attempt in range(3):
+                try:
+                    reply_result(self.ui.click(id=anchor["id"], snapshot_id=anchor_tree["snapshot_id"],
+                                               settle="off"), "element.click")
+                    break
+                except ClientError as error:
+                    if click_attempt == 2 or not self._is_retryable_click_error(error):
+                        raise
+                    sleep(0.3)
+                    anchor_tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=10)
             try:
-                return self._wait_menu_settings_stable(timeout=10)
+                return self._wait_menu_settings_stable(timeout=10, anchor_bounds=anchor.get("bounds"))
             except AssertionError:
                 self.dismiss_system_alert_if_present()
                 if attempt == 2:
@@ -341,7 +416,7 @@ class Suite:
                 menu_tree, settings_node = self.reopen_menu()
                 reply_result(self.ui.click(id=settings_node["id"], snapshot_id=menu_tree["snapshot_id"],
                                            settle="off"), "element.click")
-                self.found(target_id, target_label, timeout=8)
+                self.found(target_id, target_label, timeout=12)
                 return
             except (AssertionError, ClientError) as error:
                 if isinstance(error, ClientError) and not self._is_retryable_click_error(error):
@@ -352,8 +427,31 @@ class Suite:
                 sleep(0.4)
 
     def open_tab(self, identifier, label):
-        self.dismiss_system_alert_if_present()
-        self.tap(identifier, label)
+        for attempt in range(3):
+            self.dismiss_system_alert_if_present()
+            tree, node = self._wait_bounds_stable(identifier, label, enabled=True, timeout=10)
+            try:
+                reply_result(self.ui.click(id=node["id"], snapshot_id=tree["snapshot_id"],
+                                           settle="off"), "element.click")
+            except ClientError as error:
+                if attempt == 2 or not self._is_retryable_click_error(error):
+                    raise
+                sleep(0.4)
+                continue
+            # Verify the UITabBar tab became selected before proceeding; iOS 26 floating tab bar
+            # can drop an early tap during post-launch badge/item updates.
+            try:
+                def tab_selected():
+                    current = self.tree()
+                    hits = self.nodes(current, identifier, label)
+                    return len(hits) == 1 and bool(hits[0].get("selected"))
+
+                self.until(tab_selected, f"Tab {identifier or label} did not become selected", timeout=4)
+                return
+            except AssertionError:
+                if attempt == 2:
+                    return
+                sleep(0.4)
 
     def chat_tab(self):
         self.open_tab("nav.chat", "Chats")
@@ -392,7 +490,15 @@ class Suite:
 
     def launch(self):
         self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
-        self.found("shell.more", "More options", timeout=90)
+        # Mirror startup()'s cold-launch recovery: if a transient cold launch exits back to
+        # SpringBoard before exposing shell.more, relaunch once instead of polling for 90s.
+        try:
+            self.found("shell.more", "More options", timeout=35)
+        except AssertionError:
+            status = self.action("app.status", {"id": self.bundle_id})
+            if not status.get("running"):
+                self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
+            self.found("shell.more", "More options", timeout=70)
         self.found("chat.composer.input", "Message Kira", timeout=35)
         # Allow controller.start() and SizeNativeBarActions to finish initial UINavigationBar
         # setup before tapping shell.more so a bar rebuild does not dismiss UIMenu.
@@ -551,7 +657,7 @@ class Suite:
 
         for open_attempt in range(3):
             for attempt in range(3):
-                tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=12)
+                tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=20)
                 evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
                 bounds = anchor["bounds"]
                 if previous_bounds is not None:
@@ -1138,7 +1244,13 @@ class Suite:
 
     def run(self, name, method):
         non_ui = {"startup", "keychain_store", "disk_cipher", "sqlite3mc_linkage"}
+        provider_gated = {
+            "stream", "retry", "memory", "agents", "recovery", "chat_actions",
+            "voice_message", "voice_playback", "live_voice_setup",
+        }
         try:
+            if name in provider_gated:
+                self.need_provider()
             if name not in non_ui and self.needs_shell_reset:
                 self.reset_shell()
                 self.needs_shell_reset = False

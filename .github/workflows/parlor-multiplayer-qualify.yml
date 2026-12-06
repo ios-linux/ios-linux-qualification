@@ -120,7 +120,7 @@ jobs:
           if [[ -n "$IMAGE_REF" ]]; then
             [[ "$IMAGE_REF" == "$registry@"* && "${IMAGE_REF#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]
           else
-            IMAGE_REF="$registry@sha256:f9515e20fd7151492bb4517738c9872143f0ef2a6890b4a5ef7411b1021f86c0"
+            IMAGE_REF="$registry@sha256:f7ff4910595f9fb7aef755bd96efd2de7b1158ae8cc1d48a6fb4b6696d7f1181"
           fi
           printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin > /dev/null
           trap 'oras logout ghcr.io > /dev/null 2>&1 || true' EXIT

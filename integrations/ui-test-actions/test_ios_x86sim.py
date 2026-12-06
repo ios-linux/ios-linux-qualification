@@ -413,6 +413,44 @@ class TestNativeFocusWait(unittest.TestCase):
             {"operation": "app_move", "backend_reason": "active_app_unidentified"},
         )
 
+    def test_try_semantic_click_supports_unique_label_without_id_and_rejects_duplicates(self):
+        # Regression for Investigation 22: native UIKit UINavigationBar / UIMenu / UITabBar controls
+        # without accessibilityIdentifier should use live @ref resolution instead of stale coordinates.
+        driver = ios_x86sim.X86Sim.__new__(ios_x86sim.X86Sim)
+        driver.app_ids = frozenset(("dev.kira.app.uitest",))
+        driver.direct_tap = False
+        driver.viewport = None
+        driver.capture_size = None
+        calls = []
+        driver._run = lambda *args, timeout=15: calls.append(args) or ""
+
+        unique_node = {
+            "id": "e17", "owner_app": "dev.kira.app.uitest", "accessibility_id": "",
+            "role": "button", "label": "Settings", "visible": True, "enabled": True,
+        }
+        snap_unique = {
+            "foreground_app": "dev.kira.app.uitest", "truncated": False,
+            "nodes": [
+                unique_node,
+                {"id": "e18", "owner_app": "dev.kira.app.uitest", "accessibility_id": "",
+                 "role": "button", "label": "New chat", "visible": True, "enabled": True},
+            ],
+        }
+        res = driver.try_semantic_click(unique_node, snap_unique)
+        self.assertIsNotNone(res)
+        self.assertEqual(res["source"], "x86sim-native-element")
+        self.assertEqual(calls, [("tap", "@e17", "--after", "none")])
+
+        snap_dup = {
+            "foreground_app": "dev.kira.app.uitest", "truncated": False,
+            "nodes": [
+                unique_node,
+                {"id": "e19", "owner_app": "dev.kira.app.uitest", "accessibility_id": "",
+                 "role": "button", "label": "Settings", "visible": True, "enabled": True},
+            ],
+        }
+        self.assertIsNone(driver.try_semantic_click(unique_node, snap_dup))
+
 
 if __name__ == "__main__":
     unittest.main()

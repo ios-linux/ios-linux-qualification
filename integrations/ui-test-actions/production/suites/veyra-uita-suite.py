@@ -156,13 +156,48 @@ class Journey:
                     raise
                 time.sleep(0.4)
 
+    def _wait_stable_unique(self, selector, *, checks=2, interval=0.25, seconds=6.0):
+        # Wait for UIAlertController keyboard slide-up / sheet animations to settle before targeting.
+        deadline = time.monotonic() + seconds
+        previous = None
+        stable = 0
+        last = None
+        while True:
+            hit = self.unique(**selector)
+            if hit is not None:
+                tree, node = hit
+                last = (tree, node)
+                bounds = node.get("bounds")
+                if bounds is not None and bounds == previous:
+                    stable += 1
+                    if stable >= checks:
+                        return tree, node
+                else:
+                    previous = bounds
+                    stable = 1
+                    if checks <= 1:
+                        return tree, node
+            if time.monotonic() >= deadline:
+                if last is not None:
+                    return last
+                return until(lambda: self.unique(**selector), description=f"unique AX target {selector}")
+            time.sleep(interval)
+
     def replace_text(self, selector, desired):
+        # Never pre-tap UIAlertController UITextFields via coordinate click: cold InputUI keyboard
+        # slide-up shifts the alert upward so a cached coordinate tap can hit Cancel. Pass the
+        # stabilized node id + snapshot_id directly to text.replace, where ios_x86sim skips tapping
+        # already-focused fields and uses live @ref tapping otherwise.
         for attempt in range(4):
             try:
-                self.tap(**selector)
-                time.sleep(0.5)
-                self.command("text.replace", {"text": desired, "selector": selector | {"owner_app": APP},
-                                              "method": "native", "verify_text": True})
+                tree, node = self._wait_stable_unique(selector)
+                self.command("text.replace", {
+                    "id": node["id"],
+                    "snapshot_id": tree["snapshot_id"],
+                    "text": desired,
+                    "method": "native",
+                    "verify_text": True,
+                })
                 return
             except Exception as error:
                 retryable = (
@@ -1029,12 +1064,22 @@ class Journey:
                     tree = self.tree()
                     visible = [node for node in tree["nodes"]
                                if node.get("owner_app") == APP and node.get("visible", True)]
+                    perf = tree.get("performance") if isinstance(tree.get("performance"), dict) else {}
+                    fg_incomplete = (
+                        perf.get("x86sim_foreground_incomplete")
+                        if "x86sim_foreground_incomplete" in perf
+                        else tree.get("x86sim_foreground_incomplete")
+                    )
+                    busy_raw = (
+                        perf.get("x86sim_busy_count")
+                        if "x86sim_busy_count" in perf
+                        else tree.get("x86sim_busy_count")
+                    )
                     ax_summary = {
                         "veyra_is_foreground": tree.get("foreground_app") == APP,
                         "truncated": tree.get("truncated") is True,
-                        "x86sim_foreground_incomplete": tree.get("x86sim_foreground_incomplete") is True,
-                        "x86sim_busy_count": int(tree.get("x86sim_busy_count", 0))
-                        if isinstance(tree.get("x86sim_busy_count"), int) else 0,
+                        "x86sim_foreground_incomplete": fg_incomplete is True,
+                        "x86sim_busy_count": int(busy_raw) if isinstance(busy_raw, int) else 0,
                         "visible_veyra_nodes": len(visible),
                         "home_button": any(node.get("label") == "Home" and node.get("role") == "button"
                                            for node in visible),
@@ -1042,7 +1087,11 @@ class Journey:
                         "recovery_button": any(node.get("label") == "Restore last valid backup"
                                                and node.get("role") == "button" for node in visible),
                     }
-                    incomplete_reason = tree.get("x86sim_incomplete_reason")
+                    incomplete_reason = (
+                        perf.get("x86sim_incomplete_reason")
+                        if "x86sim_incomplete_reason" in perf
+                        else tree.get("x86sim_incomplete_reason")
+                    )
                     if isinstance(incomplete_reason, str) and incomplete_reason:
                         ax_summary["x86sim_incomplete_reason"] = incomplete_reason[:48]
                     offline_nodes = [node for node in visible

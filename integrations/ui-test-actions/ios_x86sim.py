@@ -761,20 +761,35 @@ class X86Sim:
         application = node.get("owner_app")
         identifier = node.get("accessibility_id")
         reference = node.get("id")
-        if (application not in self.app_ids or not identifier or snapshot.get("truncated")
+        if (application not in self.app_ids or snapshot.get("truncated")
                 or not isinstance(reference, str) or not re.fullmatch(r"e[0-9]+", reference)):
             return None
         if snapshot.get("foreground_app") != application:
             raise CommandError("element_not_actionable", "The target app is no longer in the foreground.", 422)
-        matches = [
-            candidate["id"] for candidate in snapshot["nodes"]
-            if candidate.get("owner_app") == application and candidate.get("accessibility_id") == identifier
-            and candidate.get("visible") and candidate.get("enabled", True)
-        ]
-        if matches != [reference]:
-            return None
+        if identifier:
+            matches = [
+                candidate["id"] for candidate in snapshot["nodes"]
+                if candidate.get("owner_app") == application and candidate.get("accessibility_id") == identifier
+                and candidate.get("visible") and candidate.get("enabled", True)
+            ]
+            if matches != [reference]:
+                return None
+        else:
+            label = node.get("label")
+            role = node.get("role")
+            if (self.direct_tap or not isinstance(label, str) or not label
+                    or not isinstance(role, str) or not role):
+                return None
+            matches = [
+                candidate["id"] for candidate in snapshot["nodes"]
+                if candidate.get("owner_app") == application and not candidate.get("accessibility_id")
+                and candidate.get("role") == role and candidate.get("label") == label
+                and candidate.get("visible") and candidate.get("enabled", True)
+            ]
+            if matches != [reference]:
+                return None
         started = monotonic()
-        if self.direct_tap and self.viewport is not None and self.capture_size is not None:
+        if identifier and self.direct_tap and self.viewport is not None and self.capture_size is not None:
             bounds = node.get("bounds") or {}
             cx = round(bounds.get("x", 0) + bounds.get("width", 0) / 2)
             cy = round(bounds.get("y", 0) + bounds.get("height", 0) / 2)
