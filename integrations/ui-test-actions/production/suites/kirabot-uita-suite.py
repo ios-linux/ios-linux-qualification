@@ -687,6 +687,22 @@ class Suite:
                     raise
                 sleep(0.4)
 
+    def _tab_nodes(self, tree, identifier, label):
+        hits = self.nodes(tree, identifier, label)
+        if len(hits) <= 1:
+            return hits
+        interactive = [n for n in hits if n.get("role") in ("tab", "button")]
+        if len(interactive) == 1:
+            return interactive
+        pool = interactive or hits
+        selected = [n for n in pool if n.get("selected") is True]
+        if len(selected) == 1:
+            return selected
+        positioned = [n for n in pool if isinstance(n.get("bounds"), dict) and n["bounds"].get("y", 0) >= 0]
+        if positioned:
+            return [max(positioned, key=lambda n: n["bounds"].get("y", 0))]
+        return [pool[-1]]
+
     def open_tab(self, identifier, label):
         self.dismiss_chat_keyboard_if_up()
         for attempt in range(3):
@@ -694,9 +710,20 @@ class Suite:
             current = self.tree()
             # If a prior Settings screen remained pushed (UITabBar nav.* hidden while shell.back is shown),
             # pop back to the root shell before searching for the tab item.
-            if not self.nodes(current, identifier, label) and self.nodes(current, "shell.back", "Back"):
+            raw_hits = self.nodes(current, identifier, label)
+            if not raw_hits and self.nodes(current, "shell.back", "Back"):
                 self.tap("shell.back", "Back")
-            _, node = self._wait_bounds_stable(identifier, label, enabled=True, timeout=10)
+                current = self.tree()
+                raw_hits = self.nodes(current, identifier, label)
+            tab_hits = self._tab_nodes(current, identifier, label)
+            if tab_hits and any(h.get("selected") is True for h in tab_hits):
+                return
+            if len(raw_hits) > 1 and tab_hits:
+                # iOS 27 Liquid Glass UITabBar or matching top nav title can surface 2 nodes
+                # for the same tab label/id; click the resolved bottom tab-bar button directly.
+                node = tab_hits[0]
+            else:
+                _, node = self._wait_bounds_stable(identifier, label, enabled=True, timeout=10)
             if node.get("selected") is True:
                 return
             try:
@@ -711,8 +738,8 @@ class Suite:
             try:
                 def tab_selected():
                     current = self.tree()
-                    hits = self.nodes(current, identifier, label)
-                    return len(hits) == 1 and bool(hits[0].get("selected"))
+                    hits = self._tab_nodes(current, identifier, label)
+                    return bool(hits) and any(bool(h.get("selected")) for h in hits)
 
                 self.until(tab_selected, f"Tab {identifier or label} did not become selected", timeout=4)
                 return

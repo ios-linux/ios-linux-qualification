@@ -2060,6 +2060,60 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertEqual(calls["launch"], 2)
         self.assertEqual(calls["stop"], 1)
 
+    def test_open_tab_disambiguates_duplicate_nav_title_and_selected_tab(self):
+        # Regression for 47689505682 recovery:1553: when already on Memory tab, both the
+        # nav bar title "Memory" and the bottom tab bar item can match (hits=2).
+        suite = self._make_suite(types.SimpleNamespace())
+        clicks = []
+        suite.dismiss_system_alert_if_present = lambda: None
+        suite.ui = types.SimpleNamespace(click=lambda **kw: clicks.append(kw) or {"result": {"ok": True}})
+        suite.tree = lambda: {
+            "foreground_app": "dev.kira.app.uitest",
+            "truncated": False,
+            "nodes": [
+                {
+                    "id": "e1", "owner_app": "dev.kira.app.uitest", "accessibility_id": "",
+                    "role": "text", "label": "Memory", "visible": True, "enabled": True,
+                    "bounds": {"x": 20, "y": 64, "width": 120, "height": 34},
+                },
+                {
+                    "id": "e2", "owner_app": "dev.kira.app.uitest", "accessibility_id": "",
+                    "role": "tab", "label": "Memory", "visible": True, "enabled": True,
+                    "selected": True,
+                    "bounds": {"x": 160, "y": 800, "width": 80, "height": 48},
+                },
+            ],
+        }
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.open_tab("nav.memory", "Memory")
+        self.assertEqual(clicks, [])
+
+        # Also verify clicking unselected bottom tab when duplicate hits exist.
+        selected = {"ok": False}
+        suite.tree = lambda: {
+            "foreground_app": "dev.kira.app.uitest",
+            "truncated": False,
+            "nodes": [
+                {
+                    "id": "e1", "owner_app": "dev.kira.app.uitest", "accessibility_id": "nav.memory",
+                    "role": "text", "label": "Memory", "visible": True, "enabled": True,
+                    "bounds": {"x": 20, "y": 64, "width": 120, "height": 34},
+                },
+                {
+                    "id": "e2", "owner_app": "dev.kira.app.uitest", "accessibility_id": "nav.memory",
+                    "role": "tab", "label": "Memory", "visible": True, "enabled": True,
+                    "selected": selected["ok"],
+                    "bounds": {"x": 160, "y": 800, "width": 80, "height": 48},
+                },
+            ],
+        }
+        suite._click_node = lambda node, *_a, **_kw: (
+            clicks.append(node["id"]), selected.__setitem__("ok", True)
+        )
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.open_tab("nav.memory", "Memory")
+        self.assertEqual(clicks, ["e2"])
+
 
 if __name__ == "__main__":
     unittest.main()
