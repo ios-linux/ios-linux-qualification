@@ -321,8 +321,8 @@ def admission_state(devices, lobbies):
             nodes = [node for node in everything if node.get("owner_app") == device.app_id and node.get("visible") is not False]
             out[f"seat_{index}"] = {
                 "app_nodes": min(len(nodes), 500),
-                "network_rationale_visible": bool(lobbies.matching(nodes, NETWORK_CONTINUE)),
-                "native_allow_visible": bool(lobbies.matching(everything, NATIVE_ALLOW)),
+                "network_rationale_visible": bool(lobbies.matching(nodes, lobbies.NETWORK_CONTINUE)),
+                "native_allow_visible": bool(lobbies.matching(everything, lobbies.NATIVE_ALLOW)),
                 "join_visible": bool(lobbies.matching(nodes, r"Join(?: room| game)?")),
                 "waiting_approval_visible": bool(lobbies.matching(nodes, r"Waiting for approval")),
                 "approve_visible": bool(lobbies.matching(nodes, r"Approve|Accept")),

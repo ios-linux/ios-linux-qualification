@@ -702,6 +702,9 @@ class SuiteHelpersTest(unittest.TestCase):
             )
 
         class FakeLobbies:
+            NETWORK_CONTINUE = r"Continue"
+            NATIVE_ALLOW = r"Allow"
+
             def matching(self, nodes, pattern):
                 return [n for n in nodes if re.search(pattern, n.get("label", ""), re.I)]
 

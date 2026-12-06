@@ -166,6 +166,8 @@ jobs:
       X86SIM_APP_AOT: '0'
       A64_JOBS: ${{ inputs.a64_jobs }}
       A64_BOOTWATCH: ${{ inputs.bootwatch }}
+      X86SIM_JETSAM_SCENE_SETTLE: ${{ matrix.devices >= 6 && '90' || '45' }}
+      SIMFB_FILE_WRITE: '0'
       DEVICE_COUNT: ${{ matrix.devices }}
       ALLOW_FEASIBILITY: ${{ inputs.allow_feasibility }}
       DURATION_SECONDS: ${{ inputs.duration_seconds }}
