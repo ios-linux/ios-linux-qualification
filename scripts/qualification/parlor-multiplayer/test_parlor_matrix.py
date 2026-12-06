@@ -1881,12 +1881,13 @@ class SuiteHelpersTest(unittest.TestCase):
                 }
 
             def click_node(self, node):
-                clicked.append(node["id"])
-                if node["id"] == "tile-422":
+                node_id = node.get("id") or node.get("label")
+                clicked.append(node_id)
+                if node_id == "tile-422":
                     raise Fake422Error("element_not_actionable")
-                if node["id"] == "tile-ok":
+                if node_id == "tile-ok":
                     state["selected"] = True
-                elif node["id"] == "place":
+                elif node_id == "place":
                     state["done"] = True
 
             def press(self, pattern, scroll=0):
