@@ -148,11 +148,19 @@ on:
         type: choice
         options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog, v0.11.0-no-watchdog-one-render-thread, v0.11.0-no-watchdog-bundled-lavapipe, v0.11.0-no-watchdog-software-compositing, v0.11.0-no-watchdog-ipad-mini, v0.11.0-no-watchdog-ios-27-0]
         default: stock
+      x86sim_image_ref:
+        description: Optional digest-pinned ghcr.io/ios-linux/qualification-x86sim-ci@sha256:... override
+        type: string
+        default: ''
+      x86sim_source_ref:
+        description: Required 40-hex ios-linux/x86sim commit SHA matching x86sim_image_ref revision annotation
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ startsWith(inputs.compose_app_jit, 'graphics') && inputs.compose_fixture_run || 'self' }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.x86sim_image_ref != '' && inputs.x86sim_source_ref || 'release' }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ startsWith(inputs.compose_app_jit, 'graphics') && inputs.compose_fixture_run || 'self' }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
   cancel-in-progress: false
 jobs:
   macos-overlay-peer:
@@ -437,7 +445,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
-        if: env.COMPONENT_PACKAGE == 'registry' && github.ref == 'refs/heads/main'
+        if: (env.COMPONENT_PACKAGE == 'registry' && github.ref == 'refs/heads/main') || inputs.x86sim_image_ref != ''
         with:
           version: 1.4.0
       - name: Fetch and verify the signed component package handoff
@@ -544,22 +552,59 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          X86SIM_IMAGE_REF: ${{ inputs.x86sim_image_ref }}
+          X86SIM_SOURCE_REF: ${{ inputs.x86sim_source_ref }}
         run: |
           source=".deps/x86sim"
           evidence="$RUNNER_TEMP/runtime-evidence"
-          printf 'release=%s\nsource_commit=%s\n' "$X86SIM_RELEASE" "$(git -C "$source" rev-parse HEAD)" \
-            > "$evidence/x86sim-release.txt"
-          if [[ "$X86SIM_RELEASE" == v0.11.0 ]]; then
-            asset=x86sim-0.11.0-x86_64.AppImage
-            curl -fsSL --retry 3 --max-time 300 \
-              "https://github.com/x86sim/x86sim/releases/download/$X86SIM_RELEASE/$asset" \
-              -o "$RUNNER_TEMP/$asset"
-            (cd "$RUNNER_TEMP" && sha256sum -c "$GITHUB_WORKSPACE/manifests/x86sim-0.11.0.sha256") \
-              | tee -a "$evidence/x86sim-release.txt"
-            "$source/ci/x86sim-ci.sh" install "$RUNNER_TEMP/$asset"
-            rm "$RUNNER_TEMP/$asset"
+          if [[ -n "$X86SIM_IMAGE_REF" || -n "$X86SIM_SOURCE_REF" ]]; then
+            if [[ ! "$X86SIM_IMAGE_REF" =~ ^ghcr[.]io/ios-linux/qualification-x86sim-ci@sha256:[a-f0-9]{64}$ ]]; then
+              echo '::error::x86sim_image_ref must be ghcr.io/ios-linux/qualification-x86sim-ci@sha256:<64 lowercase hex>.'
+              exit 2
+            fi
+            if [[ ! "$X86SIM_SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]; then
+              echo '::error::x86sim_source_ref must be a 40-hex ios-linux/x86sim commit SHA.'
+              exit 2
+            fi
+            umask 077
+            stage=$(mktemp -d "$RUNNER_TEMP/x86sim-oci.XXXXXXXX")
+            trap 'rm -rf "$stage"' EXIT
+            printf '%s' "$GH_TOKEN" | oras login --registry-config "$stage/registry.json" \
+              -u "$GITHUB_ACTOR" --password-stdin ghcr.io >/dev/null
+            oras manifest fetch --registry-config "$stage/registry.json" "$X86SIM_IMAGE_REF" |
+              jq -e --arg sha "$X86SIM_SOURCE_REF" '.annotations["org.opencontainers.image.revision"] == $sha' >/dev/null
+            oras pull --registry-config "$stage/registry.json" --output "$stage" "$X86SIM_IMAGE_REF"
+            shopt -s nullglob
+            images=("$stage"/*.AppImage)
+            test "${#images[@]}" = 1
+            test -f "$stage/SHA256SUMS"
+            (
+              cd "$stage"
+              awk -v asset="${images[0]##*/}" '
+                $2 == asset || $2 == "*" asset { print; count++ }
+                END { if (count != 1) exit 1 }
+              ' SHA256SUMS > appimage.sha256
+              sha256sum -c appimage.sha256
+            ) | tee "$evidence/x86sim-release.txt"
+            printf 'release=oci-override\nimage_ref=%s\nsource_commit=%s\n' "$X86SIM_IMAGE_REF" "$X86SIM_SOURCE_REF" \
+              >> "$evidence/x86sim-release.txt"
+            "$source/ci/x86sim-ci.sh" install "${images[0]}"
           else
-            "$source/ci/x86sim-ci.sh" install "$X86SIM_RELEASE"
+            printf 'release=%s\nsource_commit=%s\n' "$X86SIM_RELEASE" "$(git -C "$source" rev-parse HEAD)" \
+              > "$evidence/x86sim-release.txt"
+            if [[ "$X86SIM_RELEASE" == v0.11.0 ]]; then
+              asset=x86sim-0.11.0-x86_64.AppImage
+              curl -fsSL --retry 3 --max-time 300 \
+                "https://github.com/x86sim/x86sim/releases/download/$X86SIM_RELEASE/$asset" \
+                -o "$RUNNER_TEMP/$asset"
+              (cd "$RUNNER_TEMP" && sha256sum -c "$GITHUB_WORKSPACE/manifests/x86sim-0.11.0.sha256") \
+                | tee -a "$evidence/x86sim-release.txt"
+              "$source/ci/x86sim-ci.sh" install "$RUNNER_TEMP/$asset"
+              rm "$RUNNER_TEMP/$asset"
+            else
+              "$source/ci/x86sim-ci.sh" install "$X86SIM_RELEASE"
+            fi
           fi
       - name: Select Swift for the x86Sim development toolchain
         if: inputs.swiftpm_tests != 'false'
