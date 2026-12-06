@@ -85,6 +85,37 @@ class TestIosX86SimHoldClickAndMultiFocus(unittest.TestCase):
             },
         )
 
+    def test_inputui_in_front_zero_does_not_hide_app_or_disable_secure_redaction(self):
+        mod, _ = self._load_driver()
+        driver = object.__new__(mod.X86Sim)
+        driver.device = "qualification"
+        driver.app_ids = frozenset({"com.passvault.ios.debug"})
+        driver.secure_field_ids = frozenset()
+        driver.native_secure_focus = True
+        driver.native_details = False
+        driver.disable_ocr = True
+        driver._native_focus = lambda snap, field, allow_unfocused=False: {"privacy": "secure", "kind": "securefield"}
+        driver._snapshot = lambda native_details=False, timeout=30: {
+            "phone": "qualification",
+            "front": ["com.apple.InputUI", "com.passvault.ios.debug"],
+            "elements": [
+                {"ref": "e1", "role": "key", "label": "a", "frame": [10, 620, 32, 42],
+                 "enabled": True, "focused": False, "app": "com.apple.InputUI", "layer": "app"},
+                {"ref": "e2", "role": "textfield", "id": "onboard.confirmPassword", "label": "Confirm",
+                 "value": "secret", "frame": [20, 200, 350, 48], "enabled": True, "focused": True,
+                 "app": "com.passvault.ios.debug", "layer": "app"},
+            ],
+        }
+        tree = driver._tree({"scope": "active"})
+        self.assertEqual(tree["foreground_app"], "com.passvault.ios.debug")
+        self.assertEqual(len(tree["nodes"]), 1)
+        node = tree["nodes"][0]
+        self.assertEqual(node["owner_app"], "com.passvault.ios.debug")
+        self.assertTrue(node["password"])
+        self.assertEqual(node["label"], "Secure field")
+        self.assertEqual(node["value"], "")
+        self.assertEqual(node["accessibility_id"], "")
+
 
 class TestNativeCmpKitPhoneFixes(unittest.TestCase):
     def _load_suite(self):

@@ -288,8 +288,19 @@ class Suite:
         app_nodes = [node for node in result["nodes"] if node.get("owner_app") == BUNDLE]
         known_reasons = {"fg_timeout", "fg_unavailable", "busy", "connect_unavailable"}
         raw_reason = perf.get("x86sim_incomplete_reason")
+        if fg == BUNDLE:
+            fg_kind = "target"
+        elif fg == "com.apple.InputUI":
+            fg_kind = "inputui"
+        elif fg == "com.apple.springboard":
+            fg_kind = "springboard"
+        elif not fg:
+            fg_kind = "empty"
+        else:
+            fg_kind = "other"
         self.last_tree_meta = {
             "foreground_app_is_target": fg == BUNDLE,
+            "foreground_app_kind": fg_kind,
             "x86sim_foreground_incomplete": bool(perf.get("x86sim_foreground_incomplete")),
             "x86sim_incomplete_reason": raw_reason if raw_reason in known_reasons else "",
             "x86sim_busy_count": int(perf.get("x86sim_busy_count") or 0),
@@ -311,7 +322,7 @@ class Suite:
             if matches and first:
                 return min(matches, key=lambda node: node["bounds"]["y"])
             if monotonic() >= until:
-                if not getattr(self, "step_diagnostics", None):
+                if self.step != "security-finish" or not getattr(self, "step_diagnostics", None):
                     self.step_diagnostics = {
                         **getattr(self, "last_tree_meta", {}),
                         "match_count": min(len(matches), 50),
@@ -338,7 +349,7 @@ class Suite:
         x, y = self.point(node)
         self.call("pointer.click", {"x": x, "y": y, "settle": "off"})
 
-    def scroll(self):
+    def scroll(self, *, upper=False):
         viewport = self.call("device.info").get("viewport", {})
         if not viewport.get("width"):
             self.screenshot()
@@ -346,8 +357,10 @@ class Suite:
             viewport = self.call("device.info").get("viewport", {})
         require(viewport.get("width") and viewport.get("height"), "Viewport unavailable")
         x, height = viewport["width"] // 2, viewport["height"]
-        self.call("pointer.swipe", {"x": x, "y": height * 7 // 10, "end_x": x,
-                                    "end_y": height * 3 // 10, "settle": "off"})
+        start_y = height * 45 // 100 if upper else height * 7 // 10
+        end_y = height * 20 // 100 if upper else height * 3 // 10
+        self.call("pointer.swipe", {"x": x, "y": start_y, "end_x": x,
+                                    "end_y": end_y, "settle": "off"})
 
     def button(self, tag, *labels, first=False, scroll=False, exact=False,
                initial_timeout=4, timeout=35, interval=0.4):
@@ -435,7 +448,10 @@ class Suite:
                 except CheckFailed:
                     if scroll_attempt == 3:
                         raise
-                    self.scroll()
+                    if self.keyboard_present(self.tree(app_only=False)):
+                        self.scroll(upper=True)
+                    else:
+                        self.scroll()
             if (not focused(node) or not password(node) or
                     not self.keyboard_present(self.tree(app_only=False))):
                 self.tap(node)
@@ -1049,7 +1065,13 @@ class Suite:
                 if self.step:
                     self.results[name]["step"] = self.step
                 if self.step_diagnostics:
-                    self.results[name]["diagnostics"] = dict(self.step_diagnostics)
+                    diag = dict(self.step_diagnostics)
+                    if diag.get("foreground_app_is_target") is False:
+                        try:
+                            diag["app_running"] = bool(self.lifecycle("app.status").get("running"))
+                        except Exception:
+                            diag["app_running"] = None
+                    self.results[name]["diagnostics"] = diag
         finally:
             self.step = outer
             self.step_diagnostics = outer_diag

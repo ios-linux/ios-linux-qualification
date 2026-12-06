@@ -21,7 +21,15 @@ CAPABILITIES = frozenset((
 ))
 TEXT_ROLES = ("textfield", "textview", "searchfield")
 SPRINGBOARD = "com.apple.springboard"
+INPUT_UI = "com.apple.InputUI"
 ANCESTOR_ID = re.compile(r"(?:^|\s)#([A-Za-z0-9_.:-]{1,128})$")
+
+
+def _front_app(front):
+    for bundle in front or ():
+        if bundle != INPUT_UI:
+            return bundle
+    return front[0] if front else ""
 
 
 def _native_metadata(element):
@@ -175,12 +183,12 @@ class X86Sim:
                 raise CommandError("backend_failed", "x86Sim frame and accessibility viewport are unavailable or misaligned.", 503) from None
 
     def _native_secure_field(self, snapshot):
-        front = snapshot.get("front", [])
-        if not self.native_secure_focus or not front or front[0] not in self.app_ids:
+        front_app = _front_app(snapshot.get("front", []))
+        if not self.native_secure_focus or not front_app or front_app not in self.app_ids:
             return None
         fields = [
             item for item in snapshot["elements"]
-            if item.get("app") == front[0] and item.get("focused")
+            if item.get("app") == front_app and item.get("focused")
             and item.get("role") in TEXT_ROLES
             and item.get("id") not in self.secure_field_ids
             and not any(item.get(flag) for flag in ("ocr", "covered", "offscreen"))
@@ -354,6 +362,7 @@ class X86Sim:
         nodes = []
         excluded_ocr_nodes = 0
         front = snapshot.get("front", [])
+        front_app = _front_app(front)
         for element in snapshot["elements"]:
             if element.get("ocr"):
                 excluded_ocr_nodes += 1
@@ -365,8 +374,8 @@ class X86Sim:
             )
             visible = not (element.get("covered") or element.get("offscreen"))
             if (not params.get("include_hidden", True) and not visible) or (
-                params.get("scope") == "active" and front
-                and element.get("app") != front[0]
+                params.get("scope") == "active" and front_app
+                and element.get("app") != front_app
                 and element.get("layer") not in ("system", "status")
             ):
                 continue
@@ -422,7 +431,7 @@ class X86Sim:
         return {
             "nodes": nodes[:limit],
             "truncated": len(nodes) > limit,
-            "foreground_app": front[0] if front else "",
+            "foreground_app": front_app,
             "performance": {
                 "engine": "x86sim_ax_inspect" if self.native_details else "x86sim_ax",
                 "ocr_disabled": self.disable_ocr,
@@ -498,7 +507,7 @@ class X86Sim:
         if not before["installed"] or not pids:
             raise CommandError("app_not_running", "The app must be running to change its foreground state.", 409)
         observed = self._snapshot(timeout=remaining())
-        active = observed["front"]
+        active = [bundle for bundle in observed["front"] if bundle != INPUT_UI]
         if observed.get("phone") != self.device or not active or observed.get("locked"):
             raise CommandError("backend_failed", "x86Sim could not identify the active app.", 503)
         # If another app is in front while this one is still visible (iPad), avoid sending Home to it.
@@ -516,7 +525,7 @@ class X86Sim:
             after = self._app_status(app_id, timeout=remaining())
             if not after["installed"] or set(after["process_ids"]) != pids:
                 raise CommandError("app_process_changed", "The running app processes changed during the transition.", 409)
-            active = observed["front"]
+            active = [bundle for bundle in observed["front"] if bundle != INPUT_UI]
             if observed.get("phone") == self.device and active and not observed.get("locked"):
                 if foreground:
                     ready = not wait_ready or any(
@@ -541,10 +550,10 @@ class X86Sim:
         snapshot = self._snapshot()
         if self._native_secure_field(snapshot) is not None:
             raise CommandError("element_not_actionable", "Focus a visible non-secure field in an allowed app.", 422)
-        front = snapshot.get("front", [])
-        if front and front[0] in self.app_ids:
+        front_app = _front_app(snapshot.get("front", []))
+        if front_app and front_app in self.app_ids:
             for element in snapshot["elements"]:
-                if (element.get("app") == front[0] and element["role"] in ("textfield", "textview")
+                if (element.get("app") == front_app and element["role"] in ("textfield", "textview")
                         and element.get("focused") and not element.get("ocr")
                         and not element.get("covered") and not element.get("offscreen")
                         and element.get("id") not in self.secure_field_ids):
@@ -565,13 +574,13 @@ class X86Sim:
             raise CommandError("element_not_actionable", denied, 422)
 
         def available(snapshot):
-            front = snapshot.get("front", [])
-            if (snapshot.get("phone") != self.device or not front or front[0] not in self.app_ids
+            front_app = _front_app(snapshot.get("front", []))
+            if (snapshot.get("phone") != self.device or not front_app or front_app not in self.app_ids
                     or snapshot.get("locked")):
                 return []
             return [
                 field for field in snapshot["elements"]
-                if field.get("app") == front[0] and field.get("enabled", True)
+                if field.get("app") == front_app and field.get("enabled", True)
                 and not any(field.get(flag) for flag in ("ocr", "covered", "offscreen"))
                 and field.get("id") not in self.secure_field_ids and field.get("role") in TEXT_ROLES
                 and isinstance(field.get("ref"), str) and re.fullmatch(r"e[0-9]+", field["ref"])
@@ -677,7 +686,7 @@ class X86Sim:
         deadline = monotonic() + 12
         while monotonic() < deadline:
             current = self._snapshot()
-            if current.get("phone") != self.device or current.get("front", [])[:1] != [application]:
+            if current.get("phone") != self.device or _front_app(current.get("front", [])) != application:
                 raise CommandError("element_not_actionable", "The original switch app left the foreground.", 422)
             switches = [item for item in current["elements"] if item.get("app") == application
                         and item.get("id") == identifier and item.get("role") == "switch"
