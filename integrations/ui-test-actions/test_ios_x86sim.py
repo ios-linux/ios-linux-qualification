@@ -266,6 +266,7 @@ class TestNativeFocusWait(unittest.TestCase):
         driver.install_paths = {}
         self.assertIn("audio.state", driver.capabilities())
         self.assertIn("audio.interrupt", driver.capabilities())
+        self.assertIn("media.remote_command", driver.capabilities())
 
         calls = []
 
@@ -278,6 +279,8 @@ class TestNativeFocusWait(unittest.TestCase):
                     "audio_session": {"category": "AVAudioSessionCategoryPlayback"},
                     "now_playing": {"title": "QA Tone", "playback_rate": 1.0},
                 })
+            if args[0] == "remote-command":
+                return json.dumps({"ok": True, "pid": 4242, "command": args[1].replace("-", "_"), "via": "MediaRemote"})
             return json.dumps({"ok": True, "pid": 4242, "phase": args[1], "should_resume": "--should-resume" in args})
 
         driver._run = fake_run
@@ -299,7 +302,11 @@ class TestNativeFocusWait(unittest.TestCase):
         self.assertFalse(ended_hold["should_resume"])
         self.assertEqual(calls[-1][0], ("audio-interrupt", "ended", "--bundle", "dev.veyra.app", "--no-resume"))
 
-        # Fail-closed checks: disallowed bundle ID and invalid phase.
+        rc = driver.execute("media.remote_command", {"id": "dev.veyra.app", "command": "toggle_play_pause"})
+        self.assertEqual(rc["command"], "toggle_play_pause")
+        self.assertEqual(calls[-1][0], ("remote-command", "toggle-play-pause", "--bundle", "dev.veyra.app"))
+
+        # Fail-closed checks: disallowed bundle ID, invalid phase, and invalid remote command.
         with self.assertRaises(StubCommandError) as ctx_app:
             driver.execute("audio.state", {"id": "com.other.app"})
         self.assertEqual(ctx_app.exception.status, 403)
@@ -308,6 +315,10 @@ class TestNativeFocusWait(unittest.TestCase):
         with self.assertRaises(StubCommandError) as ctx_phase:
             driver.execute("audio.interrupt", {"id": "dev.veyra.app", "phase": "pause"})
         self.assertEqual(ctx_phase.exception.code, "invalid_arguments")
+
+        with self.assertRaises(StubCommandError) as ctx_rc:
+            driver.execute("media.remote_command", {"id": "dev.veyra.app", "command": "rewind"})
+        self.assertEqual(ctx_rc.exception.code, "invalid_arguments")
 
 
 if __name__ == "__main__":

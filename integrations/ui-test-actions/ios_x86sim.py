@@ -18,7 +18,7 @@ CAPABILITIES = frozenset((
     "device.info", "tree.snapshot", "pointer.click", "pointer.double_tap", "pointer.swipe",
     "pointer.long_press", "pointer.drag", "pointer.pinch", "keyboard.press", "text.insert", "text.replace",
     "app.launch", "app.terminate", "app.status", "app.background", "app.foreground",
-    "audio.state", "audio.interrupt",
+    "audio.state", "audio.interrupt", "media.remote_command",
 ))
 TEXT_ROLES = ("textfield", "textview", "searchfield")
 SPRINGBOARD = "com.apple.springboard"
@@ -878,6 +878,29 @@ class X86Sim:
                 raise CommandError("backend_failed", "x86Sim returned unreadable audio-interrupt output.", 503) from error
             if not isinstance(payload, dict) or payload.get("ok") is not True:
                 raise CommandError("backend_failed", "x86Sim audio-interrupt delivery failed.", 503)
+            return payload
+        if command == "media.remote_command":
+            app_id = params.get("id")
+            if not isinstance(app_id, str) or app_id not in self.app_ids:
+                raise CommandError("app_not_allowed", "The app is outside UI_TEST_APP_IDS.", 403)
+            action = params.get("command")
+            allowed_actions = {
+                "play": "play",
+                "pause": "pause",
+                "toggle_play_pause": "toggle-play-pause",
+                "toggle-play-pause": "toggle-play-pause",
+                "next": "next",
+                "previous": "previous",
+            }
+            if action not in allowed_actions:
+                raise CommandError("invalid_arguments", "media.remote_command requires play, pause, toggle_play_pause, next, or previous.")
+            raw = self._run("remote-command", allowed_actions[action], "--bundle", app_id, timeout=10)
+            try:
+                payload = json.loads(raw)
+            except ValueError as error:
+                raise CommandError("backend_failed", "x86Sim returned unreadable remote-command output.", 503) from error
+            if not isinstance(payload, dict) or payload.get("ok") is not True:
+                raise CommandError("backend_failed", "x86Sim remote-command delivery failed.", 503)
             return payload
         raise CommandError("unsupported_command", "This command is unavailable on the x86Sim backend.")
 
