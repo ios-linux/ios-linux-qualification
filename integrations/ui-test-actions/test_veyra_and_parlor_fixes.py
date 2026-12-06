@@ -910,23 +910,27 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
         self.assertEqual(ev["app_state"]["error_code"], "backend_failed")
         self.assertEqual(ev["app_state"]["backend_operation"], "app-state")
 
-    def test_veyra_wait_launch_target_skips_status_and_relaunch_while_busy(self):
-        # Regression for Investigation 35 (47646333417): when x86sim_busy_count > 0 during cold
-        # launch, _wait_launch_target must NOT call app.status or fire duplicate app.launch/foreground.
+    def test_veyra_wait_launch_target_skips_relaunch_while_busy_but_wakes_suspended(self):
+        # Regression for Investigation 35 (47646333417) + Investigation 40 (47650898967):
+        # (a) When app.status reports lifecycle="busy", _wait_launch_target must NOT fire
+        # duplicate app.launch/app.foreground even when x86sim_busy_count == 1.
+        # (b) When x86sim_busy_count == 1 is caused by a stale .fg marker on a suspended
+        # process (lifecycle="suspended"), _wait_launch_target MUST wake it via app.foreground.
         mod = TestVeyraUitaFixes._load_veyra(self)
+
+        # Part A: lifecycle="busy" skips app.launch/app.foreground.
         journey = mod.Journey.__new__(mod.Journey)
         polls = [0]
-        status_calls = []
         commands = []
 
-        def fake_nodes(**_sel):
+        def fake_nodes_busy(**_sel):
             polls[0] += 1
             if polls[0] < 3:
                 return (
                     {
                         "foreground_app": "com.apple.springboard",
                         "truncated": False,
-                        "performance": {"x86sim_foreground_incomplete": False, "x86sim_busy_count": 1},
+                        "performance": {"x86sim_foreground_incomplete": True, "x86sim_busy_count": 1},
                     },
                     [],
                 )
@@ -935,21 +939,54 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
                 [{"id": "btn", "label": "Restore last valid backup", "role": "button"}],
             )
 
-        journey.nodes = fake_nodes
-        journey.status = lambda: status_calls.append(True) or {"running": False}
+        journey.nodes = fake_nodes_busy
+        journey.status = lambda: {"running": True, "lifecycle": "busy"}
         journey.command = lambda cmd, params=None, timeout=80: commands.append(cmd) or {"ok": True}
         clock = [0.0]
 
         def fake_monotonic():
-            clock[0] += 30.0
+            clock[0] += 25.0
             return clock[0]
 
         with mock.patch.object(mod.time, "sleep", lambda _s: None), \
              mock.patch.object(mod.time, "monotonic", fake_monotonic):
             journey._wait_launch_target(label="Restore last valid backup", role="button", seconds=180, interval=1.5)
-
-        self.assertEqual(status_calls, [])
         self.assertEqual(commands, [])
+
+        # Part B: lifecycle="suspended" with x86sim_busy_count == 1 wakes via app.foreground.
+        journey2 = mod.Journey.__new__(mod.Journey)
+        polls2 = [0]
+        commands2 = []
+
+        def fake_nodes_susp(**_sel):
+            polls2[0] += 1
+            if not commands2:
+                return (
+                    {
+                        "foreground_app": "com.apple.springboard",
+                        "truncated": False,
+                        "performance": {"x86sim_foreground_incomplete": True, "x86sim_busy_count": 1},
+                    },
+                    [],
+                )
+            return (
+                {"foreground_app": mod.APP, "truncated": False},
+                [{"id": "btn", "label": "Restore last valid backup", "role": "button"}],
+            )
+
+        journey2.nodes = fake_nodes_susp
+        journey2.status = lambda: {"running": True, "lifecycle": "suspended"}
+        journey2.command = lambda cmd, params=None, timeout=80: commands2.append(cmd) or {"ok": True}
+        clock2 = [0.0]
+
+        def fake_monotonic2():
+            clock2[0] += 25.0
+            return clock2[0]
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None), \
+             mock.patch.object(mod.time, "monotonic", fake_monotonic2):
+            journey2._wait_launch_target(label="Restore last valid backup", role="button", seconds=180, interval=1.5)
+        self.assertEqual(commands2, ["app.foreground"])
 
 
 if __name__ == "__main__":

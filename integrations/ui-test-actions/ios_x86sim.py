@@ -198,6 +198,8 @@ class X86Sim:
                     details["backend_reason"] = "simhid_unavailable"
                 elif "no app answered" in diagnostic or "did not answer" in diagnostic:
                     details["backend_reason"] = "no_app_answers"
+            if isinstance(error, subprocess.TimeoutExpired) and "backend_reason" not in details:
+                details["backend_reason"] = "timeout"
             raise CommandError("backend_failed", f"x86Sim {args[0]} failed ({failure}).", 503,
                                details=details) from None
         return result.stdout
@@ -652,7 +654,9 @@ class X86Sim:
         # If another app is in front while this one is still visible (iPad), avoid sending Home to it.
         if not foreground and app_id in active and active[0] != app_id:
             raise CommandError("app_not_foreground", "The app is visible but is not the active app.", 409)
-        moved = active[0] != app_id if foreground else app_id in active
+        moved = (
+            active[0] != app_id or before.get("lifecycle") in ("suspended", "background")
+        ) if foreground else app_id in active
         if moved:
             if foreground:
                 # The CLI's bare "open" is the host viewer. "app" queues guest activation.
@@ -672,7 +676,7 @@ class X86Sim:
                         and not any(node.get(flag) for flag in ("ocr", "covered", "offscreen"))
                         for node in observed["elements"]
                     )
-                    if active[0] == app_id and ready:
+                    if active[0] == app_id and ready and after.get("lifecycle") not in ("suspended", "background"):
                         return {"ok": True, "id": app_id, "foreground": True, "verified": True,
                                 "process_ids": sorted(pids), **({"ready": True} if wait_ready else {})}
                 elif app_id not in active and (not moved or active[0] == SPRINGBOARD):

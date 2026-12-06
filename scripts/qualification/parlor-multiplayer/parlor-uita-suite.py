@@ -525,13 +525,26 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
 
         def move():
             # RoundResultScreen puts ChallengeResult + FuseResult above DeckButton("Next round")
-            # inside a verticalScroll column; guard against expanded table history and scroll
-            # via press(..., scroll=6) so bottom-clipped buttons enter the safe band.
+            # inside a verticalScroll column with no bottom StickyActionBar. Because "Next round"
+            # is the bottom-most item (cy > 0.60 * height even at max scroll), ui_driver.wait()'s
+            # safe-band check clips it as "bottom" and scrolls back up; scroll down and tap it
+            # directly once visible and on-screen.
             if (
                 host.find(ROUND_RESULT_MARKERS)
                 and not host.find(r"Your turn|.+['’]s turn|One hand left\.")
             ):
-                host.press("Next round", scroll=6)
+                deadline = time.monotonic() + 25.0
+                for _ in range(10):
+                    node = host.find("Next round", enabled=True)
+                    if node and not host._offscreen(node):
+                        host.click_node(node)
+                        return True
+                    if host.find("LAST LIGHT STANDING") or host.find(r"Your turn|.+['’]s turn|One hand left\."):
+                        return True
+                    if time.monotonic() >= deadline:
+                        break
+                    host.scroll("down")
+                host.press("Next round", scroll=10)
                 return True
             for device in devices:
                 if not device.find(r"Your turn|One hand left\."):
@@ -911,7 +924,7 @@ def main():
                         self.ui.screenshot()  # Establish the capture geometry for UITA swipes.
                         return
                 except ClientError as error:
-                    if not error.retryable:
+                    if not error.retryable and getattr(error, "status", None) not in (503, 504):
                         raise
                 time.sleep(0.5)
             raise Blocked("App did not expose its visible native accessibility tree")
@@ -947,7 +960,7 @@ def main():
                 return
             phase = getattr(self, "_scroll_phase", 0)
             self._scroll_phase = phase + 1
-            top_frac, bottom_frac = (0.22, 0.56) if phase % 2 == 0 else (0.30, 0.64)
+            top_frac, bottom_frac = (0.20, 0.68) if phase % 2 == 0 else (0.26, 0.74)
             top, bottom = int(view["height"] * top_frac), int(view["height"] * bottom_frac)
             start, end = (bottom, top) if direction == "down" else (top, bottom)
             self.action("pointer.swipe", x=x, y=start, end_x=x, end_y=end,
@@ -1105,12 +1118,54 @@ def main():
     try:
         devices = sessions(group, args.topology, expected, Seat)
 
+        prepare_stages = {}
+
+        def _retry_transient(fn, *, attempts=3, delay=2.0):
+            for attempt in range(attempts):
+                try:
+                    return fn()
+                except Exception as error:
+                    if getattr(error, "status", None) not in (503, 504) or attempt + 1 >= attempts:
+                        raise
+                    time.sleep(delay * (attempt + 1))
+
         def prepare(device):
-            device.action("app.install", id=device.app_id)
-            if not device.action("app.status", id=device.app_id)["installed"]:
+            seat_key = getattr(device, "name", None) or getattr(device, "id", None) or str(id(device))
+            prepare_stages[seat_key] = "install"
+            for attempt in range(2):
+                try:
+                    device.action("app.install", id=device.app_id)
+                    break
+                except Exception as error:
+                    if getattr(error, "status", None) not in (503, 504) or attempt == 1:
+                        raise
+                    try:
+                        if device.action("app.status", id=device.app_id).get("installed"):
+                            break
+                    except Exception:
+                        pass
+                    time.sleep(3.0)
+            prepare_stages[seat_key] = "status"
+            st = _retry_transient(lambda: device.action("app.status", id=device.app_id))
+            if not st.get("installed"):
                 raise Blocked("Allowlisted installation did not produce an installed app")
-            device.action("app.launch", id=device.app_id)
+            prepare_stages[seat_key] = "launch"
+            for attempt in range(3):
+                try:
+                    device.action("app.launch", id=device.app_id)
+                    break
+                except Exception as error:
+                    if getattr(error, "status", None) not in (503, 504) or attempt == 2:
+                        raise
+                    try:
+                        if device.action("app.status", id=device.app_id).get("running"):
+                            break
+                    except Exception:
+                        pass
+                    time.sleep(2.0 * (attempt + 1))
+            prepare_stages[seat_key] = "ready"
             device.ready()
+            prepare_stages[seat_key] = "done"
 
         parallel(devices, prepare)
         report["ready_seats"] = len(devices)
@@ -1187,12 +1242,24 @@ def main():
         report["blocked"] = str(error)
     except Exception as error:
         report["error_type"] = type(error).__name__
+        frames = sanitized_error_frames(error)
+        if frames:
+            report["error_frames"] = frames
         status = getattr(error, "status", None)
         if type(status) is int:
             report["error_status"] = status
         code = getattr(error, "code", None)
         if isinstance(code, str) and code:
             report["error_code"] = code[:64]
+        payload = getattr(error, "payload", None)
+        if isinstance(payload, dict):
+            err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+            details = err_obj.get("details") if isinstance(err_obj.get("details"), dict) else {}
+            for k, dst in (("operation", "backend_operation"), ("stage", "backend_stage"), ("backend_reason", "backend_reason")):
+                if details.get(k):
+                    report[dst] = str(details[k])[:64]
+        if "ready_seats" not in report and "prepare_stages" in locals() and prepare_stages:
+            report["prepare_stages"] = dict(prepare_stages)
     finally:
         done.set()
         heartbeat.join(timeout=2)

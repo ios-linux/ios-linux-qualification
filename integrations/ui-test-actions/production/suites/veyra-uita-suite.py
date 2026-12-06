@@ -242,12 +242,8 @@ class Journey:
             except Exception as error:
                 if getattr(error, "status", None) not in (503, 504):
                     raise
-            if last_incomplete:
-                # Active cold launch (x86sim_busy_count > 0); never pile duplicate app-state /
-                # app.launch / app.foreground RPCs onto single-threaded host/openurl while booting.
-                return None
             now = time.monotonic()
-            if now - state["last_check"] < 20.0:
+            if now - state["last_check"] < 20.0 or (last_incomplete and now - start_t < 20.0):
                 return None
             state["last_check"] = now
             try:
@@ -272,6 +268,9 @@ class Journey:
                                     raise
                     return None
                 raise
+            if st.get("lifecycle") == "busy":
+                # Genuinely booting main thread; do not pile duplicate launch/foreground RPCs.
+                return None
             if not st.get("running"):
                 if state["relaunches"] < max_relaunches:
                     state["relaunches"] += 1

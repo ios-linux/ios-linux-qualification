@@ -631,6 +631,49 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertEqual(len(continue_clicks), 1)
         self.assertTrue(suite.keyboard_transitions["confirmation"]["vault_reached"])
 
+    def test_back_to_vault_home_retries_dropped_back_tap_and_emits_diagnostics(self):
+        # Regression for Investigation 40 (47651439732): if nav.back is dropped while
+        # CredentialDetailScreen isBusy == true, back_to_vault_home retries nav.back.
+        detail_busy = [
+            make_node("b1", aid="nav.back", label="Go back"),
+            make_node("e1", aid="credential.edit", label="Edit credential", enabled=False),
+        ]
+        back_clicks = [0]
+        suite = pv_mod.Suite.__new__(pv_mod.Suite)
+        suite.last_tree_meta = {"foreground_app": pv_mod.BUNDLE}
+        suite.step_diagnostics = {}
+        suite.back = lambda: back_clicks.__setitem__(0, back_clicks[0] + 1)
+        suite.tree = lambda: vault_screen_nodes() if back_clicks[0] >= 2 else detail_busy
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 6.0
+            return clock[0]
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None), \
+             mock.patch.object(pv_mod, "monotonic", fake_monotonic):
+            suite.back_to_vault_home(attempts=3, per_attempt_timeout=10, final_timeout=25)
+        self.assertEqual(back_clicks[0], 2)
+
+        # On timeout, wait_vault_home populates sanitized step_diagnostics.
+        suite2 = pv_mod.Suite.__new__(pv_mod.Suite)
+        suite2.last_tree_meta = {"foreground_app": pv_mod.BUNDLE}
+        suite2.step_diagnostics = {}
+        suite2.tree = lambda: detail_busy
+        clock2 = [0.0]
+
+        def fake_monotonic2():
+            clock2[0] += 15.0
+            return clock2[0]
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None), \
+             mock.patch.object(pv_mod, "monotonic", fake_monotonic2):
+            with self.assertRaises(pv_mod.CheckFailed):
+                suite2.wait_vault_home(timeout=10)
+        self.assertTrue(suite2.step_diagnostics["on_detail_screen"])
+        self.assertFalse(suite2.step_diagnostics["edit_enabled"])
+        self.assertEqual(suite2.step_diagnostics["nav_back_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

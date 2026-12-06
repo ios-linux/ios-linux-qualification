@@ -845,20 +845,46 @@ class Suite:
                 return node
         return None
 
+    def _is_vault_home(self, nodes):
+        return not self._is_credential_detail(nodes) and any(
+            named("vault.searchOpen", "Search credentials")(n)
+            or named("vault.empty", "Your vault is empty")(n)
+            or named("nav.lock", "Lock vault", "Lock")(n)
+            for n in nodes
+        )
+
     def wait_vault_home(self, *, timeout=20):
         until = monotonic() + timeout
         while True:
             nodes = self.tree()
-            if not self._is_credential_detail(nodes) and any(
-                named("vault.searchOpen", "Search credentials")(n)
-                or named("vault.empty", "Your vault is empty")(n)
-                or named("nav.lock", "Lock vault", "Lock")(n)
-                for n in nodes
-            ):
+            if self._is_vault_home(nodes):
                 return
             if monotonic() >= until:
+                edit_nodes = [n for n in nodes if named("credential.edit", "Edit credential", "Edit")(n)]
+                self.step_diagnostics = {
+                    **getattr(self, "last_tree_meta", {}),
+                    "app_nodes": len(nodes),
+                    "on_detail_screen": self._is_credential_detail(nodes),
+                    "edit_enabled": any(n.get("enabled", True) for n in edit_nodes),
+                    "nav_back_count": sum(1 for n in nodes if named("nav.back", "Go back", "Back")(n)),
+                    "on_edit_screen": any(named("credential.save", "Save")(n) for n in nodes),
+                    "on_unlock_screen": any(named("unlock.submit", "Unlock vault", "Unlock")(n) for n in nodes),
+                    "on_vault_screen": any(named("nav.lock", "Lock vault", "Lock")(n) for n in nodes),
+                }
                 raise CheckFailed("Vault home screen did not appear after navigation")
             sleep(0.35)
+
+    def back_to_vault_home(self, *, attempts=3, per_attempt_timeout=10, final_timeout=25):
+        for attempt in range(attempts):
+            if self._is_vault_home(self.tree()):
+                return
+            self.back()
+            try:
+                self.wait_vault_home(timeout=per_attempt_timeout if attempt < attempts - 1 else final_timeout)
+                return
+            except CheckFailed:
+                if attempt == attempts - 1:
+                    raise
 
     def row(self, *, timeout=35):
         until = monotonic() + timeout
@@ -918,10 +944,12 @@ class Suite:
         self.step = "credential-save-1"
         self.button("credential.save", "Save")
         self.step = "credential-detail-wait"
-        self.find(named("credential.edit", "Edit credential", "Edit"))
+        # CredentialDetailTopBar binds credential.edit enabled = isCredentialLoaded && !isBusy,
+        # and CredentialEventRouter.requestLeave() drops nav.back while isBusy is true.
+        self.find(lambda node: named("credential.edit", "Edit credential", "Edit")(node) and node.get("enabled", True))
+        sleep(0.55)
         self.step = "credential-back-1"
-        self.back()
-        self.wait_vault_home()
+        self.back_to_vault_home()
         self.step = "credential-detail-open"
         self.detail(USER)
         self.step = "credential-edit-open"
@@ -938,11 +966,11 @@ class Suite:
         self.step = "credential-save-2"
         self.button("credential.save", "Save")
         self.step = "credential-edit-verify"
-        self.find(named("credential.edit", "Edit credential", "Edit"))
+        self.find(lambda node: named("credential.edit", "Edit credential", "Edit")(node) and node.get("enabled", True))
         self.find(lambda node: EDITED in (node.get("label"), node.get("value")), first=True)
+        sleep(0.55)
         self.step = "credential-back-2"
-        self.back()
-        self.wait_vault_home()
+        self.back_to_vault_home()
         self.step = None
 
     def assert_locked(self, *, timeout=35, interval=0.4):
@@ -982,8 +1010,7 @@ class Suite:
         self.unlock(wrong=True)
         self.unlock(evidence=True)
         self.detail(EDITED)
-        self.back()
-        self.wait_vault_home()
+        self.back_to_vault_home()
 
     def lifecycle(self, command):
         params = {"id": BUNDLE}
