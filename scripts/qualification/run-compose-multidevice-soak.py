@@ -138,7 +138,7 @@ class Device:
             record["error"] = str(exc)
             raise
 
-    def warm_restart(self):
+    def stop_for_warm(self):
         stop = self.startup["warm_stop"] = {}
         started = time.monotonic()
         try:
@@ -147,12 +147,18 @@ class Device:
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
             stop["error"] = str(exc)
             raise
+
+    def warm_boot_up(self):
         self.boot("warm")
         container = Path(self.phone("get_app_container", BUNDLE, "data")).resolve(strict=True)
         same_container = container == self.container
         self.startup["warm_boot"]["same_app_container"] = same_container
         if not same_container:
             raise ValueError(f"{self.name} app container changed after warm restart")
+
+    def warm_restart(self):
+        self.stop_for_warm()
+        self.warm_boot_up()
 
     def launch(self, seconds, label):
         self.phone("launch", "--terminate-running-process", "--env", "QUALIFICATION_GRAPHICS_MODE=compose",
@@ -1150,19 +1156,29 @@ def main():
             report["admission"]["status"] = "incomplete"
             check_admission(args, report, [], "preflight", initial=True)
             running = []
+            staged_cold = len(devices) > 1
             for d in devices:
                 if d.ring.exists():
                     raise ValueError(f"Unexpected pre-existing ring for {d.name}")
                 attempted.append(d)
                 d.prepare(fixture)
                 report["devices"][d.name]["container_path_sha256"] = hashlib.sha256(os.fsencode(d.container)).hexdigest()
-                running.append(d.name)
-                check_admission(args, report, running, f"{d.name}:cold")
-                diagnostics.sample_lifecycle(attempted, {})
+                if staged_cold:
+                    check_admission(args, report, [d.name], f"{d.name}:cold")
+                    diagnostics.sample_lifecycle(attempted, {})
+                    d.stop_for_warm()
+                else:
+                    running.append(d.name)
+                    check_admission(args, report, running, f"{d.name}:cold")
+                    diagnostics.sample_lifecycle(attempted, {})
             if len({d.container for d in devices}) != len(devices):
                 raise ValueError("App data containers are not distinct")
             for d in devices:
-                d.warm_restart()
+                if staged_cold:
+                    d.warm_boot_up()
+                    running.append(d.name)
+                else:
+                    d.warm_restart()
                 check_admission(args, report, running, f"{d.name}:warm")
                 diagnostics.sample_lifecycle(attempted, {})
             with ThreadPoolExecutor(max_workers=len(devices)) as pool:
