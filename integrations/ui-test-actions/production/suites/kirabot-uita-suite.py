@@ -240,11 +240,15 @@ class Suite:
             raise AssertionError("Relaunch did not expose a fresh PID")
 
     def dismiss_onboarding_if_present(self):
-        if self.nodes(self.tree(), "onboarding.next", "Continue"):
+        tree = self.tree()
+        if self.nodes(tree, "onboarding.next", "Continue"):
             self.tap("onboarding.next", "Continue")
             self.contains("Private by default")
             self.tap("onboarding.next", "Continue")
             self.contains("Bring your models")
+            self.tap("onboarding.skip", "Skip for now")
+            return True
+        if self.nodes(tree, "onboarding.skip", "Skip for now"):
             self.tap("onboarding.skip", "Skip for now")
             return True
         return False
@@ -252,20 +256,24 @@ class Suite:
     def startup(self):
         if not self.action("app.status", {"id": self.bundle_id})["running"]:
             self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
-        def app_ready():
+        deadline = monotonic() + 75
+        while monotonic() < deadline:
             tree = self.tree()
-            return self.nodes(tree, "onboarding.next", "Continue") or self.nodes(
-                tree, "shell.more", "More options",
-            )
-        self.until(app_ready, "Kira exposed neither its onboarding nor its shell", timeout=60)
-        # Wait briefly for Kira's async onboarding route decision before dismissing onboarding.
-        sleep(1.5)
-        self.dismiss_onboarding_if_present()
-        self.found("chat.composer.input", "Message Kira", timeout=35)
-        # Guard against late async redirect to onboarding right after first shell frame.
-        sleep(1.0)
-        if self.dismiss_onboarding_if_present():
-            self.found("chat.composer.input", "Message Kira", timeout=35)
+            if (self.nodes(tree, "onboarding.next", "Continue")
+                    or self.nodes(tree, "onboarding.skip", "Skip for now")):
+                self.dismiss_onboarding_if_present()
+                sleep(0.5)
+                continue
+            if self.nodes(tree, "chat.composer.input", "Message Kira"):
+                # Guard against Kira's async DataStore redirect to onboarding right after first shell paint.
+                sleep(2.0)
+                if self.dismiss_onboarding_if_present():
+                    sleep(0.5)
+                    continue
+                if self.nodes(self.tree(), "chat.composer.input", "Message Kira"):
+                    return
+            sleep(0.5)
+        self.found("chat.composer.input", "Message Kira", timeout=10)
 
     def keychain_store(self):
         snapshot = self.tree()

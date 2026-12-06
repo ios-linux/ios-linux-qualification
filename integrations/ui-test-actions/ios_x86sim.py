@@ -108,7 +108,9 @@ class X86Sim:
                     details["backend_reason"] = "installd_no_reply"
                 elif "into the device failed" in diagnostic:
                     details["backend_reason"] = "device_staging_failed"
-            if args[0] == "type" and isinstance(error, subprocess.CalledProcessError):
+            if args[0] == "type" and isinstance(error, subprocess.TimeoutExpired):
+                details["backend_reason"] = "timeout"
+            elif args[0] == "type" and isinstance(error, subprocess.CalledProcessError):
                 diagnostic = error.stderr or ""
                 if "no focused text field" in diagnostic or "no text field took the focus" in diagnostic:
                     details["backend_reason"] = "no_text_responder"
@@ -116,6 +118,22 @@ class X86Sim:
                       or "the focus moved from" in diagnostic
                       or "but the focus moved to" in diagnostic):
                     details["backend_reason"] = "wrong_text_responder"
+                elif "receiver could not bind the focused input" in diagnostic:
+                    details["backend_reason"] = "bind_failed"
+                elif "cannot confirm input privacy" in diagnostic:
+                    details["backend_reason"] = "privacy_unconfirmed"
+                elif "input rejected" in diagnostic:
+                    details["backend_reason"] = "input_rejected"
+                elif ("input delivery outcome unknown" in diagnostic
+                      or "protected input delivery unconfirmed" in diagnostic
+                      or "engine delivery outcome unknown" in diagnostic):
+                    details["backend_reason"] = "delivery_unknown"
+                elif "target is not a focusable editor" in diagnostic:
+                    details["backend_reason"] = "not_focusable_editor"
+                elif "could not confirm focus on" in diagnostic:
+                    details["backend_reason"] = "focus_unconfirmed"
+                elif "requested key operation cannot be bound" in diagnostic:
+                    details["backend_reason"] = "key_op_unbound"
             raise CommandError("backend_failed", f"x86Sim {args[0]} failed ({failure}).", 503,
                                details=details) from None
         return result.stdout
