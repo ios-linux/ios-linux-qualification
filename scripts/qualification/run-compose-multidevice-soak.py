@@ -180,7 +180,7 @@ class Device:
         result = {"started_monotonic_s": start}
         try:
             app, = json.loads(self.phone("app-state", BUNDLE, "--json",
-                                        timeout=command_timeout(6, deadline)))["apps"]
+                                        timeout=command_timeout(10, deadline)))["apps"]
             if startup_record is not None:
                 startup_record["last_app_state"] = app
             entries = app.get("processes", [])
@@ -207,7 +207,7 @@ class Device:
         started = time.monotonic_ns()
         capture = {"stdout": None, "stderr": None, "returncode": None}
         try:
-            capture["timeout_s"] = command_timeout(7, deadline)
+            capture["timeout_s"] = command_timeout(10, deadline)
             tree = json.loads(self.phone("snapshot", "--json", timeout=capture["timeout_s"], capture=capture))
             elements = tree["elements"]
             if not isinstance(elements, list) or any(not isinstance(e, dict) for e in elements):
