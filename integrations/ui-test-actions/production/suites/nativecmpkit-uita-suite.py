@@ -564,25 +564,35 @@ def custom_and_disabled_slider(device, _view, capture):
 def web_history(device, _view, capture):
     back = "Navigate Back"
     forward = "Navigate Forward"
+    in_page_link = {"label": "a link", "role": "link"}
     load_url = {"label": "Load URL", "role": "button"}
     device.wait(WEB_INITIAL)
     device.wait("~Finished · errors 0 · back false")
     device.wait({"label": back, "enabled": False})
     device.wait({"label": forward, "enabled": False})
     capture("before")
-    # Consecutive loadHTMLString(..., baseURL: nil) calls stay on about:blank and do not
-    # push WKBackForwardList entries on iOS WKWebView; "Load URL" navigates to a real URL
-    # so back/forward history transitions are exercised natively.
+    # Apple WKWebView.loadHTMLString unconditionally sets SessionHistoryVisibility::Hidden
+    # (WebPageProxy::loadData), so DUMMY_HTML never enters WKBackForwardList. Navigate via
+    # the two live URLs on WebViewScreen ("a link" -> nickel, then "Load URL" -> NativeCmpKit)
+    # to build a genuine 2-entry WKBackForwardList and exercise back/forward transitions.
+    device.scroll(in_page_link)
+    device.tap(in_page_link)
+    device.wait("~nickel", seconds=35)
+    device.wait("~Finished · errors 0 · back false", seconds=35)
     device.scroll(load_url)
     device.tap(load_url)
+    device.wait("~NativeCmpKit", seconds=35)
     device.wait("~Finished · errors 0 · back true", seconds=35)
     device.wait({"label": back, "enabled": True})
+    device.wait({"label": forward, "enabled": False})
     capture("second-page")
     device.tap(back)
-    device.wait(WEB_INITIAL, seconds=25)
+    device.wait("~nickel", seconds=25)
+    device.wait("~Finished · errors 0 · back false", seconds=25)
     device.wait({"label": forward, "enabled": True})
     device.wait({"label": back, "enabled": False})
     device.tap(forward)
+    device.wait("~NativeCmpKit", seconds=35)
     device.wait("~Finished · errors 0 · back true", seconds=35)
     device.wait({"label": forward, "enabled": False})
     device.wait({"label": back, "enabled": True})

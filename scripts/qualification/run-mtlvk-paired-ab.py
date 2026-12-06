@@ -360,6 +360,7 @@ def measure_active(ring_path, folder, seconds, pids, pid_identity, log):
     page_mib = os.sysconf("SC_PAGE_SIZE") / (1024 * 1024)
     frames, witnesses, resources = [], [], []
     fingerprints = set()
+    last_good_fingerprint, adjacent_transitions = None, 0
     dimensions = None
     with ring_path.open("r+b") as f, mmap.mmap(f.fileno(), 0) as ring, \
             (folder / "compositor-ring.csv").open("w") as output:
@@ -426,6 +427,9 @@ def measure_active(ring_path, folder, seconds, pids, pid_identity, log):
                     if not fault:
                         dimensions = shape
                         fingerprints.add(fingerprint)
+                        if fingerprint != last_good_fingerprint:
+                            adjacent_transitions += 1
+                            last_good_fingerprint = fingerprint
                         if signature:
                             witnesses.append(signature)
                         if now >= next_canvas:
@@ -461,7 +465,10 @@ def measure_active(ring_path, folder, seconds, pids, pid_identity, log):
     faults = Counter(fault for _, _, fault in frames if fault)
     metrics = {"simfb_hz": published_count / seconds, "simfb_publications_observed": len(frames),
                "simfb_unobserved_sequences": published_count - len(frames),
-               "unique_frames_sampled": len(fingerprints), "bad_simfb_frames": sum(faults.values()),
+               "unique_frames_sampled": len(fingerprints),
+               "adjacent_visible_frames": adjacent_transitions,
+               "adjacent_visible_fps": adjacent_transitions / seconds,
+               "bad_simfb_frames": sum(faults.values()),
                "black_simfb_frames": faults["black"],
                "corrupt_simfb_frames": sum(faults.values()) - faults["black"]}
     for name in RESOURCE_METRICS:
