@@ -569,6 +569,12 @@ def play_state(devices, lobbies, away_pattern):
                 "next_round_visible": bool(lobbies.matching(nodes, r"Next round|Deal next hand")),
                 "waiting_host_visible": bool(lobbies.matching(nodes, r"Waiting for the host")),
                 "your_turn_visible": bool(lobbies.matching(nodes, r"Your turn|One hand left\.|Your move")),
+                "show_tiles_visible": bool(lobbies.matching(nodes, r"Show my tiles|Show hand")),
+                "hide_tiles_visible": bool(lobbies.matching(nodes, r"Hide tiles|Hide hand")),
+                "draw_or_pass_visible": bool(lobbies.matching(nodes, r"Draw one tile|Pass turn")),
+                "playable_or_place_visible": bool(lobbies.matching(
+                    nodes, r"Playable tile|Selected tile|Place opening tile|Place at [AB] · \d+"
+                )),
                 "terminal_visible": bool(lobbies.matching(
                     nodes,
                     r"LAST LIGHT STANDING|Table champions|The secret is out|All rounds complete|"
@@ -593,7 +599,13 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
         if matching_fn is not None:
             found = matching_fn(nodes, pattern)
         else:
-            found = [n for n in nodes if re.search(pattern, str(n.get("label") or ""), re.I)]
+            found = [
+                n for n in nodes
+                if any(
+                    re.search(pattern, str(n.get(k) or ""), re.I)
+                    for k in ("label", "value", "hint", "state_description", "title")
+                )
+            ]
         if enabled:
             found = [n for n in found if n.get("enabled", True) and n.get("visible") is not False]
         return found
@@ -611,9 +623,13 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             else:
                 time.sleep(0.3)
         reason = "budget" if count >= budget else "idle"
-        raise AssertionError(
+        err = AssertionError(
             f"Game did not reach its expected terminal UI (reason={reason}, moves={count}/{budget})"
         )
+        err.drive_reason = reason
+        err.moves_completed = count
+        err.move_budget = budget
+        raise err
 
     def _dominoes_public_scores(device):
         """Extract normalized cross-seat public scores from DominoResults (excluding opponent-only Tiles rows)."""
@@ -704,6 +720,17 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
     def dominoes_scrolled(devices):
         host = devices[0]
         rack_steps = {id(d): 0 for d in devices}
+        draw_search_steps = {id(d): 0 for d in devices}
+        domino_hand_state_re = r"Playable tile|Selected tile|Does not fit this turn"
+        domino_playable_state_re = r"Playable tile|Selected tile"
+        domino_active_turn_re = (
+            r"Your move|Draw one tile|Pass turn|Place opening tile|Place at [AB] · \d+|"
+            r"Pick a tile, then choose an open end\.|Start with your highlighted opening tile\.|"
+            r"Playable tile|Selected tile"
+        )
+        domino_round_end_re = (
+            r"Deal next hand|.+ takes the hand|The table is blocked|Tied lowest hands · no points"
+        )
 
         def _scroll_rack(device, direction, rack_y=None):
             if (
@@ -748,18 +775,24 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             for node in nodes:
                 if app_id and node.get("owner_app") and node.get("owner_app") != app_id:
                     continue
-                if not node.get("visible", True) or not node.get("enabled", True):
+                if not node.get("visible", True):
                     continue
-                if {"disabled", "occluded", "hidden"}.intersection(node.get("states") or ()):
+                if {"occluded", "hidden"}.intersection(node.get("states") or ()):
                     continue
-                label = str(node.get("label") or "")
-                if not re.search(matches_mod.DOMINO_TILE, label):
+                # Distinguish DominoHand tiles from placed DominoBoard tiles (which share
+                # "Tile X – Y" contentDescription but lack hand stateDescription!).
+                is_hand_tile = bool(_match_nodes([node], domino_hand_state_re))
+                if not is_hand_tile:
                     continue
                 bounds = device._node_bounds(node)
                 if not bounds or bounds.get("width", 0) <= 0 or bounds.get("height", 0) <= 0:
                     continue
                 if rack_y is None:
                     rack_y = bounds["y"] + bounds["height"] / 2
+                if not node.get("enabled", True) or "disabled" in (node.get("states") or ()):
+                    continue
+                if not _match_nodes([node], domino_playable_state_re):
+                    continue
                 clickable = bool(node.get("pinned_ref")) if has_pinned_refs else bool(node.get("actionable", True))
                 if not clickable or not node.get("actionable", True):
                     continue
@@ -774,48 +807,82 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     off_screen.append((node, bounds))
             return on_screen, off_screen, rack_y, view
 
+        def _is_active_turn(device):
+            return bool(device.find("Your move") or device.find(domino_active_turn_re))
+
         def move():
-            if host.find("Deal next hand"):
-                _press_scrollable(host, "Deal next hand", scroll=6, timeout=20.0, done_pattern=r"Table champions|Your move")
+            if host.find("Deal next hand") or host.find(domino_round_end_re):
+                _press_scrollable(
+                    host,
+                    "Deal next hand",
+                    scroll=6,
+                    timeout=20.0,
+                    done_pattern=r"Table champions|Your move",
+                )
                 return True
             for device in devices:
-                if not device.find("Your move"):
+                if not _is_active_turn(device):
                     continue
-                if device.find("Draw one tile|Pass turn", enabled=True):
-                    device.press("Draw one tile|Pass turn", scroll=4)
+                if device.find("Draw one tile|Pass turn"):
+                    _press_scrollable(
+                        device,
+                        "Draw one tile|Pass turn",
+                        scroll=6,
+                        timeout=20.0,
+                        done_pattern=r"Table champions|Deal next hand|.+ to play|Playable tile",
+                    )
+                    rack_steps[id(device)] = 0
+                    draw_search_steps[id(device)] = 0
                     return True
-                if device.find("Show my tiles", enabled=True):
-                    device.press("Show my tiles", scroll=4)
+                if device.find("Show my tiles"):
+                    _press_scrollable(
+                        device,
+                        "Show my tiles",
+                        scroll=6,
+                        timeout=15.0,
+                        done_pattern="Hide tiles",
+                    )
                     deadline = time.monotonic() + 8.0
                     while time.monotonic() < deadline and not device.find("Hide tiles"):
                         time.sleep(0.4)
                 if not device.find("Hide tiles"):
-                    continue
+                    if callable(getattr(device, "scroll", None)):
+                        device.scroll("down")
+                    return False
                 for other in devices:
                     if other is not device and other.find(r"Your tiles are covered\."):
                         other.assert_absent("Playable tile|Does not fit this turn|Selected tile")
-                if device.find(matches_mod.DOMINO_TILE, enabled=True) or device.find(r"Selected tile"):
-                    place_re = r"Place opening tile|Place at [AB] · \d+"
-                    placed_done_re = r"Table champions|Deal next hand|Waiting for the host|.+ to play"
-                    selected_ready = bool(
-                        device.find(place_re, enabled=True) or device.find(r"Selected tile")
-                    )
-                    rack_y = None
-                    if not selected_ready:
-                        on_screen, off_screen, rack_y, view = _playable_tiles_partition(device)
-                        if not on_screen and off_screen and view is not None:
-                            _, off_bounds = off_screen[0]
-                            cx = off_bounds["x"] + off_bounds["width"] / 2
-                            cy = off_bounds["y"] + off_bounds["height"] / 2
-                            if cy < 88:
-                                device.scroll("up")
-                            elif cy > view["height"] - 44:
-                                device.scroll("down")
-                            else:
-                                direction = "right" if cx > view["width"] - 24 else "left"
-                                _scroll_rack(device, direction, rack_y)
-                                rack_steps[id(device)] += 1
-                            return False
+                place_re = r"Place opening tile|Place at [AB] · \d+"
+                placed_done_re = r"Table champions|Deal next hand|Waiting for the host|.+ to play"
+                has_tree_bounds = (
+                    callable(getattr(device, "_viewport", None))
+                    and callable(getattr(device, "_node_bounds", None))
+                )
+                on_screen, off_screen, rack_y, view = _playable_tiles_partition(device)
+                selected_ready = bool(
+                    device.find(place_re, enabled=True) or device.find(r"Selected tile")
+                )
+                has_playable = bool(
+                    selected_ready
+                    or on_screen
+                    or off_screen
+                    or device.find(domino_playable_state_re)
+                    or (not has_tree_bounds and device.find(matches_mod.DOMINO_TILE, enabled=True))
+                )
+                if has_playable:
+                    if not selected_ready and not on_screen and off_screen and view is not None:
+                        _, off_bounds = off_screen[0]
+                        cx = off_bounds["x"] + off_bounds["width"] / 2
+                        cy = off_bounds["y"] + off_bounds["height"] / 2
+                        if cy < 88:
+                            device.scroll("up")
+                        elif cy > view["height"] - 44:
+                            device.scroll("down")
+                        else:
+                            direction = "right" if cx > view["width"] - 24 else "left"
+                            _scroll_rack(device, direction, rack_y)
+                            rack_steps[id(device)] += 1
+                        return False
                     turn_advanced = False
                     for _ in range(2):
                         if selected_ready or turn_advanced:
@@ -838,8 +905,11 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                                     if getattr(error, "status", None) not in (409, 422):
                                         raise
                         if not clicked_tile:
+                            press_pattern = (
+                                domino_playable_state_re if has_tree_bounds else matches_mod.DOMINO_TILE
+                            )
                             try:
-                                device.press(matches_mod.DOMINO_TILE, scroll=4)
+                                device.press(press_pattern, scroll=4)
                             except Exception as error:
                                 if getattr(error, "status", None) not in (409, 422):
                                     raise
@@ -849,7 +919,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                             if device.find(place_re, enabled=True) or device.find(r"Selected tile"):
                                 selected_ready = True
                                 break
-                            if not device.find("Your move") or device.find(placed_done_re):
+                            if not _is_active_turn(device) or device.find(placed_done_re):
                                 turn_advanced = True
                                 break
                             time.sleep(0.3)
@@ -874,15 +944,29 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                         except AssertionError:
                             pass
                     rack_steps[id(device)] = 0
+                    draw_search_steps[id(device)] = 0
                     return True
-                step = rack_steps[id(device)]
-                _scroll_rack(device, "right" if (step % 6) < 3 else "left")
-                rack_steps[id(device)] = step + 1
-            # DominoFrame preserves verticalScroll across turns within the same hand; if a seat
-            # stayed scrolled down after tapping Place/Hide tiles, Leave table + Your move /
-            # Deal next hand sit above the viewport. Scroll back up without resetting the idle timer.
+                # No playable tile visible while hand is revealed: Draw one tile / Pass turn sits
+                # at the bottom of DominoHand (possibly below fold) OR a playable tile sits off-rack.
+                # Scroll down first to uncover Draw one tile / Pass turn, then alternate with
+                # horizontal rack swipes at the true hand rack_y.
+                step = draw_search_steps[id(device)]
+                if step % 3 == 0 and callable(getattr(device, "scroll", None)):
+                    device.scroll("down")
+                else:
+                    _scroll_rack(device, "right" if (step % 6) < 3 else "left", rack_y)
+                draw_search_steps[id(device)] = step + 1
+                return False
+            # DominoFrame preserves verticalScroll across turns within the same hand; only scroll
+            # back up on seats that show neither Leave table nor an active turn / round-end UI.
             for device in devices:
-                if not device.find("Leave table") and callable(getattr(device, "scroll", None)):
+                if (
+                    not device.find("Leave table")
+                    and not _is_active_turn(device)
+                    and not device.find("Deal next hand")
+                    and not device.find(domino_round_end_re)
+                    and callable(getattr(device, "scroll", None))
+                ):
                     device.scroll("up")
             return False
 
@@ -1682,6 +1766,12 @@ def main():
                 code = getattr(error, "code", None)
                 if isinstance(code, str) and code:
                     record["error_code"] = code[:64]
+                if getattr(error, "drive_reason", None) in ("idle", "budget"):
+                    record["drive_reason"] = error.drive_reason
+                if type(getattr(error, "moves_completed", None)) is int:
+                    record["moves_completed"] = error.moves_completed
+                if type(getattr(error, "move_budget", None)) is int:
+                    record["move_budget"] = error.move_budget
                 payload = getattr(error, "payload", None)
                 if isinstance(payload, dict):
                     err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}

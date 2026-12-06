@@ -2058,6 +2058,218 @@ class SuiteHelpersTest(unittest.TestCase):
 
         self.assertEqual(clicked_refs[:1], ["snap-1/ref-2"])
 
+    def test_dominoes_scrolled_isolates_hand_rack_y_from_board_tiles_and_scrolls_down_for_draw(self):
+        # Regression for Investigation 91 (47698394845):
+        # 1) DominoBoard tiles ("Tile X – Y", no hand state) at y=260 must NOT corrupt rack_y;
+        #    swipes must target the DominoHand rack at y=660.
+        # 2) When all hand tiles are disabled ("Does not fit this turn") and "Draw one tile" sits
+        #    below the viewport fold while Leave table + Your move stay visible, move() must scroll
+        #    down to uncover and tap "Draw one tile" instead of swiping horizontally forever.
+        mod = _load_parlor_uita_suite()
+        scrolls = []
+        swipes = []
+        pressed = []
+
+        def fake_drive(devices, title, move, budget=2400):
+            # Tick 1: off-screen playable hand tile with a board tile above -> swipes at y=660 (NOT 260).
+            self.assertFalse(move())
+            # Tick 2: all hand tiles disabled ("Does not fit this turn"), Draw one tile below fold -> scrolls down.
+            self.assertFalse(move())
+            # Tick 3: scrolled down (Leave table & Your move off top, Draw one tile now visible) -> taps Draw one tile!
+            self.assertTrue(move())
+
+        fake_matches = types.SimpleNamespace(
+            LAST_LIGHT_CARD=r"Card",
+            DOMINO_TILE=r"Tile \d+ [–-] \d+",
+            MAFIA_VERDICT=r"Mafia wins|Town wins",
+            WHODUNIT_VERDICT=r"The culprit is",
+            GHAMZA_ROLE=r"Winker",
+            GHAMZA_RESULT=r"wins",
+            GHAMZA_COMPLETE=r"complete",
+            WORD_ROLE=r"Impostor",
+            WORD_RESULT=r"Points",
+            WORD_CHAMPIONS=r"champions",
+            public_result=lambda *_a, **_kw: None,
+            drive=fake_drive,
+        )
+        mod.install_parlor_match_adapters(fake_matches)
+
+        state = {"phase": "offscreen_hand", "scrolled_down": False, "drew": False}
+
+        class FakeInv91Seat:
+            app_id = "me.parlor.ios.debug"
+
+            def _viewport(self):
+                return {"width": 393, "height": 852}
+
+            def _settle(self):
+                return "off"
+
+            def _node_bounds(self, node):
+                return node.get("bounds")
+
+            def _offscreen(self, _node):
+                return False
+
+            def _nodes(self):
+                if state["drew"]:
+                    return [
+                        {"owner_app": self.app_id, "visible": True, "label": "Table champions"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Points · 51"},
+                    ]
+                board_tile = {
+                    "owner_app": self.app_id,
+                    "visible": True,
+                    "enabled": True,
+                    "label": "Tile 6 – 6",
+                    "bounds": {"x": 140, "y": 230, "width": 56, "height": 60},
+                }
+                if state["phase"] == "offscreen_hand":
+                    return [
+                        {"owner_app": self.app_id, "visible": True, "label": "Leave table"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Your move"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Hide tiles"},
+                        board_tile,
+                        {
+                            "owner_app": self.app_id,
+                            "visible": True,
+                            "enabled": False,
+                            "label": "Tile 1 – 2",
+                            "value": "Does not fit this turn",
+                            "bounds": {"x": 20, "y": 630, "width": 56, "height": 60},
+                        },
+                        {
+                            "owner_app": self.app_id,
+                            "visible": True,
+                            "enabled": True,
+                            "pinned_ref": "snap-1/hand-7",
+                            "label": "Tile 6 – 4",
+                            "value": "Playable tile",
+                            "bounds": {"x": 420, "y": 630, "width": 56, "height": 60},
+                        },
+                    ]
+                # Phase 2: all hand tiles disabled; Draw one tile only appears after scroll("down"),
+                # which also scrolls Leave table + Your move off the top (testing Bug 2 + Bug 4!).
+                nodes = [
+                    board_tile,
+                    {"owner_app": self.app_id, "visible": True, "label": "Hide tiles"},
+                    {
+                        "owner_app": self.app_id,
+                        "visible": True,
+                        "enabled": False,
+                        "label": "Tile 1 – 2",
+                        "value": "Does not fit this turn",
+                        "bounds": {"x": 20, "y": 630, "width": 56, "height": 60},
+                    },
+                ]
+                if not state["scrolled_down"]:
+                    nodes.insert(0, {"owner_app": self.app_id, "visible": True, "label": "Leave table"})
+                    nodes.insert(1, {"owner_app": self.app_id, "visible": True, "label": "Your move"})
+                else:
+                    nodes.append({
+                        "owner_app": self.app_id,
+                        "visible": True,
+                        "enabled": True,
+                        "pinned_ref": "snap-1/draw",
+                        "label": "Draw one tile",
+                        "bounds": {"x": 40, "y": 720, "width": 220, "height": 48},
+                    })
+                return nodes
+
+            def tree(self, fmt="full", scope="active"):
+                return {"nodes": self._nodes()}
+
+            def find(self, pattern, enabled=False):
+                for n in self._nodes():
+                    if enabled and not n.get("enabled", True):
+                        continue
+                    if any(re.search(pattern, str(n.get(k) or ""), re.I) for k in ("label", "value")):
+                        return n
+                return None
+
+            def action(self, cmd, **kwargs):
+                if cmd == "pointer.swipe":
+                    swipes.append(kwargs)
+                    state["phase"] = "need_draw"
+                return {"ok": True}
+
+            def scroll(self, direction):
+                scrolls.append(direction)
+                if direction == "down":
+                    state["scrolled_down"] = True
+
+            def click_node(self, node):
+                pressed.append(node.get("label"))
+                if node.get("label") == "Draw one tile":
+                    state["drew"] = True
+
+            def press(self, pattern, scroll=0):
+                pressed.append(pattern)
+                if "Draw one tile" in pattern:
+                    state["drew"] = True
+
+            def wait(self, pattern, scroll=0, timeout=30):
+                return {"label": pattern}
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.dominoes([FakeInv91Seat()])
+
+        self.assertEqual(len(swipes), 1)
+        # Must target hand rack y = 630 + 30 = 660, NOT board tile y = 230 + 30 = 260!
+        self.assertEqual(swipes[0]["y"], 660)
+        self.assertEqual(scrolls, ["down"])
+        self.assertIn("Draw one tile", pressed)
+
+    def test_drive_with_diagnostics_and_play_state_emit_zero_pii_fields(self):
+        mod = _load_parlor_uita_suite()
+        fake_matches = types.SimpleNamespace(
+            LAST_LIGHT_CARD=r"Card",
+            DOMINO_TILE=r"Tile \d+ [–-] \d+",
+            MAFIA_VERDICT=r"Mafia wins|Town wins",
+            WHODUNIT_VERDICT=r"The culprit is",
+            GHAMZA_ROLE=r"Winker",
+            GHAMZA_RESULT=r"wins",
+            GHAMZA_COMPLETE=r"complete",
+            WORD_ROLE=r"Impostor",
+            WORD_RESULT=r"Points",
+            WORD_CHAMPIONS=r"champions",
+            public_result=lambda *_a, **_kw: None,
+        )
+        mod.install_parlor_match_adapters(fake_matches, idle_timeout=1)
+
+        class FakeSeat:
+            app_id = "me.parlor.ios.debug"
+
+            def find(self, _pattern, enabled=False):
+                return None
+
+            def tree(self, fmt="full", scope="all"):
+                return {
+                    "nodes": [
+                        {"owner_app": self.app_id, "visible": True, "label": "Leave table"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Your move"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Hide tiles"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Draw one tile"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Playable tile"},
+                    ]
+                }
+
+        with self.assertRaises(AssertionError) as ctx:
+            fake_matches.drive([FakeSeat()], "Table champions", lambda: True, budget=3)
+        self.assertEqual(getattr(ctx.exception, "drive_reason", None), "budget")
+        self.assertEqual(getattr(ctx.exception, "moves_completed", None), 3)
+        self.assertEqual(getattr(ctx.exception, "move_budget", None), 3)
+
+        lobbies = types.SimpleNamespace(
+            matching=lambda nodes, pat: [n for n in nodes if re.search(pat, str(n.get("label") or ""), re.I)]
+        )
+        ps = mod.play_state([FakeSeat()], lobbies, r"away")
+        s1 = ps["seat_1"]
+        self.assertFalse(s1["show_tiles_visible"])
+        self.assertTrue(s1["hide_tiles_visible"])
+        self.assertTrue(s1["draw_or_pass_visible"])
+        self.assertTrue(s1["playable_or_place_visible"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -112,9 +112,9 @@ on:
         options: ['1', '0']
         default: '1'
       mtlvk_diag:
-        description: Optional Arm B mtlvk pass/draw diagnostics (none, draw-stats, log-passes)
+        description: Optional Arm B mtlvk pass/draw diagnostics (none, draw-stats, log-passes, quad-diag)
         type: choice
-        options: [none, draw-stats, log-passes]
+        options: [none, draw-stats, log-passes, quad-diag]
         default: none
 
 permissions: {}

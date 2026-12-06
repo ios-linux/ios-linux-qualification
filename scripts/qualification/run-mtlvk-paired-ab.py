@@ -612,6 +612,8 @@ def run_leg(args, fixture, image, folder, work, leg):
             env["MTLVK_DRAW_STATS"] = "1"
         if mtlvk_diag == "log-passes":
             env["MTLVK_LOG_PASSES"] = "1"
+        if mtlvk_diag == "quad-diag":
+            env["MTLVK_QUAD_DIAG"] = "1"
         x86sim_metal = leg.get("x86sim_metal", "default")
         if x86sim_metal != "default":
             env["X86SIM_METAL"] = x86sim_metal
@@ -933,7 +935,7 @@ def main():
     parser.add_argument("--fidelity", choices=("1x", "fast", "high"), default="fast")
     parser.add_argument("--arm-b-fidelity", choices=("same", "1x", "fast", "high"), default="same")
     parser.add_argument("--perf-profile", choices=("0", "1"), default="0")
-    parser.add_argument("--mtlvk-diag", choices=("none", "draw-stats", "log-passes"), default="none")
+    parser.add_argument("--mtlvk-diag", choices=("none", "draw-stats", "log-passes", "quad-diag"), default="none")
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
         parser.error("Run this entry point in GitHub Actions")
