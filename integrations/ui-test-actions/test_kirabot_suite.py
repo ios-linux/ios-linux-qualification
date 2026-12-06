@@ -508,7 +508,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         clock = [0.0]
 
         def fake_monotonic():
-            clock[0] += 10.0
+            clock[0] += 1.0
             return clock[0]
 
         with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
