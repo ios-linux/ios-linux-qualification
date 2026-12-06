@@ -320,8 +320,24 @@ class Suite:
             return []
         return app_nodes if app_only else list(result["nodes"])
 
+    def _recover_suspended_foreground(self):
+        # Restore foreground in place only if the app process is still alive but suspended/backgrounded
+        # on SpringBoard; never relaunch a crashed process (running=False must remain fail-closed).
+        try:
+            status = self.call("app.status", {"id": BUNDLE})
+        except Exception:
+            return False
+        if status.get("running") is True and status.get("lifecycle") in ("suspended", "background"):
+            try:
+                self.call("app.foreground", {"id": BUNDLE, "wait_ready": True, "timeout_ms": 30000})
+                return True
+            except Exception:
+                return False
+        return False
+
     def find(self, predicate, *, timeout=35, visible=True, app_only=True, first=False, interval=0.4):
         until = monotonic() + timeout
+        foreground_recovered = False
         while True:
             matches = [node for node in self.tree(app_only=app_only)
                        if (not visible or node.get("visible", True)) and predicate(node)]
@@ -329,6 +345,19 @@ class Suite:
                 return matches[0]
             if matches and first:
                 return min(matches, key=lambda node: node["bounds"]["y"])
+            meta = getattr(self, "last_tree_meta", {})
+            if (
+                app_only
+                and not matches
+                and not foreground_recovered
+                and meta.get("foreground_app_kind") == "springboard"
+                and meta.get("app_nodes") == 0
+                and not meta.get("x86sim_foreground_incomplete")
+            ):
+                foreground_recovered = True
+                if self._recover_suspended_foreground():
+                    until = max(until, monotonic() + min(timeout, 20))
+                    continue
             if monotonic() >= until:
                 if self.step != "security-finish" or not getattr(self, "step_diagnostics", None):
                     self.step_diagnostics = {
@@ -866,8 +895,17 @@ class Suite:
 
     def create_and_edit(self):
         self.step = "credential-open"
-        self.button("vault.create", "Add credential", first=True)
-        self.step = "credential-title"
+        for attempt in range(2):
+            self.button("vault.create", "Add credential", first=True)
+            self.step = "credential-title"
+            try:
+                self.find(named("credential.title", "Title"), timeout=15 if attempt == 0 else 35)
+                break
+            except CheckFailed:
+                if attempt == 0 and any(named("vault.create", "Add credential")(n) for n in self.tree()):
+                    self.step = "credential-open"
+                    continue
+                raise
         self.plain("credential.title", "Title", TITLE)
         self.step = "credential-username"
         self.plain("credential.username", "Username", USER)

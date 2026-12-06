@@ -890,6 +890,9 @@ class SuiteHelpersTest(unittest.TestCase):
                 if stage[0] == "hand_open" and self.is_host:
                     if "Your turn" in pattern or "Hide hand" in pattern or "Card" in pattern:
                         return {"label": "Crown. Card 1 of 3."}
+                if stage[0] == "played" and self.is_host:
+                    if "Hide hand" in pattern:
+                        return {"label": "Hide hand"}
                 return None
 
             def maybe(self, pattern):
@@ -906,6 +909,8 @@ class SuiteHelpersTest(unittest.TestCase):
                 elif pattern == "Show hand":
                     stage[0] = "hand_open"
                 elif pattern == r"Play 1 card":
+                    stage[0] = "played"
+                elif pattern == "Hide hand":
                     stage[0] = "terminal"
 
             def assert_absent(self, pattern):
@@ -920,8 +925,13 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertNotIn("Next round", host_maybes)
         self.assertIn(("Show hand", 4), host_presses)
         self.assertIn((r"Play 1 card", 4), host_presses)
+        self.assertIn(("Hide hand", 4), host_presses)
         self.assertEqual(peer_absents, [fake_matches.LAST_LIGHT_CARD])
         self.assertEqual(public_results, [(2, "LAST LIGHT STANDING", r".+ wins\.")])
+
+        # Verify dominoes, mafia, whodunit, ghamza, and word adapters are installed.
+        for attr in ("dominoes", "mafia", "whodunit", "ghamza", "word"):
+            self.assertTrue(callable(getattr(fake_matches, attr)))
 
         # Verify budget exhaustion diagnostic message.
         with self.assertRaises(AssertionError) as ctx:

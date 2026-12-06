@@ -43,7 +43,9 @@ class TestCapabilitiesSameHostTemplate(unittest.TestCase):
                     )
                 return types.SimpleNamespace(returncode=0, stdout=b"saved\n", stderr=b"")
             if len(argv) >= 3 and argv[0] == "x86sim" and argv[1:3] == ["saved", "list"]:
-                payload = json.dumps([{"name": "capabilities-same-host-base", "home_reached": True}]).encode()
+                payload = json.dumps(
+                    {"saved": [{"id": "capabilities-same-host-base", "name": "capabilities-same-host-base", "home_reached": True}]}
+                ).encode()
                 return types.SimpleNamespace(returncode=0, stdout=payload, stderr=b"")
             return types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 

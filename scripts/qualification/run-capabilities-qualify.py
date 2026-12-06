@@ -482,8 +482,16 @@ def save_warm_home_template(device, template_name, stack):
     stack.callback(lambda: device.run("saved", "delete", template_name,
                                       phone=False, label="saved-delete", timeout=60, check=False))
     listed = device.run("saved", "list", "--json", phone=False, label="saved-list", timeout=60)
-    entries = json.loads(listed.stdout.decode("utf-8", "replace"))
-    match = next((e for e in entries if e.get("name") == template_name), None)
+    payload = json.loads(listed.stdout.decode("utf-8", "replace"))
+    entries = payload.get("saved", []) if isinstance(payload, dict) else payload
+    match = next(
+        (
+            e for e in entries
+            if isinstance(e, dict)
+            and (e.get("id") == template_name or e.get("name") == template_name)
+        ),
+        None,
+    )
     require(bool(match and match.get("home_reached") is True),
             f"Saved template {template_name} missing home_reached=true")
 

@@ -541,6 +541,66 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertEqual(entry["diagnostics"]["app_running"], False)
         self.assertEqual(entry["diagnostics"]["last_exit"], {"how": "SIGKILL", "category": "unclassified"})
 
+    def test_find_recovers_suspended_springboard_but_fails_closed_on_dead_process(self):
+        # Regression for 47646336828 (credential-title suspended on SpringBoard).
+        suite = object.__new__(pv_mod.Suite)
+        suite.step = "credential-title"
+        suite.step_diagnostics = {}
+        suite.last_tree_meta = {}
+        calls = []
+        recovered = [False]
+
+        def fake_tree(*, app_only=True, require_foreground=False):
+            if not recovered[0]:
+                suite.last_tree_meta = {
+                    "foreground_app_is_target": False,
+                    "foreground_app_kind": "springboard",
+                    "x86sim_foreground_incomplete": False,
+                    "app_nodes": 0,
+                }
+                return []
+            suite.last_tree_meta = {
+                "foreground_app_is_target": True,
+                "foreground_app_kind": "target",
+                "x86sim_foreground_incomplete": False,
+                "app_nodes": 1,
+            }
+            return [make_node("t1", aid="credential.title", role="textfield", label="Title", y=180)]
+
+        def fake_call(cmd, params=None):
+            calls.append((cmd, params))
+            if cmd == "app.status":
+                return {"running": True, "lifecycle": "suspended"}
+            if cmd == "app.foreground":
+                recovered[0] = True
+                return {"ok": True}
+            return {}
+
+        suite.tree = fake_tree
+        suite.call = fake_call
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            node = suite.find(pv_mod.named("credential.title", "Title"), timeout=5)
+        self.assertEqual(node["id"], "t1")
+        self.assertEqual([c[0] for c in calls], ["app.status", "app.foreground"])
+
+        # Real crash (running=False) must NOT call app.foreground or app.launch.
+        calls.clear()
+        recovered[0] = False
+        suite.call = lambda cmd, params=None: (
+            calls.append((cmd, params)) or {"running": False, "lifecycle": "other"}
+        )
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 3.0
+            return clock[0]
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None), \
+             mock.patch.object(pv_mod, "monotonic", fake_monotonic):
+            with self.assertRaises(pv_mod.CheckFailed):
+                suite.find(pv_mod.named("credential.title", "Title"), timeout=5)
+        self.assertEqual([c[0] for c in calls], ["app.status"])
+
 
 if __name__ == "__main__":
     unittest.main()

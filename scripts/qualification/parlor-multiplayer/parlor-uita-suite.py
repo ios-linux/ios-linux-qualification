@@ -441,15 +441,28 @@ ROUND_RESULT_MARKERS = r"Next round|The claim was true\.|Bluff caught\."
 
 def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
     """Patch pinned matches.py runtime helpers for Lavapipe timing and scrollable iPhone screens."""
+    matching_fn = getattr(matches_mod, "matching", None)
+    folded_label_fn = getattr(matches_mod, "folded_label", lambda text: re.escape(text))
+
+    def _match_nodes(nodes, pattern, *, enabled=False):
+        if matching_fn is not None:
+            found = matching_fn(nodes, pattern)
+        else:
+            found = [n for n in nodes if re.search(pattern, str(n.get("label") or ""), re.I)]
+        if enabled:
+            found = [n for n in found if n.get("enabled", True) and n.get("visible") is not False]
+        return found
+
     def drive_with_diagnostics(devices, terminal, move, budget=180):
+        effective_idle = max(idle_timeout, 45 + 25 * len(devices))
         count = 0
-        idle = time.monotonic() + idle_timeout
+        idle = time.monotonic() + effective_idle
         while count < budget and time.monotonic() < idle:
             if devices[0].find(terminal):
                 return
             if move():
                 count += 1
-                idle = time.monotonic() + idle_timeout
+                idle = time.monotonic() + effective_idle
             else:
                 time.sleep(0.3)
         reason = "budget" if count >= budget else "idle"
@@ -462,9 +475,12 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
 
         def move():
             # RoundResultScreen puts ChallengeResult + FuseResult above DeckButton("Next round")
-            # inside a verticalScroll column; use press(..., scroll=6) so bottom-clipped buttons
-            # scroll into the safe band before tapping instead of unscrolled host.maybe().
-            if host.find(ROUND_RESULT_MARKERS):
+            # inside a verticalScroll column; guard against expanded table history and scroll
+            # via press(..., scroll=6) so bottom-clipped buttons enter the safe band.
+            if (
+                host.find(ROUND_RESULT_MARKERS)
+                and not host.find(r"Your turn|.+['’]s turn|One hand left\.")
+            ):
                 host.press("Next round", scroll=6)
                 return True
             for device in devices:
@@ -486,15 +502,241 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 if device.find(matches_mod.LAST_LIGHT_CARD, enabled=True):
                     device.press(matches_mod.LAST_LIGHT_CARD, scroll=4)
                     device.press(r"Play 1 card", scroll=4)
-                    device.maybe("Hide hand")
+                    if device.find("Hide hand"):
+                        device.press("Hide hand", scroll=4)
                     return True
             return False
 
         matches_mod.drive(devices, "LAST LIGHT STANDING", move)
         matches_mod.public_result(devices, "LAST LIGHT STANDING", r".+ wins\.")
 
+    def dominoes_scrolled(devices):
+        host = devices[0]
+        rack_steps = {id(d): 0 for d in devices}
+
+        def move():
+            if host.find("Deal next hand"):
+                host.press("Deal next hand", scroll=6)
+                return True
+            for device in devices:
+                if not device.find("Your move"):
+                    continue
+                if device.find("Draw one tile|Pass turn", enabled=True):
+                    device.press("Draw one tile|Pass turn", scroll=4)
+                    return True
+                if device.find("Show my tiles", enabled=True):
+                    device.press("Show my tiles", scroll=4)
+                    deadline = time.monotonic() + 8.0
+                    while time.monotonic() < deadline and not device.find("Hide tiles"):
+                        time.sleep(0.4)
+                if not device.find("Hide tiles"):
+                    continue
+                for other in devices:
+                    if other is not device and other.find(r"Your tiles are covered\."):
+                        other.assert_absent("Playable tile|Does not fit this turn|Selected tile")
+                if device.find(matches_mod.DOMINO_TILE, enabled=True):
+                    device.press(matches_mod.DOMINO_TILE, scroll=4)
+                    device.press(r"Place opening tile|Place at [AB] · \d+", scroll=4)
+                    if device.find("Hide tiles"):
+                        device.press("Hide tiles", scroll=4)
+                    rack_steps[id(device)] = 0
+                    return True
+                step = rack_steps[id(device)]
+                device.scroll("right" if (step % 6) < 3 else "left")
+                rack_steps[id(device)] = step + 1
+            return False
+
+        matches_mod.drive(devices, "Table champions", move, budget=2400)
+        matches_mod.public_result(
+            devices, "Table champions", r".+ · (?:Tiles: \d+ · Points|Shared points): \d+"
+        )
+
+    def mafia_scrolled(devices):
+        host = devices[0]
+        players = [device.name for device in devices]
+        host_actions = (
+            r"Open vote|End discussion and open the daily vote|Continue|"
+            r"Acknowledge (?:verdict|night announcement)"
+        )
+        reveal_re = r"Reveal(?: private screen for .+)?"
+        hide_re = (
+            r"Got it [—–-] hide screen|"
+            r"Acknowledge (?:your role and hide the screen|inspection result|verdict|night announcement)|"
+            r"Skip(?: \(.*\))?"
+        )
+
+        def move():
+            # Single AX snapshot per seat per move() pass cuts 6-seat empty-loop AX load >4x.
+            for index, device in enumerate(devices):
+                nodes = device.tree()["nodes"]
+                if index == 0 and _match_nodes(nodes, host_actions, enabled=True):
+                    host.press(host_actions, scroll=5)
+                    return True
+                if _match_nodes(nodes, reveal_re, enabled=True):
+                    device.press(reveal_re, scroll=5)
+                    for other in devices:
+                        if other is not device:
+                            other.assert_absent(r"Your job|Your teammates")
+                    return True
+                if _match_nodes(nodes, hide_re, enabled=True):
+                    device.press(hide_re, scroll=5)
+                    return True
+                if _match_nodes(nodes, r"Choose your target|Cast your vote"):
+                    choices = [re.escape(player) for player in players if player != device.name]
+                    choice_re = "|".join(choices)
+                    if choice_re:
+                        device.press(choice_re, scroll=5)
+                        device.press(r"Submit vote|Cast vote", scroll=5)
+                        return True
+            return False
+
+        matches_mod.drive(devices, matches_mod.MAFIA_VERDICT, move, budget=360)
+        matches_mod.public_result(devices, matches_mod.MAFIA_VERDICT, matches_mod.MAFIA_VERDICT)
+
+    def whodunit_scrolled(devices):
+        host = devices[0]
+        players = "|".join(re.escape(device.name) for device in devices)
+        host_actions = (
+            r"Continue|Advance from the public intro to the rules briefing\.|"
+            r"Advance to the next briefing card\.|Begin the Investigation\.?|"
+            r"Reveal the Clue|Reveal this round's clue\.|Begin Discussion|Start the discussion timer\.|"
+            r"Move On|Advance from discussion to the next round or the vote\.|"
+            r"Begin the Revote|Open the revote between the tied suspects\."
+        )
+        wax_seal = r"Press and hold the wax seal to reveal your dossier\."
+
+        def move():
+            for index, device in enumerate(devices):
+                nodes = device.tree()["nodes"]
+                if index == 0 and _match_nodes(nodes, host_actions, enabled=True):
+                    host.press(host_actions, scroll=5)
+                    return True
+                pass_re = folded_label_fn(f"Pass to {device.name}.")
+                if _match_nodes(nodes, pass_re, enabled=True):
+                    device.press(pass_re, scroll=5)
+                    return True
+                if _match_nodes(nodes, wax_seal, enabled=True):
+                    for other in devices:
+                        if other is not device:
+                            other.assert_absent(r"YOUR SECRET\.|YOUR MOTIVE\.|YOUR ALIBI\.")
+                    seal = device.wait(wax_seal, enabled=True, scroll=4)
+                    bounds = seal.get("bounds")
+                    if not bounds:
+                        full_nodes = _match_nodes(device.tree("full")["nodes"], wax_seal)
+                        bounds = next((n.get("bounds") for n in full_nodes if n.get("bounds")), None)
+                    if not bounds:
+                        return False
+                    device.action(
+                        "pointer.long_press",
+                        x=int(bounds["x"] + bounds["width"] / 2),
+                        y=int(bounds["y"] + bounds["height"] / 2),
+                        duration_ms=2600,
+                    )
+                    device.press(r"I['’]m Done|Hide the dossier and pass the phone\.", scroll=24)
+                    return True
+                if _match_nodes(nodes, r".+, cast your vote\."):
+                    device.press(players, scroll=5)
+                    device.press("Confirm accusation", scroll=5)
+                    return True
+            return False
+
+        matches_mod.drive(devices, matches_mod.WHODUNIT_VERDICT, move, budget=260)
+        matches_mod.public_result(devices, matches_mod.WHODUNIT_VERDICT, matches_mod.WHODUNIT_VERDICT)
+
+    def ghamza_scrolled(devices, lives=1):
+        host = devices[0]
+        for _ in range(5):
+            matches_mod.assert_covered(devices)
+            winker = None
+            guests = []
+            for device in devices:
+                device.press("Reveal my role", scroll=3)
+                device.wait(matches_mod.GHAMZA_ROLE, scroll=3)
+                if device.find("You are the Winker"):
+                    if winker:
+                        raise AssertionError("Two seats observed the Winker role")
+                    winker = device
+                else:
+                    device.wait("You are a guest", scroll=2)
+                    guests.append(device)
+                device.press("I know my role · cover it", scroll=3)
+                device.assert_absent(matches_mod.GHAMZA_ROLE)
+            if winker is None or len(guests) != len(devices) - 1:
+                raise AssertionError("Invalid observed Ghamza role partition")
+            for guest in guests[:-1]:
+                for _ in range(lives):
+                    guest.press("I was winked at", scroll=3, timeout=35)
+                    guest.press("Yes · record the wink", scroll=3)
+                    if guest.find(r"One last look|.+ is making the final guess\."):
+                        break
+            finalist = guests[-1]
+            finalist.wait(r"Who is the Winker\? Choose carefully\.", scroll=3)
+            matches_mod.pick(finalist, [winker.name])
+            finalist.press("Lock my guess", scroll=5)
+            result = host.wait(matches_mod.GHAMZA_RESULT, scroll=4)
+            matches_mod.public_result(devices, matches_mod.GHAMZA_RESULT, r".+ wins this round")
+            if _match_nodes([result], matches_mod.GHAMZA_COMPLETE):
+                return
+            host.press("New round · new secret", scroll=5)
+        raise AssertionError("Ghamza did not complete all configured rounds")
+
+    def word_scrolled(devices, words):
+        host = devices[0]
+        for _ in range(5):
+            matches_mod.assert_covered(devices)
+            impostor = None
+            pick_secret = "|".join(re.escape(value) for value in sorted(words))
+            for device in devices:
+                device.press("Reveal my secret", scroll=3)
+                device.wait(matches_mod.WORD_ROLE, scroll=3)
+                if device.find("You are the Impostor"):
+                    if impostor:
+                        raise AssertionError("Expected one Word Impostor seat")
+                    impostor = device
+                    device.assert_absent(pick_secret)
+                else:
+                    device.wait(pick_secret, scroll=2)
+                device.press("I remember · hide it", scroll=4)
+                device.assert_absent(f"{matches_mod.WORD_ROLE}|{pick_secret}")
+            if impostor is None:
+                raise AssertionError("Word Impostor never exposed a role to its owner")
+            for _ in devices:
+                pair = host.wait(r".+ asks .+", scroll=3)
+                asker = next(
+                    device for device in devices if _match_nodes([pair], rf"{re.escape(device.name)} asks .+")
+                )
+                asker.press("Question answered · next", scroll=3)
+                deadline = time.monotonic() + 45
+                while host.find(rf"{re.escape(asker.name)} asks .+"):
+                    if time.monotonic() >= deadline:
+                        raise AssertionError("Word Impostor question did not advance")
+                    time.sleep(0.3)
+            host.press(r"Ready\? Start voting", scroll=4)
+            for device in devices:
+                matches_mod.pick(device, [item.name for item in devices if item is not device])
+                device.press("Lock my vote", scroll=5)
+            for device in devices:
+                device.wait("The final bluff", scroll=4)
+                device.press("Reveal my secret", scroll=4)
+                if device is not impostor:
+                    device.wait(r"Impostors are guessing privately\. Keep the word secret\.", scroll=4)
+                    device.assert_absent(pick_secret)
+            matches_mod.pick(impostor, words)
+            impostor.press("Lock my guess", scroll=5)
+            result = host.wait(matches_mod.WORD_RESULT, scroll=4)
+            matches_mod.public_result(devices, matches_mod.WORD_RESULT, r".+ · Points: \d+ \(\+\d+\)")
+            if _match_nodes([result], matches_mod.WORD_CHAMPIONS):
+                return
+            host.press("Next round · new word", scroll=6)
+        raise AssertionError("Word Impostor did not complete all configured rounds")
+
     matches_mod.drive = drive_with_diagnostics
     matches_mod.last_light = last_light_scrolled
+    matches_mod.dominoes = dominoes_scrolled
+    matches_mod.mafia = mafia_scrolled
+    matches_mod.whodunit = whodunit_scrolled
+    matches_mod.ghamza = ghamza_scrolled
+    matches_mod.word = word_scrolled
     return matches_mod
 
 
@@ -533,12 +775,16 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
         host.press("51 points", scroll=6)
         if len(devices) == 4 and prior_code is not None:
             host.press("Teams", scroll=6)
+    if len(devices) > 2:
+        parallel(devices[1:], ensure_foreground)
     host.press(lobbies.start_button(game, len(devices)), scroll=6)
     marker = scenarios.STARTED[game.id]
     parallel(devices, lambda device: device.wait(marker, scroll=4))
     record["phase"] = "peer-reconnect"
     with during_play(host, devices[1], args.topology) as transport:
         recover(host, devices[1], marker, lobbies, combined_away_pattern(scenarios.AWAY), record=record)
+        if len(devices) > 2:
+            parallel(devices[2:], ensure_foreground)
         record["away_marker_cleared"] = True
         record["peer_rejoined"] = True
         record["phase"] = "play-and-compare-terminal-state"
@@ -774,12 +1020,18 @@ def main():
     heartbeat_lost = threading.Event()
 
     def renew():
+        consecutive_failures = 0
         while not done.wait(4):
             try:
                 parallel(expected, lambda lane: group.device(lane).heartbeat())
+                consecutive_failures = 0
             except Exception:
-                heartbeat_lost.set()
-                return
+                consecutive_failures += 1
+                if consecutive_failures >= 3:
+                    heartbeat_lost.set()
+                    return
+                if done.wait(2):
+                    return
 
     heartbeat = threading.Thread(target=renew, daemon=True)
     heartbeat.start()

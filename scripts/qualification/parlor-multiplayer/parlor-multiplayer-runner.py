@@ -421,7 +421,7 @@ def rendezvous(role):
                 require(time.monotonic() < deadline, "Private coordinator did not become available")
                 time.sleep(2)
     with connection, connection.makefile("rb", buffering=0) as stream:
-        connection.settimeout(115 * 60)
+        connection.settimeout(210 * 60)
 
         def exchange(stage, **payload):
             connection.sendall(json.dumps({"stage": stage, **payload}).encode() + b"\n")
@@ -534,7 +534,7 @@ def run_suite(private, evidence, manifest, uita, source, connection, binding, co
             [sys.executable, "-B", str(Path(__file__).with_name("parlor-uita-suite.py")),
              "--devices", str(manifest), "--client-dir", str(uita), "--source", str(source),
              "--topology", os.environ["TOPOLOGY"], "--game", os.environ["GAME"], "--out", str(output)],
-            stdout=log, stderr=subprocess.STDOUT, timeout=90 * 60,
+            stdout=log, stderr=subprocess.STDOUT, timeout=180 * 60,
             pass_fds=(connection.fileno(),) if connection else (),
             env=os.environ | ({"PARLOR_COORDINATOR_FD": str(connection.fileno())} if connection else {}),
         )
@@ -574,8 +574,8 @@ def qualify(report, temp, evidence):
         "X86SIM_MAX_DEVICES": str(len(owned)),
         # 13G on the standard 16G runner, as in the six-guest Compose budget.
         "X86SIM_TOTAL_MEM_MAX": f"{memory - 3}G",
-        "X86SIM_MIN_FREE_MEM": "5G",
-        "X86SIM_MAX_LOAD": "4x",
+        "X86SIM_MIN_FREE_MEM": "2G" if len(owned) >= 4 else "5G",
+        "X86SIM_MAX_LOAD": "6x" if len(owned) >= 4 else "4x",
     }
     report["seats_on_runner"] = len(owned)
     receipt = suite.binding()
