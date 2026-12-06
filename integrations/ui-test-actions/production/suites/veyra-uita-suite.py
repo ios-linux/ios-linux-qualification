@@ -336,10 +336,45 @@ class Journey:
         viewport = self.command("device.info")["viewport"]
         require(viewport["width"] > 0 and viewport["height"] > 0, "Settings viewport unavailable")
         x, height = viewport["width"] // 2, viewport["height"]
-        for attempt in range(16):
-            if self.unique(identifier=identifier):
-                return
-            if attempt < 15:
+        # SettingsScreen's LazyColumn runs underneath both NativeTopBar (~100 pt) and the floating
+        # native UITabBar (~96 pt). Keep the target center strictly inside the unobstructed middle
+        # band before tapping so center HID taps never land on the floating tab bar.
+        top_margin = height * 0.22
+        bottom_margin = height * 0.72
+        for attempt in range(20):
+            found = self.unique(identifier=identifier)
+            if found:
+                _, node = found
+                bounds = node.get("bounds")
+                if not bounds or not bounds.get("height"):
+                    time.sleep(0.35)
+                    return
+                cy = bounds["y"] + bounds["height"] / 2.0
+                if cy > bottom_margin:
+                    if attempt < 19:
+                        self.command("pointer.swipe", {"x": x, "y": height * 65 // 100, "end_x": x,
+                                                       "end_y": height * 40 // 100, "settle": "off"})
+                        time.sleep(0.5)
+                        continue
+                elif cy < top_margin:
+                    if attempt < 19:
+                        self.command("pointer.swipe", {"x": x, "y": height * 35 // 100, "end_x": x,
+                                                       "end_y": height * 60 // 100, "settle": "off"})
+                        time.sleep(0.5)
+                        continue
+                else:
+                    # Wait for scroll inertia to settle and verify the row remained clear of chrome.
+                    time.sleep(0.4)
+                    settled = self.unique(identifier=identifier)
+                    if settled:
+                        sbounds = settled[1].get("bounds")
+                        if not sbounds or not sbounds.get("height"):
+                            return
+                        scy = sbounds["y"] + sbounds["height"] / 2.0
+                        if top_margin <= scy <= bottom_margin:
+                            return
+                    continue
+            if attempt < 19:
                 self.command("pointer.swipe", {"x": x, "y": height * 7 // 10, "end_x": x,
                                                "end_y": height * 3 // 10, "settle": "off"})
                 time.sleep(0.35)
@@ -391,6 +426,18 @@ class Journey:
         self.journal_ready = True
         return {"evidence": {"journal_capture_and_lifecycle": True, "same_guest_pid": True}}
 
+    def toggle_offline(self, setting, desired, description):
+        for attempt in range(2):
+            self.settings_target("settings-offline")
+            self.tap(identifier="settings-offline")
+            try:
+                until(lambda: self.room_read(setting) == [(desired,)],
+                      seconds=20 if attempt == 0 else 25, description=description)
+                return
+            except AssertionError:
+                if attempt == 1:
+                    raise
+
     def offline_policy(self):
         if not self.playlist_ready:
             raise Blocked("Need a passing Room CRUD/cold-restart case")
@@ -403,8 +450,7 @@ class Journey:
         setting = "SELECT offlineOnly FROM settings WHERE id = 0"
         self.settings_target("settings-offline")
         require(self.room_read(setting) in ([], [(0,)]), "Expected initial online setting")
-        self.tap(identifier="settings-offline")
-        until(lambda: self.room_read(setting) == [(1,)], description="committed offline setting")
+        self.toggle_offline(setting, 1, "committed offline setting")
         self.restart()
         require(self.room_read(setting) == [(1,)], "Offline setting disappeared on cold launch")
         self.by_name(offline)
@@ -416,9 +462,7 @@ class Journey:
         _, add = until(lambda: self.unique(label="Add RSS feed", role="button"),
                        description="offline Add RSS feed control")
         require(add.get("enabled") is False, "Offline setting allowed feed admission in the UI")
-        self.settings_target("settings-offline")
-        self.tap(identifier="settings-offline")
-        until(lambda: self.room_read(setting) == [(0,)], description="restored online setting")
+        self.toggle_offline(setting, 0, "restored online setting")
         return {"evidence": {"offline_setting_and_local_library_cold_reopen": True,
                              "offline_feed_control_disabled": True}}
 
@@ -481,6 +525,14 @@ class Journey:
             output.write(corrupt)
         quarantined = set(db.parent.glob("veyra.corrupt-*.db"))
         self.command("app.launch", {"id": APP})
+        # If the corrupt-DB cold launch spawns without activating the foreground scene, issue a
+        # best-effort foreground activation without failing early on a slow/busy main thread.
+        time.sleep(5.0)
+        try:
+            if self.status().get("running") and self.tree().get("foreground_app") != APP:
+                self.command("app.foreground", {"id": APP, "wait_ready": True})
+        except Exception:
+            pass
         # NativeButton.ios.kt wraps UIButton without propagating testTag; match native label/role with cold-launch budget.
         self.seen(label="Restore last valid backup", role="button", seconds=150, interval=1.5)
         self.assert_new_process(previous)
@@ -905,6 +957,22 @@ class Journey:
             return evidence
 
         evidence["app_state"] = {"installed": app["installed"], "running": app["running"]}
+        processes = app.get("processes")
+        if isinstance(processes, list) and processes:
+            raw_state = str(processes[0].get("state", ""))
+            lifecycle = "other"
+            for prefix, normalized in (
+                ("busy", "busy"),
+                ("foreground", "foreground"),
+                ("background", "background"),
+                ("suspended", "suspended"),
+                ("running", "running"),
+            ):
+                if raw_state.startswith(prefix):
+                    lifecycle = normalized
+                    break
+            evidence["app_state"]["lifecycle"] = lifecycle
+            evidence["app_state"]["process_count"] = len(processes)
         exit_report = app.get("last_exit")
         if isinstance(exit_report, dict):
             how = re.match(r"^(SIG[A-Z0-9]+|exit\([0-9]{1,3}\))(?=\s|$)", str(exit_report.get("how", "")))
@@ -971,26 +1039,38 @@ class Journey:
                 if isinstance(error, (MissingMediaRoute, MissingPlaybackTelemetry)):
                     self.results[name]["reason"] = str(error)
                     continue
-                install_failure = name == "original-install-launch"
-                if install_failure:
-                    self.results[name]["evidence"] = self.install_failure_evidence(error)
+                self.results[name]["evidence"] = self.install_failure_evidence(error)
                 try:
                     self.screen(name + "-failure")
                 except Exception:
                     pass
                 try:
                     tree = self.tree()
-                    if install_failure:
-                        visible = [node for node in tree["nodes"]
-                                   if node.get("owner_app") == APP and node.get("visible", True)]
-                        self.results[name]["evidence"]["ax"] = {
-                            "veyra_is_foreground": tree.get("foreground_app") == APP,
-                            "truncated": tree.get("truncated") is True,
-                            "visible_veyra_nodes": len(visible),
-                            "home_button": any(node.get("label") == "Home" and node.get("role") == "button"
-                                               for node in visible),
-                            "home_search": any(node.get("accessibility_id") == "home-search" for node in visible),
-                        }
+                    visible = [node for node in tree["nodes"]
+                               if node.get("owner_app") == APP and node.get("visible", True)]
+                    ax_summary = {
+                        "veyra_is_foreground": tree.get("foreground_app") == APP,
+                        "truncated": tree.get("truncated") is True,
+                        "x86sim_foreground_incomplete": tree.get("x86sim_foreground_incomplete") is True,
+                        "x86sim_busy_count": int(tree.get("x86sim_busy_count", 0))
+                        if isinstance(tree.get("x86sim_busy_count"), int) else 0,
+                        "visible_veyra_nodes": len(visible),
+                        "home_button": any(node.get("label") == "Home" and node.get("role") == "button"
+                                           for node in visible),
+                        "home_search": any(node.get("accessibility_id") == "home-search" for node in visible),
+                        "recovery_button": any(node.get("label") == "Restore last valid backup"
+                                               and node.get("role") == "button" for node in visible),
+                    }
+                    incomplete_reason = tree.get("x86sim_incomplete_reason")
+                    if isinstance(incomplete_reason, str) and incomplete_reason:
+                        ax_summary["x86sim_incomplete_reason"] = incomplete_reason[:48]
+                    offline_nodes = [node for node in visible
+                                     if node.get("accessibility_id") == "settings-offline"]
+                    if len(offline_nodes) == 1 and isinstance(offline_nodes[0].get("bounds"), dict):
+                        ob = offline_nodes[0]["bounds"]
+                        ax_summary["settings_offline_y"] = round(float(ob.get("y", 0.0)), 1)
+                        ax_summary["settings_offline_h"] = round(float(ob.get("height", 0.0)), 1)
+                    self.results[name]["evidence"]["ax"] = ax_summary
                     (self.output / (name + "-AX.json")).write_text(json.dumps(tree, indent=2) + "\n")
                 except Exception:
                     pass

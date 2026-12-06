@@ -29,7 +29,19 @@ from veyra_observations import (ROOM_TABLES, SnapshotUnavailable, file_stamp, gu
 device, bundle, output_name = sys.argv[2:]
 output = Path(output_name).absolute()
 sim = ["x86sim", "--phone", device]
-lifecycle_states = {"foreground", "background", "suspended", "running"}
+lifecycle_states = {"foreground", "background", "suspended", "running", "busy"}
+
+
+def normalize_lifecycle(state):
+    if not isinstance(state, str):
+        return None
+    if state in lifecycle_states:
+        return state
+    if state.startswith("busy"):
+        return "busy"
+    if state.startswith("foreground"):
+        return "foreground"
+    return None
 
 
 def query(*args):
@@ -59,7 +71,7 @@ def app_state(identity):
         return {"status": "observed", "installed": installed, "running": running,
                 "processes": [
                     {"pid": proc["pid"], "host_pid": proc["host_pid"],
-                     "state": proc["state"] if proc["state"] in lifecycle_states else None}
+                     "state": normalize_lifecycle(proc["state"])}
                     for proc in processes
                 ]}
     except (ValueError, KeyError, TypeError):
@@ -79,7 +91,8 @@ def storage():
     try:
         with room_snapshot(database, output.parent) as (db, db_bytes, wal_bytes):
             db.execute("BEGIN")
-            tables = {row[0] for row in db.execute("PRAGMA table_list") if row[2] == "table"}
+            # PRAGMA table_list returns (schema, name, type, ncol, wr, strict); table name is column 1.
+            tables = {row[1] for row in db.execute("PRAGMA table_list") if row[2] == "table"}
             counts = {table: db.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]
                       for table in ROOM_TABLES if table in tables}
             offline = db.execute("SELECT offlineOnly FROM settings WHERE id = 0").fetchone() if "settings" in tables else None

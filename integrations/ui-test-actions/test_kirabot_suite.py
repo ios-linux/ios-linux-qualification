@@ -522,6 +522,104 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertIn('"sb_btns": 2', msg)
         self.assertNotIn("Don't Allow", msg)
 
+    def test_found_dismisses_late_onboarding_redirect(self):
+        # Regression for run 47628354864: KiraBot's async DataStore redirected to onboarding
+        # after startup() returned, leaving 9 downstream checks staring at onboarding.skip.
+        suite = make_suite()
+        state = {"onboarded": False}
+        taps = []
+
+        def fake_tree():
+            if not state["onboarded"]:
+                return {
+                    "foreground_app": "dev.kira.app.uitest",
+                    "truncated": False,
+                    "snapshot_id": "snap-onb",
+                    "nodes": [
+                        {"id": "o1", "owner_app": "dev.kira.app.uitest", "visible": True, "enabled": True,
+                         "role": "button", "accessibility_id": "onboarding.next", "label": "Continue"},
+                        {"id": "o2", "owner_app": "dev.kira.app.uitest", "visible": True, "enabled": True,
+                         "role": "button", "accessibility_id": "onboarding.skip", "label": "Skip for now"},
+                    ],
+                }
+            return {
+                "foreground_app": "dev.kira.app.uitest",
+                "truncated": False,
+                "snapshot_id": "snap-main",
+                "nodes": [
+                    {"id": "m1", "owner_app": "dev.kira.app.uitest", "visible": True, "enabled": True,
+                     "role": "button", "accessibility_id": "shell.more", "label": "More options"},
+                ],
+            }
+
+        def fake_tap(identifier=None, label=None, *, contains=False, hold_ms=0):
+            taps.append(identifier or label)
+            if identifier == "onboarding.skip":
+                state["onboarded"] = True
+
+        suite.tree = fake_tree
+        suite.tap = fake_tap
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            _, node = suite.found("shell.more", "More options", timeout=5)
+
+        self.assertEqual(node["accessibility_id"], "shell.more")
+        self.assertEqual(taps, ["onboarding.skip"])
+        self.assertFalse(suite._dismissing_onboarding)
+
+    def test_startup_catches_late_onboarding_during_settle_window(self):
+        suite = make_suite()
+        calls = [0]
+        state = {"dismissed": False}
+        taps = []
+
+        def fake_tree():
+            calls[0] += 1
+            # First snapshot shows chat.composer.input; 3rd snapshot simulates async DataStore redirect
+            # to onboarding ~1-3s after first shell paint.
+            if calls[0] >= 3 and not state["dismissed"]:
+                return {
+                    "foreground_app": "dev.kira.app.uitest",
+                    "truncated": False,
+                    "snapshot_id": "snap-onb",
+                    "nodes": [
+                        {"id": "o1", "owner_app": "dev.kira.app.uitest", "visible": True, "enabled": True,
+                         "role": "button", "accessibility_id": "onboarding.next", "label": "Continue"},
+                        {"id": "o2", "owner_app": "dev.kira.app.uitest", "visible": True, "enabled": True,
+                         "role": "button", "accessibility_id": "onboarding.skip", "label": "Skip for now"},
+                    ],
+                }
+            return {
+                "foreground_app": "dev.kira.app.uitest",
+                "truncated": False,
+                "snapshot_id": "snap-chat",
+                "nodes": [
+                    {"id": "c1", "owner_app": "dev.kira.app.uitest", "visible": True, "enabled": True,
+                     "role": "textfield", "accessibility_id": "chat.composer.input", "label": "Message Kira"},
+                ],
+            }
+
+        def fake_tap(identifier=None, label=None, *, contains=False, hold_ms=0):
+            taps.append(identifier or label)
+            if identifier == "onboarding.skip":
+                state["dismissed"] = True
+
+        suite.action = lambda cmd, params=None: {"running": True, "process_ids": [42]} if cmd == "app.status" else {}
+        suite.tree = fake_tree
+        suite.tap = fake_tap
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 1.0
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fake_monotonic):
+            suite.startup()
+
+        self.assertEqual(taps, ["onboarding.skip"])
+        self.assertTrue(state["dismissed"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -43,6 +43,7 @@ class Suite:
         self.provider_ready = False
         self.store_ready = False
         self.needs_shell_reset = False
+        self._dismissing_onboarding = False
 
     @staticmethod
     def _is_retryable_click_error(error):
@@ -106,6 +107,13 @@ class Suite:
                 hits = [node for node in hits if node.get("enabled")]
             if len(hits) == 1:
                 return (tree, hits[0])
+            # Guard against Kira's late async DataStore redirect to onboarding after startup/launch.
+            if (not self._dismissing_onboarding
+                    and not (identifier or "").startswith("onboarding.")
+                    and (self.nodes(tree, "onboarding.next", "Continue")
+                         or self.nodes(tree, "onboarding.skip", "Skip for now"))):
+                self.dismiss_onboarding_if_present()
+                return None
             app_nodes = [n for n in tree.get("nodes", []) if n.get("owner_app") == self.bundle_id and n.get("visible")]
             sb_btns = sum(
                 1 for n in tree.get("nodes", [])
@@ -384,11 +392,12 @@ class Suite:
 
     def launch(self):
         self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
-        self.found("shell.more", "More options", timeout=60)
+        self.found("shell.more", "More options", timeout=90)
         self.found("chat.composer.input", "Message Kira", timeout=35)
         # Allow controller.start() and SizeNativeBarActions to finish initial UINavigationBar
         # setup before tapping shell.more so a bar rebuild does not dismiss UIMenu.
         sleep(2.0)
+        self.dismiss_onboarding_if_present()
         self.dismiss_system_alert_if_present(timeout=1.5)
 
     def stop(self):
@@ -407,18 +416,36 @@ class Suite:
             raise AssertionError("Relaunch did not expose a fresh PID")
 
     def dismiss_onboarding_if_present(self):
+        if self._dismissing_onboarding:
+            return False
         tree = self.tree()
-        if self.nodes(tree, "onboarding.next", "Continue"):
-            self.tap("onboarding.next", "Continue")
-            self.contains("Private by default")
-            self.tap("onboarding.next", "Continue")
-            self.contains("Bring your models")
-            self.tap("onboarding.skip", "Skip for now")
-            return True
-        if self.nodes(tree, "onboarding.skip", "Skip for now"):
-            self.tap("onboarding.skip", "Skip for now")
-            return True
-        return False
+        has_next = bool(self.nodes(tree, "onboarding.next", "Continue"))
+        has_skip = bool(self.nodes(tree, "onboarding.skip", "Skip for now"))
+        if not has_next and not has_skip:
+            return False
+        self._dismissing_onboarding = True
+        try:
+            if has_skip:
+                # Page 1 already exposes onboarding.skip alongside onboarding.next; tapping it
+                # directly completes onboarding in one action and avoids multi-step transition races.
+                self.tap("onboarding.skip", "Skip for now")
+                sleep(0.5)
+                if not (self.nodes(self.tree(), "onboarding.next", "Continue")
+                        or self.nodes(self.tree(), "onboarding.skip", "Skip for now")):
+                    return True
+            if self.nodes(self.tree(), "onboarding.next", "Continue"):
+                self.tap("onboarding.next", "Continue")
+                self.contains("Private by default")
+                self.tap("onboarding.next", "Continue")
+                self.contains("Bring your models")
+                self.tap("onboarding.skip", "Skip for now")
+                return True
+            if self.nodes(self.tree(), "onboarding.skip", "Skip for now"):
+                self.tap("onboarding.skip", "Skip for now")
+                return True
+            return False
+        finally:
+            self._dismissing_onboarding = False
 
     def startup(self):
         if not self.action("app.status", {"id": self.bundle_id})["running"]:
@@ -437,9 +464,15 @@ class Suite:
                 continue
             if self.nodes(tree, "chat.composer.input", "Message Kira"):
                 # Guard against Kira's async DataStore redirect to onboarding right after first shell paint.
-                sleep(2.0)
-                if self.dismiss_onboarding_if_present():
+                settle_deadline = monotonic() + 5.0
+                redirected = False
+                while monotonic() < settle_deadline:
+                    if self.dismiss_onboarding_if_present():
+                        redirected = True
+                        sleep(0.5)
+                        break
                     sleep(0.5)
+                if redirected:
                     continue
                 if self.nodes(self.tree(), "chat.composer.input", "Message Kira"):
                     return

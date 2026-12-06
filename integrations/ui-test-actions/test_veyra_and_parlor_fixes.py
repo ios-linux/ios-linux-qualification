@@ -574,6 +574,148 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
         self.assertEqual(len(scrolls), 1)
         self.assertEqual(tapped_keys, ["a"])
 
+    def test_settings_target_scrolls_row_clear_of_floating_tab_bar_and_top_bar(self):
+        veyra_path = Path(__file__).parent / "production/suites/veyra-uita-suite.py"
+        mod = load_module_with_stubs(
+            "veyra_bounds_test",
+            veyra_path,
+            {"ui_sdk": types.SimpleNamespace(LiveUI=object)},
+        )
+        journey = mod.Journey.__new__(mod.Journey)
+        swipes = []
+        # Viewport height 874 -> safe band [192.28, 629.28].
+        # Start with settings-offline occluded under floating UITabBar (y=800, h=64 -> cy=832),
+        # then move under NativeTopBar (y=40, h=64 -> cy=72), then land cleanly in middle (y=400 -> cy=432).
+        ys = [800, 40, 400]
+
+        def fake_tree():
+            idx = min(len(swipes), len(ys) - 1)
+            return {
+                "foreground_app": mod.APP,
+                "truncated": False,
+                "nodes": [
+                    {"id": "h-settings", "owner_app": mod.APP, "visible": True, "role": "heading", "label": "Settings"},
+                    {
+                        "id": "sw-offline", "owner_app": mod.APP, "visible": True,
+                        "role": "switch", "accessibility_id": "settings-offline", "label": "Offline only",
+                        "bounds": {"x": 16, "y": ys[idx], "width": 370, "height": 64},
+                    },
+                ],
+            }
+
+        def fake_command(cmd, params=None, *, timeout=80):
+            if cmd == "device.info":
+                return {"viewport": {"width": 402, "height": 874}}
+            if cmd == "pointer.swipe":
+                swipes.append(params)
+                return {"ok": True}
+            return {"ok": True}
+
+        journey.home = lambda: None
+        journey.tap = lambda **_kw: None
+        journey.tree = fake_tree
+        journey.command = fake_command
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            journey.settings_target("settings-offline")
+
+        self.assertEqual(len(swipes), 2)
+        # Swipe 1 moves content upward (start y > end y) to lift row above floating UITabBar.
+        self.assertGreater(swipes[0]["y"], swipes[0]["end_y"])
+        # Swipe 2 moves content downward (start y < end y) to pull row below NativeTopBar.
+        self.assertLess(swipes[1]["y"], swipes[1]["end_y"])
+
+    def test_veyra_native_state_pragma_table_list_uses_column_1_and_allows_busy(self):
+        import sqlite3
+        script_path = Path(__file__).parent / "production/fixtures/veyra-native-state.sh"
+        text = script_path.read_text()
+        self.assertIn('tables = {row[1] for row in db.execute("PRAGMA table_list") if row[2] == "table"}', text)
+        self.assertIn('"busy"', text)
+        self.assertIn("def normalize_lifecycle", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test.db"
+            conn = sqlite3.connect(db_path)
+            try:
+                conn.execute("CREATE TABLE settings (id INTEGER PRIMARY KEY, offlineOnly INTEGER)")
+                conn.execute("INSERT INTO settings (id, offlineOnly) VALUES (0, 1)")
+                conn.commit()
+                tables = {row[1] for row in conn.execute("PRAGMA table_list") if row[2] == "table"}
+                self.assertIn("settings", tables)
+                self.assertNotIn("main", tables)
+                self.assertEqual(conn.execute("SELECT offlineOnly FROM settings WHERE id = 0").fetchone(), (1,))
+            finally:
+                conn.close()
+
+    def test_veyra_failure_evidence_collected_for_recovery_and_offline_policy(self):
+        veyra_path = Path(__file__).parent / "production/suites/veyra-uita-suite.py"
+        mod = load_module_with_stubs(
+            "veyra_evidence_test",
+            veyra_path,
+            {"ui_sdk": types.SimpleNamespace(LiveUI=object)},
+        )
+        journey = mod.Journey.__new__(mod.Journey)
+        with tempfile.TemporaryDirectory() as tmp:
+            journey.args = types.SimpleNamespace(
+                device="phone1", strict_all_gates=False, native_state=None,
+            )
+            journey.output = Path(tmp)
+            journey.observed = []
+            journey.results = {}
+            journey.ready = True
+            journey.playlist_ready = True
+            journey.journal_ready = False
+            journey.install = lambda: {"evidence": {}}
+            journey.playlist = lambda: {"evidence": {}}
+            journey.playlist_lifecycle = lambda: {"evidence": {}}
+            journey.journal_lifecycle = lambda: {"evidence": {}}
+            journey.private_feed_rejection = lambda: {"evidence": {}}
+
+            def fail_offline():
+                raise AssertionError("Timed out waiting for committed offline setting")
+
+            def fail_recovery():
+                raise AssertionError("Timed out waiting for Restore last valid backup")
+
+            journey.offline_policy = fail_offline
+            journey.recovery = fail_recovery
+            for name in ("audio", "video", "background", "now_playing", "interruption", "outage", "download"):
+                setattr(journey, name, lambda: (_ for _ in ()).throw(mod.MissingMediaRoute("no fixture")))
+            journey.screen = lambda _name: None
+            journey.tree = lambda: {
+                "foreground_app": "com.apple.springboard",
+                "truncated": False,
+                "x86sim_foreground_incomplete": True,
+                "x86sim_incomplete_reason": "busy",
+                "x86sim_busy_count": 1,
+                "nodes": [
+                    {
+                        "id": "sw", "owner_app": mod.APP, "visible": True,
+                        "accessibility_id": "settings-offline", "role": "switch",
+                        "bounds": {"x": 16, "y": 810, "width": 370, "height": 64},
+                    }
+                ],
+            }
+            fake_app_state = json.dumps({
+                "schema": 1,
+                "phone": "phone1",
+                "apps": [{
+                    "bundle_id": mod.APP,
+                    "installed": True,
+                    "running": True,
+                    "processes": [{"pid": 5202, "host_pid": 9999, "state": "busy (main thread not answering)"}],
+                }],
+            }).encode()
+            with mock.patch.object(mod.subprocess, "check_output", return_value=fake_app_state):
+                rc = journey.run()
+            self.assertEqual(rc, 1)
+            for case_name in ("offline-policy-local-library", "room-recovery"):
+                ev = journey.results[case_name]["evidence"]
+                self.assertEqual(ev["app_state"]["lifecycle"], "busy")
+                self.assertEqual(ev["ax"]["x86sim_busy_count"], 1)
+                self.assertEqual(ev["ax"]["x86sim_incomplete_reason"], "busy")
+                self.assertEqual(ev["ax"]["visible_veyra_nodes"], 1)
+                self.assertEqual(ev["ax"]["settings_offline_y"], 810.0)
+
 
 if __name__ == "__main__":
     unittest.main()
