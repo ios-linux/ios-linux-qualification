@@ -12,6 +12,11 @@ host:
   infoPath: ".option-a/Info.plist"
   assetCatalogs: ["iosApp/iosApp/Assets.xcassets"]
   appIcon: "AppIcon"
+  stringsFiles:
+    - "iosApp/iosApp/en.lproj/InfoPlist.strings"
+    - "iosApp/iosApp/ar.lproj/InfoPlist.strings"
+  stringsOverrides:
+    CFBundleDisplayName: "Parlor Debug"
   entitlementsPath: ".option-a/simulator.entitlements"
 frameworks:
   - producer: "gradle"
@@ -24,6 +29,4 @@ frameworks:
     composeResourcesTask: ":composeApp:{gradleTarget}AggregateResources"
     composeResourcesPath: "composeApp/build/kotlin-multiplatform-resources/aggregated-resources/{gradleTarget}"
 resources:
-  - .option-a/resources/en.lproj
-  - .option-a/resources/ar.lproj
   - iosApp/iosApp/PrivacyInfo.xcprivacy
