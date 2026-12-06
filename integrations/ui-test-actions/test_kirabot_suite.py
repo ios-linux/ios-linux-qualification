@@ -305,6 +305,223 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertIn('"incomplete_reason": "fg_timeout"', msg)
         self.assertIn('"busy_count": 1', msg)
 
+    def test_dismiss_system_alert_accepts_notification_prompt(self):
+        state = {"alert_open": True, "pointer_clicks": [], "screenshots": 0}
+
+        class FakeUI:
+            def screenshot(self):
+                state["screenshots"] += 1
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    state["pointer_clicks"].append((params["x"], params["y"]))
+                    state["alert_open"] = False
+                    return {"ok": True}
+                if command == "tree.snapshot":
+                    nodes = [
+                        make_node("composer", aid="chat.composer.input", label="Message Kira", role="textfield"),
+                        make_node("status", label="100% battery", role="element", owner_app="com.apple.springboard"),
+                    ]
+                    if state["alert_open"]:
+                        nodes.extend([
+                            make_node(
+                                "sb-deny", label="Don\u2019t Allow", role="button",
+                                bounds={"x": 80, "y": 460, "width": 110, "height": 44},
+                                owner_app="com.apple.springboard",
+                            ),
+                            make_node(
+                                "sb-allow", label="Allow", role="button",
+                                bounds={"x": 210, "y": 460, "width": 110, "height": 44},
+                                owner_app="com.apple.springboard",
+                            ),
+                        ])
+                    return {
+                        "snapshot_id": "s-alert" if state["alert_open"] else "s-clear",
+                        "foreground_app": BUNDLE,
+                        "truncated": False,
+                        "nodes": nodes,
+                    }
+                raise AssertionError(f"Unexpected command {command}")
+
+        suite = self._make_suite(FakeUI())
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            self.assertTrue(suite.dismiss_system_alert_if_present(timeout=1.0))
+            # Second call with only status-bar SpringBoard nodes returns False without clicking.
+            self.assertFalse(suite.dismiss_system_alert_if_present(timeout=0.0))
+
+        self.assertEqual(state["screenshots"], 1)
+        self.assertEqual(state["pointer_clicks"], [(265, 482)])
+
+    def test_inbox_dismisses_notification_alert_before_snooze(self):
+        state = {
+            "tab": "chat",
+            "sheet": False,
+            "typed": "",
+            "saved": False,
+            "alert_open": False,
+            "snoozed": False,
+            "done": False,
+            "allow_clicks": 0,
+        }
+
+        class FakeUI:
+            def screenshot(self):
+                return {"ok": True}
+
+            def click(self, *, id, snapshot_id, settle="off"):
+                if id == "nav-inbox":
+                    state["tab"] = "inbox"
+                elif id == "nav-chat":
+                    state["tab"] = "chat"
+                elif id == "add":
+                    state["sheet"] = True
+                elif id == "tomorrow":
+                    pass
+                elif id == "save":
+                    state["sheet"] = False
+                    state["saved"] = True
+                    state["alert_open"] = True
+                elif id == "snooze":
+                    if state["alert_open"]:
+                        return {"ok": True}  # Alert swallows tap if not dismissed!
+                    state["snoozed"] = True
+                elif id == "done":
+                    state["done"] = True
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    state["allow_clicks"] += 1
+                    state["alert_open"] = False
+                    return {"ok": True}
+                if command == "text.replace":
+                    state["typed"] = params["text"]
+                    return {"ok": True, "verified": True}
+                if command == "tree.snapshot":
+                    nodes = [
+                        make_node("nav-inbox", aid="nav.inbox", label="Inbox"),
+                        make_node("nav-chat", aid="nav.chat", label="Chats"),
+                    ]
+                    if state["tab"] == "chat":
+                        nodes.append(make_node("composer", aid="chat.composer.input", label="Message Kira", role="textfield"))
+                    else:
+                        nodes.append(make_node("add", aid="inbox.reminder.add", label="New reminder"))
+                        if state["sheet"]:
+                            nodes.extend([
+                                make_node("title", aid="inbox.reminder.title", label="Reminder title",
+                                          role="textfield", value=state["typed"]),
+                                make_node("tomorrow", aid="inbox.reminder.tomorrow", label="Tomorrow at 09:00"),
+                                make_node("save", aid="inbox.reminder.save", label="Schedule reminder"),
+                            ])
+                        if state["saved"]:
+                            nodes.append(make_node("rem", label="Kira fixture reminder", role="text"))
+                            if not state["done"]:
+                                nodes.append(make_node("snooze", label="Snooze 15m"))
+                                nodes.append(make_node("done", label="Done"))
+                            if state["snoozed"]:
+                                nodes.append(make_node("snz-state", label="Snoozed", role="text"))
+                    if state["alert_open"]:
+                        nodes.extend([
+                            make_node("sb-deny", label="Don't Allow", role="button",
+                                      bounds={"x": 80, "y": 460, "width": 110, "height": 44},
+                                      owner_app="com.apple.springboard"),
+                            make_node("sb-allow", label="Allow", role="button",
+                                      bounds={"x": 210, "y": 460, "width": 110, "height": 44},
+                                      owner_app="com.apple.springboard"),
+                        ])
+                    return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+                raise AssertionError(f"Unexpected command {command}")
+
+        suite = self._make_suite(FakeUI())
+        suite.store_ready = True
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.inbox()
+
+        self.assertEqual(state["allow_clicks"], 1)
+        self.assertTrue(state["snoozed"])
+        self.assertTrue(state["done"])
+
+    def test_open_settings_retries_when_menu_closes_before_settings_tap(self):
+        state = {"more_clicks": 0, "settings_clicks": 0, "menu_open": False, "in_settings": False}
+
+        class FakeUI:
+            def click(self, *, id, snapshot_id, settle="off"):
+                if id == "more":
+                    state["more_clicks"] += 1
+                    state["menu_open"] = True
+                    return {"ok": True}
+                if id == "settings":
+                    state["settings_clicks"] += 1
+                    if state["settings_clicks"] == 1:
+                        # Simulate UINavigationBar rebuild dismissing UIMenu right before Settings tap.
+                        state["menu_open"] = False
+                        raise StubClientError(422, "element_not_actionable", "menu dismissed")
+                    state["menu_open"] = False
+                    state["in_settings"] = True
+                    return {"ok": True}
+                raise AssertionError(f"Unexpected click {id}")
+
+            def action(self, command, params=None, timeout=80):
+                if command != "tree.snapshot":
+                    return {"ok": True}
+                if state["in_settings"]:
+                    nodes = [make_node("models", aid="settings.models", label="Model setup")]
+                else:
+                    nodes = [make_node("more", aid="shell.more", label="More options")]
+                    if state["menu_open"]:
+                        nodes.extend([
+                            make_node("new-chat", aid="menu.new-chat", label="New chat"),
+                            make_node("settings", aid="nav.settings", label="Settings",
+                                      bounds={"x": 200, "y": 140, "width": 160, "height": 40}),
+                        ])
+                return {"snapshot_id": f"s-{state['more_clicks']}-{state['settings_clicks']}",
+                        "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        suite = self._make_suite(FakeUI())
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.open_settings()
+
+        self.assertEqual(state["more_clicks"], 2)
+        self.assertEqual(state["settings_clicks"], 2)
+        self.assertTrue(state["in_settings"])
+
+    def test_found_diagnostics_record_app_running_busy_and_springboard_buttons(self):
+        class FakeUI:
+            def action(self, command, params=None, timeout=80):
+                if command == "app.status":
+                    return {"running": False}
+                if command == "tree.snapshot":
+                    return {
+                        "snapshot_id": "sb-crash",
+                        "foreground_app": "com.apple.springboard",
+                        "truncated": False,
+                        "performance": {"x86sim_busy_count": 2},
+                        "nodes": [
+                            make_node("sb-1", label="Allow", role="button", owner_app="com.apple.springboard"),
+                            make_node("sb-2", label="Don't Allow", role="button", owner_app="com.apple.springboard"),
+                        ],
+                    }
+                raise AssertionError(f"Unexpected command {command}")
+
+        suite = self._make_suite(FakeUI())
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 10.0
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fake_monotonic):
+            with self.assertRaises(AssertionError) as ctx:
+                suite.found("shell.more", "More options", timeout=5)
+
+        msg = str(ctx.exception)
+        self.assertIn('"app_running": false', msg)
+        self.assertIn('"busy": 2', msg)
+        self.assertIn('"sb_btns": 2', msg)
+        self.assertNotIn("Don't Allow", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -47,6 +47,7 @@ class Suite:
     @staticmethod
     def _is_retryable_click_error(error):
         return ((error.status == 409 and error.code == "stale_snapshot")
+                or (error.status == 422 and error.code == "element_not_actionable")
                 or error.status in (503, 504))
 
     def action(self, command, params=None):
@@ -106,12 +107,19 @@ class Suite:
             if len(hits) == 1:
                 return (tree, hits[0])
             app_nodes = [n for n in tree.get("nodes", []) if n.get("owner_app") == self.bundle_id and n.get("visible")]
+            sb_btns = sum(
+                1 for n in tree.get("nodes", [])
+                if n.get("owner_app") == "com.apple.springboard" and n.get("visible") and n.get("role") == "button"
+            )
+            perf = tree.get("performance") or {}
             last_diag.clear()
             last_diag.update({
                 "fg": tree.get("foreground_app"),
                 "trunc": bool(tree.get("truncated")),
                 "hits": len(hits),
                 "app_nodes": len(app_nodes),
+                "busy": int(perf.get("x86sim_busy_count") or 0),
+                "sb_btns": sb_btns,
                 "ids": [str(n.get("accessibility_id"))[:40] for n in app_nodes if n.get("accessibility_id")][:12],
             })
             return None
@@ -120,6 +128,12 @@ class Suite:
             return self.until(read, f"Expected one visible app element for {identifier or label}", timeout)
         except AssertionError as exc:
             if last_diag:
+                if last_diag.get("fg") != self.bundle_id or last_diag.get("app_nodes") == 0:
+                    try:
+                        status = self.action("app.status", {"id": self.bundle_id})
+                        last_diag["app_running"] = bool(status.get("running"))
+                    except Exception:
+                        pass
                 raise AssertionError(f"{exc} ({json.dumps(last_diag, sort_keys=True)})") from None
             raise
 
@@ -226,36 +240,111 @@ class Suite:
 
         self.until(absent_from_app, f"Expected {identifier or label} to disappear")
 
+    @staticmethod
+    def _find_notification_permission_allow(tree):
+        sb_buttons = [
+            node for node in tree.get("nodes", [])
+            if node.get("owner_app") == "com.apple.springboard"
+            and node.get("visible")
+            and node.get("enabled", True)
+            and node.get("role") == "button"
+        ]
+        allow_btn = None
+        has_deny = False
+        for node in sb_buttons:
+            norm = str(node.get("label") or "").strip().replace("\u2019", "'").casefold()
+            if norm == "allow":
+                allow_btn = node
+            elif norm in ("don't allow", "dont allow"):
+                has_deny = True
+        return allow_btn if (allow_btn is not None and has_deny) else None
+
+    def dismiss_system_alert_if_present(self, *, timeout=0.0):
+        deadline = monotonic() + max(0.0, timeout)
+        while True:
+            tree = self.tree()
+            allow_btn = self._find_notification_permission_allow(tree)
+            if allow_btn is not None:
+                box = allow_btn.get("bounds") or {}
+                if box.get("width", 0) > 0 and box.get("height", 0) > 0:
+                    self.ui.screenshot()
+                    self.action("pointer.click", {
+                        "x": box["x"] + box["width"] // 2,
+                        "y": box["y"] + box["height"] // 2,
+                        "settle": "off",
+                    })
+                else:
+                    reply_result(self.ui.click(id=allow_btn["id"], snapshot_id=tree["snapshot_id"],
+                                               settle="off"), "element.click")
+                dismiss_deadline = monotonic() + 5.0
+                while monotonic() < dismiss_deadline:
+                    if self._find_notification_permission_allow(self.tree()) is None:
+                        break
+                    sleep(0.25)
+                return True
+            if timeout <= 0.0 or monotonic() >= deadline:
+                return False
+            sleep(0.3)
+
+    def _wait_menu_settings_stable(self, *, checks=2, interval=0.25, timeout=10):
+        deadline = monotonic() + timeout
+        previous = None
+        stable = 0
+        while True:
+            tree = self.tree()
+            new_chat = self.nodes(tree, "menu.new-chat", "New chat")
+            settings = self.nodes(tree, "nav.settings", "Settings")
+            if len(new_chat) == 1 and len(settings) == 1 and settings[0].get("enabled", True):
+                node = settings[0]
+                bounds = node.get("bounds")
+                if bounds == previous:
+                    stable += 1
+                else:
+                    previous = bounds
+                    stable = 1
+                if stable >= checks:
+                    return tree, node
+            else:
+                previous = None
+                stable = 0
+            if monotonic() >= deadline:
+                raise AssertionError("Expected visible stable menu.new-chat and nav.settings rows")
+            sleep(interval)
+
     def reopen_menu(self):
         for attempt in range(3):
+            self.dismiss_system_alert_if_present()
             tree = self.tree()
             if self.nodes(tree, "menu.new-chat", "New chat") and self.nodes(tree, "nav.settings", "Settings"):
-                self._wait_bounds_stable("nav.settings", "Settings", timeout=6)
-                return
+                return self._wait_menu_settings_stable(timeout=6)
             self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=10)
             self.tap("shell.more", "More options")
             try:
-                self._wait_bounds_stable("menu.new-chat", "New chat", timeout=10)
-                self._wait_bounds_stable("nav.settings", "Settings", timeout=10)
-                return
+                return self._wait_menu_settings_stable(timeout=10)
             except AssertionError:
+                self.dismiss_system_alert_if_present()
                 if attempt == 2:
                     raise
                 sleep(0.4)
 
     def open_settings(self, *, target_id="settings.models", target_label="Model setup"):
-        for attempt in range(2):
-            self.reopen_menu()
-            self.tap("nav.settings", "Settings")
+        for attempt in range(3):
             try:
+                menu_tree, settings_node = self.reopen_menu()
+                reply_result(self.ui.click(id=settings_node["id"], snapshot_id=menu_tree["snapshot_id"],
+                                           settle="off"), "element.click")
                 self.found(target_id, target_label, timeout=8)
                 return
-            except AssertionError:
-                if attempt == 1:
+            except (AssertionError, ClientError) as error:
+                if isinstance(error, ClientError) and not self._is_retryable_click_error(error):
+                    raise
+                self.dismiss_system_alert_if_present()
+                if attempt == 2:
                     raise
                 sleep(0.4)
 
     def open_tab(self, identifier, label):
+        self.dismiss_system_alert_if_present()
         self.tap(identifier, label)
 
     def chat_tab(self):
@@ -296,6 +385,11 @@ class Suite:
     def launch(self):
         self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
         self.found("shell.more", "More options", timeout=60)
+        self.found("chat.composer.input", "Message Kira", timeout=35)
+        # Allow controller.start() and SizeNativeBarActions to finish initial UINavigationBar
+        # setup before tapping shell.more so a bar rebuild does not dismiss UIMenu.
+        sleep(2.0)
+        self.dismiss_system_alert_if_present(timeout=1.5)
 
     def stop(self):
         before = self.action("app.status", {"id": self.bundle_id})
@@ -397,7 +491,20 @@ class Suite:
         def observe():
             tree = self.tree()
             evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
+            perf = tree.get("performance") or {}
+            evidence["busy"] = int(perf.get("x86sim_busy_count") or 0)
+            evidence["sb_btns"] = sum(
+                1 for n in tree.get("nodes", [])
+                if n.get("owner_app") == "com.apple.springboard" and n.get("visible") and n.get("role") == "button"
+            )
             if not evidence["guest_foreground"] or tree.get("truncated"):
+                if not evidence["guest_foreground"]:
+                    try:
+                        evidence["app_running"] = bool(
+                            self.action("app.status", {"id": self.bundle_id}).get("running")
+                        )
+                    except Exception:
+                        pass
                 return None
             counts = {label: len(self.nodes(tree, label=label))
                       for label in ("New chat", "Settings", "Light mode", "Dark mode")}
@@ -435,6 +542,7 @@ class Suite:
                 tree, row = self._wait_bounds_stable(label=action, enabled=True, timeout=8)
                 return action, bounds, tree, row
             except AssertionError:
+                self.dismiss_system_alert_if_present()
                 if open_attempt == 2:
                     raise
                 sleep(0.4)
@@ -720,7 +828,12 @@ class Suite:
         self.text("inbox.reminder.title", "Reminder title", REMINDER)
         self.tap("inbox.reminder.tomorrow", "Tomorrow at 09:00")
         self.tap("inbox.reminder.save", "Schedule reminder")
+        # Saving the first reminder triggers UNUserNotificationCenter.requestAuthorizationWithOptions
+        # via LaunchedEffect(hasReminders); accept SpringBoard's modal alert before interacting with rows.
+        dismissed = self.dismiss_system_alert_if_present(timeout=4.0)
         self.contains(REMINDER)
+        if not dismissed:
+            self.dismiss_system_alert_if_present(timeout=1.5)
         self.tap(label="Snooze 15m")
         self.contains("Snoozed")
         self.tap(label="Done")
