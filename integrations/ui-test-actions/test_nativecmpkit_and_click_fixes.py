@@ -191,6 +191,9 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
         captures = []
 
         class FakeUI:
+            def capabilities(self):
+                return {"commands": ["device.info", "pointer.swipe"]}
+
             def screenshot(self):
                 return b"png"
 
@@ -323,6 +326,9 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
         state = {"calls": 0}
 
         class FakeUI:
+            def capabilities(self):
+                return {"commands": ["device.info", "pointer.swipe"]}
+
             def screenshot(self):
                 return b"png"
 
