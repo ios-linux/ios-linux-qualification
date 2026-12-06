@@ -272,15 +272,21 @@ def admit_peer(host, peer, game, code, lobbies):
         r"|Enter the host's room code to join their table\."
     )
     for join_attempt in range(2):
-        peer.press(join_re, scroll=4)
+        if join_attempt == 0 or not peer.find("Room code", enabled=True):
+            peer.press(join_re, scroll=4)
         lobbies.permission_and_name(peer, False)
         try:
             peer.field("Room code", code)
             break
         except Exception:
-            if join_attempt == 0 and peer.find(join_re, enabled=True):
-                time.sleep(0.5)
-                continue
+            if join_attempt == 0:
+                if callable(getattr(peer, "scroll", None)):
+                    for _ in range(4):
+                        peer.scroll("up")
+                lobbies.permission_and_name(peer, False)
+                if peer.find("Room code", enabled=True) or peer.find(join_re, enabled=True):
+                    time.sleep(0.5)
+                    continue
             raise
     peer.press(r"Find the room|Connect to the host using the entered room code\.", scroll=3)
     lobbies.wait_network(peer, lobbies.PENDING, timeout=40)
@@ -512,6 +518,10 @@ def admission_state(devices, lobbies):
                 "approve_visible": bool(lobbies.matching(nodes, r"Approve|Accept")),
                 "error_visible": bool(lobbies.matching(nodes, r"Could not (?:join|open) room")),
                 "setup_visible": bool(lobbies.matching(nodes, r"GAME SETUP")),
+                "room_code_visible": bool(lobbies.matching(nodes, r"Room code|Find the room")),
+                "name_prompt_visible": bool(lobbies.matching(nodes, r"Display name|Your name|Player name|Save name")),
+                "rationale_back_visible": bool(lobbies.matching(nodes, r"Return to the home screen without starting networking\.|Local Network")),
+                "catalog_visible": bool(lobbies.matching(nodes, r"Last Light|Egyptian Dominoes|Word Impostor|Mafia|Whodunit|Ghamza")),
                 **_ax_diag(snap, device.app_id),
             }
         except Exception:
@@ -692,24 +702,26 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 for other in devices:
                     if other is not device and other.find(r"Your tiles are covered\."):
                         other.assert_absent("Playable tile|Does not fit this turn|Selected tile")
-                if device.find(matches_mod.DOMINO_TILE, enabled=True):
+                if device.find(matches_mod.DOMINO_TILE, enabled=True) or device.find(r"Selected tile"):
                     place_re = r"Place opening tile|Place at [AB] · \d+"
                     placed_done_re = r"Table champions|Deal next hand|Waiting for the host|.+ to play"
-                    selected_ready = False
+                    selected_ready = bool(
+                        device.find(place_re, enabled=True) or device.find(r"Selected tile")
+                    )
                     turn_advanced = False
                     for _ in range(2):
+                        if selected_ready or turn_advanced:
+                            break
                         device.press(matches_mod.DOMINO_TILE, scroll=4)
                         sel_deadline = time.monotonic() + 3.0
                         while time.monotonic() < sel_deadline:
-                            if device.find(place_re, enabled=True):
+                            if device.find(place_re, enabled=True) or device.find(r"Selected tile"):
                                 selected_ready = True
                                 break
                             if not device.find("Your move") or device.find(placed_done_re):
                                 turn_advanced = True
                                 break
                             time.sleep(0.3)
-                        if selected_ready or turn_advanced:
-                            break
                     if turn_advanced:
                         rack_steps[id(device)] = 0
                         return True

@@ -1428,6 +1428,140 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertEqual(state["catalog_calls"], 2)
         self.assertTrue(state["approved"])
 
+    def test_dominoes_scrolled_treats_selected_tile_as_ready_without_double_tap_deselect(self):
+        suite_path = Path(__file__).resolve().with_name("parlor-uita-suite.py")
+        spec = importlib.util.spec_from_file_location("parlor_uita_suite_domino_select_test", suite_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        state = {"selected": False, "tile_taps": 0, "placed": False}
+
+        def fake_drive(devices, title, move, budget=2400):
+            self.assertEqual(title, "Table champions")
+            self.assertTrue(move())
+
+        fake_matches = types.SimpleNamespace(
+            DOMINO_TILE=r"Playable tile",
+            drive=fake_drive,
+        )
+        mod._patch_matches_for_scrolling(fake_matches)
+
+        class FakeSeat:
+            app_id = "me.parlor.ios.debug"
+
+            def find(self, pattern, enabled=False):
+                if state["placed"]:
+                    return {"label": "Table champions"} if "Table champions" in pattern else None
+                if pattern == "Your move" or pattern == "Hide tiles" or "Leave table" in pattern:
+                    return {"label": pattern}
+                if pattern == r"Selected tile":
+                    return {"label": "Selected tile"} if state["selected"] else None
+                if pattern == fake_matches.DOMINO_TILE:
+                    return {"label": "Playable tile", "enabled": True} if not state["selected"] else None
+                # Place button sits below viewport so direct find() misses while _press_scrollable finds it.
+                return None
+
+            def press(self, pattern, scroll=0):
+                if pattern == fake_matches.DOMINO_TILE:
+                    state["tile_taps"] += 1
+                    state["selected"] = not state["selected"]
+                    return
+                if "Place at" in pattern:
+                    self.assertTrue_selected = state["selected"]
+                    if not state["selected"]:
+                        raise AssertionError("Tile was deselected before placing")
+                    state["placed"] = True
+                    return
+
+            def scroll(self, direction):
+                pass
+
+            def wait(self, pattern, scroll=0, timeout=30):
+                return {"label": pattern}
+
+            def tree(self, fmt="full", scope="active"):
+                return {
+                    "nodes": [
+                        {"owner_app": self.app_id, "visible": True, "label": "Table champions"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Points · 51"},
+                    ]
+                }
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.dominoes([FakeSeat()])
+
+        self.assertEqual(state["tile_taps"], 1)
+        self.assertTrue(state["placed"])
+
+    def test_admit_peer_scrolls_up_and_reruns_permission_after_room_code_field_scroll_drift(self):
+        suite_path = Path(__file__).resolve().with_name("parlor-uita-suite.py")
+        spec = importlib.util.spec_from_file_location("parlor_uita_suite_field_drift_test", suite_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        state = {"scroll_y": 0, "perm_calls": 0, "field_calls": 0, "approved": False}
+
+        class FakePeer:
+            name = "QA Seat 3"
+            app_id = "me.parlor.ios.debug"
+
+            def find(self, pattern, enabled=False):
+                if pattern == "WAIT_START" and state["approved"]:
+                    return {"label": "WAIT_START"}
+                if pattern == "Room code" and state["scroll_y"] == 0 and state["perm_calls"] >= 2:
+                    return {"label": "Room code", "enabled": True}
+                return None
+
+            def scroll(self, direction):
+                state["scroll_y"] = max(0, state["scroll_y"] - 1) if direction == "up" else state["scroll_y"] + 1
+
+            def press(self, pattern, scroll=0):
+                pass
+
+            def field(self, label, value):
+                state["field_calls"] += 1
+                if state["field_calls"] == 1:
+                    # Simulate scroll=4 drift pushing controls off-top before raising.
+                    state["scroll_y"] = 4
+                    raise AssertionError("Room code field missed on first attempt")
+                if state["scroll_y"] != 0:
+                    raise AssertionError("Peer was not scrolled back up before retrying Room code")
+
+            def wait(self, pattern, scroll=0):
+                return {"label": pattern}
+
+        class FakeHost:
+            def wait(self, pattern, scroll=0):
+                return {"label": pattern}
+
+            def find(self, pattern, enabled=False):
+                return {"label": "Approve", "enabled": True}
+
+            def press(self, pattern, scroll=0):
+                state["approved"] = True
+
+        def fake_perm(_peer, _is_host):
+            state["perm_calls"] += 1
+
+        lobbies = types.SimpleNamespace(
+            catalog=lambda _peer, _game: None,
+            folded_label=lambda text: re.escape(text),
+            permission_and_name=fake_perm,
+            wait_network=lambda _peer, _pattern, timeout=40: None,
+            NATIVE_ALLOW=None,
+            NETWORK_CONTINUE="NETWORK_CONTINUE",
+            PENDING="PENDING",
+            WAIT_START="WAIT_START",
+        )
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            mod.admit_peer(FakeHost(), FakePeer(), "Last Light", "ABCD", lobbies)
+
+        self.assertEqual(state["scroll_y"], 0)
+        self.assertGreaterEqual(state["perm_calls"], 2)
+        self.assertEqual(state["field_calls"], 2)
+        self.assertTrue(state["approved"])
+
 
 if __name__ == "__main__":
     unittest.main()

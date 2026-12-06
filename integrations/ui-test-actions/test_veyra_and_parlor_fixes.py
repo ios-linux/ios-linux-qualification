@@ -1046,6 +1046,72 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
         self.assertEqual(events, ["app.foreground", "app.foreground", "stop", "app.launch"])
         self.assertEqual(journey._last_launch_probe, {"relaunches": 1, "fg_attempts": 2})
 
+    def test_passvault_detail_breaks_out_when_detail_screen_arrives_during_row_retry(self):
+        # Regression for Investigation 58 (47668315994): if attempt 0's tap opens CredentialDetailScreen
+        # past timeout, attempt 1's row(allow_detail=True) must return None immediately instead of
+        # polling for 35 s while _row_node returns None on the detail screen.
+        suite_path = Path(__file__).parent / "production/suites/passvault-uita-suite.py"
+        agent_stub = types.SimpleNamespace(ClientError=RuntimeError)
+        ui_sdk_stub = types.SimpleNamespace(LiveUI=object)
+        qual_stub = types.SimpleNamespace(
+            Blocked=type("Blocked", (Exception,), {}),
+            data_container=lambda *a, **kw: None,
+            dump=lambda *a, **kw: None,
+            gate_summary=lambda *a, **kw: {},
+        )
+        mod = load_module_with_stubs(
+            "passvault_uita_suite_detail_test",
+            suite_path,
+            {"agent": agent_stub, "ui_sdk": ui_sdk_stub, "qualification_uita": qual_stub},
+        )
+
+        suite = mod.Suite.__new__(mod.Suite)
+        state = {"taps": 0, "find_edit_calls": 0, "on_detail": False}
+        vault_nodes = [
+            {"accessibility_id": "nav.lock", "label": "Lock vault", "visible": True},
+            {"accessibility_id": "vault.row.1", "role": "button", "label": mod.TITLE, "visible": True},
+        ]
+        detail_nodes = [
+            {"accessibility_id": "credential.edit", "label": "Edit credential", "visible": True},
+            {"label": mod.TITLE, "visible": True},
+            {"label": "qa-user", "visible": True},
+            {"label": "Password is hidden", "visible": False},
+        ]
+        tree_calls = [0]
+
+        def fake_tree():
+            tree_calls[0] += 1
+            # Simulate CredentialDetailScreen arriving right inside attempt 1's row() poll.
+            if state["taps"] >= 1 and tree_calls[0] >= 3:
+                state["on_detail"] = True
+            return detail_nodes if state["on_detail"] else vault_nodes
+
+        def fake_tap(_node):
+            state["taps"] += 1
+
+        def fake_find(pred, *, visible=True, first=False, timeout=15):
+            if any(pred(n) for n in detail_nodes) and state["find_edit_calls"] == 0 and not state["on_detail"]:
+                state["find_edit_calls"] += 1
+                raise mod.CheckFailed("slow navigation on attempt 0")
+            nodes = detail_nodes if state["on_detail"] else vault_nodes
+            for n in nodes:
+                if (not visible or n.get("visible", True)) and pred(n):
+                    return n
+            raise mod.CheckFailed("not found")
+
+        suite.tree = fake_tree
+        suite.tap = fake_tap
+        suite.find = fake_find
+        suite.scroll = lambda: None
+        suite.last_tree_meta = {}
+        suite.step_diagnostics = {}
+
+        with mock.patch.object(mod, "sleep", lambda _s: None):
+            suite.detail("qa-user")
+
+        self.assertEqual(state["taps"], 1)
+        self.assertTrue(state["on_detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

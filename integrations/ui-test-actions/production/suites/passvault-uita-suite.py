@@ -962,10 +962,14 @@ class Suite:
                 if attempt == attempts - 1:
                     raise
 
-    def row(self, *, timeout=35):
+    def row(self, *, timeout=35, allow_detail=False):
         until = monotonic() + timeout
+        start = monotonic()
+        scrolls = 0
         while True:
             nodes = self.tree()
+            if allow_detail and self._is_credential_detail(nodes):
+                return None
             hit = self._row_node(nodes)
             if hit is not None:
                 return hit
@@ -974,27 +978,81 @@ class Suite:
                     **getattr(self, "last_tree_meta", {}),
                     "app_nodes": len(nodes),
                     "match_count": 0,
+                    "detail_phase": "find_row",
+                    "on_detail_screen": self._is_credential_detail(nodes),
+                    "on_vault_screen": self._is_vault_home(nodes),
+                    "on_vault_empty": any(named("vault.empty", "Your vault is empty")(n) for n in nodes),
                 }
                 raise CheckFailed("Expected accessibility target did not resolve uniquely")
+            if (
+                scrolls < 2
+                and monotonic() - start >= 6.0 * (scrolls + 1)
+                and self._is_vault_home(nodes)
+                and not any(named("vault.empty", "Your vault is empty")(n) for n in nodes)
+            ):
+                self.scroll()
+                scrolls += 1
             sleep(0.4)
+
+    def _find_detail_field(self, pred, *, phase, visible=True):
+        try:
+            return self.find(pred, visible=visible, first=True, timeout=15)
+        except CheckFailed:
+            if visible:
+                self.scroll()
+                try:
+                    return self.find(pred, visible=True, first=True, timeout=15)
+                except CheckFailed:
+                    nodes = self.tree()
+                    self.step_diagnostics = {
+                        **getattr(self, "step_diagnostics", {}),
+                        "detail_phase": phase,
+                        "on_detail_screen": self._is_credential_detail(nodes),
+                        "on_vault_screen": self._is_vault_home(nodes),
+                    }
+                    raise
+            nodes = self.tree()
+            self.step_diagnostics = {
+                **getattr(self, "step_diagnostics", {}),
+                "detail_phase": phase,
+                "on_detail_screen": self._is_credential_detail(nodes),
+                "on_vault_screen": self._is_vault_home(nodes),
+            }
+            raise
 
     def detail(self, user):
         for attempt in range(3):
             if attempt > 0 and self._is_credential_detail(self.tree()):
                 break
-            self.tap(self.row())
+            hit = self.row(allow_detail=attempt > 0)
+            if hit is None:
+                break
+            self.tap(hit)
             try:
                 self.find(named("credential.edit", "Edit credential", "Edit"),
-                          timeout=12 if attempt < 2 else 35)
+                          timeout=18 if attempt < 2 else 35)
                 break
             except CheckFailed:
                 if attempt == 2:
+                    nodes = self.tree()
+                    self.step_diagnostics = {
+                        **getattr(self, "step_diagnostics", {}),
+                        "detail_phase": "wait_edit",
+                        "on_detail_screen": self._is_credential_detail(nodes),
+                        "on_vault_screen": self._is_vault_home(nodes),
+                    }
                     raise
         # CredentialDetailScreen renders TITLE in both EditorialPageHeader and CredentialField("Title").
-        self.find(lambda node: node.get("label") == TITLE, first=True)
-        self.find(lambda node: user in (node.get("label"), node.get("value")), first=True)
-        self.find(lambda node: "password is hidden" in node.get("label", "").casefold(),
-                  visible=False, first=True)
+        self._find_detail_field(lambda node: node.get("label") == TITLE, phase="verify_title")
+        self._find_detail_field(
+            lambda node: user in (node.get("label"), node.get("value")),
+            phase="verify_user",
+        )
+        self._find_detail_field(
+            lambda node: "password is hidden" in node.get("label", "").casefold(),
+            phase="verify_hidden_password",
+            visible=False,
+        )
 
     def back(self):
         self.button("nav.back", "Go back", "Back")
