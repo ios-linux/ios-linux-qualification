@@ -1,11 +1,24 @@
 # iOS-on-Linux Engineering Takeover — Live Engineering Checkpoint
 
-**Wave 18B · 2026-12-06, 12:25 UTC** · qualification source through `b09cdac` · overall [Definition of Done](DOD_STATUS.md) open.
+**Wave 18C · 2026-12-06, 12:48 UTC** · qualification source through `d2b0cc3` · overall [Definition of Done](DOD_STATUS.md) open.
 
 **Execution Policy:** **GitHub Actions Only** (standard free GitHub-hosted runners exclusively — `ubuntu-24.04`, `ubuntu-24.04-arm`, and `xcode-27` only where unavoidable; zero local builds/tests/simulators/containers/benchmarks; zero paid runners; zero self-hosted runners).  
 **Mandate:** [`ENGINEERING_MANDATE.md`](./ENGINEERING_MANDATE.md) (Approved Option A unified `ios-linux/xtool`, Linux Kotlin/Native Apple `cinterop`, persistent encrypted private component store, `ui-test-actions` primary framework, full production qualification).  
 **Mandatory Execution Model (Effective 2026-12-06):** Exactly two active subagents alongside the Primary Agent — **Subagent 1: Neon** (`antigravity_2` / `gemini-4-neon` / `thought_level=high`, dedicated root-cause investigation & engineering analysis across all layers; never passive CI monitoring) and **Subagent 2: Testing, Qualification & CI Operations** (Sol 6.2 Extra High `pro-ac` / `gpt-6.2-sol` / `xhigh` with user-mandated fallback rule: switch to **Hydrogen** on `antigravity_2` / `gemini-4-hydrogen` / `thought_level=high` immediately on rate limit/quota or after 3 consecutive non-rate-limit errors; currently running on Hydrogen after 3 consecutive Sol HTTP 400 errors; never Neon). Primary Agent maintains continuous overlapping engineering implementation with zero extended reactive waiting.  
 **Watchdog:** `scheduled-task:4f7b3f44-2f65-446a-b557-039931a38779` (`Hourly iOS-on-Linux Mandatory 2-Subagent Engineering Watchdog`, **enabled**, hourly `everyMs: 3600000`).
+
+### Wave 18C Verified Receipts (All Free Standard `ubuntu-24.04` / `ubuntu-24.04-arm`, ZERO macOS Runners)
+
+- **ALL 5/5 Option-A ARM64 iPhoneOS Release `device-ipa` + `.dSYM` + Offline Signing 100% GREEN on `ios-linux/xtool` PR #14 (`4af76c88`):**
+  - `parlor` + `passvault` ([47646344156](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47646344156)) AND `veyra` + `nativecmpkit` + `kirabot` ([47648342148](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47648342148)) — **5/5 PASSED**!
+  - **`xtool-ipa-signing-qualify.yml` ([47649060661](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47649060661)):** **100% GREEN** on `xtool@4af76c88` (`native_cli_ipa_layout_and_crc=passed`, `stale_dsym_replaced=true`, Debug + Release exact Mach-O/DWARF UUID match & `ProbeApp.swift:14` symbolication, all 7 negative controls rejected, DER entitlements CodeDirectory-bound, synthetic ASC JWT passed).
+- **ALL 4/4 `x86sim-capabilities-qualify` 100% GREEN on `1e3347756` ([47648896037](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47648896037)):**
+  - `local` (`286` decoded frames, `26.83` encoded FPS wall, `42%` CPU, PR #24 `simaudio` 2s silence flock release + `before-type-swiftui` + secure-field canary + 5/5 remote commands), `same-host` (warm-home template + Multipeer/Bonjour TXT), `wg-host`, and `wg-peer` — **4/4 PASSED**!
+- **P3 Graphics + Zero-`openurl` `app-state` Pipeline:**
+  - **`ios-linux/metal2vulkan` PR #6 (`19018b26`, P3-1 + P3-3) MERGED** — post-merge `Fork CI` [47649329301](https://github.com/ios-linux/metal2vulkan/actions/runs/47649329301) **100% GREEN**!
+  - **`ios-linux/metal2vulkan` [PR #7](https://github.com/ios-linux/metal2vulkan/pull/7) (`6d3141e9c`, P3-4A + P3-4B) OPEN** — coalesces trailing `self.closing` into `record::end()` when `back.is_empty()` and elides bare opening buffer-blit barriers (`!opens`).
+  - **`ios-linux/x86sim` [PR #25](https://github.com/ios-linux/x86sim/pull/25) (`e0ad1c0f3`)** — P3-2A (`ci.yml` [47648828112](https://github.com/ios-linux/x86sim/actions/runs/47648828112) 4/4 PASS) + Investigation 36 zero-`openurl` on-disk `Info.plist` `app-state` fast path (`appstate.rs`) + `foreground_incomplete` / `incomplete_reason` telemetry (`ax.rs`).
+- **`evidence.yml` Regression Gate ([47650786455](https://github.com/ios-linux/ios-linux-qualification/actions/runs/47650786455)):** **PASSED `107/107` unit tests** (`87` UITA + `16` Parlor + `4` endurance metrics) + 64-workflow free-runner policy after landing Investigations 34 & 35 (`4507941`, `d2b0cc3`). All 7 flagship qualification runs live on `1e3347756`.
 
 ### Wave 18B Verified Receipts (All Free Standard `ubuntu-24.04` / `ubuntu-24.04-arm`, ZERO macOS Runners)
 

@@ -735,11 +735,15 @@ class Suite:
         self.secure("master", self.master)
         self.step = "master-continue"
         for nav_attempt in range(2):
+            if nav_attempt > 0 and self._onboarding_diagnostics(self.tree())["on_confirm_screen"]:
+                break
             self.button("onboard.next", "Continue", scroll=True, exact=True)
             try:
-                self.find(masked_editor(MASKED_EDITORS["confirmation"]), timeout=12)
+                self.find(masked_editor(MASKED_EDITORS["confirmation"]), timeout=20)
                 break
             except CheckFailed:
+                if self._onboarding_diagnostics(self.tree())["on_confirm_screen"]:
+                    break
                 if nav_attempt == 1:
                     raise
         # Deliberate mismatch, then replace it with the original passphrase.

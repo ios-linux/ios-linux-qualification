@@ -601,6 +601,36 @@ class TestPassVaultOnboarding(unittest.TestCase):
                 suite.find(pv_mod.named("credential.title", "Title"), timeout=5)
         self.assertEqual([c[0] for c in calls], ["app.status"])
 
+    def test_master_continue_does_not_reclick_continue_once_on_confirm_screen(self):
+        # Regression for 47648899747: if attempt 0 navigated to Confirmation screen and the
+        # masked editor wait timed out once, do not retry clicking missing "Continue".
+        confirm_screen = [
+            make_node("c-btn", aid="onboard.next", label="Create encrypted vault", enabled=False),
+        ]
+        frames = [
+            confirm_screen,  # find(masked_editor) times out -> _onboarding_diagnostics sees on_confirm_screen=True
+            confirm_screen,
+            [make_node("m-err", aid="onboard.mismatch", role="text", label="Passwords do not match")],
+            [make_node("c-btn", aid="onboard.next", label="Create encrypted vault", enabled=False)],
+            [make_node("c-load", label="Creating", role="progress")],
+            vault_screen_nodes(),
+            vault_screen_nodes(),
+        ]
+        suite, state = self._make_stub_suite(frames)
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 25.0
+            return clock[0]
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None), \
+             mock.patch.object(pv_mod, "monotonic", fake_monotonic):
+            suite.onboarding()
+
+        continue_clicks = [b for b in state["buttons"] if b == ("onboard.next", ("Continue",))]
+        self.assertEqual(len(continue_clicks), 1)
+        self.assertTrue(suite.keyboard_transitions["confirmation"]["vault_reached"])
+
 
 if __name__ == "__main__":
     unittest.main()
