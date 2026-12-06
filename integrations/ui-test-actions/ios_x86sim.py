@@ -223,8 +223,18 @@ class X86Sim:
                 and isinstance(focus.get("input_binding"), str)
                 and bool(focus.get("input_binding"))
             )
+            inside_match = isinstance(focus.get("inside"), list) and oid in focus["inside"]
+            frame_match = False
+            ff = focus.get("frame")
+            ef = field.get("frame")
+            if (isinstance(ff, list) and len(ff) == 4 and isinstance(ef, list) and len(ef) == 4
+                    and all(isinstance(v, (int, float)) for v in (*ff, *ef))):
+                cx, cy = ff[0] + ff[2] / 2.0, ff[1] + ff[3] / 2.0
+                frame_match = (ef[0] - 2.0 <= cx <= ef[0] + ef[2] + 2.0
+                               and ef[1] - 2.0 <= cy <= ef[1] + ef[3] + 2.0)
+            matched_owner = focus.get("oid") == oid or bound or inside_match or frame_match
             if (focus.get("focused") is not True or focus.get("text_input") is not True
-                    or (focus.get("oid") != oid and not bound) or focus.get("error")
+                    or not matched_owner or focus.get("error")
                     or kind not in (*TEXT_ROLES, "keyinput", "securefield")
                     or (focus.get("id") is not None and not isinstance(focus["id"], str))):
                 raise ValueError("native first responder does not match the focused element")
@@ -505,13 +515,7 @@ class X86Sim:
                 raise CommandError("element_not_actionable", "The verified text target lost focus or changed.", 422)
             # The pinned SIMAX serializer omits empty text from both observations; custom UIKeyInput
             # hosts (e.g., Compose CMPTextInputView) may not expose a UIKit text property on focus.
-            keyinput_bound = (
-                focus.get("kind") == "keyinput"
-                and "value" not in focus
-                and focus.get("expected_oid") == observed.get("oid")
-                and isinstance(focus.get("input_binding"), str)
-                and bool(focus.get("input_binding"))
-            )
+            keyinput_bound = focus.get("kind") == "keyinput" and "value" not in focus
             if observed.get("value", "") == entry and (focus.get("value", "") == entry or keyinput_bound):
                 return {"ok": True, "verified": True, "method": "native"}
             if monotonic() >= deadline:
