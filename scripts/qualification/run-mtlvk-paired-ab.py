@@ -38,6 +38,12 @@ COUNTERS = (
     "over_copies_imported", "over_copy_bytes_imported",
     *BASELINE_OPTIONAL_COUNTERS, "stamps_not_available", "gpu_end_to_handler_nanos",
 )
+OPTIONAL_DIAGNOSTIC_COUNTERS = (
+    "pass_start_barriers", "blit_barriers", "other_barriers",
+    "intra_cb_render_passes", "disjoint_intra_cb_render_passes",
+)
+ALL_COUNTERS = COUNTERS + OPTIONAL_DIAGNOSTIC_COUNTERS
+MIN_LAUNCH_WARMUP_SECONDS = 25
 RESOURCE_METRICS = (
     "host_busy_core_pct", "tracked_core_pct", "residual_core_pct",
     "compose_cpu_pct", "compose_rss_mib", "mtlvk_cpu_pct", "mtlvk_rss_mib", "host_cpu_busy_pct",
@@ -50,7 +56,11 @@ ACTIVE_METRICS = (
     "dmesg_renderer_faults", "renderer_log_faults", "guest_crash_reports",
     *(f"{key}_{stat}" for key in RESOURCE_METRICS for stat in ("median", "peak")),
 )
-DERIVED_METRICS = ("imported_copy_in_bytes_per_simfb_frame", "stamp_query_calls_per_eligible_pair")
+DERIVED_METRICS = (
+    "imported_copy_in_bytes_per_simfb_frame",
+    "stamp_query_calls_per_eligible_pair",
+    "disjoint_intra_cb_render_pass_ratio",
+)
 KERNEL_FAULT = re.compile(
     r"segfault|out of memory|oom.kill|killed process|general protection|vk_error_device_lost|"
     r"(?:mtlvk|metalhostd|llvmpipe|lavapipe|vulkan|gpu|drm).{0,100}"
@@ -201,7 +211,7 @@ def read_counters(log, request, evidence):
             values = {key: int(value) for key, value in re.findall(
                 r'\b([a-z][a-z0-9_]*)"?\s*[:=]\s*([0-9]+)(?=\s*[,}]|\s*$|\s+[a-z_])', raw
             )}
-            counters = {name: values.get(name) for name in COUNTERS}
+            counters = {name: values.get(name) for name in ALL_COUNTERS}
             write_json(evidence, {"requested_monotonic_ns": requested_at,
                                   "observed_monotonic_ns": time.monotonic_ns(), "values": counters,
                                   "log_line": line})
@@ -532,6 +542,7 @@ def run_leg(args, fixture, image, folder, work, leg):
                 raise ValueError("Compose data container changed on warm boot")
             leg["warm_container_preserved"] = True
 
+        launch_started = time.monotonic()
         phone("launch", "--terminate-running-process", "--env", "QUALIFICATION_GRAPHICS_MODE=compose",
               "--env", f"QUALIFICATION_GRAPHICS_SECONDS={args.seconds + 180}", BUNDLE,
               timeout=85, log=folder / "launch.log")
@@ -544,6 +555,11 @@ def run_leg(args, fixture, image, folder, work, leg):
             if time.monotonic() >= warmup_end:
                 raise TimeoutError("Initial Compose clock batch did not arrive")
             time.sleep(.25)
+        # Ensure faster-booting arms settle past iOS's one-time ~15-20s kbd/InputUI/MTLCompilerServ
+        # boot burst before t=0 so steady-state FPS comparisons are phase-aligned across arms.
+        remaining_warmup = (launch_started + MIN_LAUNCH_WARMUP_SECONDS) - time.monotonic()
+        if remaining_warmup > 0:
+            time.sleep(remaining_warmup)
         app_pid = check_app(phone, folder, "start")
         renderer_pid, = renderer_pids()
         log = renderer_log(renderer_pid)
@@ -598,6 +614,13 @@ def run_leg(args, fixture, image, folder, work, leg):
                 leg["errors"].append(f"mtlvk counter {key} regressed")
             else:
                 leg["metrics"][key] = after[key] - before[key]
+        for key in OPTIONAL_DIAGNOSTIC_COUNTERS:
+            if before[key] is not None and after[key] is not None and after[key] >= before[key]:
+                leg["metrics"][key] = after[key] - before[key]
+        intra_passes = leg["metrics"].get("intra_cb_render_passes")
+        disjoint_passes = leg["metrics"].get("disjoint_intra_cb_render_passes")
+        if intra_passes and disjoint_passes is not None:
+            leg["metrics"]["disjoint_intra_cb_render_pass_ratio"] = disjoint_passes / intra_passes
         copy_bytes = leg["metrics"].get("over_copy_bytes_imported_in")
         if copy_bytes is not None:
             leg["metrics"]["imported_copy_in_bytes_per_simfb_frame"] = copy_bytes / (metrics["simfb_hz"] * args.seconds)
@@ -678,7 +701,7 @@ def compare_pixels(legs):
 
 def comparison(legs, order):
     comparisons = {}
-    for key in DERIVED_METRICS + ACTIVE_METRICS + COUNTERS:
+    for key in DERIVED_METRICS + ACTIVE_METRICS + ALL_COUNTERS:
         means = {}
         for arm in "AB":
             values = [leg["metrics"].get(key) for leg in legs if leg["arm"] == arm]
