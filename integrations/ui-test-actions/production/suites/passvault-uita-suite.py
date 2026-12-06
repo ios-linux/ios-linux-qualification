@@ -609,6 +609,16 @@ class Suite:
                 or n.get("label") == "How PassVault protects you"
                 for n in nodes
             ),
+            "on_vault_screen": any(
+                n.get("accessibility_id") in ("screen.vault.root", "vault.empty", "vault.create", "nav.lock")
+                or (n.get("label") or "").casefold() in ("your vault is empty", "add credential", "lock vault")
+                for n in nodes
+            ),
+            "on_unlock_screen": any(
+                n.get("accessibility_id") in ("screen.auth.unlock", "unlock.submit", "unlock.password")
+                or (n.get("label") or "").casefold() == "unlock vault"
+                for n in nodes
+            ),
             "finish_present_any": len(finish_nodes),
             "finish_visible": sum(1 for n in finish_nodes if n.get("visible", True)),
         }
@@ -657,7 +667,7 @@ class Suite:
             submit_until = monotonic() + 4.0
             while monotonic() < submit_until:
                 diag = self._onboarding_diagnostics(self.tree())
-                if diag["on_security_screen"] or not (
+                if diag["on_vault_screen"] or diag["on_security_screen"] or not (
                     diag["create_button_visible"] and diag["create_button_enabled"]
                 ):
                     submitted = True
@@ -667,31 +677,36 @@ class Suite:
                 break
         self.step = "security-finish"
         # Wait for 3x 64 MiB Argon2id derivations (8 passes) and navigation BEFORE scrolling.
+        # At pinned 78fd0144, ObserveSessionSecurity reacts to create() (Locked) -> unlock()
+        # (Unlocked) by transitioning directly to VaultRoute.Vault, skipping SecurityExplanation.
         arrive_until = monotonic() + 120.0
         while True:
             diag = self._onboarding_diagnostics(self.tree())
             self.step_diagnostics = diag
-            if diag["on_security_screen"]:
+            if diag["on_vault_screen"] or diag["on_security_screen"]:
                 break
             if diag["confirm_error_visible"]:
-                raise CheckFailed("Vault setup reported an error banner before security explanation")
+                raise CheckFailed("Vault setup reported an error banner before vault arrival")
             if monotonic() >= arrive_until:
-                raise CheckFailed("Security explanation screen did not appear after vault creation")
+                raise CheckFailed("Neither vault home nor security explanation appeared after vault creation")
             sleep(1.0)
-        finish_pred = lambda node: labelled("onboard.finish", "Continue")(node) and node.get("enabled", True)
-        for attempt in range(6):
-            try:
-                node = self.find(finish_pred, timeout=4, visible=True)
-            except CheckFailed:
-                self.step_diagnostics = self._onboarding_diagnostics(self.tree())
-                if attempt == 5:
-                    raise
-                self.scroll()
-            else:
-                self.tap(node)
-                break
+        if diag["on_security_screen"] and not diag["on_vault_screen"]:
+            finish_pred = lambda node: labelled("onboard.finish", "Continue")(node) and node.get("enabled", True)
+            for attempt in range(6):
+                try:
+                    node = self.find(finish_pred, timeout=4, visible=True)
+                except CheckFailed:
+                    self.step_diagnostics = self._onboarding_diagnostics(self.tree())
+                    if self.step_diagnostics["on_vault_screen"]:
+                        break
+                    if attempt == 5:
+                        raise
+                    self.scroll()
+                else:
+                    self.tap(node)
+                    break
         self.step = "vault-empty"
-        self.find(named("vault.empty", "Your vault is empty"))
+        self.find(named("vault.empty", "Your vault is empty"), first=True)
         self.keyboard_transitions["confirmation"]["vault_reached"] = True
         self.step = None
 

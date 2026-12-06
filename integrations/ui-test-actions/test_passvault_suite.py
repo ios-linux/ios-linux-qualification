@@ -1,0 +1,235 @@
+"""Regression tests for PassVault UITA direct-to-vault onboarding and diagnostics."""
+
+import importlib.util
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest import mock
+
+
+class StubClientError(Exception):
+    def __init__(self, status=500, code="error", message="err", payload=None):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.payload = payload
+
+
+def load_passvault_suite():
+    saved = {}
+    stubs = {}
+
+    agent_mod = types.ModuleType("agent")
+    agent_mod.ClientError = StubClientError
+    stubs["agent"] = agent_mod
+
+    ui_sdk = types.ModuleType("ui_sdk")
+    ui_sdk.LiveUI = object
+    stubs["ui_sdk"] = ui_sdk
+
+    qual = types.ModuleType("qualification_uita")
+    qual.Blocked = type("Blocked", (Exception,), {})
+    qual.data_container = lambda *a, **kw: None
+    qual.dump = lambda *a, **kw: None
+    qual.gate_summary = lambda *a, **kw: {}
+    stubs["qualification_uita"] = qual
+
+    for name, mod in stubs.items():
+        saved[name] = sys.modules.get(name)
+        sys.modules[name] = mod
+    try:
+        path = Path(__file__).parent / "production/suites/passvault-uita-suite.py"
+        spec = importlib.util.spec_from_file_location("passvault_uita_suite_test", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        for name, prev in saved.items():
+            if prev is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = prev
+
+
+pv_mod = load_passvault_suite()
+
+
+def make_node(node_id, *, aid=None, label="", role="button", visible=True, enabled=True, y=200):
+    node = {
+        "id": node_id,
+        "role": role,
+        "label": label,
+        "visible": visible,
+        "enabled": enabled,
+        "bounds": {"x": 20, "y": y, "width": 320, "height": 44},
+        "owner_app": pv_mod.BUNDLE,
+    }
+    if aid is not None:
+        node["accessibility_id"] = aid
+    return node
+
+
+def vault_screen_nodes():
+    return [
+        make_node("v-root", aid="screen.vault.root", label="", role="group", y=0),
+        make_node("v-lock", aid="nav.lock", label="Lock vault", role="button", y=60),
+        make_node("v-empty-box", aid="vault.empty", label="", role="group", y=300),
+        make_node("v-empty-text", label="Your vault is empty", role="text", y=340),
+        make_node("v-create-1", aid="vault.create", label="Add credential", role="button", y=420),
+        make_node("v-create-2", aid="vault.create", label="Add credential", role="button", y=780),
+    ]
+
+
+class TestPassVaultOnboarding(unittest.TestCase):
+    def _make_stub_suite(self, frames):
+        suite = object.__new__(pv_mod.Suite)
+        suite.master = "QaMaster#2026!"
+        suite.wrong = "QaWrong#2026!"
+        suite.step = None
+        suite.step_diagnostics = None
+        suite.last_tree_meta = {}
+        suite.keyboard_transitions = {"master": {}, "confirmation": {}}
+        state = {"idx": 0, "tapped": [], "scrolls": 0, "buttons": []}
+
+        def next_tree(app_only=True):
+            idx = min(state["idx"], len(frames) - 1)
+            nodes = frames[idx]
+            state["idx"] += 1
+            return nodes
+
+        suite.tree = next_tree
+        suite.secure = lambda name, secret, *, erase=0, check_blur=True: None
+        suite.enter_secret = lambda secret, tag, *, erase=0: None
+        suite.dismiss_if_present = lambda: None
+        suite.scroll = lambda: state.__setitem__("scrolls", state["scrolls"] + 1)
+        suite.tap = lambda node: state["tapped"].append(node.get("accessibility_id") or node.get("label"))
+
+        def fake_button(aid, *labels, scroll=False, exact=False, timeout=35, interval=0.4):
+            state["buttons"].append((aid, labels))
+
+        suite.button = fake_button
+        return suite, state
+
+    def test_onboarding_direct_to_vault_skips_security_explanation(self):
+        # ConfirmPassword -> loading -> transient Unlock -> VaultScreen (with BOTH vault.empty box
+        # and "Your vault is empty" text, verifying first=True prevents uniqueness failure).
+        frames = [
+            # master-continue confirmation field check
+            [make_node("c-fld", aid=pv_mod.MASKED_EDITORS["confirmation"], role="textfield", label="Confirm")],
+            # confirmation-mismatch-indicator
+            [make_node("m-err", aid="onboard.mismatch", role="text", label="Passwords do not match")],
+            # confirmation-create-disabled
+            [make_node("c-btn", aid="onboard.next", label="Create encrypted vault", enabled=False)],
+            # confirmation-create poll: button hidden/loading
+            [make_node("c-load", label="Creating", role="progress")],
+            # security-finish poll 1: transient Unlock screen during create() -> unlock()
+            [
+                make_node("u-root", aid="screen.auth.unlock", role="group"),
+                make_node("u-sub", aid="unlock.submit", label="Unlock vault"),
+            ],
+            # security-finish poll 2: direct arrival on empty VaultScreen
+            vault_screen_nodes(),
+            # vault-empty check (2 matches for named("vault.empty", "Your vault is empty") -> first=True)
+            vault_screen_nodes(),
+        ]
+        suite, state = self._make_stub_suite(frames)
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 0.2
+            return clock[0]
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None), \
+             mock.patch.object(pv_mod, "monotonic", fake_monotonic):
+            suite.onboarding()
+
+        self.assertTrue(suite.keyboard_transitions["confirmation"]["vault_reached"])
+        self.assertNotIn("onboard.finish", state["tapped"])
+        self.assertEqual(state["scrolls"], 0)
+        self.assertIsNone(suite.step)
+
+    def test_onboarding_still_taps_security_explanation_when_present(self):
+        sec_offscreen = [
+            make_node("s-root", aid="screen.auth.security-explanation", label="How PassVault protects you", role="text"),
+            make_node("s-fin", aid="onboard.finish", label="Continue", visible=False, enabled=True),
+        ]
+        sec_visible = [
+            make_node("s-root", aid="screen.auth.security-explanation", label="How PassVault protects you", role="text"),
+            make_node("s-fin", aid="onboard.finish", label="Continue", visible=True, enabled=True),
+        ]
+        prefix_frames = [
+            [make_node("c-fld", aid=pv_mod.MASKED_EDITORS["confirmation"], role="textfield", label="Confirm")],
+            [make_node("m-err", aid="onboard.mismatch", role="text", label="Passwords do not match")],
+            [make_node("c-btn", aid="onboard.next", label="Create encrypted vault", enabled=False)],
+        ]
+        suite, state = self._make_stub_suite(prefix_frames)
+
+        def stateful_tree(app_only=True):
+            if state["idx"] < len(prefix_frames):
+                nodes = prefix_frames[state["idx"]]
+                state["idx"] += 1
+                return nodes
+            if "onboard.finish" in state["tapped"]:
+                return vault_screen_nodes()
+            return sec_visible if state["scrolls"] >= 1 else sec_offscreen
+
+        suite.tree = stateful_tree
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 2.5
+            return clock[0]
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None), \
+             mock.patch.object(pv_mod, "monotonic", fake_monotonic):
+            suite.onboarding()
+
+        self.assertIn("onboard.finish", state["tapped"])
+        self.assertEqual(state["scrolls"], 1)
+        self.assertTrue(suite.keyboard_transitions["confirmation"]["vault_reached"])
+
+    def test_onboarding_fails_fast_on_confirm_error_banner(self):
+        err_frame = [
+            make_node("c-err", role="text", label="The vault could not be created. Please try again."),
+        ]
+        frames = [
+            [make_node("c-fld", aid=pv_mod.MASKED_EDITORS["confirmation"], role="textfield", label="Confirm")],
+            [make_node("m-err", aid="onboard.mismatch", role="text", label="Passwords do not match")],
+            [make_node("c-btn", aid="onboard.next", label="Create encrypted vault", enabled=False)],
+            err_frame,  # confirmation-create sees button hidden
+            err_frame,  # security-finish sees confirm_error_visible -> fails immediately
+        ]
+        suite, _state = self._make_stub_suite(frames)
+        calls = [0]
+
+        def fake_monotonic():
+            calls[0] += 1
+            return calls[0] * 0.1
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None), \
+             mock.patch.object(pv_mod, "monotonic", fake_monotonic):
+            with self.assertRaises(pv_mod.CheckFailed) as ctx:
+                suite.onboarding()
+
+        self.assertIn("error banner", str(ctx.exception))
+        self.assertLess(calls[0], 30)
+
+    def test_onboarding_diagnostics_reports_vault_and_unlock_booleans_without_text(self):
+        suite = object.__new__(pv_mod.Suite)
+        vault_diag = suite._onboarding_diagnostics(vault_screen_nodes())
+        self.assertTrue(vault_diag["on_vault_screen"])
+        self.assertFalse(vault_diag["on_unlock_screen"])
+        self.assertFalse(vault_diag["on_security_screen"])
+
+        unlock_diag = suite._onboarding_diagnostics([
+            make_node("u-root", aid="screen.auth.unlock", role="group", label="SecretPhraseShouldNotLeak"),
+            make_node("u-btn", aid="unlock.submit", label="Unlock vault"),
+        ])
+        self.assertTrue(unlock_diag["on_unlock_screen"])
+        self.assertFalse(unlock_diag["on_vault_screen"])
+        self.assertNotIn("SecretPhraseShouldNotLeak", str(unlock_diag))
+
+
+if __name__ == "__main__":
+    unittest.main()
