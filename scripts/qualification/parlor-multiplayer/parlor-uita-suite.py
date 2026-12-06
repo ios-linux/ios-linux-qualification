@@ -142,12 +142,20 @@ def recover(host, peer, wait_marker, lobbies, away, record=None):
     if not peer.tag() or peer.tag() == old_pid:
         raise RuntimeError("Peer did not start a new process")
     mark("peer-rejoin")
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + 75
     while time.monotonic() < deadline:
         if peer.find(wait_marker):
             break
-        if peer.maybe(lobbies.REJOIN):
-            break
+        # On iOS, fresh launches start P2pPermissionGate at PermissionStatus.Unknown, so
+        # ResumeMultiplayer always enters P2pPermissionRationaleScreen ("Continue") before
+        # ResumePeer. Never break on REJOIN; keep tapping REJOIN / NETWORK_CONTINUE /
+        # NATIVE_ALLOW until the active match wait_marker appears.
+        if (
+            peer.maybe(lobbies.REJOIN)
+            or peer.maybe(lobbies.NETWORK_CONTINUE)
+            or peer.maybe(lobbies.NATIVE_ALLOW)
+        ):
+            continue
         time.sleep(0.3)
     mark("peer-marker")
     peer.wait(wait_marker, scroll=4, timeout=35)
@@ -159,11 +167,55 @@ def recover(host, peer, wait_marker, lobbies, away, record=None):
         record.pop("subphase", None)
 
 
+def _ax_diag(snap, app_id):
+    # Strictly sanitized AX metadata (booleans, capped counts, allowlisted reason only).
+    everything = snap.get("nodes") or []
+    perf = snap.get("performance") if isinstance(snap.get("performance"), dict) else {}
+    raw_reason = str(perf.get("x86sim_incomplete_reason") or "")
+    allowed_reasons = {"fg_timeout", "fg_unavailable", "busy", "connect_unavailable"}
+    fg = snap.get("foreground_app")
+    return {
+        "foreground_app_is_target": fg == app_id,
+        "foreground_app_is_springboard": fg == "com.apple.springboard",
+        "x86sim_foreground_incomplete": bool(perf.get("x86sim_foreground_incomplete")),
+        "x86sim_incomplete_reason": raw_reason if raw_reason in allowed_reasons else "",
+        "x86sim_busy_count": int(perf.get("x86sim_busy_count") or 0),
+        "total_nodes": min(len(everything), 500),
+    }
+
+
+def ensure_foreground(seat, *, timeout_ms=20000):
+    # If a running seat lost foreground to SpringBoard while waiting on a slower peer runner
+    # (triggering ContentView's scenePhase != .active privacy shield -> app_nodes == 0), restore
+    # foreground in place without restarting or changing PID.
+    try:
+        snap = seat.tree("full", scope="all")
+    except Exception:
+        return False
+    everything = snap.get("nodes") or []
+    app_nodes = sum(
+        1 for node in everything
+        if node.get("owner_app") == seat.app_id and node.get("visible") is not False
+    )
+    perf = snap.get("performance") if isinstance(snap.get("performance"), dict) else {}
+    if (
+        app_nodes == 0
+        and snap.get("foreground_app") != seat.app_id
+        and not perf.get("x86sim_foreground_incomplete")
+        and seat.tag()
+    ):
+        seat.action("app.foreground", id=seat.app_id, wait_ready=True, timeout_ms=timeout_ms)
+        return True
+    return False
+
+
 def reconnect_state(host, peer, wait_marker, away, lobbies):
     # Booleans and capped counts only; hidden roles, player names, and room codes stay private.
     try:
-        host_all = host.tree("full", scope="all")["nodes"]
-        peer_all = peer.tree("full", scope="all")["nodes"]
+        host_snap = host.tree("full", scope="all")
+        peer_snap = peer.tree("full", scope="all")
+        host_all = host_snap["nodes"]
+        peer_all = peer_snap["nodes"]
         host_nodes = [n for n in host_all if n.get("owner_app") == host.app_id and n.get("visible") is not False]
         peer_nodes = [n for n in peer_all if n.get("owner_app") == peer.app_id and n.get("visible") is not False]
         return {
@@ -181,6 +233,8 @@ def reconnect_state(host, peer, wait_marker, away, lobbies):
             "peer_permission_prompt_visible": bool(lobbies.matching(peer_all, lobbies.NATIVE_ALLOW)),
             "host_app_nodes": min(len(host_nodes), 500),
             "peer_app_nodes": min(len(peer_nodes), 500),
+            "host_ax": _ax_diag(host_snap, host.app_id),
+            "peer_ax": _ax_diag(peer_snap, peer.app_id),
         }
     except Exception:
         return "unavailable"
@@ -198,6 +252,8 @@ def leave(devices, game):
 def open_host_room(host, game, record, lobbies):
     # The steps of lobbies.open_host at the pinned SOURCE, then code_on. Each step gets a
     # fixed label so a failure report names the step without the journey's UI text.
+    if ensure_foreground(host):
+        record["host_foreground_recovered"] = True
     record["subphase"] = "catalog"
     lobbies.catalog(host, game)
     record["subphase"] = "host-choice"
@@ -217,11 +273,13 @@ def open_host_room(host, game, record, lobbies):
 def host_room_state(host, game, lobbies):
     # Booleans and a capped count only. Labels, names and room codes stay private.
     try:
-        everything = host.tree("full", scope="all")["nodes"]
+        snap = host.tree("full", scope="all")
+        everything = snap["nodes"]
         nodes = [node for node in everything
                  if node.get("owner_app") == host.app_id and node.get("visible") is not False]
         codes = {label for node in nodes for label in lobbies.labels(node)
                  if re.fullmatch(lobbies.ROOM_CODE, label)}
+        game_title = getattr(game, "title", None)
         return {
             "lobby_visible": bool(lobbies.matching(nodes, lobbies.opened(game))),
             "opening_visible": bool(lobbies.matching(nodes, r"Opening room(?:\u2026|\.\.\.)")),
@@ -230,8 +288,11 @@ def host_room_state(host, game, lobbies):
             "network_rationale_visible": bool(lobbies.matching(nodes, lobbies.NETWORK_CONTINUE)),
             "permission_prompt_visible": bool(lobbies.matching(everything, lobbies.NATIVE_ALLOW)),
             "keyboard_visible": any(node.get("role") == "key" and node.get("visible") is not False for node in everything),
+            "setup_visible": bool(lobbies.matching(nodes, "GAME SETUP")),
+            "home_visible": bool(lobbies.matching(nodes, re.escape(game_title))) if game_title else False,
             "app_nodes": min(len(nodes), 500),
             "code_candidates": min(len(codes), 2),
+            **_ax_diag(snap, host.app_id),
         }
     except Exception:
         return "unavailable"
@@ -252,6 +313,7 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     record.pop("subphase", None)
     record["phase"] = "admission"
     for peer in devices[1:]:
+        ensure_foreground(peer)
         lobbies.join(host, peer, game, code)
     lobbies.assert_covered(devices)
     record["admitted_seats"] = len(devices)
@@ -330,9 +392,17 @@ def main():
             deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
                 try:
-                    if self.tag() and any(
-                        node.get("owner_app") == self.app_id and node.get("visible", False)
-                        for node in self.tree("full", scope="active")["nodes"]
+                    snap = self.tree("full", scope="active")
+                    fg = snap.get("foreground_app")
+                    perf = snap.get("performance") if isinstance(snap.get("performance"), dict) else {}
+                    if (
+                        self.tag()
+                        and (fg is None or fg == self.app_id)
+                        and not perf.get("x86sim_foreground_incomplete")
+                        and any(
+                            node.get("owner_app") == self.app_id and node.get("visible", False)
+                            for node in snap["nodes"]
+                        )
                     ):
                         self.ui.screenshot()  # Establish the capture geometry for UITA swipes.
                         return

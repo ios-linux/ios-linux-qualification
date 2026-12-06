@@ -491,6 +491,199 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertFalse(state["peer_rejoin_visible"])
         self.assertNotIn("SecretRoleName", str(state))
 
+    def test_recover_taps_rejoin_then_network_continue_and_native_allow_before_marker(self):
+        mod = _load_parlor_uita_suite()
+
+        class FakeLobbies:
+            REJOIN = r"Rejoin multiplayer game"
+            NETWORK_CONTINUE = r"Continue"
+            NATIVE_ALLOW = r"Allow"
+
+            def __init__(self):
+                self.covered = 0
+
+            def assert_covered(self, seats):
+                self.covered += len(seats)
+
+        def run_sequence(screens, wait_marker=r"Show hand|For your eyes only\."):
+            idx = [0]
+            tapped = []
+            host_events = []
+
+            class FakeHost:
+                def absent_until_stable(self, pat):
+                    host_events.append(("absent", pat))
+
+                def wait(self, pat, **_kw):
+                    host_events.append(("wait", pat))
+
+            class FakePeer:
+                app_id = "me.parlor.ios.debug"
+
+                def __init__(self):
+                    self.pid = 101
+                    self.running = True
+
+                def tag(self):
+                    return self.pid
+
+                def action(self, cmd, **_kw):
+                    if cmd == "app.terminate":
+                        self.running = False
+                        self.pid = None
+                    elif cmd == "app.launch":
+                        self.running = True
+                        self.pid = 202
+                    elif cmd == "app.status":
+                        return {"running": self.running}
+                    return {}
+
+                def ready(self):
+                    pass
+
+                def find(self, pat):
+                    return any(re.fullmatch(pat, lbl, re.I) for lbl in screens[idx[0]])
+
+                def maybe(self, pat):
+                    if self.find(pat):
+                        tapped.append(pat)
+                        idx[0] = min(idx[0] + 1, len(screens) - 1)
+                        return True
+                    return False
+
+                def wait(self, pat, **_kw):
+                    assert self.find(pat), f"missing {pat} on {screens[idx[0]]}"
+
+            lobbies = FakeLobbies()
+            record = {}
+            with mock.patch.object(mod.time, "sleep", lambda _s: None):
+                mod.recover(FakeHost(), FakePeer(), wait_marker, lobbies, r"Waiting for .+ to return", record=record)
+            return tapped, lobbies.covered, record
+
+        # (a) Auto-navigation straight to P2pPermissionRationaleScreen -> iOS Local Network prompt -> match.
+        tapped_a, cov_a, rec_a = run_sequence([["Continue"], ["Allow"], ["Show hand"]])
+        self.assertEqual(tapped_a, [FakeLobbies.NETWORK_CONTINUE, FakeLobbies.NATIVE_ALLOW])
+        self.assertEqual(cov_a, 1)
+        self.assertNotIn("subphase", rec_a)
+
+        # (b) Home REJOIN -> P2pPermissionRationaleScreen -> match (must NOT break after REJOIN).
+        tapped_b, cov_b, rec_b = run_sequence([["Rejoin multiplayer game"], ["Continue"], ["Show hand"]])
+        self.assertEqual(tapped_b, [FakeLobbies.REJOIN, FakeLobbies.NETWORK_CONTINUE])
+        self.assertEqual(cov_b, 1)
+        self.assertNotIn("subphase", rec_b)
+
+        # (c) Whodunit safety: when wait_marker itself matches "Continue", find(wait_marker) wins first.
+        tapped_c, cov_c, _ = run_sequence([["Continue"]], wait_marker=r"Continue|Investigate")
+        self.assertEqual(tapped_c, [])
+        self.assertEqual(cov_c, 1)
+
+    def test_ensure_foreground_recovers_springboard_without_restart_and_skips_incomplete(self):
+        mod = _load_parlor_uita_suite()
+
+        def make_seat(snap, pid=42):
+            actions = []
+
+            class FakeSeat:
+                app_id = "me.parlor.ios.debug"
+
+                @staticmethod
+                def tree(fmt="full", scope="all"):
+                    return snap
+
+                @staticmethod
+                def tag():
+                    return pid
+
+                @staticmethod
+                def action(cmd, **kw):
+                    actions.append((cmd, kw))
+                    return {"verified": True}
+
+            return FakeSeat(), actions
+
+        # SpringBoard foreground + 0 app nodes + complete snapshot -> recover via app.foreground.
+        s1, a1 = make_seat({"foreground_app": "com.apple.springboard", "nodes": [],
+                            "performance": {"x86sim_foreground_incomplete": False}})
+        self.assertTrue(mod.ensure_foreground(s1))
+        self.assertEqual(len(a1), 1)
+        self.assertEqual(a1[0][0], "app.foreground")
+        self.assertTrue(a1[0][1]["wait_ready"])
+
+        # Incomplete snapshot (e.g. fg_timeout) -> do NOT call app.foreground.
+        s2, a2 = make_seat({"foreground_app": "com.apple.springboard", "nodes": [],
+                            "performance": {"x86sim_foreground_incomplete": True,
+                                            "x86sim_incomplete_reason": "fg_timeout"}})
+        self.assertFalse(mod.ensure_foreground(s2))
+        self.assertEqual(a2, [])
+
+        # Target app already visible -> no-op.
+        s3, a3 = make_seat({"foreground_app": "me.parlor.ios.debug",
+                            "nodes": [{"owner_app": "me.parlor.ios.debug", "visible": True}]})
+        self.assertFalse(mod.ensure_foreground(s3))
+        self.assertEqual(a3, [])
+
+    def test_host_room_state_and_reconnect_state_include_sanitized_ax_diagnostics(self):
+        mod = _load_parlor_uita_suite()
+
+        class FakeLobbies:
+            ROOM_CODE = r"[A-Z0-9]{4,8}"
+            REJOIN = r"Rejoin multiplayer game"
+            NETWORK_CONTINUE = "Continue"
+            NATIVE_ALLOW = "Allow"
+
+            @staticmethod
+            def opened(_game):
+                return "Room Open"
+
+            @staticmethod
+            def labels(node):
+                return [node["label"]] if node.get("label") else []
+
+            @staticmethod
+            def matching(nodes, pattern):
+                return [n for n in nodes if re.fullmatch(pattern, str(n.get("label", "")), re.I)]
+
+        class FakeSeat:
+            app_id = "me.parlor.ios.debug"
+
+            def __init__(self, snap):
+                self._snap = snap
+
+            def tree(self, fmt="full", scope="all"):
+                return self._snap
+
+        host_snap = {
+            "foreground_app": "com.apple.springboard",
+            "performance": {"x86sim_foreground_incomplete": True, "x86sim_incomplete_reason": "fg_timeout",
+                            "x86sim_busy_count": 2},
+            "nodes": [{"owner_app": "com.apple.springboard", "label": "SecretNotLeaked", "visible": True}],
+        }
+        peer_snap = {
+            "foreground_app": "me.parlor.ios.debug",
+            "performance": {"x86sim_foreground_incomplete": False, "x86sim_incomplete_reason": "unrecognized-text",
+                            "x86sim_busy_count": 0},
+            "nodes": [{"owner_app": "me.parlor.ios.debug", "label": "Continue", "visible": True}],
+        }
+        hr = mod.host_room_state(FakeSeat(host_snap), types.SimpleNamespace(id="last-light", title="Last Light"),
+                                 FakeLobbies())
+        self.assertFalse(hr["foreground_app_is_target"])
+        self.assertTrue(hr["foreground_app_is_springboard"])
+        self.assertTrue(hr["x86sim_foreground_incomplete"])
+        self.assertEqual(hr["x86sim_incomplete_reason"], "fg_timeout")
+        self.assertEqual(hr["x86sim_busy_count"], 2)
+        self.assertEqual(hr["total_nodes"], 1)
+        self.assertFalse(hr["setup_visible"])
+        self.assertFalse(hr["home_visible"])
+        self.assertNotIn("SecretNotLeaked", str(hr))
+
+        rs = mod.reconnect_state(FakeSeat(host_snap), FakeSeat(peer_snap), "Show hand", "Away", FakeLobbies())
+        self.assertTrue(rs["host_ax"]["foreground_app_is_springboard"])
+        self.assertEqual(rs["host_ax"]["x86sim_incomplete_reason"], "fg_timeout")
+        self.assertTrue(rs["peer_ax"]["foreground_app_is_target"])
+        self.assertEqual(rs["peer_ax"]["x86sim_incomplete_reason"], "")
+        self.assertTrue(rs["peer_network_rationale_visible"])
+        self.assertNotIn("SecretNotLeaked", str(rs))
+
 
 if __name__ == "__main__":
     unittest.main()
