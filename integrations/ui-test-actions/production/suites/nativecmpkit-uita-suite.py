@@ -136,10 +136,6 @@ case("sheet-detents-nested-alert-gesture", "Adaptive Bottom Sheet", [
     ("scope-tap", "Ok"), ("gone", "Alert Dialog"),
     ("tap", "Close"), ("visible", "Sheet dismissals: 1"), ("gone", "Close"),
 ])
-rendered("progress-sizes-cupertino", "Adaptive Progress Bar", "60dp", "90dp", "Cupertino Activity Indicator",
-         fixture="Prove spinner motion and configured styles using frame evidence")
-rendered("switch-variants", "Adaptive Switch", "Notifications", "Dark Mode", "Wi-Fi",
-         fixture="Bind controls to rows and assert enabled/disabled and callback text")
 rendered("slider-variants", "Adaptive Slider", "Volume", "Brightness", "Discrete 0..5 (4 steps)",
          "Custom range 0..100", "Disabled", fixture="Adjust values and prove disabled control is inert")
 case("dropdown-section-actions", "Adaptive Drop Down", [
@@ -163,8 +159,6 @@ for style, name in [("compact", "Compact picker"), ("inline", "Inline picker"),
              fixture="Record selection and formatted value, rejected limits and weekdays-only")
 rendered("time-local-24h", "Adaptive Time Picker", "~24-hour state:",
          fixture="Select distinct values in default and 24-hour controls")
-rendered("navigation-tabs-badges", "Adaptive Navigation Bar",
-         fixture="Select each destination, assert selected state/badge/alert, back")
 case("navigation-topbar", "Adaptive Top Bar", [
     ("visible", "Last action: No top-bar action"),
     ("tap", "Share"), ("visible", "Last action: Share tapped"),
@@ -660,6 +654,75 @@ def photos_selection(device, _view, capture):
     capture("after")
 
 
+def phone_navigation_tabs(device, view, capture):
+    device.wait("Favorites")
+    tabs = [scaffold_tab(device, label, view) for label in ("Home", "Favorite", "Profile")]
+    capture("before")
+    tap_point(device, tabs[0]["x"] + tabs[0]["width"] // 2, tabs[0]["y"] + tabs[0]["height"] // 2)
+    device.wait("Welcome")
+    device.wait("Dashboard")
+    capture("home")
+    tap_point(device, tabs[2]["x"] + tabs[2]["width"] // 2, tabs[2]["y"] + tabs[2]["height"] // 2)
+    device.wait("ACCOUNT")
+    device.wait("Log Out")
+    capture("profile")
+    device.tap("Back")
+    device.wait("#home.search")
+    capture("after")
+
+
+def phone_progress(device, _view, capture):
+    for label in ("Default", "60dp", "90dp", "Cupertino Activity Indicator", "Shared eight-spoke spinner"):
+        device.wait(label)
+    before = capture("before")
+    require(before is not None, "Missing initial progress spinner frame")
+    deadline = time.monotonic() + 10
+    while True:
+        time.sleep(0.6)
+        after = capture("after")
+        if after and after != before:
+            return
+        require(time.monotonic() < deadline, "Progress indicators did not animate across frames")
+
+
+def _toggle_row_switch(device, row_label, expected_label, view, *, turn_on):
+    row = rect(device, row_label)
+    row_cy = row["y"] + row["height"] / 2
+    candidates = [
+        n for n in device.nodes({"role": "switch"})
+        if inside(n["bounds"], **view) and n.get("enabled", True)
+        and abs((n["bounds"]["y"] + n["bounds"]["height"] / 2) - row_cy) <= 64
+    ]
+    require(len(candidates) == 1, f"Expected one enabled switch aligned with {row_label}")
+    box = candidates[0]["bounds"]
+    y = box["y"] + box["height"] // 2
+    x0 = box["x"] + 6
+    x1 = box["x"] + box["width"] - 6
+    if not turn_on:
+        x0, x1 = x1, x0
+    device.command("pointer.drag", x=x0, y=y, end_x=x1, end_y=y, settle="off")
+    try:
+        device.wait(expected_label, seconds=4)
+    except RuntimeError:
+        tap_point(device, box["x"] + box["width"] // 2, y)
+        device.wait(expected_label, seconds=10)
+
+
+def phone_switches(device, view, capture):
+    device.wait("Wi-Fi: off")
+    device.wait("Notifications: on")
+    device.wait("Dark Mode: off")
+    device.wait("Cupertino Switch (parity control)")
+    capture("before")
+    _toggle_row_switch(device, "Wi-Fi: off", "Wi-Fi: on", view, turn_on=True)
+    _toggle_row_switch(device, "Notifications: on", "Notifications: off", view, turn_on=False)
+    capture("after")
+
+
+def _cover_rows(row):
+    return list(row) if isinstance(row, (list, tuple)) else [row]
+
+
 TABLET_CASES = {
     "tablet-action-sheet": ("Adaptive Alert Dialog", "UI-ALERT-006", tablet_popover),
     "tablet-home-index": (None, "NAV-004", tablet_home),
@@ -672,6 +735,9 @@ PHONE_CASES = {
     "webview-history": ("Web View", "WEB-002", web_history),
     "photos-single-fixture": ("Image Picker", "IO-COIL-001", photos_selection),
     "navigation-scaffold": ("Adaptive Scaffold", "UI-BAR-001", tablet_scaffold),
+    "navigation-tabs-badges": ("Adaptive Navigation Bar", ("UI-BAR-003", "UI-BAR-006"), phone_navigation_tabs),
+    "progress-sizes-cupertino": ("Adaptive Progress Bar", ("UI-PROGRESS-001", "UI-PROGRESS-002"), phone_progress),
+    "switch-variants": ("Adaptive Switch", ("UI-SWITCH-001", "UI-SWITCH-002"), phone_switches),
 }
 for name, (route, _, _) in (TABLET_CASES | PHONE_CASES).items():
     case(name, route, [])
@@ -730,7 +796,7 @@ def source_profile(source, platform):
                                    "covers": ["PERM-OTP-PARSE-001"]}}
     cases.update({name: {"steps": CASES[name][1], "covers": covers}
                   for name, covers in PHONE_RECORDINGS.items()})
-    cases.update({name: {"covers": [row]} for name, (_, row, _) in
+    cases.update({name: {"covers": _cover_rows(row)} for name, (_, row, _) in
                   (PHONE_CASES | TABLET_CASES).items()})
     return {"source": SOURCE, "inventory": inventory, "routes": routes, "cases": cases}
 
@@ -741,7 +807,7 @@ def file_hash(path):
 
 def inventory_rows(source, platform, window_class):
     inventory = {}
-    owned_rows = {row for _, row, _ in (TABLET_CASES | PHONE_CASES).values()}
+    owned_rows = {item for _, row, _ in (TABLET_CASES | PHONE_CASES).values() for item in _cover_rows(row)}
     owned_rows.update(row for rows in PHONE_RECORDINGS.values() for row in rows)
     for row in json.loads((source / "showcase/coverage.json").read_text())["rows"]:
         key = row["id"]

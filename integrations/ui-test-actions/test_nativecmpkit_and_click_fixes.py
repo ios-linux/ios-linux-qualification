@@ -230,8 +230,11 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
                 self.assertIsNotNone(route)
                 self.assertIsNone(fixture)
                 self.assertTrue(mod.behavioral_recording(steps))
-        self.assertIn("navigation-scaffold", mod.PHONE_CASES)
-        self.assertIsNone(mod.CASES["navigation-scaffold"][2])
+        for name in ("navigation-scaffold", "navigation-tabs-badges", "progress-sizes-cupertino", "switch-variants"):
+            with self.subTest(journey=name):
+                self.assertIn(name, mod.PHONE_CASES)
+                self.assertIsNone(mod.CASES[name][2])
+                self.assertTrue(mod._cover_rows(mod.PHONE_CASES[name][1]))
         for name, rows in mod.PHONE_RECORDINGS.items():
             with self.subTest(recording=name):
                 self.assertTrue(rows)
