@@ -81,6 +81,16 @@ on:
         type: choice
         options: [same, default, lean, minimal]
         default: same
+      fidelity:
+        description: Display fidelity mode for Arm A (fast=2x 804x1748, 1x=402x874 Fast CI, high=3x)
+        type: choice
+        options: [fast, 1x, high]
+        default: fast
+      arm_b_fidelity:
+        description: Override Arm B display fidelity mode
+        type: choice
+        options: [same, fast, 1x, high]
+        default: same
       perf_profile:
         description: Capture cpu-clock perf report during each leg (1 or 0)
         type: choice
@@ -296,6 +306,8 @@ jobs:
           ARM_B_SYSTEM_AOT_ONLY_MODE: ${{ inputs.arm_b_system_aot_only }}
           FEATURES_PRESET_MODE: ${{ inputs.features_preset }}
           ARM_B_FEATURES_PRESET_MODE: ${{ inputs.arm_b_features_preset }}
+          FIDELITY_MODE: ${{ inputs.fidelity }}
+          ARM_B_FIDELITY_MODE: ${{ inputs.arm_b_fidelity }}
           PERF_PROFILE_MODE: ${{ inputs.perf_profile }}
         run: |
           /usr/bin/python3 scripts/qualification/run-mtlvk-paired-ab.py \
@@ -313,6 +325,8 @@ jobs:
             --arm-b-system-aot-only "$ARM_B_SYSTEM_AOT_ONLY_MODE" \
             --features-preset "$FEATURES_PRESET_MODE" \
             --arm-b-features-preset "$ARM_B_FEATURES_PRESET_MODE" \
+            --fidelity "$FIDELITY_MODE" \
+            --arm-b-fidelity "$ARM_B_FIDELITY_MODE" \
             --perf-profile "$PERF_PROFILE_MODE"
 
       - name: Restore runner settings

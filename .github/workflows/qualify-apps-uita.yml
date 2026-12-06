@@ -84,8 +84,8 @@ defaults:
     shell: bash
 
 env:
-  X86SIM_SOURCE_REF: 04602b053d17d36b13e229dfecf8ba6d9094eac5
-  X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:3f5d9585977e37e3b7b29b9b793c01e7cfccc6c64303c989c23215f61dc0d9c0
+  X86SIM_SOURCE_REF: f8bd295b8e9d387a5f502433b1cccfc14c04f3be
+  X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:031c28296755abe1bc61fe63576f60ce58c8c4323c686a569eda09aa0c0d0828
   QUALIFICATION_IOS_BUILD: '24B8117'
   X86SIM_DATA: /mnt/x86sim/data
   X86SIM_CACHE: /mnt/x86sim/cache

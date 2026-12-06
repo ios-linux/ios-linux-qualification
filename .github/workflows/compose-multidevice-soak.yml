@@ -28,6 +28,11 @@ on:
         type: choice
         options: [default, lean, lean-no-wallet]
         default: default
+      fidelity:
+        description: x86Sim display fidelity mode (fast = 2x 804x1748, 1x = 402x874 Fast CI, high = native 3x)
+        type: choice
+        options: [fast, 1x, high]
+        default: fast
       a64_jobs:
         description: Optional x86Sim A64_JOBS daemon profile (std or slim)
         type: choice
@@ -260,6 +265,7 @@ jobs:
         env:
           LP_NUM_THREADS: ${{ inputs.lp_num_threads }}
           FEATURE_PRESET: ${{ inputs.feature_preset }}
+          FIDELITY_MODE: ${{ inputs.fidelity }}
         run: |
           if [[ "$LP_NUM_THREADS" == unset ]]; then unset LP_NUM_THREADS; fi
           unset VK_ICD_FILENAMES VK_ADD_DRIVER_FILES MESA_SHADER_CACHE_DISABLE MESA_GLSL_CACHE_DISABLE
@@ -274,15 +280,15 @@ jobs:
           export MESA_SHADER_CACHE_DIR=$RUNNER_TEMP/compose-multidevice-mesa-shaders
           export MTLVK_PIPELINE_CACHE=$RUNNER_TEMP/compose-multidevice-mtlvk-cache
           mkdir -p "$MESA_SHADER_CACHE_DIR" "$MTLVK_PIPELINE_CACHE"
-          printf 'mesa_driver=bundled\nVK_DRIVER_FILES=%s\nLP_NUM_THREADS=%s\nMESA_SHADER_CACHE_DIR=%s\nMTLVK_PIPELINE_CACHE=%s\n' \
-            "$VK_DRIVER_FILES" "${LP_NUM_THREADS:-unset}" "$MESA_SHADER_CACHE_DIR" "$MTLVK_PIPELINE_CACHE" \
+          printf 'mesa_driver=bundled\nVK_DRIVER_FILES=%s\nLP_NUM_THREADS=%s\nFIDELITY_MODE=%s\nMESA_SHADER_CACHE_DIR=%s\nMTLVK_PIPELINE_CACHE=%s\n' \
+            "$VK_DRIVER_FILES" "${LP_NUM_THREADS:-unset}" "$FIDELITY_MODE" "$MESA_SHADER_CACHE_DIR" "$MTLVK_PIPELINE_CACHE" \
             > "$EVIDENCE/mesa-selection.txt"
           flags=()
           if [[ "$ALLOW_FEASIBILITY" == true ]]; then flags+=(--allow-feasibility); fi
           /usr/bin/python3 -B scripts/qualification/run-compose-multidevice-soak.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
             --devices "$DEVICE_COUNT" --seconds "$DURATION_SECONDS" \
-            --feature-preset "$FEATURE_PRESET" "${flags[@]}"
+            --feature-preset "$FEATURE_PRESET" --fidelity "$FIDELITY_MODE" "${flags[@]}"
       - name: Remove job-owned simulator components and temporary input
         if: always()
         run: |

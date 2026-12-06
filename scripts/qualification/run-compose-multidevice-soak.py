@@ -108,11 +108,11 @@ class Device:
     def phone(self, *argv, **kwargs):
         return command("x86sim", "--phone", self.name, *argv, **kwargs)
 
-    def prepare(self, fixture, *, feature_preset="default"):
+    def prepare(self, fixture, *, feature_preset="default", fidelity="fast"):
         command("x86sim", "device", "create", "--model", "iPhone 17 Pro", "--ios", RUNTIME_BUILD,
                 self.name, timeout=180, log=self.evidence / "create.log")
         self.path = Path(command("x86sim", "device", "path", self.name)).resolve(strict=True)
-        command("x86sim", "fidelity", self.name, "fast", log=self.evidence / "fidelity.log")
+        command("x86sim", "fidelity", self.name, fidelity, log=self.evidence / "fidelity.log")
         if feature_preset in ("lean", "lean-no-wallet"):
             command("x86sim", "aot", "features", "preset", "lean", "--device", str(self.path),
                     log=self.evidence / "features-preset.log")
@@ -1284,6 +1284,7 @@ def main():
     parser.add_argument("--allow-feasibility", action="store_true")
     parser.add_argument("--seconds", default=600, type=int)
     parser.add_argument("--feature-preset", default="default", choices=("default", "lean", "lean-no-wallet"))
+    parser.add_argument("--fidelity", default="fast", choices=("1x", "fast", "high"))
     args = parser.parse_args()
     try:
         device_counts([args.devices], allow_feasibility=args.allow_feasibility, allow_single=True)
@@ -1306,6 +1307,7 @@ def main():
     report = {"schema_version": 3, "device_count": args.devices, "duration_seconds": args.seconds,
               "interval_seconds": INTERVAL, "runtime_build": RUNTIME_BUILD, "lp_num_threads": os.getenv("LP_NUM_THREADS"),
               "feature_preset": args.feature_preset,
+              "fidelity": args.fidelity,
               "a64_jobs": os.getenv("A64_JOBS", "std"),
               "a64_bootwatch": os.getenv("A64_BOOTWATCH", "0"),
               "runner_hardware": host_hardware(),
@@ -1339,7 +1341,7 @@ def main():
                 if d.ring.exists():
                     raise ValueError(f"Unexpected pre-existing ring for {d.name}")
                 attempted.append(d)
-                d.prepare(fixture, feature_preset=args.feature_preset)
+                d.prepare(fixture, feature_preset=args.feature_preset, fidelity=args.fidelity)
                 report["devices"][d.name]["container_path_sha256"] = hashlib.sha256(os.fsencode(d.container)).hexdigest()
                 if staged_cold:
                     check_admission(args, report, [d.name], f"{d.name}:cold")

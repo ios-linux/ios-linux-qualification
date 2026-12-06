@@ -602,6 +602,7 @@ def run_leg(args, fixture, image, folder, work, leg):
             env["X86SIM_METAL"] = x86sim_metal
         system_aot_only = leg.get("system_aot_only", "none")
         features_preset = leg.get("features_preset", "default")
+        fidelity = leg.get("fidelity", "fast")
         env["VK_DRIVER_FILES"] = str(manifests[0])
         env["MTLVK_PIPELINE_CACHE"] = str(cache / "mtlvk-pipelines")
         keys = ("VK_DRIVER_FILES", "MESA_SHADER_CACHE_DIR", "MTLVK_PIPELINE_CACHE")
@@ -612,7 +613,7 @@ def run_leg(args, fixture, image, folder, work, leg):
             f"simfb_file_write={simfb_file_write}\nlp_num_threads={lp_num_threads}\n"
             f"lp_native_vector_width={lp_native_vector_width}\nmtlvk_vram_targets={mtlvk_vram_targets}\n"
             f"x86sim_metal={x86sim_metal}\nsystem_aot_only={system_aot_only}\n"
-            f"features_preset={features_preset}\n"
+            f"features_preset={features_preset}\nfidelity={fidelity}\n"
             f"MESA_SHADER_CACHE_DISABLE=unset\n"
             + "".join(f"{key}={env[key]}\n" for key in keys))
         create_attempted = True
@@ -620,7 +621,7 @@ def run_leg(args, fixture, image, folder, work, leg):
             timeout=180, log=folder / "create.log")
         if Path(sim("device", "path", DEVICE)).resolve() != device_dir.resolve():
             raise ValueError("Device state escaped the leg data directory")
-        sim("fidelity", DEVICE, "fast", log=folder / "fidelity.log")
+        sim("fidelity", DEVICE, fidelity, log=folder / "fidelity.log")
         if features_preset in ("lean", "minimal"):
             sim("aot", "features", "preset", features_preset, "--device", str(device_dir),
                 timeout=60, log=folder / "features-preset.log")
@@ -802,16 +803,22 @@ def compare_pixels(legs):
         for b in (leg for leg in legs if leg["arm"] == "B"):
             first, second = a.get("pixel_geometry", {}), b.get("pixel_geometry", {})
             errors = []
+            same_fidelity = a.get("fidelity", "fast") == b.get("fidelity", "fast")
             if set(a["screenshots"]) != {"start", "end"} or set(b["screenshots"]) != {"start", "end"}:
                 errors.append("Start or end screenshot unavailable")
-            else:
+            elif same_fidelity:
                 sizes = {(s["width"], s["height"]) for leg in (a, b) for s in leg["screenshots"].values()}
                 if len(sizes) != 1:
                     errors.append("Screenshot dimensions differ")
+            else:
+                for leg in (a, b):
+                    sizes = {(s["width"], s["height"]) for s in leg["screenshots"].values()}
+                    if len(sizes) != 1:
+                        errors.append(f"Screenshot dimensions changed within leg {leg['index']}")
             if not first.get("witnesses") or not second.get("witnesses"):
                 errors.append("Canvas geometry or color witness unavailable")
             else:
-                if first["width_height_stride"][:2] != second["width_height_stride"][:2]:
+                if same_fidelity and first["width_height_stride"][:2] != second["width_height_stride"][:2]:
                     errors.append("SIMFB dimensions differ")
                 for key, tolerance in (("first_canvas_row_pct", 8), ("left_pct", 5), ("right_pct", 5)):
                     if abs(first[key] - second[key]) > tolerance:
@@ -905,6 +912,8 @@ def main():
     parser.add_argument("--arm-b-system-aot-only", choices=("same", "none", "top16"), default="same")
     parser.add_argument("--features-preset", choices=("default", "lean", "minimal"), default="default")
     parser.add_argument("--arm-b-features-preset", choices=("same", "default", "lean", "minimal"), default="same")
+    parser.add_argument("--fidelity", choices=("1x", "fast", "high"), default="fast")
+    parser.add_argument("--arm-b-fidelity", choices=("same", "1x", "fast", "high"), default="same")
     parser.add_argument("--perf-profile", choices=("0", "1"), default="0")
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
@@ -983,6 +992,11 @@ def main():
                 args.arm_b_features_preset
                 if arm == "B" and args.arm_b_features_preset != "same"
                 else args.features_preset
+            )
+            leg["fidelity"] = (
+                args.arm_b_fidelity
+                if arm == "B" and args.arm_b_fidelity != "same"
+                else args.fidelity
             )
             report["legs"].append(leg)
             run_leg(args, fixture, images[arm], folder, work, leg)
