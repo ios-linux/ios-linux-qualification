@@ -207,8 +207,21 @@ class X86Sim:
             if snapshot["phone"] != self.device or type(pid) is not int or pid <= 0 or not isinstance(oid, str) or not oid:
                 raise ValueError("invalid focused element")
             stage = "device-profile"
-            device_id = f"device-a64-{self.device}"
-            config = Path(os.environ["X86SIM_DATA"]) / "var" / device_id / "sim.env"
+            var_dir = Path(os.environ["X86SIM_DATA"]) / "var"
+            config = var_dir / f"device-a64-{self.device}" / "sim.env"
+            if not config.is_file():
+                # x86sim truncates device-a64-<slug> directory names at MAX_SLUG=24 chars
+                # and records the exact untruncated device name in <dir>/name.
+                matches = [
+                    candidate / "sim.env"
+                    for candidate in sorted(var_dir.glob("device-a64*"))
+                    if (candidate / "name").is_file()
+                    and (candidate / "name").read_text().strip() == self.device
+                    and (candidate / "sim.env").is_file()
+                ]
+                if len(matches) != 1:
+                    raise ValueError("unique device profile not found")
+                config = matches[0]
             settings = dict(line.split("=", 1) for line in config.read_text().splitlines() if "=" in line)
             udid = settings["SIMULATOR_UDID"]
             if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", udid):
