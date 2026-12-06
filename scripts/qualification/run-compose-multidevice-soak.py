@@ -265,7 +265,13 @@ class Device:
             probe["ax_snapshot_evidence"] = str(path.relative_to(self.evidence.parent))
             raise
 
-    def checkpoint_probe(self, deadline):
+    def checkpoint_probe(self, deadline, delay_s=0.0):
+        if delay_s > 0.0:
+            # Stagger multi-device checkpoint probes across the 15s window so N devices
+            # do not fire simultaneous snapshot --json RPCs at the exact same instant.
+            remaining = deadline - time.monotonic() - 4.0
+            if remaining > 0.0:
+                time.sleep(min(delay_s, remaining))
         first = self.probe()
         first["ax_retry_count"] = 0
         if not first.get("ax_label_missing") or "ax_snapshot_evidence" not in first:
@@ -388,8 +394,8 @@ class Device:
                            log=self.evidence / f"{phase}-app.log")
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 record["app_log_error"] = str(exc)
-            openurl_src = self.device_dir / "data/var/log/x86sim-openurl.log"
-            if openurl_src.is_file():
+            openurl_src = (self.path / "data/var/log/x86sim-openurl.log") if self.path is not None else None
+            if openurl_src is not None and openurl_src.is_file():
                 try:
                     shutil.copyfile(openurl_src, self.evidence / f"{phase}-openurl.log")
                 except OSError:
@@ -423,6 +429,8 @@ class RingObserver:
         self.next_keepalive = 0
         self.rows = deque()
         self.last_wall_ns = 0
+        self._sample_geom = None
+        self._sample_offsets = ()
 
     def close(self):
         if hasattr(self, "ring"):
@@ -442,35 +450,36 @@ class RingObserver:
             return
         slots = sorted((struct.unpack_from("<QQIIII", self.ring, 64 + slot * 32), slot)
                        for slot in range(self.slots))
-        for record, slot in slots:
-            seq, wall_ns, width, height, stride, age_us = record
-            if not self.sequence < seq <= newest:
-                continue
-            fingerprint = None
-            fault = None
-            if width < 160 or height < 160 or stride < width * 4 or stride * height > self.slot_bytes or not wall_ns:
-                fault = "invalid_frame"
-            else:
-                base = 4096 + slot * self.slot_bytes
-                # Sample the viewport interior to avoid status-bar-only changes.
-                x_offsets = [4 * (width * x // 40) for x in range(2, 39)]
-                pixels = b"".join(
-                    self.ring[row + x:row + x + 3]
-                    for y in range(2, 18)
-                    for row in (base + height * y // 20 * stride,)
-                    for x in x_offsets
-                )
-                if all(max(c) - min(c) < 8 for c in (pixels[k::3] for k in range(3))):
-                    fault = "blank_or_uniform"
+        with memoryview(self.ring) as ring_view:
+            for record, slot in slots:
+                seq, wall_ns, width, height, stride, age_us = record
+                if not self.sequence < seq <= newest:
+                    continue
+                fingerprint = None
+                fault = None
+                if width < 160 or height < 160 or stride < width * 4 or stride * height > self.slot_bytes or not wall_ns:
+                    fault = "invalid_frame"
                 else:
-                    fingerprint = hashlib.blake2b(pixels, digest_size=12).hexdigest()
-            if record != struct.unpack_from("<QQIIII", self.ring, 64 + slot * 32):
-                continue  # The slot was overwritten while its pixels were being read.
-            if not wall_ns or wall_ns < self.last_wall_ns:
-                raise ValueError(f"Invalid SIMFB publication timestamp in {self.path.name}")
-            self.last_wall_ns = wall_ns
-            self.rows.append((wall_ns / 1e9, seq, wall_ns, age_us, fingerprint, fault))
-            self.sequence = seq
+                    geom = (width, height, stride)
+                    if self._sample_geom != geom:
+                        x_offsets = tuple(4 * (width * x // 40) for x in range(2, 39))
+                        y_rows = tuple(height * y // 20 * stride for y in range(2, 18))
+                        self._sample_offsets = tuple(row + x for row in y_rows for x in x_offsets)
+                        self._sample_geom = geom
+                    base = 4096 + slot * self.slot_bytes
+                    # Sample the viewport interior to avoid status-bar-only changes.
+                    pixels = b"".join(ring_view[base + off:base + off + 3] for off in self._sample_offsets)
+                    if all(max(c) - min(c) < 8 for c in (pixels[k::3] for k in range(3))):
+                        fault = "blank_or_uniform"
+                    else:
+                        fingerprint = hashlib.blake2b(pixels, digest_size=12).hexdigest()
+                if record != struct.unpack_from("<QQIIII", self.ring, 64 + slot * 32):
+                    continue  # The slot was overwritten while its pixels were being read.
+                if not wall_ns or wall_ns < self.last_wall_ns:
+                    raise ValueError(f"Invalid SIMFB publication timestamp in {self.path.name}")
+                self.last_wall_ns = wall_ns
+                self.rows.append((wall_ns / 1e9, seq, wall_ns, age_us, fingerprint, fault))
+                self.sequence = seq
 
     def window(self, start, end):
         rows = []
@@ -482,6 +491,7 @@ class RingObserver:
 
 
 def capture_rings(rings, stop, failures):
+    poll_s = .010 if len(rings) >= 4 else .005
     while not stop.is_set():
         now = time.monotonic()
         for name, ring in rings.items():
@@ -490,7 +500,7 @@ def capture_rings(rings, stop, failures):
                     ring.capture(now)
                 except (OSError, ValueError, struct.error) as exc:
                     failures[name] = str(exc)
-        stop.wait(.005)
+        stop.wait(poll_s)
 
 
 def frame_metrics(rows, previous, previous_change_ns, start, end):
@@ -976,8 +986,10 @@ def active_run(args, devices, report, diagnostics, output, stop, *, staged_launc
                         restart_job = pool.submit(restart_device, target, args.seconds,
                                                   baseline_probes[target.name], stop, restart)
                     pending = restart_job is not None and not restart_job.done()
-                    jobs = {d.name: pool.submit(d.checkpoint_probe, hi + INTERVAL)
-                            for d in devices if d != target or not pending}
+                    probe_devices = [d for d in devices if d != target or not pending]
+                    stagger_step = 1.5 if len(probe_devices) > 1 else 0.0
+                    jobs = {d.name: pool.submit(d.checkpoint_probe, hi + INTERVAL, idx * stagger_step)
+                            for idx, d in enumerate(probe_devices)}
                     last_owners = {p["app_identity"]: name for name, p in previous_probe.items()}
                     host, procs, prior_resources = resources(devices, last_owners, prior_resources)
                     timing = pool.submit(renderer_timings, procs, renderer_baselines)
@@ -1302,10 +1314,14 @@ def main():
             X86SIM_MIN_FREE_MEM="2G" if args.devices >= 4 else ("3G" if args.devices >= 3 else "5G"),
             X86SIM_MAX_LOAD="6x" if args.devices >= 4 else ("5x" if args.devices >= 3 else "4x"),
         )
+        if args.devices >= 3:
+            os.environ.setdefault("MTLVK_TEXTURE_POOL_MB", "256" if args.devices >= 4 else "192")
     args.evidence.mkdir(parents=True, exist_ok=True)
     devices = [Device(f"dev-{i}", args.evidence) for i in range(1, args.devices + 1)]
     report = {"schema_version": 3, "device_count": args.devices, "duration_seconds": args.seconds,
               "interval_seconds": INTERVAL, "runtime_build": RUNTIME_BUILD, "lp_num_threads": os.getenv("LP_NUM_THREADS"),
+              "mtlvk_texture_pool_mb": os.getenv("MTLVK_TEXTURE_POOL_MB"),
+              "x86sim_os_log": os.getenv("X86SIM_OS_LOG", "default"),
               "feature_preset": args.feature_preset,
               "fidelity": args.fidelity,
               "a64_jobs": os.getenv("A64_JOBS", "std"),
