@@ -115,8 +115,8 @@ def audio(host_pid):
         except (SnapshotUnavailable, OSError):
             result["app_output_stream_open"] = None
         if result["device_output_tap_present"]:
-            # Tap stream IDs name device output connections, independent of the PID markers.
-            result.update(guest_pcm(tap))
+            # Use simaudio-streams.json (SO_PEERCRED stream->PID map) when available; fall back to device scope.
+            result.update(guest_pcm(tap, streams_path=runtime / "simaudio-streams.json", target_host_pid=host_pid))
     return result
 
 
@@ -148,11 +148,14 @@ while True:
     media_daemon = {"status": media_daemon["status"], "running": media_daemon.get("running")}
     for proc in processes:
         proc.pop("host_pid")
+    missing_telemetry = ["native-player-samples"]
+    if audio_state.get("pcm_scope") != "app":
+        missing_telemetry.append("app-pcm-attribution")
     publish({"schema": 1, "sample_seq": sampled,
              "pid": primary.get("pid"), "lifecycle": primary.get("state"),
              "process": process, "room": room, "audio": audio_state, "journal": journal,
              "now_playing": {"status": "metadata-unavailable", "daemon": media_daemon},
              "playback_telemetry": {"status": "unavailable",
-                                    "missing": ["native-player-samples", "app-pcm-attribution"]}})
+                                    "missing": missing_telemetry}})
     time.sleep(1)
 PY

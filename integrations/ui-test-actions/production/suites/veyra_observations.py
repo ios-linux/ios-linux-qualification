@@ -153,12 +153,35 @@ def journal_events(directory):
     return events[-32:]
 
 
-def guest_pcm(tap):
+def read_stream_pids(streams_path):
+    """Read simaudio-streams.json (schema 1) mapping tap stream ID -> host_pid, or None if unavailable."""
+    if streams_path is None:
+        return None
+    try:
+        with open_regular(streams_path) as (stream, _):
+            raw = json.loads(stream.read(262_144))
+    except (FileNotFoundError, OSError, ValueError, SnapshotUnavailable):
+        return None
+    if not isinstance(raw, dict) or raw.get("schema") != 1 or not isinstance(raw.get("streams"), dict):
+        return None
+    result = {}
+    for sid_str, info in raw["streams"].items():
+        if not isinstance(sid_str, str) or not sid_str.isdigit() or not isinstance(info, dict):
+            continue
+        pid = info.get("host_pid")
+        if type(pid) is int and pid > 0:
+            result[int(sid_str)] = pid
+    return result
+
+
+def guest_pcm(tap, *, streams_path=None, target_host_pid=None):
     """Bounded receive-only snapshot of the pinned x86Sim device output tap."""
-    ports, pending = {}, {}
-    frames = tone_frames = 0
+    ports, pending, stream_owners = {}, {}, {}
+    frames = tone_frames = device_frames = 0
     connected = False
     strongest = None
+    initial_map = read_stream_pids(streams_path) if (streams_path and target_host_pid) else None
+    app_scoped = initial_map is not None
     deadline = time.monotonic() + 0.8
 
     def receive(conn, size):
@@ -190,9 +213,16 @@ def guest_pcm(tap):
                         raise ValueError
                     ports[sid] = (rate, channels)
                     pending[sid] = array("f")
+                    if app_scoped:
+                        current_map = read_stream_pids(streams_path)
+                        if current_map is not None:
+                            stream_owners[sid] = current_map.get(sid)
+                        else:
+                            stream_owners[sid] = initial_map.get(sid)
                 elif op == 3 and not size:
                     ports.pop(sid, None)
                     pending.pop(sid, None)
+                    stream_owners.pop(sid, None)
                 elif op == 2 and sid in ports:
                     rate, channels = ports[sid]
                     if size % (4 * channels):
@@ -201,7 +231,11 @@ def guest_pcm(tap):
                     samples.frombytes(payload)
                     if sys.byteorder != "little":
                         samples.byteswap()
-                    frames += len(samples) // channels
+                    n_frames = len(samples) // channels
+                    device_frames += n_frames
+                    if app_scoped and stream_owners.get(sid) != target_host_pid:
+                        continue
+                    frames += n_frames
                     mono = pending[sid]
                     mono.extend(samples[::channels])
                     window = rate // 10
@@ -220,7 +254,15 @@ def guest_pcm(tap):
             return {"status": "tap-unavailable"}
     except (OSError, EOFError, ValueError, struct.error):
         return {"status": "tap-unavailable"}
+    if app_scoped:
+        return {"status": "app-pcm" if frames else "no-app-output-frames",
+                "pcm_scope": "app",
+                "output_frames": frames,
+                "device_output_frames": device_frames,
+                "tone_window_frames": tone_frames,
+                "tone_440_hz": strongest}
     return {"status": "device-pcm" if frames else "no-output-frames",
+            "pcm_scope": "device",
             "output_frames": frames, "tone_window_frames": tone_frames,
             "tone_440_hz": strongest}
 

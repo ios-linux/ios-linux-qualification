@@ -157,6 +157,90 @@ class TestVeyraUitaFixes(unittest.TestCase):
         self.assertIn('self.seen(label="Restore last valid backup", role="button", seconds=150, interval=1.5)', src)
         self.assertIn('self.seen(label="Online sources are unavailable. Your saved library and downloaded audio remain here.")', src)
 
+    def test_guest_pcm_app_attribution_filters_foreign_pid_streams(self):
+        import array
+        import math
+        import socket
+        import struct
+        import threading
+
+        obs_path = Path(__file__).parent / "production/suites/veyra_observations.py"
+        obs = load_module_with_stubs("veyra_obs_test", obs_path, {})
+
+        def make_440hz(rate, seconds=0.15):
+            n = int(rate * seconds)
+            samples = array.array("f", (0.25 * math.sin(2.0 * math.pi * 440.0 * i / rate) for i in range(n)))
+            if sys.byteorder != "little":
+                samples.byteswap()
+            return samples.tobytes()
+
+        def tap_msg(op, sid, payload):
+            return struct.pack("<BII", op, sid, len(payload)) + payload
+
+        pcm_bytes = make_440hz(48000, 0.15)
+        with tempfile.TemporaryDirectory() as tmp:
+            tap_path = Path(tmp) / "simaudio-tap.sock"
+            streams_path = Path(tmp) / "simaudio-streams.json"
+            streams_path.write_text(json.dumps({
+                "schema": 1,
+                "streams": {
+                    "1": {"host_pid": 9999, "rate": 48000, "channels": 1},
+                    "2": {"host_pid": 4242, "rate": 48000, "channels": 1},
+                },
+            }))
+
+            def serve_held(server_sock, include_target, release):
+                conn, _ = server_sock.accept()
+                with conn:
+                    conn.sendall(tap_msg(1, 1, struct.pack("<II", 48000, 1)))
+                    conn.sendall(tap_msg(2, 1, pcm_bytes))
+                    conn.sendall(tap_msg(3, 1, b""))
+                    if include_target:
+                        conn.sendall(tap_msg(1, 2, struct.pack("<II", 48000, 1)))
+                        conn.sendall(tap_msg(2, 2, pcm_bytes))
+                        conn.sendall(tap_msg(3, 2, b""))
+                    release.wait(2.0)
+
+            for include_target, expected_status in ((False, "no-app-output-frames"), (True, "app-pcm")):
+                release = threading.Event()
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as srv:
+                    srv.bind(str(tap_path))
+                    srv.listen(1)
+                    t = threading.Thread(target=serve_held, args=(srv, include_target, release), daemon=True)
+                    t.start()
+                    try:
+                        res = obs.guest_pcm(tap_path, streams_path=streams_path, target_host_pid=4242)
+                    finally:
+                        release.set()
+                        t.join(timeout=2)
+                        tap_path.unlink(missing_ok=True)
+                self.assertEqual(res["pcm_scope"], "app")
+                self.assertEqual(res["status"], expected_status)
+                self.assertGreater(res["device_output_frames"], 0)
+                if include_target:
+                    self.assertGreater(res["output_frames"], 0)
+                    self.assertIsNotNone(res["tone_440_hz"])
+                else:
+                    self.assertEqual(res["output_frames"], 0)
+                    self.assertIsNone(res["tone_440_hz"])
+
+            # Legacy fallback when simaudio-streams.json is absent: device-scoped PCM still works.
+            release = threading.Event()
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as srv:
+                srv.bind(str(tap_path))
+                srv.listen(1)
+                t = threading.Thread(target=serve_held, args=(srv, False, release), daemon=True)
+                t.start()
+                try:
+                    res = obs.guest_pcm(tap_path, streams_path=Path(tmp) / "missing.json", target_host_pid=4242)
+                finally:
+                    release.set()
+                    t.join(timeout=2)
+                    tap_path.unlink(missing_ok=True)
+            self.assertEqual(res["pcm_scope"], "device")
+            self.assertEqual(res["status"], "device-pcm")
+            self.assertGreater(res["output_frames"], 0)
+
 
 class TestParlorRunnerFixes(unittest.TestCase):
     def _load_runner(self):
