@@ -720,6 +720,12 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 step = rack_steps[id(device)]
                 device.scroll("right" if (step % 6) < 3 else "left")
                 rack_steps[id(device)] = step + 1
+            # DominoFrame preserves verticalScroll across turns within the same hand; if a seat
+            # stayed scrolled down after tapping Place/Hide tiles, Leave table + Your move /
+            # Deal next hand sit above the viewport. Scroll back up without resetting the idle timer.
+            for device in devices:
+                if not device.find("Leave table") and callable(getattr(device, "scroll", None)):
+                    device.scroll("up")
             return False
 
         matches_mod.drive(devices, "Table champions", move, budget=2400)

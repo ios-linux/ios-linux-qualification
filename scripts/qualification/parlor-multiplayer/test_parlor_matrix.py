@@ -1230,6 +1230,93 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertTrue(state["find_room"])
         self.assertTrue(state["approved"])
 
+    def test_dominoes_scrolled_recovers_when_seat_scrolled_below_leave_and_your_move(self):
+        suite_path = Path(__file__).resolve().with_name("parlor-uita-suite.py")
+        spec = importlib.util.spec_from_file_location("parlor_uita_suite_dom_scroll_test", suite_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        fake_matches = types.SimpleNamespace(
+            LAST_LIGHT_CARD=r"Card",
+            DOMINO_TILE=r"Playable tile",
+            MAFIA_VERDICT=r"Mafia wins|Town wins",
+            WHODUNIT_VERDICT=r"The culprit is",
+            GHAMZA_ROLE=r"Winker",
+            GHAMZA_RESULT=r"wins",
+            GHAMZA_COMPLETE=r"complete",
+            WORD_ROLE=r"Impostor",
+            WORD_RESULT=r"Points",
+            WORD_CHAMPIONS=r"champions",
+            public_result=lambda *_a, **_kw: None,
+        )
+        mod.install_parlor_match_adapters(fake_matches)
+
+        state = {"scrolled_down": True, "scroll_ups": 0, "drawn": False}
+
+        class FakeHost:
+            app_id = "me.parlor.ios.debug"
+
+            def find(self, pattern, enabled=False):
+                if state["drawn"] and "Table champions" in pattern:
+                    return {"label": "Table champions"}
+                if state["scrolled_down"]:
+                    return None
+                if "Leave table" in pattern:
+                    return {"label": "Leave table"}
+                if "Your move" in pattern:
+                    return {"label": "Your move"}
+                if "Draw one tile" in pattern:
+                    return {"label": "Draw one tile", "enabled": True}
+                return None
+
+            def scroll(self, direction):
+                if direction == "up":
+                    state["scroll_ups"] += 1
+                    state["scrolled_down"] = False
+
+            def press(self, pattern, scroll=0):
+                if "Draw one tile" in pattern:
+                    state["drawn"] = True
+
+            def wait(self, pattern, scroll=0, timeout=30):
+                return {"label": pattern}
+
+            def tree(self, fmt="full", scope="active"):
+                return {
+                    "nodes": [
+                        {"owner_app": self.app_id, "visible": True, "label": "Table champions"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Points · 51"},
+                    ]
+                }
+
+        class FakePeer:
+            app_id = "me.parlor.ios.debug"
+
+            def find(self, pattern, enabled=False):
+                if "Leave table" in pattern:
+                    return {"label": "Leave table"}
+                return None
+
+            def scroll(self, direction):
+                raise AssertionError(f"Peer already shows Leave table and should not scroll: {direction}")
+
+            def wait(self, pattern, scroll=0, timeout=30):
+                return {"label": pattern}
+
+            def tree(self, fmt="full", scope="active"):
+                return {
+                    "nodes": [
+                        {"owner_app": self.app_id, "visible": True, "label": "Table champions"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Points · 51"},
+                    ]
+                }
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.dominoes([FakeHost(), FakePeer()])
+
+        self.assertEqual(state["scroll_ups"], 1)
+        self.assertTrue(state["drawn"])
+
 
 if __name__ == "__main__":
     unittest.main()
