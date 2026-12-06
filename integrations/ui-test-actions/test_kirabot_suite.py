@@ -2008,6 +2008,40 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             with self.assertRaises(AssertionError) as ctx:
                 audio_mod.capture_playback("/tmp/fake.sock", lambda: None, timeout=5)
         self.assertIn("Timed out reading playback", str(ctx.exception))
+        self.assertIn("peak_733=", str(ctx.exception))
+
+    def test_kirabot_inv60_fixes_cold_menu_pointer_dismiss_503_and_send_keyboard(self):
+        # 1. dismiss_system_alert_if_present swallows transient 503 instead of aborting retry loops.
+        suite = self._make_suite(types.SimpleNamespace())
+        suite.tree = lambda: (_ for _ in ()).throw(StubClientError(503, "no_app_answers", "busy"))
+        self.assertFalse(suite.dismiss_system_alert_if_present(timeout=0.0))
+
+        # 2. send() dismisses raised keyboard and retries contains() when reply pushes prompt above fold.
+        send_state = {"dismissed": False, "contains_calls": 0}
+        suite2 = self._make_suite(types.SimpleNamespace())
+        suite2.text = lambda *_a, **_kw: None
+        suite2.tap = lambda *_a, **_kw: None
+
+        def fake_contains(_text, timeout=18):
+            send_state["contains_calls"] += 1
+            if not send_state["dismissed"]:
+                raise AssertionError("Expected app text KIRA-QA-CALC")
+            return ({"snapshot_id": "s"}, {"id": "n"})
+
+        suite2.contains = fake_contains
+        suite2.dismiss_chat_keyboard_if_up = lambda: send_state.__setitem__("dismissed", True)
+        suite2.send("KIRA-QA-CALC")
+        self.assertTrue(send_state["dismissed"])
+        self.assertEqual(send_state["contains_calls"], 2)
+
+        # 3. restart() resets _pointer_ready and cold_readback prefers pointer on attempt 0.
+        suite3 = self._make_suite(types.SimpleNamespace())
+        suite3._pointer_ready = True
+        suite3.stop = lambda: {101}
+        suite3.launch = lambda: None
+        suite3._retry_backend = lambda _cmd, _params=None: {"process_ids": [202]}
+        suite3.restart()
+        self.assertFalse(suite3._pointer_ready)
 
 
 if __name__ == "__main__":

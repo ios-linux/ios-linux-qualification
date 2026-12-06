@@ -125,7 +125,10 @@ class Suite:
 
     def tree(self):
         budget = getattr(self, "_tree_budget", None)
-        deadline = monotonic() + (18 if budget is None else max(1.0, float(budget)))
+        total = 18.0 if budget is None else max(1.0, float(budget))
+        start = monotonic()
+        deadline = start + total
+        woke = False
         while True:
             try:
                 return self.action("tree.snapshot", {"scope": "active", "include_hidden": False,
@@ -133,6 +136,14 @@ class Suite:
             except ClientError as error:
                 if error.status not in (503, 504) or monotonic() >= deadline:
                     raise
+                if not woke and monotonic() - start >= min(8.0, total / 2.0):
+                    woke = True
+                    try:
+                        status = self.action("app.status", {"id": self.bundle_id})
+                        if status.get("running") and status.get("lifecycle") in ("suspended", "background"):
+                            self.action("app.foreground", {"id": self.bundle_id})
+                    except Exception:
+                        pass
                 sleep(0.5)
 
     def nodes(self, tree, identifier=None, label=None, *, contains=False):
@@ -444,7 +455,12 @@ class Suite:
     def dismiss_system_alert_if_present(self, *, timeout=0.0):
         deadline = monotonic() + max(0.0, timeout)
         while True:
-            tree = self.tree()
+            try:
+                tree = self.tree()
+            except ClientError as error:
+                if error.status in (503, 504):
+                    return False
+                raise
             allow_btn = self._find_notification_permission_allow(tree)
             if allow_btn is not None:
                 box = allow_btn.get("bounds") or {}
@@ -460,8 +476,13 @@ class Suite:
                                                settle="off"), "element.click")
                 dismiss_deadline = monotonic() + 5.0
                 while monotonic() < dismiss_deadline:
-                    if self._find_notification_permission_allow(self.tree()) is None:
-                        break
+                    try:
+                        if self._find_notification_permission_allow(self.tree()) is None:
+                            break
+                    except ClientError as error:
+                        if error.status in (503, 504):
+                            break
+                        raise
                     sleep(0.25)
                 return True
             if timeout <= 0.0 or monotonic() >= deadline:
@@ -723,7 +744,11 @@ class Suite:
     def send(self, text):
         self.text("chat.composer.input", "Message Kira", text)
         self.tap("chat.composer.send", "Send")
-        self.contains(text)
+        try:
+            self.contains(text, timeout=6)
+        except AssertionError:
+            self.dismiss_chat_keyboard_if_up()
+            self.contains(text, timeout=18)
 
     def fixture(self, endpoint="state", *, write=False, native=False):
         origin = self.opts.native_fixture_control if native else self.opts.fixture_control
@@ -809,6 +834,7 @@ class Suite:
 
     def restart(self):
         previous = self.stop()
+        self._pointer_ready = False
         self.launch()
         current = set(self._retry_backend("app.status", {"id": self.bundle_id})["process_ids"])
         if not previous or not current or previous.intersection(current):
@@ -993,7 +1019,10 @@ class Suite:
                 if previous_bounds is not None and bounds is not None:
                     evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
             else:
-                click_mode = "pointer" if open_attempt >= 2 else "element"
+                if phase in ("initial", "cold_readback"):
+                    click_mode = "element" if open_attempt == 1 else "pointer"
+                else:
+                    click_mode = "pointer" if open_attempt >= 2 else "element"
                 for attempt in range(3):
                     tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=20)
                     evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
@@ -1067,6 +1096,7 @@ class Suite:
                 verify_phase = "cold_readback" if index == 0 else phase
                 self.menu_transitions.setdefault(verify_phase, {})["distinct_pid"] = True
                 self.keychain_store()
+                self.found("chat.composer.input", "Message Kira", timeout=20)
                 action, bounds, _, row = self.theme_menu(verify_phase, expected, min_stable=3)
             else:
                 action, bounds, _, row = self.theme_menu(phase, expected, bounds)
@@ -1738,13 +1768,24 @@ class Suite:
                 marker: after.get("realtime." + marker, 0) - before.get("realtime." + marker, 0)
                 for marker, _ in expected_events
             }
-            voice_ids = sorted({
-                node.get("accessibility_id")
-                for node in self.tree().get("nodes", [])
-                if node.get("visible", True)
-                and str(node.get("accessibility_id") or "").startswith("voice.")
-            })
-            raise AssertionError(f"{error}; realtime_deltas={deltas}; voice_ids={voice_ids}") from None
+            diag = {"realtime_deltas": deltas}
+            try:
+                tree = self.tree()
+                diag["fg"] = tree.get("foreground_app")
+                diag["voice_ids"] = sorted({
+                    node.get("accessibility_id")
+                    for node in tree.get("nodes", [])
+                    if node.get("visible", True)
+                    and str(node.get("accessibility_id") or "").startswith("voice.")
+                })
+            except Exception:
+                diag["voice_ids"] = []
+            if hasattr(self, "_attach_app_status_diag"):
+                self._attach_app_status_diag(diag)
+            raise AssertionError(
+                f"{error}; realtime_deltas={deltas}; voice_ids={diag.get('voice_ids')}; "
+                f"diag={json.dumps(diag, sort_keys=True)}"
+            ) from None
         for marker, expected in expected_events:
             name = "realtime." + marker
             self.count(name, before.get(name, 0) + expected, native=native)
