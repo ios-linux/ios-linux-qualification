@@ -533,18 +533,20 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 host.find(ROUND_RESULT_MARKERS)
                 and not host.find(r"Your turn|.+['’]s turn|One hand left\.")
             ):
-                deadline = time.monotonic() + 25.0
-                for _ in range(10):
-                    node = host.find("Next round", enabled=True)
-                    if node and not host._offscreen(node):
-                        host.click_node(node)
-                        return True
-                    if host.find("LAST LIGHT STANDING") or host.find(r"Your turn|.+['’]s turn|One hand left\."):
-                        return True
-                    if time.monotonic() >= deadline:
-                        break
-                    host.scroll("down")
-                host.press("Next round", scroll=10)
+                if callable(getattr(host, "click_node", None)) and callable(getattr(host, "scroll", None)):
+                    offscreen = getattr(host, "_offscreen", lambda _n: False)
+                    deadline = time.monotonic() + 25.0
+                    for _ in range(10):
+                        node = host.find("Next round", enabled=True)
+                        if node and not offscreen(node):
+                            host.click_node(node)
+                            return True
+                        if host.find("LAST LIGHT STANDING") or host.find(r"Your turn|.+['’]s turn|One hand left\."):
+                            return True
+                        if time.monotonic() >= deadline:
+                            break
+                        host.scroll("down")
+                host.press("Next round", scroll=6)
                 return True
             for device in devices:
                 if not device.find(r"Your turn|One hand left\."):
