@@ -442,9 +442,9 @@ def main():
                 if isinstance(payload, dict):
                     err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}
                     details = err_obj.get("details") if isinstance(err_obj.get("details"), dict) else {}
-                    for k in ("operation", "stage", "backend_reason"):
+                    for k, dst in (("operation", "backend_operation"), ("stage", "backend_stage"), ("backend_reason", "backend_reason")):
                         if details.get(k):
-                            record[f"backend_{k}"] = str(details[k])[:64]
+                            record[dst] = str(details[k])[:64]
                 if record.get("phase") == "host-code":
                     record["host_room"] = host_room_state(devices[0], lobbies.BY_ID[game], lobbies)
                 for index, device in enumerate(devices, 1):
