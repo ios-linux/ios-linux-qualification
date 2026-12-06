@@ -1359,6 +1359,79 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertEqual(le["metal_reason"], "xpc-connection")
         self.assertNotIn("sensitive-token-xyz", str(status))
 
+    def test_admit_peer_dismisses_scrolled_network_rationale_even_after_foreground_recovery(self):
+        suite_path = Path(__file__).resolve().with_name("parlor-uita-suite.py")
+        spec = importlib.util.spec_from_file_location("parlor_uita_suite_rationale_test", suite_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        state = {"rationale": True, "scrolled": False, "catalog_calls": 0, "approved": False}
+
+        class FakePeer:
+            name = "QA Seat 2"
+            app_id = "me.parlor.ios.debug"
+
+            def find(self, pattern, enabled=False):
+                if pattern == "NETWORK_CONTINUE" and state["rationale"]:
+                    return {"label": "Continue"}
+                if pattern == "WAIT_START" and state["approved"]:
+                    return {"label": "WAIT_START"}
+                return None
+
+            def maybe(self, pattern):
+                if "Return to the home screen" in pattern and state["rationale"] and state["scrolled"]:
+                    state["rationale"] = False
+                    return True
+                return False
+
+            def scroll(self, direction):
+                if direction == "down":
+                    state["scrolled"] = True
+
+            def press(self, pattern, scroll=0):
+                pass
+
+            def field(self, label, value):
+                pass
+
+            def wait(self, pattern, scroll=0):
+                return {"label": pattern}
+
+        class FakeHost:
+            def wait(self, pattern, scroll=0):
+                return {"label": pattern}
+
+            def find(self, pattern, enabled=False):
+                return {"label": "Approve", "enabled": True}
+
+            def press(self, pattern, scroll=0):
+                state["approved"] = True
+
+        def fake_catalog(_peer, _game):
+            state["catalog_calls"] += 1
+            if state["rationale"]:
+                raise AssertionError("Catalog blocked by Local Network rationale")
+
+        lobbies = types.SimpleNamespace(
+            catalog=fake_catalog,
+            folded_label=lambda text: re.escape(text),
+            permission_and_name=lambda _peer, _is_host: None,
+            wait_network=lambda _peer, _pattern, timeout=40: None,
+            NATIVE_ALLOW=None,
+            NETWORK_CONTINUE="NETWORK_CONTINUE",
+            PENDING="PENDING",
+            WAIT_START="WAIT_START",
+        )
+
+        with mock.patch.object(mod, "ensure_foreground", return_value=True), \
+             mock.patch.object(mod.time, "sleep", lambda _s: None):
+            mod.admit_peer(FakeHost(), FakePeer(), "Word Impostor", "WXYZ", lobbies)
+
+        self.assertFalse(state["rationale"])
+        self.assertTrue(state["scrolled"])
+        self.assertEqual(state["catalog_calls"], 2)
+        self.assertTrue(state["approved"])
+
 
 if __name__ == "__main__":
     unittest.main()

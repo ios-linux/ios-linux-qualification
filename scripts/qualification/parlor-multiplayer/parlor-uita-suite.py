@@ -234,12 +234,22 @@ def _dismiss_startup_overlays(seat, lobbies):
             time.sleep(0.3)
             continue
         if network_continue and seat.find(network_continue):
-            # If a leftover ResumeMultiplayer rationale screen appeared on Session 2 launch,
+            # If a leftover ResumeMultiplayer / Local Network rationale screen appeared on Session 2 launch,
             # back out to the home catalog instead of resuming the prior session.
-            if seat.maybe(r"Not now|Cancel|Back|Close|Leave table|Leave room"):
+            back_re = (
+                r"Not now|Cancel|Back|Return to the home screen without starting networking\.|"
+                r"Close|Leave table|Leave room"
+            )
+            if seat.maybe(back_re):
                 dismissed = True
                 time.sleep(0.4)
                 continue
+            if callable(getattr(seat, "scroll", None)):
+                seat.scroll("down")
+                if seat.maybe(back_re):
+                    dismissed = True
+                    time.sleep(0.4)
+                    continue
         break
     return dismissed
 
@@ -253,7 +263,7 @@ def admit_peer(host, peer, game, code, lobbies):
         except Exception:
             if catalog_attempt == 0:
                 recovered = ensure_foreground(peer)
-                cleared = _dismiss_startup_overlays(peer, lobbies) if not recovered else False
+                cleared = _dismiss_startup_overlays(peer, lobbies)
                 if recovered or cleared:
                     continue
             raise
