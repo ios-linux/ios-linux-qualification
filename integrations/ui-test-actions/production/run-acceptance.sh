@@ -2,6 +2,12 @@
 set -euo pipefail
 umask 077
 
+export X86SIM_JETSAM_SCENE_SETTLE="${X86SIM_JETSAM_SCENE_SETTLE:-90}"
+export X86SIM_JETSAM_LAST="${X86SIM_JETSAM_LAST:-600}"
+export X86SIM_JETSAM_APP="${X86SIM_JETSAM_APP:-300}"
+export X86SIM_JETSAM_INPUT="${X86SIM_JETSAM_INPUT:-180}"
+export SIMFB_FILE_WRITE="${SIMFB_FILE_WRITE:-0}"
+
 # The workflow owns guest provisioning. All app installation, launches and UI go
 # through authenticated UI Test Actions sessions.
 app=$1

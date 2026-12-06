@@ -988,6 +988,58 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
             journey2._wait_launch_target(label="Restore last valid backup", role="button", seconds=180, interval=1.5)
         self.assertEqual(commands2, ["app.foreground"])
 
+    def test_veyra_wait_launch_target_terminates_before_relaunch_when_foreground_fails(self):
+        # Regression for Investigation 50 (47658553483): calling app.launch on an already-running
+        # stuck PID without app.terminate is a no-op because ios_x86sim omits --terminate-running-process.
+        mod = TestVeyraUitaFixes._load_veyra(self)
+
+        class Err503(Exception):
+            status = 503
+
+        journey = mod.Journey.__new__(mod.Journey)
+        events = []
+        relaunched = [False]
+
+        def fake_nodes(**_sel):
+            if relaunched[0]:
+                return (
+                    {"foreground_app": mod.APP, "truncated": False},
+                    [{"id": "btn", "label": "Restore last valid backup", "role": "button"}],
+                )
+            return (
+                {
+                    "foreground_app": "com.apple.springboard",
+                    "truncated": False,
+                    "performance": {"x86sim_foreground_incomplete": True, "x86sim_busy_count": 1},
+                },
+                [],
+            )
+
+        def fake_command(cmd, params=None, timeout=80):
+            events.append(cmd)
+            if cmd == "app.foreground":
+                raise Err503()
+            if cmd == "app.launch":
+                relaunched[0] = True
+            return {"ok": True}
+
+        journey.nodes = fake_nodes
+        journey.status = lambda: {"running": True, "lifecycle": "suspended"}
+        journey.stop = lambda: events.append("stop") or {10168}
+        journey.command = fake_command
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 15.0
+            return clock[0]
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None), \
+             mock.patch.object(mod.time, "monotonic", fake_monotonic):
+            journey._wait_launch_target(label="Restore last valid backup", role="button", seconds=180, interval=1.5)
+
+        self.assertEqual(events, ["app.foreground", "app.foreground", "stop", "app.launch"])
+        self.assertEqual(journey._last_launch_probe, {"relaunches": 1, "fg_attempts": 2})
+
 
 if __name__ == "__main__":
     unittest.main()

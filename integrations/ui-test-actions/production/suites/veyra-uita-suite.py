@@ -284,22 +284,41 @@ class Journey:
                 last_fg is not None and last_fg != APP and not last_incomplete
             ):
                 state["fg_attempts"] = state.get("fg_attempts", 0) + 1
+                self._last_launch_probe = {
+                    "relaunches": state["relaunches"],
+                    "fg_attempts": state["fg_attempts"],
+                }
+                fg_failed = False
                 try:
                     self.command("app.foreground", {"id": APP, "wait_ready": False, "timeout_ms": 30000})
                 except Exception as error:
                     if getattr(error, "status", None) not in (409, 503, 504):
                         raise
-                    if (
-                        st.get("lifecycle") in ("suspended", "background")
-                        and state["fg_attempts"] >= 2
-                        and state["relaunches"] < max_relaunches
-                    ):
-                        state["relaunches"] += 1
-                        try:
-                            self.command("app.launch", {"id": APP, "timeout_ms": 45000})
-                        except Exception as launch_err:
-                            if getattr(launch_err, "status", None) not in (409, 503, 504):
-                                raise
+                    fg_failed = True
+                if (
+                    st.get("lifecycle") in ("suspended", "background")
+                    and state["relaunches"] < max_relaunches
+                    and (
+                        (fg_failed and state["fg_attempts"] >= 2)
+                        or state["fg_attempts"] >= 3
+                    )
+                ):
+                    state["relaunches"] += 1
+                    self._last_launch_probe = {
+                        "relaunches": state["relaunches"],
+                        "fg_attempts": state["fg_attempts"],
+                    }
+                    try:
+                        self.stop()
+                    except Exception as stop_err:
+                        if getattr(stop_err, "status", None) not in (404, 409, 503, 504):
+                            raise
+                    time.sleep(1.0)
+                    try:
+                        self.command("app.launch", {"id": APP, "timeout_ms": 45000})
+                    except Exception as launch_err:
+                        if getattr(launch_err, "status", None) not in (409, 503, 504):
+                            raise
             return None
 
         until(probe, seconds=seconds, description=str(selector), interval=interval)
@@ -671,6 +690,7 @@ class Journey:
         with db.open("xb") as output:
             output.write(corrupt)
         quarantined = set(db.parent.glob("veyra.corrupt-*.db"))
+        time.sleep(1.0)
         self.command("app.launch", {"id": APP, "timeout_ms": 45000})
         # NativeButton.ios.kt wraps UIButton without propagating testTag; match native label/role with
         # cold-launch budget and periodic non-blocking foreground activation if the process suspends.
@@ -1125,6 +1145,12 @@ class Journey:
                 "category": category if category in allowed_cats else "unclassified",
             }
         evidence["app_state"] = app_state
+        probe_state = getattr(self, "_last_launch_probe", None)
+        if isinstance(probe_state, dict):
+            evidence["launch_probe"] = {
+                "relaunches": int(probe_state.get("relaunches", 0)),
+                "fg_attempts": int(probe_state.get("fg_attempts", 0)),
+            }
         return evidence
 
     def run(self):
