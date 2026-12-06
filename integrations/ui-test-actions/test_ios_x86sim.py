@@ -320,6 +320,54 @@ class TestNativeFocusWait(unittest.TestCase):
             driver.execute("media.remote_command", {"id": "dev.veyra.app", "command": "rewind"})
         self.assertEqual(ctx_rc.exception.code, "invalid_arguments")
 
+    def test_app_status_exposes_sanitized_lifecycle_host_pids_and_last_exit(self):
+        driver = ios_x86sim.X86Sim.__new__(ios_x86sim.X86Sim)
+        driver.device = "phone1"
+        driver.app_ids = frozenset(("dev.veyra.app",))
+        driver.long_install = False
+
+        payloads = [
+            {
+                "schema": 1,
+                "phone": "phone1",
+                "apps": [{
+                    "bundle_id": "dev.veyra.app",
+                    "installed": True,
+                    "running": True,
+                    "processes": [{"pid": 5202, "host_pid": 9999, "state": "busy (main thread not answering)"}],
+                    "last_exit": {"how": "SIGKILL (jetsam)", "reason": "SECRET_PATH_MUST_NOT_LEAK"},
+                }],
+            },
+            {
+                "schema": 1,
+                "phone": "phone1",
+                "apps": [{
+                    "bundle_id": "dev.veyra.app",
+                    "installed": True,
+                    "running": False,
+                    "processes": [],
+                    "last_exit": {"how": "exit(1) abnormal", "reason": "dyld: Symbol not found: _SecretSym"},
+                }],
+            },
+        ]
+        driver._run = lambda *args, timeout=15: json.dumps(payloads.pop(0))
+
+        first = driver.execute("app.status", {"id": "dev.veyra.app"})
+        self.assertEqual(first["process_ids"], [5202])
+        self.assertEqual(first["host_pids"], [9999])
+        self.assertEqual(first["process_count"], 1)
+        self.assertEqual(first["lifecycle"], "busy")
+        self.assertEqual(first["last_exit"], {"how": "SIGKILL", "category": "unclassified"})
+        self.assertNotIn("SECRET_PATH_MUST_NOT_LEAK", json.dumps(first))
+
+        second = driver.execute("app.status", {"id": "dev.veyra.app"})
+        self.assertFalse(second["running"])
+        self.assertEqual(second["process_count"], 0)
+        self.assertNotIn("host_pids", second)
+        self.assertNotIn("lifecycle", second)
+        self.assertEqual(second["last_exit"], {"how": "exit(1)", "category": "dyld-symbol-not-found"})
+        self.assertNotIn("_SecretSym", json.dumps(second))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -943,55 +943,36 @@ class Journey:
             ],
         }
         try:
-            output = subprocess.check_output(
-                ["x86sim", "--phone", self.args.device, "app-state", APP, "--json"],
-                stderr=subprocess.DEVNULL, timeout=10,
-            )
-            state = json.loads(output)
-            app, = state["apps"]
-            if (state["schema"] != 1 or state["phone"] != self.args.device or app["bundle_id"] != APP
-                    or any(type(app[key]) is not bool for key in ("installed", "running"))):
-                raise ValueError("Unexpected x86Sim app-state")
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            state = self.status()
+            if (not isinstance(state, dict)
+                    or any(type(state.get(key)) is not bool for key in ("installed", "running"))):
+                raise ValueError("Unexpected UITA app.status")
+        except Exception:
             evidence["app_state"] = {"status": "unavailable"}
             return evidence
 
-        evidence["app_state"] = {"installed": app["installed"], "running": app["running"]}
-        processes = app.get("processes")
-        if isinstance(processes, list) and processes:
-            raw_state = str(processes[0].get("state", ""))
-            lifecycle = "other"
-            for prefix, normalized in (
-                ("busy", "busy"),
-                ("foreground", "foreground"),
-                ("background", "background"),
-                ("suspended", "suspended"),
-                ("running", "running"),
-            ):
-                if raw_state.startswith(prefix):
-                    lifecycle = normalized
-                    break
-            evidence["app_state"]["lifecycle"] = lifecycle
-            evidence["app_state"]["process_count"] = len(processes)
-        exit_report = app.get("last_exit")
+        app_state = {"installed": state["installed"], "running": state["running"]}
+        lifecycle = state.get("lifecycle")
+        if lifecycle in ("busy", "foreground", "background", "suspended", "running", "other"):
+            app_state["lifecycle"] = lifecycle
+        process_count = state.get("process_count")
+        if type(process_count) is int and process_count >= 0:
+            app_state["process_count"] = process_count
+        elif isinstance(state.get("process_ids"), list) and state["process_ids"]:
+            app_state["process_count"] = len(state["process_ids"])
+        exit_report = state.get("last_exit")
         if isinstance(exit_report, dict):
-            how = re.match(r"^(SIG[A-Z0-9]+|exit\([0-9]{1,3}\))(?=\s|$)", str(exit_report.get("how", "")))
-            reason = str(exit_report.get("reason", ""))
-            category = "unclassified"
-            for prefix, value in (
-                ("dyld: Library not loaded", "dyld-library-not-loaded"),
-                ("dyld: Symbol not found", "dyld-symbol-not-found"),
-                ("dyld:", "dyld"),
-                ("translator:", "translator"),
-                ("namespace ", "abort-with-payload"),
-            ):
-                if reason.startswith(prefix):
-                    category = value
-                    break
-            evidence["app_state"]["last_exit"] = {
-                "how": how[1] if how else "other",
-                "category": category,
+            how = str(exit_report.get("how", ""))
+            category = str(exit_report.get("category", ""))
+            allowed_cats = {
+                "dyld-library-not-loaded", "dyld-symbol-not-found", "dyld",
+                "translator", "abort-with-payload", "unclassified",
             }
+            app_state["last_exit"] = {
+                "how": how if re.fullmatch(r"SIG[A-Z0-9]+|exit\([0-9]{1,3}\)|other", how) else "other",
+                "category": category if category in allowed_cats else "unclassified",
+            }
+        evidence["app_state"] = app_state
         return evidence
 
     def run(self):

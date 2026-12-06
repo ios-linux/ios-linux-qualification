@@ -17,5 +17,5 @@ frameworks:
     name: ComposeProbe
     linkage: static
     bundleID: org.ioslinuxqualification.compose.shared
-    composeResourcesTask: ":shared:iosSimulatorArm64AggregateResources"
-    composeResourcesPath: shared/build/kotlin-multiplatform-resources/aggregated-resources/iosSimulatorArm64
+    composeResourcesTask: ":shared:{gradleTarget}AggregateResources"
+    composeResourcesPath: shared/build/kotlin-multiplatform-resources/aggregated-resources/{gradleTarget}

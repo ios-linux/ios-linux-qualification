@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from parlor_transport import during_play, host_pid
+from parlor_transport import during_play
 import threading
 import time
 
@@ -298,6 +298,42 @@ def host_room_state(host, game, lobbies):
         return "unavailable"
 
 
+def resolve_host_pid_from_status(status, guest_pid):
+    if (not isinstance(status, dict) or status.get("running") is not True
+            or type(guest_pid) is not int or guest_pid <= 0):
+        raise RuntimeError("App status did not identify the Parlor process")
+    pids = status.get("process_ids")
+    host_pids = status.get("host_pids")
+    if (isinstance(pids, list) and isinstance(host_pids, list)
+            and len(pids) == len(host_pids) == 1 and pids[0] == guest_pid
+            and type(host_pids[0]) is int and host_pids[0] > 0):
+        return host_pids[0]
+    raise RuntimeError("App status did not return a matching host PID for Parlor")
+
+
+def admission_state(devices, lobbies):
+    """Sanitized UITA-only AX snapshot across host and peers when admission fails."""
+    out = {}
+    for index, device in enumerate(devices, 1):
+        try:
+            snap = device.tree("full", scope="all")
+            everything = snap.get("nodes", [])
+            nodes = [node for node in everything if node.get("owner_app") == device.app_id and node.get("visible") is not False]
+            out[f"seat_{index}"] = {
+                "app_nodes": min(len(nodes), 500),
+                "network_rationale_visible": bool(lobbies.matching(nodes, NETWORK_CONTINUE)),
+                "native_allow_visible": bool(lobbies.matching(everything, NATIVE_ALLOW)),
+                "join_visible": bool(lobbies.matching(nodes, r"Join(?: room| game)?")),
+                "waiting_approval_visible": bool(lobbies.matching(nodes, r"Waiting for approval")),
+                "approve_visible": bool(lobbies.matching(nodes, r"Approve|Accept")),
+                "setup_visible": bool(lobbies.matching(nodes, r"GAME SETUP")),
+                **_ax_diag(snap, device.app_id),
+            }
+        except Exception:
+            out[f"seat_{index}"] = "unavailable"
+    return out
+
+
 def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     host = devices[0]
     record["phase"] = "host-code"
@@ -384,7 +420,8 @@ def main():
             return pids[0] if len(pids) == 1 else None
 
         def linux_pid(self, guest_pid):
-            return host_pid(self.simulator_id, self.app_id, guest_pid)
+            status = self.action("app.status", id=self.app_id)
+            return resolve_host_pid_from_status(status, guest_pid)
 
         def ready(self):
             from agent import ClientError
@@ -580,6 +617,8 @@ def main():
                             record[dst] = str(details[k])[:64]
                 if record.get("phase") == "host-code":
                     record["host_room"] = host_room_state(devices[0], lobbies.BY_ID[game], lobbies)
+                elif record.get("phase") == "admission":
+                    record["admission_state"] = admission_state(devices, lobbies)
                 elif record.get("phase") == "peer-reconnect" and len(devices) >= 2:
                     record["reconnect_state"] = reconnect_state(
                         devices[0], devices[1], scenarios.STARTED[game],
@@ -589,6 +628,13 @@ def main():
                     try:
                         state = device.action("app.status", id=device.app_id)
                         record[f"seat_{index}_running"] = state.get("running")
+                        if state.get("lifecycle") in ("busy", "foreground", "background", "suspended", "running", "other"):
+                            record[f"seat_{index}_lifecycle"] = state["lifecycle"]
+                        if isinstance(state.get("last_exit"), dict):
+                            record[f"seat_{index}_last_exit"] = {
+                                "how": state["last_exit"].get("how", "other"),
+                                "category": state["last_exit"].get("category", "unclassified"),
+                            }
                     except Exception:
                         record[f"seat_{index}_running"] = None
                 break

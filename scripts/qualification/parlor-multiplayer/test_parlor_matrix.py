@@ -684,6 +684,54 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertTrue(rs["peer_network_rationale_visible"])
         self.assertNotIn("SecretNotLeaked", str(rs))
 
+    def test_resolve_host_pid_from_uita_status_and_admission_state(self):
+        mod = _load_parlor_uita_suite()
+        self.assertEqual(
+            mod.resolve_host_pid_from_status(
+                {"running": True, "process_ids": [420], "host_pids": [99001]}, 420
+            ),
+            99001,
+        )
+        with self.assertRaises(RuntimeError):
+            mod.resolve_host_pid_from_status(
+                {"running": True, "process_ids": [421], "host_pids": [99001]}, 420
+            )
+        with self.assertRaises(RuntimeError):
+            mod.resolve_host_pid_from_status(
+                {"running": False, "process_ids": [], "host_pids": []}, 420
+            )
+
+        class FakeLobbies:
+            def matching(self, nodes, pattern):
+                return [n for n in nodes if re.search(pattern, n.get("label", ""), re.I)]
+
+        class FakeSeat:
+            app_id = "me.parlor.ios.debug"
+
+            def __init__(self, snap):
+                self._snap = snap
+
+            def tree(self, fmt="full", scope="all"):
+                return self._snap
+
+        host_snap = {
+            "foreground_app": "me.parlor.ios.debug",
+            "performance": {"x86sim_foreground_incomplete": False, "x86sim_busy_count": 0},
+            "nodes": [{"owner_app": "me.parlor.ios.debug", "label": "Approve", "visible": True}],
+        }
+        peer_snap = {
+            "foreground_app": "me.parlor.ios.debug",
+            "performance": {"x86sim_foreground_incomplete": False, "x86sim_busy_count": 0},
+            "nodes": [
+                {"owner_app": "me.parlor.ios.debug", "label": "Waiting for approval", "visible": True},
+                {"owner_app": "me.parlor.ios.debug", "label": "SecretInviteCode123", "visible": True},
+            ],
+        }
+        diag = mod.admission_state([FakeSeat(host_snap), FakeSeat(peer_snap)], FakeLobbies())
+        self.assertTrue(diag["seat_1"]["approve_visible"])
+        self.assertTrue(diag["seat_2"]["waiting_approval_visible"])
+        self.assertNotIn("SecretInviteCode123", str(diag))
+
 
 if __name__ == "__main__":
     unittest.main()

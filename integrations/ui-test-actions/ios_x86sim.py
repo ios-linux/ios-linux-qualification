@@ -463,14 +463,60 @@ class X86Sim:
                 raise ValueError("unsupported x86Sim application state envelope")
             status, = response["apps"]
             installed, running = status["installed"], status["running"]
-            pids = [process["pid"] for process in status.get("processes", [])]
+            processes = status.get("processes", [])
+            if not isinstance(processes, list):
+                raise ValueError("unsupported x86Sim process list")
+            pids = [process["pid"] for process in processes]
             if (status["bundle_id"] != app_id or type(installed) is not bool or type(running) is not bool
                     or any(type(pid) is not int or pid <= 0 for pid in pids) or running != bool(pids)):
                 raise ValueError("unsupported x86Sim application state")
         except (ValueError, KeyError, TypeError):
             raise CommandError("backend_failed", "x86Sim returned an invalid application state.", 503,
                                details={"operation": "app-state", "backend_reason": "invalid_app_state"}) from None
-        return {"id": app_id, "installed": installed, "running": running, "process_ids": pids}
+        result = {
+            "id": app_id,
+            "installed": installed,
+            "running": running,
+            "process_ids": pids,
+            "process_count": len(processes),
+        }
+        host_pids = [process.get("host_pid") for process in processes]
+        if host_pids and all(type(hpid) is int and hpid > 0 for hpid in host_pids):
+            result["host_pids"] = host_pids
+        if processes:
+            raw_state = str(processes[0].get("state", ""))
+            lifecycle = "other"
+            for prefix, normalized in (
+                ("busy", "busy"),
+                ("foreground", "foreground"),
+                ("background", "background"),
+                ("suspended", "suspended"),
+                ("running", "running"),
+            ):
+                if raw_state.startswith(prefix):
+                    lifecycle = normalized
+                    break
+            result["lifecycle"] = lifecycle
+        exit_report = status.get("last_exit")
+        if isinstance(exit_report, dict):
+            how = re.match(r"^(SIG[A-Z0-9]+|exit\([0-9]{1,3}\))(?=\s|$)", str(exit_report.get("how", "")))
+            reason = str(exit_report.get("reason", ""))
+            category = "unclassified"
+            for prefix, value in (
+                ("dyld: Library not loaded", "dyld-library-not-loaded"),
+                ("dyld: Symbol not found", "dyld-symbol-not-found"),
+                ("dyld:", "dyld"),
+                ("translator:", "translator"),
+                ("namespace ", "abort-with-payload"),
+            ):
+                if reason.startswith(prefix):
+                    category = value
+                    break
+            result["last_exit"] = {
+                "how": how[1] if how else "other",
+                "category": category,
+            }
+        return result
 
     def _install(self, app_id):
         configured = self.install_paths.get(app_id)

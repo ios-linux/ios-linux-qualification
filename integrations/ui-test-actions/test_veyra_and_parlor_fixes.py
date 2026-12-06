@@ -685,17 +685,16 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
                     }
                 ],
             }
-            fake_app_state = json.dumps({
-                "schema": 1,
-                "phone": "phone1",
-                "apps": [{
-                    "bundle_id": mod.APP,
-                    "installed": True,
-                    "running": True,
-                    "processes": [{"pid": 5202, "host_pid": 9999, "state": "busy (main thread not answering)"}],
-                }],
-            }).encode()
-            with mock.patch.object(mod.subprocess, "check_output", return_value=fake_app_state), \
+            journey.status = lambda: {
+                "id": mod.APP,
+                "installed": True,
+                "running": True,
+                "process_ids": [5202],
+                "host_pids": [9999],
+                "process_count": 1,
+                "lifecycle": "busy",
+            }
+            with mock.patch.object(mod.subprocess, "check_output", side_effect=AssertionError("must use UITA app.status")), \
                  mock.patch.object(mod, "gate_summary", lambda *_a, **_kw: {"status": "failed"}):
                 rc = journey.run()
             self.assertEqual(rc, 1)
