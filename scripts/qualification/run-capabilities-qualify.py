@@ -134,9 +134,13 @@ class Device:
             evidence=self.out / f"{self.counter:03d}-{label}" if evidence else None,
         )
 
-    def boot(self, *, dedicated_renderer=False, admission_wait=120):
-        self.run("device", "create", "--model", "iPhone 17 Pro", "--ios", BUILD, self.name,
-                 phone=False, label="create")
+    def boot(self, *, dedicated_renderer=False, admission_wait=120, home_wait=600,
+             from_saved=None, install_app=True):
+        if from_saved:
+            self.run("saved", "restore", from_saved, self.name, phone=False, label="restore", timeout=180)
+        else:
+            self.run("device", "create", "--model", "iPhone 17 Pro", "--ios", BUILD, self.name,
+                     phone=False, label="create")
         result = self.run("device", "path", self.name, phone=False, label="path")
         self.data = Path(result.stdout.decode().strip()) / "data"
         self.run("fidelity", self.name, "fast", phone=False)
@@ -147,8 +151,9 @@ class Device:
         boot_env = {"X86SIM_MAX_LOAD": "4x"} if self.name == "dev-b" else None
         self.run("start", self.name, "--wait", admission_wait, phone=False,
                  timeout=admission_wait + 180, env=boot_env)
-        self.run("wait", "home", "600", timeout=630, label="home")
-        self.run("install", self.app, timeout=150)
+        self.run("wait", "home", str(home_wait), timeout=home_wait + 30, label="home")
+        if install_app:
+            self.run("install", self.app, timeout=150)
 
     def launch(self, *, oslog=False, **settings):
         args = ["--oslog", "--stderr", str(MC_STDERR)] if oslog else []
@@ -433,7 +438,9 @@ def broker_auth(address, token, service, out):
     raise Failure("Authenticated client did not receive the qualified service")
 
 
-def network_device(name, address, advertise, token, args, stack, extra_env=None, *, dedicated_renderer=False, admission_wait=120):
+def network_device(name, address, advertise, token, args, stack, extra_env=None, *,
+                   dedicated_renderer=False, admission_wait=120, home_wait=600,
+                   from_saved=None, install_app=True):
     settings = {
         "X86SIM_MDNS_BROKER": f"{address[0]}:{address[1]}",
         "X86SIM_MDNS_TOKEN": token, "X86SIM_MDNS_ADVERTISE_IP": advertise,
@@ -441,8 +448,37 @@ def network_device(name, address, advertise, token, args, stack, extra_env=None,
     } | (extra_env or {})
     device = Device(name, args.out, args.app, settings)
     stack.callback(device.stop)
-    device.boot(dedicated_renderer=dedicated_renderer, admission_wait=admission_wait)
+    device.boot(dedicated_renderer=dedicated_renderer, admission_wait=admission_wait,
+                home_wait=home_wait, from_saved=from_saved, install_app=install_app)
     return device
+
+
+def save_warm_home_template(device, template_name, stack):
+    """Stop a booted device, capture a reusable home_reached template, and register cleanup."""
+    device.stop()
+    orphan_helper = Path(__file__).resolve().parent / "release-x86sim-orphan-sleeper.py"
+    saved_ok = False
+    for attempt in range(10):
+        res = device.run("saved", "save", device.name, template_name,
+                         phone=False, label=f"saved-save-{attempt}", timeout=180, check=False)
+        if res.returncode == 0:
+            saved_ok = True
+            break
+        combined = (res.stdout + res.stderr).decode("utf-8", "replace")
+        if "is running, starting or stopping" in combined and device.data is not None and orphan_helper.is_file():
+            command([sys.executable, "-B", str(orphan_helper), str(device.data.parent)],
+                    timeout=30, check=False, label=f"{device.name}/release-orphan-{attempt}")
+        elif "is running: stop it first" not in combined:
+            break
+        time.sleep(2)
+    require(saved_ok, f"Failed to save warm-boot template {template_name} from {device.name}")
+    stack.callback(lambda: device.run("saved", "delete", template_name,
+                                      phone=False, label="saved-delete", timeout=60, check=False))
+    listed = device.run("saved", "list", "--json", phone=False, label="saved-list", timeout=60)
+    entries = json.loads(listed.stdout.decode("utf-8", "replace"))
+    match = next((e for e in entries if e.get("name") == template_name), None)
+    require(bool(match and match.get("home_reached") is True),
+            f"Saved template {template_name} missing home_reached=true")
 
 
 def launch_network(device, other, run):
@@ -621,10 +657,19 @@ def same_host(args):
             "X86SIM_MIN_FREE_MEM": "4G",
             "X86SIM_MAX_LOAD": "4x",
         }
-        a = network_device("dev-a", address, ip, token, args, stack, dual_env)
+        a = network_device("dev-a", address, ip, token, args, stack, dual_env,
+                           home_wait=600, install_app=False)
+        # Capture a warm home-reached template from dev-a so dev-b skips the cold PosterBoard +
+        # LaunchServices + DataMigrator first-boot storm while dev-a is live on 4 vCPUs.
+        template_name = "capabilities-same-host-base"
+        save_warm_home_template(a, template_name, stack)
+        a.run("start", a.name, "--wait", 120, phone=False, timeout=300)
+        a.run("wait", "home", "900", timeout=930, label="home-warm")
+        a.run("install", a.app, timeout=150)
         # Keep the second boot queued while the one-minute load from the first boot decays.
         b = network_device("dev-b", address, ip, token, args, stack, dual_env,
-                           dedicated_renderer=True, admission_wait=300)
+                           dedicated_renderer=True, admission_wait=300, home_wait=900,
+                           from_saved=template_name, install_app=True)
         stack.enter_context(network_diagnostics(args.out, a, b))
         run = same_host_initial_discovery(a, b, ip)
         broker_auth(address, token, f"{a.name}-{run}", args.out)

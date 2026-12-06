@@ -100,8 +100,8 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         state = {"click_count": 0, "menu_polls": 0}
 
         class FakeUI:
-            def click(self, *, id, snapshot_id, settle="off"):
-                clicks.append((id, snapshot_id))
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                clicks.append(selector)
                 state["click_count"] += 1
                 state["menu_polls"] = 0
                 return {"ok": True}
@@ -173,9 +173,10 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             suite.text("inbox.reminder.title", "Reminder title", "Kira fixture reminder")
 
         self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0]["id"], "fld-1")
-        self.assertIn("snapshot_id", calls[0])
-        self.assertEqual(calls[1]["id"], "fld-1")
+        self.assertEqual(calls[0]["selector"]["accessibility_id"], "inbox.reminder.title")
+        self.assertNotIn("id", calls[0])
+        self.assertNotIn("snapshot_id", calls[0])
+        self.assertEqual(calls[1]["selector"]["accessibility_id"], "inbox.reminder.title")
         self.assertEqual(calls[1]["text"], "Kira fixture reminder")
 
     def test_enter_fixture_key_retries_focus_when_first_tap_eaten_by_menu(self):
@@ -186,7 +187,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             def screenshot(self):
                 return {"ok": True}
 
-            def click(self, *, id, snapshot_id, settle="off"):
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
                 state["taps"] += 1
                 return {"ok": True}
 
@@ -371,24 +372,26 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             def screenshot(self):
                 return {"ok": True}
 
-            def click(self, *, id, snapshot_id, settle="off"):
-                if id == "nav-inbox":
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                lbl = (selector or {}).get("label")
+                if aid == "nav.inbox":
                     state["tab"] = "inbox"
-                elif id == "nav-chat":
+                elif aid == "nav.chat":
                     state["tab"] = "chat"
-                elif id == "add":
+                elif aid == "inbox.reminder.add":
                     state["sheet"] = True
-                elif id == "tomorrow":
+                elif aid == "inbox.reminder.tomorrow":
                     pass
-                elif id == "save":
+                elif aid == "inbox.reminder.save":
                     state["sheet"] = False
                     state["saved"] = True
                     state["alert_open"] = True
-                elif id == "snooze":
+                elif lbl == "Snooze 15m":
                     if state["alert_open"]:
                         return {"ok": True}  # Alert swallows tap if not dismissed!
                     state["snoozed"] = True
-                elif id == "done":
+                elif lbl == "Done":
                     state["done"] = True
                 return {"ok": True}
 
@@ -448,12 +451,13 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         state = {"more_clicks": 0, "settings_clicks": 0, "menu_open": False, "in_settings": False}
 
         class FakeUI:
-            def click(self, *, id, snapshot_id, settle="off"):
-                if id == "more":
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                if aid == "shell.more":
                     state["more_clicks"] += 1
                     state["menu_open"] = True
                     return {"ok": True}
-                if id == "settings":
+                if aid == "nav.settings":
                     state["settings_clicks"] += 1
                     if state["settings_clicks"] == 1:
                         # Simulate UINavigationBar rebuild dismissing UIMenu right before Settings tap.
@@ -462,7 +466,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
                     state["menu_open"] = False
                     state["in_settings"] = True
                     return {"ok": True}
-                raise AssertionError(f"Unexpected click {id}")
+                raise AssertionError(f"Unexpected click {selector}")
 
             def action(self, command, params=None, timeout=80):
                 if command != "tree.snapshot":
@@ -708,8 +712,9 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
                 suite.reopen_menu()
 
         self.assertGreaterEqual(len(clicked), 1)
-        self.assertEqual(clicked[0]["id"], "e9")
-        self.assertEqual(clicked[0]["snapshot_id"], "snap-anchor")
+        self.assertEqual(clicked[0]["selector"]["label"], "More options")
+        self.assertNotIn("id", clicked[0])
+        self.assertNotIn("snapshot_id", clicked[0])
         self.assertIn("new_chat_hits", str(ctx.exception))
         self.assertIn("anchor_bounds", str(ctx.exception))
 
@@ -760,22 +765,23 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         }
 
         class FakeUI:
-            def click(self, *, id, snapshot_id, settle="off"):
-                if id == "rec":
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                if aid == "chat.composer.record":
                     state["phase"] = "recording"
-                elif id == "discard":
+                elif aid == "chat.voice.discard":
                     state["phase"] = "idle"
-                elif id == "stop":
+                elif aid == "chat.voice.stop":
                     state["phase"] = "failure"
                     counts["transcription.offline"] += 1
-                elif id == "retry":
+                elif aid == "chat.voice.retry":
                     state["phase"] = "review"
                     counts["transcription.wav"] += 1
                     counts["transcription.tone733"] += 1
-                elif id == "send":
+                elif aid == "chat.voice.send":
                     state["phase"] = "sent"
                     counts["voice.transcript_echo"] += 1
-                elif id == "play":
+                elif aid == "chat.message.voice.play":
                     state["played"] = True
                 return {"ok": True}
 
@@ -827,31 +833,34 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
                  "name": "", "address": ""}
 
         class FakeUI:
-            def click(self, *, id, snapshot_id, settle="off"):
-                if id == "nav-agents":
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                lbl = (selector or {}).get("label")
+                if aid == "nav.machines":
                     state["tab"] = "agents"
-                elif id == "nav-chat":
+                elif aid == "nav.chat":
                     state["tab"] = "chat"
-                elif id == "add":
+                elif aid == "machines.add":
                     state["pair_open"] = True
-                elif id == "mode-ro":
+                elif aid == "machines.pair.mode.read_only":
                     pass
-                elif id == "start":
+                elif aid == "machines.pair.start":
                     state["pair_open"] = False
                     state["paired"] = True
-                elif id == "refresh":
+                elif lbl == "Refresh":
                     state["refreshed"] = True
-                elif id == "raw-btn":
+                elif aid == "machines.thread.raw.kira-local-thread":
                     state["raw_open"] = True
-                elif id == "raw-close":
+                elif aid == "machines.raw.close":
                     state["raw_open"] = False
                 return {"ok": True}
 
             def action(self, command, params=None, timeout=80):
                 if command == "text.replace":
-                    if params["id"] == "pair-name":
+                    aid = (params.get("selector") or {}).get("accessibility_id")
+                    if aid == "machines.pair.name":
                         state["name"] = params["text"]
-                    elif params["id"] == "pair-addr":
+                    elif aid == "machines.pair.address":
                         state["address"] = params["text"]
                     return {"ok": True}
                 if command == "tree.snapshot":
@@ -936,11 +945,11 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
                 {"id": "theme-row", "bounds": {"x": 200, "y": 220, "width": 160, "height": 40}},
             )
 
-        def fake_click(*, id, snapshot_id, settle="off"):
+        def fake_click(selector=None, *, id=None, snapshot_id=None, settle="off"):
             calls["clicks"] += 1
             if calls["clicks"] == 1:
                 state["menu_open"] = False
-                raise StubClientError(409, "stale_snapshot", "UIMenu dismissed")
+                raise StubClientError(404, "element_not_found", "UIMenu dismissed")
             state["menu_open"] = False
             return {"ok": True}
 
@@ -998,11 +1007,11 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         menu_state = {"reopens": 0, "clicks": 0, "menu_open": False}
 
         class FakeMenuUI:
-            def click(self, *, id, snapshot_id, settle="off"):
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
                 menu_state["clicks"] += 1
                 if menu_state["clicks"] == 1:
                     menu_state["menu_open"] = False
-                    raise StubClientError(409, "stale_snapshot", "menu animated")
+                    raise StubClientError(404, "element_not_found", "menu animated")
                 menu_state["menu_open"] = False
                 return {"ok": True}
 
@@ -1040,11 +1049,13 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         state = {"selected": "OpenAI", "menu_open": False, "clicks": []}
 
         class FakeUI:
-            def click(self, *, id, snapshot_id, settle="off"):
-                state["clicks"].append(id)
-                if id == "mp":
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                lbl = (selector or {}).get("label")
+                state["clicks"].append(aid or lbl)
+                if aid == "model.provider":
                     state["menu_open"] = True
-                elif id == "opt-gemini":
+                elif lbl == "Gemini":
                     state["selected"] = "Gemini"
                     state["menu_open"] = False
                 return {"ok": True}
@@ -1068,7 +1079,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             self.assertEqual(state["clicks"], [])
             # Switching to Gemini opens dropdown, clicks Gemini, verifies sibling absence, confirms label.
             suite.select_model_provider("gemini", "Gemini")
-            self.assertEqual(state["clicks"], ["mp", "opt-gemini"])
+            self.assertEqual(state["clicks"], ["model.provider", "Gemini"])
             self.assertEqual(state["selected"], "Gemini")
 
     def test_open_tab_short_circuits_when_already_selected_and_fails_on_wrong_tab(self):
@@ -1110,7 +1121,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         state = {"clicks": 0, "stabilized": 0}
 
         class FakeUI:
-            def click(self, *, id, snapshot_id, settle="off"):
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
                 state["clicks"] += 1
                 if state["clicks"] <= 3:
                     raise StubClientError(409, "stale_snapshot", "animating")
@@ -1155,12 +1166,13 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
                     state["cancel_scrolled"] = True
 
         class FakeChatUI:
-            def click(self, *, id, snapshot_id, settle="off"):
-                if id == "ca":
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                if aid == "chat.actions":
                     state["sheet_open"] = True
-                elif id == "ca-rename":
+                elif aid == "chat.actions.rename":
                     state["renamed"] = True
-                elif id == "ca-close":
+                elif aid == "chat.actions.close":
                     state["sheet_open"] = False
                 return {"ok": True}
 
@@ -1202,10 +1214,11 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         pair_state = {"open": False, "cancel_taps": 0}
 
         class FakeAgentUI:
-            def click(self, *, id, snapshot_id, settle="off"):
-                if id == "add":
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                if aid == "machines.add":
                     pair_state["open"] = True
-                elif id == "cancel":
+                elif aid == "machines.pair.cancel":
                     pair_state["cancel_taps"] += 1
                     if pair_state["cancel_taps"] >= 2:
                         pair_state["open"] = False
@@ -1246,6 +1259,225 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
 
         self.assertEqual(pair_state["cancel_taps"], 2)
         self.assertTrue(any(call[0] == "#machines.pair.cancel" for call in scroll_calls))
+
+    def test_secure_field_exits_settings_and_open_tab_pops_back_if_stuck_in_settings(self):
+        # Regression for Investigation 29 (47642241765): secure_field() must leave Settings via
+        # shell.back + chat_tab(), and open_tab() must defensively pop shell.back if nav.* is hidden.
+        taps = []
+        chat_tabs = []
+        suite = self._make_suite(types.SimpleNamespace())
+        suite.restart = lambda: None
+        suite.open_settings = lambda: None
+        suite.select_model_provider = lambda *_a: None
+        suite.text = lambda *_a, **_kw: None
+        suite.enter_fixture_key = lambda *_a: None
+        suite.absent = lambda *_a, **_kw: None
+        suite.chat_tab = lambda: chat_tabs.append(True)
+        suite.tap = lambda identifier=None, label=None, **_kw: taps.append(identifier or label)
+        found_calls = {"save": 0}
+
+        def fake_found(identifier=None, label=None, *, enabled=False, **_kw):
+            if identifier == "model.save":
+                found_calls["save"] += 1
+                return ({"snapshot_id": "s"}, {"id": "s", "enabled": (found_calls["save"] > 1)})
+            return ({"snapshot_id": "s"}, {"id": "x", "enabled": True})
+
+        suite.found = fake_found
+
+        class FakeDevice:
+            def __init__(self, _ui):
+                pass
+
+            def scroll(self, _target):
+                return None
+
+        with mock.patch.object(kirabot_mod, "Device", FakeDevice):
+            suite.secure_field()
+
+        self.assertIn("model.cancel", taps)
+        self.assertEqual(taps[-1], "shell.back")
+        self.assertEqual(len(chat_tabs), 1)
+
+        # Defensive open_tab guard: starts on Settings screen (shell.back visible, nav.machines absent).
+        nav_state = {"in_settings": True, "tab": "chat"}
+
+        class FakeNavUI:
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                aid = (selector or {}).get("accessibility_id")
+                if aid == "shell.back":
+                    nav_state["in_settings"] = False
+                elif aid == "nav.machines":
+                    nav_state["tab"] = "agents"
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if nav_state["in_settings"]:
+                    nodes = [
+                        make_node("bk", aid="shell.back", label="Back"),
+                        make_node("ms", aid="settings.models", label="Model setup"),
+                    ]
+                else:
+                    nodes = [
+                        make_node("na", aid="nav.machines", label="Agents", selected=(nav_state["tab"] == "agents")),
+                        make_node("nc", aid="nav.chat", label="Chats", selected=(nav_state["tab"] == "chat")),
+                    ]
+                return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        suite2 = self._make_suite(FakeNavUI())
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite2.open_tab("nav.machines", "Agents")
+        self.assertFalse(nav_state["in_settings"])
+        self.assertEqual(nav_state["tab"], "agents")
+
+    def test_theme_menu_and_provider_picker_do_not_toggle_already_open_menu(self):
+        # Regression for Investigation 29: when the menu/picker is already open, neither theme_menu()
+        # nor select_model_provider() clicks the toggle anchor again.
+        anchor_clicks = []
+        item_clicks = []
+
+        class FakeThemeUI:
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                if (selector or {}).get("accessibility_id") == "shell.more":
+                    anchor_clicks.append(selector)
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                nodes = [
+                    make_node("m", aid="shell.more", label="More options", bounds={"x": 338, "y": 66, "width": 44, "height": 36}),
+                    make_node("n1", label="New chat", bounds={"x": 200, "y": 130, "width": 160, "height": 40}),
+                    make_node("n2", label="Settings", bounds={"x": 200, "y": 174, "width": 160, "height": 40}),
+                    make_node("n3", label="Light mode", bounds={"x": 200, "y": 218, "width": 160, "height": 40}),
+                ]
+                return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        suite = self._make_suite(FakeThemeUI())
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            action, _, _, _ = suite.theme_menu("dark_to_light", "Light mode", {"x": 338, "y": 66, "width": 44, "height": 36})
+        self.assertEqual(action, "Light mode")
+        self.assertEqual(anchor_clicks, [])
+
+        # Provider picker already open -> clicks OpenAI-compatible directly without toggling model.provider.
+        picker_state = {"selected": "OpenAI", "open": True}
+
+        class FakePickerUI:
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                item_clicks.append(selector)
+                if (selector or {}).get("label") == "OpenAI-compatible":
+                    picker_state["selected"] = "OpenAI-compatible"
+                    picker_state["open"] = False
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                nodes = [make_node("mp", aid="model.provider", label=f"{picker_state['selected']}, Change provider")]
+                if picker_state["open"]:
+                    nodes.extend([
+                        make_node("p1", label="OpenAI"),
+                        make_node("p2", label="Anthropic"),
+                        make_node("p3", label="OpenAI-compatible"),
+                    ])
+                return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        suite2 = self._make_suite(FakePickerUI())
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite2.select_model_provider("compatible", "OpenAI-compatible")
+        self.assertEqual([c.get("label") for c in item_clicks], ["OpenAI-compatible"])
+
+    def test_lifecycle_retries_transient_503_and_run_records_sanitized_frames(self):
+        attempts = {"status": 0, "terminate": 0, "launch": 0}
+
+        class FakeLifecycleUI:
+            def action(self, command, params=None, timeout=80):
+                if command == "app.status":
+                    attempts["status"] += 1
+                    if attempts["status"] == 1:
+                        raise StubClientError(503, "backend_failed", "busy")
+                    return {"running": attempts["terminate"] == 0, "process_ids": [101]}
+                if command == "app.terminate":
+                    attempts["terminate"] += 1
+                    if attempts["terminate"] == 1:
+                        raise StubClientError(503, "backend_failed", "busy")
+                    return {"ok": True}
+                if command == "app.launch":
+                    attempts["launch"] += 1
+                    if attempts["launch"] == 1:
+                        raise StubClientError(503, "backend_failed", "busy")
+                    return {"ok": True}
+                return {"ok": True}
+
+        suite = self._make_suite(FakeLifecycleUI())
+        suite.found = lambda *_a, **_kw: ({"snapshot_id": "s"}, {"id": "x"})
+        suite.dismiss_onboarding_if_present = lambda: False
+        suite.dismiss_system_alert_if_present = lambda timeout=1.5: False
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            suite.reset_shell()
+        self.assertGreaterEqual(attempts["status"], 2)
+        self.assertEqual(attempts["terminate"], 2)
+        self.assertEqual(attempts["launch"], 2)
+
+        # Verify run() records sanitized frames & fixed-token details without leaking UI text.
+        err = StubClientError(
+            503,
+            "backend_failed",
+            "SECRET_UI_TEXT_MUST_NOT_APPEAR",
+            payload={"error": {"details": {
+                "operation": "native_focus",
+                "stage": "native-focus-identity",
+                "backend_reason": "not_text|k=other",
+                "reason": "bounds changed with secret value",
+            }}},
+        )
+
+        def fail_case():
+            raise err
+
+        suite.run("provider", fail_case)
+        entry = suite.results["provider"]
+        self.assertEqual(entry["status"], "verification-error")
+        self.assertEqual(entry["http_status"], 503)
+        self.assertEqual(entry["error_code"], "backend_failed")
+        self.assertEqual(entry["backend_operation"], "native_focus")
+        self.assertEqual(entry["backend_stage"], "native-focus-identity")
+        self.assertEqual(entry["backend_reason"], "not_text|k=other")
+        self.assertNotIn("stale_reason", entry)  # spaces/arbitrary text rejected by regex
+        self.assertNotIn("SECRET_UI_TEXT", str(entry))
+        self.assertTrue(any(f.startswith("run:") for f in entry["suite_frames"]))
+
+    def test_keyed_provider_and_native_fixture_fill_plain_fields_before_secure_key(self):
+        order = []
+
+        class FakeDevice:
+            def __init__(self, _ui):
+                pass
+
+            def scroll(self, _target):
+                return None
+
+        opts = types.SimpleNamespace(
+            bundle_id=BUNDLE,
+            fixture_control="http://127.0.0.1:8765",
+            base_url="http://127.0.0.1:8765/v1",
+        )
+        suite = kirabot_mod.Suite(types.SimpleNamespace(), opts, {})
+        suite.store_ready = True
+        suite.open_settings = lambda: None
+        suite.tap = lambda *_a, **_kw: None
+        suite.select_model_provider = lambda *_a: None
+        suite.absent = lambda *_a, **_kw: None
+        suite.chat_tab = lambda: None
+        suite.text = lambda identifier, *_a, **_kw: order.append(f"text:{identifier}")
+        suite.enter_fixture_key = lambda *_a: order.append("secure:key")
+
+        with mock.patch.object(kirabot_mod, "Device", FakeDevice):
+            suite.provider(keyed=True)
+        self.assertEqual(
+            order,
+            ["text:model.endpoint", "text:model.id", "text:model.transcription", "secure:key"],
+        )
+
+        order.clear()
+        with mock.patch.object(kirabot_mod, "Device", FakeDevice):
+            suite.configure_native_fixture("OpenAI", live=True)
+        self.assertEqual(order, ["text:model.id", "text:model.voice", "secure:key"])
 
 
 if __name__ == "__main__":

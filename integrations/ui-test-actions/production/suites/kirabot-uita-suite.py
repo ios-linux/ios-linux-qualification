@@ -6,9 +6,11 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from time import monotonic, sleep
+from traceback import walk_tb
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
@@ -47,9 +49,40 @@ class Suite:
 
     @staticmethod
     def _is_retryable_click_error(error):
-        return ((error.status == 409 and error.code == "stale_snapshot")
+        return ((error.status == 409 and error.code in ("stale_snapshot", "ambiguous_selector"))
+                or (error.status == 404 and error.code == "element_not_found")
                 or (error.status == 422 and error.code == "element_not_actionable")
                 or error.status in (503, 504))
+
+    def _node_selector(self, node, identifier=None, label=None, *, contains=False, enabled=False):
+        sel = {"owner_app": self.bundle_id, "visible": True}
+        if identifier and node.get("accessibility_id") == identifier:
+            sel["accessibility_id"] = identifier
+        elif node.get("label"):
+            sel["label"] = node["label"]
+            if node.get("role"):
+                sel["role"] = node["role"]
+        elif node.get("accessibility_id"):
+            sel["accessibility_id"] = node["accessibility_id"]
+        elif label:
+            sel["label_contains" if contains else "label"] = label
+        if enabled:
+            sel["enabled"] = True
+        return sel
+
+    def _click_node(self, node, identifier=None, label=None, *, contains=False, enabled=True):
+        sel = self._node_selector(node, identifier, label, contains=contains, enabled=enabled)
+        return reply_result(self.ui.click(selector=sel, settle="off"), "element.click")
+
+    def _retry_backend(self, command, params=None, *, deadline_s=20.0):
+        deadline = monotonic() + deadline_s
+        while True:
+            try:
+                return self.action(command, params)
+            except ClientError as error:
+                if error.status not in (503, 504) or monotonic() >= deadline:
+                    raise
+                sleep(0.5)
 
     def action(self, command, params=None):
         return reply_result(self.ui.action(command, params or {}, timeout=80), command)
@@ -179,7 +212,8 @@ class Suite:
 
     @staticmethod
     def _is_retryable_text_error(error):
-        return ((error.status == 409 and error.code == "stale_snapshot")
+        return ((error.status == 409 and error.code in ("stale_snapshot", "ambiguous_selector"))
+                or (error.status == 404 and error.code == "element_not_found")
                 or (error.status == 422 and error.code == "element_not_actionable")
                 or error.status in (503, 504))
 
@@ -224,22 +258,21 @@ class Suite:
         need_stable = False
         for attempt in range(5):
             if need_stable:
-                tree, node = self._wait_bounds_stable(identifier, label, contains=contains, enabled=True, timeout=8)
+                _, node = self._wait_bounds_stable(identifier, label, contains=contains, enabled=True, timeout=8)
             else:
-                tree, node = self.found(identifier, label, contains=contains, enabled=True)
+                _, node = self.found(identifier, label, contains=contains, enabled=True)
             try:
-                reply_result(self.ui.click(id=node["id"], snapshot_id=tree["snapshot_id"],
-                                           settle="off"), "element.click")
+                self._click_node(node, identifier, label, contains=contains, enabled=True)
                 return
             except ClientError as error:
                 if attempt == 4 or not self._is_retryable_click_error(error):
                     raise
-                if error.status == 409 and error.code == "stale_snapshot":
+                if error.status in (404, 409):
                     need_stable = True
                 sleep(0.3)
 
     def text(self, identifier, label, value, *, append=False):
-        tree, field = self._wait_bounds_stable(identifier, label)
+        _, field = self._wait_bounds_stable(identifier, label)
         expected = str(field.get("value") or "") + value if append else value
         for attempt in range(4):
             try:
@@ -248,11 +281,12 @@ class Suite:
                     # No raw x86sim invocation or accessibility-focus bypass.
                     self.action("text.insert", {"text": value, "method": "native", "settle": "off"})
                 else:
-                    # Pass target id + snapshot_id so ios_x86sim.replace_text performs targeted
-                    # tap-to-focus and native SIMAX first-responder confirmation instead of failing 422
-                    # on a newly presented modal sheet field.
+                    # Pass an atomic selector so automation resolves a single live tree (no
+                    # two-snapshot 409 stale_snapshot race) while ios_x86sim.replace_text still
+                    # performs targeted tap-to-focus and native SIMAX first-responder confirmation.
+                    sel = self._node_selector(field, identifier, label, enabled=False)
                     self.action("text.replace", {
-                        "id": field["id"], "snapshot_id": tree["snapshot_id"],
+                        "selector": sel,
                         "text": value, "method": "native", "settle": "off",
                     })
                 break
@@ -260,7 +294,7 @@ class Suite:
                 if attempt == 3 or not self._is_retryable_text_error(error):
                     raise
                 sleep(0.5)
-                tree, field = self._wait_bounds_stable(identifier, label)
+                _, field = self._wait_bounds_stable(identifier, label)
 
         def input_matches():
             nodes = self.nodes(self.tree(), identifier, value)
@@ -422,17 +456,16 @@ class Suite:
             tree = self.tree()
             if self.nodes(tree, "menu.new-chat", "New chat") and self.nodes(tree, "nav.settings", "Settings"):
                 return self._wait_menu_settings_stable(timeout=6)
-            anchor_tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=12)
+            _, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=12)
             for click_attempt in range(3):
                 try:
-                    reply_result(self.ui.click(id=anchor["id"], snapshot_id=anchor_tree["snapshot_id"],
-                                               settle="off"), "element.click")
+                    self._click_node(anchor, "shell.more", "More options", enabled=True)
                     break
                 except ClientError as error:
                     if click_attempt == 2 or not self._is_retryable_click_error(error):
                         raise
                     sleep(0.3)
-                    anchor_tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=10)
+                    _, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=10)
             try:
                 return self._wait_menu_settings_stable(timeout=10, anchor_bounds=anchor.get("bounds"))
             except AssertionError:
@@ -451,8 +484,7 @@ class Suite:
                 ]
                 if len(hits) != 1:
                     raise AssertionError(f"Expected one visible menu item for {identifier or label}")
-                reply_result(self.ui.click(id=hits[0]["id"], snapshot_id=menu_tree["snapshot_id"],
-                                           settle="off"), "element.click")
+                self._click_node(hits[0], identifier, label, enabled=True)
                 if verify is not None:
                     verify()
                 return
@@ -467,9 +499,8 @@ class Suite:
     def open_settings(self, *, target_id="settings.models", target_label="Model setup"):
         for attempt in range(3):
             try:
-                menu_tree, settings_node = self.reopen_menu()
-                reply_result(self.ui.click(id=settings_node["id"], snapshot_id=menu_tree["snapshot_id"],
-                                           settle="off"), "element.click")
+                _, settings_node = self.reopen_menu()
+                self._click_node(settings_node, "nav.settings", "Settings", enabled=True)
                 self.found(target_id, target_label, timeout=12)
                 return
             except (AssertionError, ClientError) as error:
@@ -484,12 +515,16 @@ class Suite:
         self.dismiss_chat_keyboard_if_up()
         for attempt in range(3):
             self.dismiss_system_alert_if_present()
-            tree, node = self._wait_bounds_stable(identifier, label, enabled=True, timeout=10)
+            current = self.tree()
+            # If a prior Settings screen remained pushed (UITabBar nav.* hidden while shell.back is shown),
+            # pop back to the root shell before searching for the tab item.
+            if not self.nodes(current, identifier, label) and self.nodes(current, "shell.back", "Back"):
+                self.tap("shell.back", "Back")
+            _, node = self._wait_bounds_stable(identifier, label, enabled=True, timeout=10)
             if node.get("selected") is True:
                 return
             try:
-                reply_result(self.ui.click(id=node["id"], snapshot_id=tree["snapshot_id"],
-                                           settle="off"), "element.click")
+                self._click_node(node, identifier, label, enabled=True)
             except ClientError as error:
                 if attempt == 2 or not self._is_retryable_click_error(error):
                     raise
@@ -557,15 +592,15 @@ class Suite:
             raise Blocked("Local provider configuration has not passed")
 
     def launch(self):
-        self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
+        self._retry_backend("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
         # Mirror startup()'s cold-launch recovery: if a transient cold launch exits back to
         # SpringBoard before exposing shell.more, relaunch once instead of polling for 90s.
         try:
             self.found("shell.more", "More options", timeout=35)
         except AssertionError:
-            status = self.action("app.status", {"id": self.bundle_id})
+            status = self._retry_backend("app.status", {"id": self.bundle_id})
             if not status.get("running"):
-                self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
+                self._retry_backend("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
             self.found("shell.more", "More options", timeout=70)
         self.found("chat.composer.input", "Message Kira", timeout=35)
         # Allow controller.start() and SizeNativeBarActions to finish initial UINavigationBar
@@ -575,17 +610,17 @@ class Suite:
         self.dismiss_system_alert_if_present(timeout=1.5)
 
     def stop(self):
-        before = self.action("app.status", {"id": self.bundle_id})
+        before = self._retry_backend("app.status", {"id": self.bundle_id})
         if not before["running"]:
             raise AssertionError("Expected a live process before kill")
-        self.action("app.terminate", {"id": self.bundle_id})
-        self.until(lambda: not self.action("app.status", {"id": self.bundle_id})["running"], "App did not exit")
+        self._retry_backend("app.terminate", {"id": self.bundle_id})
+        self.until(lambda: not self._retry_backend("app.status", {"id": self.bundle_id})["running"], "App did not exit")
         return set(before["process_ids"])
 
     def restart(self):
         previous = self.stop()
         self.launch()
-        current = set(self.action("app.status", {"id": self.bundle_id})["process_ids"])
+        current = set(self._retry_backend("app.status", {"id": self.bundle_id})["process_ids"])
         if not previous or not current or previous.intersection(current):
             raise AssertionError("Relaunch did not expose a fresh PID")
 
@@ -736,21 +771,31 @@ class Suite:
 
         for open_attempt in range(3):
             row_state.update(action=None, bounds=None, stable=0)
-            for attempt in range(3):
-                tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=20)
-                evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
-                bounds = anchor["bounds"]
-                if previous_bounds is not None:
+            # If the menu is already open with ordinary rows, wait for its theme row to settle
+            # instead of clicking shell.more and toggling the open menu closed.
+            current = self.tree()
+            already_open = bool(self.nodes(current, label="New chat") and self.nodes(current, label="Settings"))
+            if already_open:
+                anchor_hits = self.nodes(current, "shell.more", "More options")
+                bounds = anchor_hits[0]["bounds"] if anchor_hits else previous_bounds
+                evidence["guest_foreground"] = current.get("foreground_app") == self.bundle_id
+                if previous_bounds is not None and bounds is not None:
                     evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
-                try:
-                    reply_result(self.ui.click(id=anchor["id"], snapshot_id=tree["snapshot_id"],
-                                               settle="off"), "element.click")
-                    break
-                except ClientError as error:
-                    if attempt == 2 or not self._is_retryable_click_error(error):
-                        raise
-                    sleep(0.3)
-            evidence["anchor_click_dispatched"] = True
+            else:
+                for attempt in range(3):
+                    tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=20)
+                    evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
+                    bounds = anchor["bounds"]
+                    if previous_bounds is not None:
+                        evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
+                    try:
+                        self._click_node(anchor, "shell.more", "More options", enabled=True)
+                        break
+                    except ClientError as error:
+                        if attempt == 2 or not self._is_retryable_click_error(error):
+                            raise
+                        sleep(0.3)
+                evidence["anchor_click_dispatched"] = True
             try:
                 return self.until(
                     observe,
@@ -776,14 +821,13 @@ class Suite:
         self.ui.screenshot()
         self.action("pointer.click", {"x": dismiss_x, "y": dismiss_y, "settle": "off"})
         self.absent(label="New chat")
-        action, bounds, tree, row = self.theme_menu("dismiss_reopen", action, bounds)
+        action, bounds, _, row = self.theme_menu("dismiss_reopen", action, bounds)
         for index in range(2):
             expected = "Dark mode" if action == "Light mode" else "Light mode"
             phase = "dark_to_light" if action == "Light mode" else "light_to_dark"
             for attempt in range(3):
                 try:
-                    reply_result(self.ui.click(id=row["id"], snapshot_id=tree["snapshot_id"],
-                                               settle="off"), "element.click")
+                    self._click_node(row, label=action, enabled=True)
                     self.menu_transitions[phase] = {"theme_click_dispatched": True}
                     self.absent(label="New chat", timeout=6 if attempt < 2 else 18)
                     break
@@ -794,15 +838,15 @@ class Suite:
                     if attempt == 2:
                         raise
                     sleep(0.3)
-                    action, bounds, tree, row = self.theme_menu(phase, action, bounds)
-            action, bounds, tree, row = self.theme_menu(phase, expected, bounds)
+                    action, bounds, _, row = self.theme_menu(phase, action, bounds)
+            action, bounds, _, row = self.theme_menu(phase, expected, bounds)
             self.theme_action = action
             if index == 0 and self.store_ready:
                 # Read the changed state before a second toggle can restore the default.
                 self.restart()
                 self.menu_transitions["cold_readback"] = {"distinct_pid": True}
                 self.keychain_store()
-                action, bounds, tree, row = self.theme_menu("cold_readback", expected)
+                action, bounds, _, row = self.theme_menu("cold_readback", expected)
         self.open_settings(target_id="settings.dark", target_label="Dark mode")
         self.tap("shell.back", "Back")
         self.chat_tab()
@@ -829,10 +873,10 @@ class Suite:
         target_id = "model.provider." + provider_key
         for attempt in range(3):
             try:
-                self.tap("model.provider", contains=True)
-                item_tree, item = self._wait_bounds_stable(target_id, provider_label, enabled=True, timeout=10)
-                reply_result(self.ui.click(id=item["id"], snapshot_id=item_tree["snapshot_id"],
-                                           settle="off"), "element.click")
+                if not self.nodes(self.tree(), target_id, provider_label):
+                    self.tap("model.provider", contains=True)
+                _, item = self._wait_bounds_stable(target_id, provider_label, enabled=True, timeout=10)
+                self._click_node(item, target_id, provider_label, enabled=True)
                 self.absent(*sentinel, timeout=8)
                 self.until(
                     lambda: any(row_selected(node) for node in self.nodes(self.tree(), "model.provider")),
@@ -866,6 +910,8 @@ class Suite:
         self.found("model.save", "Save provider", enabled=True)
         self.tap("model.cancel", "Cancel")
         self.absent("model.save", "Save provider")
+        self.tap("shell.back", "Back")
+        self.chat_tab()
 
     def enter_fixture_key(self, device):
         # UITA masks the pinned key field's ID, label and value.
@@ -898,9 +944,8 @@ class Suite:
         for focus_attempt in range(3):
             device.scroll("Secure field")
             try:
-                sec_tree, sec_node = self._wait_bounds_stable(label="Secure field", enabled=True, timeout=8)
-                reply_result(self.ui.click(id=sec_node["id"], snapshot_id=sec_tree["snapshot_id"],
-                                           settle="off"), "element.click")
+                _, sec_node = self._wait_bounds_stable(label="Secure field", enabled=True, timeout=8)
+                self._click_node(sec_node, label="Secure field", enabled=True)
                 first_box = self.until(
                     lambda: keyboard_target(marker[0]),
                     "Expected a redacted focused field and native keyboard",
@@ -935,10 +980,10 @@ class Suite:
         self.select_model_provider("compatible", "OpenAI-compatible")
         endpoint = self.opts.fixture_control.rstrip("/") + "/uita-key/v1" if keyed else self.opts.base_url
         self.text("model.endpoint", "Server base URL", endpoint)
-        if keyed:
-            self.enter_fixture_key(Device(self.ui))
         self.text("model.id", "Chat model ID", "fixture-chat")
         self.text("model.transcription", "Transcription model (optional)", "fixture-transcribe")
+        if keyed:
+            self.enter_fixture_key(Device(self.ui))
         self.tap("model.save", "Save provider")
         self.absent("model.save", "Save provider")
         self.tap("shell.back", "Back")
@@ -1153,8 +1198,7 @@ class Suite:
                     menu_tree, settings_node = self.reopen_menu()
                     if len(self.nodes(menu_tree, label=self.theme_action)) != 1:
                         raise AssertionError(f"Expected theme menu row {self.theme_action}")
-                    reply_result(self.ui.click(id=settings_node["id"], snapshot_id=menu_tree["snapshot_id"],
-                                               settle="off"), "element.click")
+                    self._click_node(settings_node, "nav.settings", "Settings", enabled=True)
                     self.found("shell.back", "Back", timeout=10)
                     break
                 except (AssertionError, ClientError) as error:
@@ -1193,12 +1237,12 @@ class Suite:
         self.tap("settings.models", "Model setup")
         self.select_model_provider(provider.lower(), provider)
         device = Device(self.ui)
-        self.enter_fixture_key(device)
         device.scroll("#model.id")
         self.text("model.id", "Chat model ID", "fixture-chat")
         if live:
             device.scroll("#model.voice")
             self.text("model.voice", "Live voice model ID (optional)", "fixture-live")
+        self.enter_fixture_key(device)
         device.scroll("#model.save")
         self.tap("model.save", "Save provider")
         self.absent("model.save", "Save provider")
@@ -1403,7 +1447,7 @@ class Suite:
         self.tap("voice.close", "Back")
 
     def reset_shell(self):
-        if self.action("app.status", {"id": self.bundle_id})["running"]:
+        if self._retry_backend("app.status", {"id": self.bundle_id})["running"]:
             self.stop()
         self.launch()
 
@@ -1425,7 +1469,8 @@ class Suite:
         except Exception as error:
             if name not in {"startup", "disk_cipher", "sqlite3mc_linkage"}:
                 self.needs_shell_reset = True
-            # Backend error strings and payloads can include UI values; keep only exception types and HTTP/error codes.
+            # Backend error strings and payloads can include UI values; keep only exception types,
+            # suite line frames, and fixed-token HTTP/backend error codes.
             status = "failed" if isinstance(error, AssertionError) else "verification-error"
             detail = str(error) if isinstance(error, AssertionError) else type(error).__name__
             entry = {"status": status, "detail": detail}
@@ -1435,6 +1480,26 @@ class Suite:
             error_code = getattr(error, "code", None)
             if isinstance(error_code, str) and error_code:
                 entry["error_code"] = error_code[:64]
+            payload = getattr(error, "payload", None)
+            if isinstance(payload, dict):
+                err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+                details = err_obj.get("details") if isinstance(err_obj.get("details"), dict) else {}
+                for src, dst in (
+                    ("operation", "backend_operation"),
+                    ("stage", "backend_stage"),
+                    ("backend_reason", "backend_reason"),
+                    ("reason", "stale_reason"),
+                ):
+                    raw = details.get(src)
+                    if isinstance(raw, str) and re.fullmatch(r"[A-Za-z0-9._:|=-]{1,64}", raw):
+                        entry[dst] = raw
+            suite_frames = [
+                f"{frame.f_code.co_name}:{lineno}"
+                for frame, lineno in walk_tb(error.__traceback__)
+                if Path(frame.f_code.co_filename).name == Path(__file__).name
+            ]
+            if suite_frames:
+                entry["suite_frames"] = suite_frames[-6:]
             self.results[name] = entry
         else:
             self.results[name] = {"status": "passed"}
