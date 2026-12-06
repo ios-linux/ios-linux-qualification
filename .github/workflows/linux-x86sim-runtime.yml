@@ -177,7 +177,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          ref: eb4aa1116513de6228b23a599782a7a2c2e16f41
           path: .deps/ui-test-actions
           persist-credentials: false
       - name: Prepare the Apple simulator peer and WireGuard identity
@@ -217,7 +217,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          ref: eb4aa1116513de6228b23a599782a7a2c2e16f41
           path: .deps/ui-test-actions
           persist-credentials: false
       - name: Prepare the pinned private transport controller
@@ -1099,7 +1099,7 @@ jobs:
         if: "!cancelled() && ((!inputs.clone_erase_only && steps.uikit.outcome == 'success') || ((inputs.ui_secure_field || startsWith(inputs.ui_latency, 'secure-') || inputs.compose_app_jit == 'hybrid-two-runners') && steps.sim.outcome == 'success'))"
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: ${{ inputs.uita_candidate_sha || 'bdb80c8cb288f839b4ca06f45271f320b7fff1f4' }}
+          ref: ${{ inputs.uita_candidate_sha || 'eb4aa1116513de6228b23a599782a7a2c2e16f41' }}
           path: .deps/ui-test-actions
           persist-credentials: false
       - name: Record the fixture state on the distributed guest

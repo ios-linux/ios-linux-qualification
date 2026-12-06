@@ -10,6 +10,7 @@ import tempfile
 import threading
 import types
 import unittest
+from unittest import mock
 
 
 class StubCommandError(ValueError):
@@ -673,6 +674,83 @@ class TestNativeFocusWait(unittest.TestCase):
         self.assertEqual(res, {"ok": True, "verified": True, "method": "native"})
         self.assertEqual(focus_calls[0], 2)
         self.assertIn(("tap", "@e5", "--after", "none"), runs)
+
+    def test_remote_picker_biometric_and_read_only_retry(self):
+        self.assertEqual(ios_x86sim.classify_remote_picker("com.apple.DocumentManagerUICore.Service"), "files")
+        self.assertEqual(ios_x86sim.classify_remote_picker("com.apple.PhotosUIPrivate"), "photos")
+        self.assertEqual(ios_x86sim.classify_remote_picker("com.apple.ContactsUI.ContactsViewService"), "contacts")
+        self.assertIsNone(ios_x86sim.classify_remote_picker("dev.nativecmpkit.app"))
+
+        driver = object.__new__(ios_x86sim.X86Sim)
+        driver.device = "phone1"
+        driver.app_ids = frozenset({"dev.nativecmpkit.app"})
+        driver.install_paths = {}
+        driver.secure_field_ids = frozenset()
+        driver.native_secure_focus = False
+        driver.native_details = False
+        driver.disable_ocr = True
+        driver.direct_tap = False
+        driver.viewport = (390, 844)
+        driver.capture_size = (1170, 2532)
+        self.assertIn("device.biometric", driver.capabilities())
+
+        # Remote picker element survives scope="active" and routes through try_semantic_click.
+        driver._snapshot = lambda native_details=False, timeout=30: {
+            "schema": 1, "phone": "phone1", "screen": [390, 844],
+            "front": ["dev.nativecmpkit.app"],
+            "elements": [{
+                "ref": "e9", "app": "com.apple.PhotosUIPrivate", "role": "button",
+                "label": "Cancel", "frame": [10, 40, 80, 40], "enabled": True,
+            }],
+        }
+        tree = driver._tree({"scope": "active"})
+        self.assertEqual(len(tree["nodes"]), 1)
+        self.assertTrue(tree["nodes"][0]["remote"])
+        self.assertEqual(tree["nodes"][0]["picker_kind"], "photos")
+
+        taps = []
+        driver._run = lambda *args, timeout=30: taps.append(args) or ""
+        click = driver.try_semantic_click(tree["nodes"][0], tree)
+        self.assertEqual(click["source"], "x86sim-remote-picker-element")
+        self.assertEqual(click["picker_kind"], "photos")
+        self.assertEqual(taps[-1], ("tap", "@e9", "--after", "none"))
+
+        # device.biometric routes enroll and falls back from non-match to reject.
+        bio_calls = []
+
+        def fake_bio_run(*args, timeout=20):
+            bio_calls.append(args)
+            if args == ("biometric", "non-match", "face"):
+                raise StubCommandError("backend_failed", "unsupported subcommand", 503)
+            return ""
+
+        driver._run = fake_bio_run
+        self.assertEqual(
+            driver.execute("device.biometric", {"action": "enroll", "biometry": "face"}),
+            {"ok": True, "action": "enroll", "biometry": "face", "simulator_only": True},
+        )
+        self.assertEqual(
+            driver.execute("device.biometric", {"action": "reject", "biometry": "face"}),
+            {"ok": True, "action": "reject", "biometry": "face", "simulator_only": True},
+        )
+        self.assertEqual(bio_calls, [
+            ("biometric", "enroll", "face"),
+            ("biometric", "non-match", "face"),
+            ("biometric", "reject", "face"),
+        ])
+
+        # _retry_read_only retries transient 503 once and succeeds.
+        attempts = [0]
+
+        def flaky():
+            attempts[0] += 1
+            if attempts[0] == 1:
+                raise StubCommandError("backend_failed", "transient", 503, details={"failure": "CalledProcessError"})
+            return "ok"
+
+        with mock.patch.object(ios_x86sim, "sleep", lambda _s: None):
+            self.assertEqual(driver._retry_read_only(flaky), "ok")
+        self.assertEqual(attempts[0], 2)
 
 
 if __name__ == "__main__":

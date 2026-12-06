@@ -15,7 +15,7 @@ from time import monotonic, sleep
 from contract import CommandError
 
 CAPABILITIES = frozenset((
-    "device.info", "device.rotate", "device.orientation", "tree.snapshot",
+    "device.info", "device.biometric", "device.rotate", "device.orientation", "tree.snapshot",
     "pointer.click", "pointer.double_tap", "pointer.swipe",
     "pointer.long_press", "pointer.drag", "pointer.pinch", "keyboard.press", "text.insert", "text.replace",
     "app.launch", "app.terminate", "app.status", "app.background", "app.foreground",
@@ -25,6 +25,43 @@ TEXT_ROLES = ("textfield", "textview", "searchfield")
 SPRINGBOARD = "com.apple.springboard"
 INPUT_UI = "com.apple.InputUI"
 ANCESTOR_ID = re.compile(r"(?:^|\s)#([A-Za-z0-9_.:-]{1,128})$")
+
+# Apple out-of-process remote-XPC system picker & sheet host bundle IDs (upstream UITA #88).
+REMOTE_PICKER_BUNDLES = {
+    "com.apple.DocumentManagerUICore.Service": "files",
+    "com.apple.DocumentsApp": "files",
+    "com.apple.FileProviderUI": "files",
+    "com.apple.CloudDocs": "files",
+    "com.apple.mobileslideshow.photospicker": "photos",
+    "com.apple.PhotosUIPrivate": "photos",
+    "com.apple.PhotosUICore": "photos",
+    "com.apple.ContactsUI.ContactsViewService": "contacts",
+    "com.apple.MobileAddressBook": "contacts",
+}
+REMOTE_PICKER_PREFIXES = (
+    ("com.apple.DocumentManager", "files"),
+    ("com.apple.FileProvider", "files"),
+    ("com.apple.CloudDocs", "files"),
+    ("com.apple.mobileslideshow.photospicker", "photos"),
+    ("com.apple.PhotosUI", "photos"),
+    ("com.apple.ContactsUI", "contacts"),
+)
+REMOTE_PICKER_LAYERS = frozenset(("system", "status", "remote", "picker", "sheet", "overlay", "alert"))
+READ_ONLY_RETRY_ATTEMPTS = 3
+READ_ONLY_RETRY_BASE_S = 0.25
+
+
+def classify_remote_picker(application, layer="", is_remote=False):
+    """Return picker kind (`files` | `photos` | `contacts` | `system`) if element belongs to a remote XPC picker."""
+    app = str(application or "").strip()
+    if app in REMOTE_PICKER_BUNDLES:
+        return REMOTE_PICKER_BUNDLES[app]
+    for prefix, kind in REMOTE_PICKER_PREFIXES:
+        if app.startswith(prefix):
+            return kind
+    if is_remote or str(layer or "").lower() in ("remote", "picker", "sheet"):
+        return "system"
+    return None
 
 
 def _front_app(front):
@@ -165,25 +202,44 @@ class X86Sim:
                                details=details) from None
         return result.stdout
 
+    def _retry_read_only(self, fn, *, attempts=READ_ONLY_RETRY_ATTEMPTS):
+        """Bounded, idempotent retry/backoff strictly for transient non-timeout read-only probes."""
+        last_err = None
+        for idx in range(max(1, int(attempts))):
+            try:
+                return fn()
+            except CommandError as err:
+                last_err = err
+                details = err.details if isinstance(err.details, dict) else {}
+                if (err.status not in (503, 504)
+                        or details.get("failure") == "TimeoutExpired"
+                        or idx + 1 >= attempts):
+                    raise
+                sleep(READ_ONLY_RETRY_BASE_S * (idx + 1))
+        raise last_err
+
     def _snapshot(self, *, native_details=False, timeout=30):
-        command = "ax-inspect" if native_details else "snapshot"
-        raw = self._run(command, "--json", timeout=timeout)
-        try:
-            data = json.loads(raw)
-            width, height = data["screen"]
-            if (data["schema"] != 1 or data.get("platform", "ios") != "ios"
-                    or not isinstance(data["elements"], list)
-                    or not all(type(n) in (float, int) and 1 <= n <= 8192 for n in (width, height))):
-                raise ValueError("unsupported x86Sim observation")
-        except (ValueError, KeyError, TypeError):
-            raise CommandError(
-                "backend_failed",
-                "x86Sim returned an invalid native observation.",
-                503,
-                details={"operation": command, "backend_reason": "invalid_observation"},
-            ) from None
-        self.viewport = (round(width), round(height))
-        return data
+        def _once():
+            command = "ax-inspect" if native_details else "snapshot"
+            raw = self._run(command, "--json", timeout=timeout)
+            try:
+                data = json.loads(raw)
+                width, height = data["screen"]
+                if (data["schema"] != 1 or data.get("platform", "ios") != "ios"
+                        or not isinstance(data["elements"], list)
+                        or not all(type(n) in (float, int) and 1 <= n <= 8192 for n in (width, height))):
+                    raise ValueError("unsupported x86Sim observation")
+            except (ValueError, KeyError, TypeError):
+                raise CommandError(
+                    "backend_failed",
+                    "x86Sim returned an invalid native observation.",
+                    503,
+                    details={"operation": command, "backend_reason": "invalid_observation"},
+                ) from None
+            self.viewport = (round(width), round(height))
+            return data
+
+        return self._retry_read_only(_once)
 
     def capture(self):
         from PIL import Image
@@ -393,6 +449,9 @@ class X86Sim:
                 continue
             role = element["role"]
             application = element.get("app", "")
+            layer = str(element.get("layer") or "")
+            picker_kind = classify_remote_picker(application, layer, bool(element.get("remote")))
+            is_remote_picker = picker_kind is not None
             secure = role == "securefield" or element["ref"] == native_secure_ref or (
                 application in self.app_ids and element.get("id") in self.secure_field_ids
             )
@@ -400,7 +459,8 @@ class X86Sim:
             if (not params.get("include_hidden", True) and not visible) or (
                 params.get("scope") == "active" and front_app
                 and element.get("app") != front_app
-                and element.get("layer") not in ("system", "status")
+                and layer not in REMOTE_PICKER_LAYERS
+                and not is_remote_picker
             ):
                 continue
             node = {
@@ -417,6 +477,9 @@ class X86Sim:
                 "owner_app": application,
                 "accessibility_id": "" if secure else element.get("id", ""),
             }
+            if is_remote_picker:
+                node["remote"] = True
+                node["picker_kind"] = picker_kind
             properties = {}
             if not secure and role == "switch" and node["value"] in ("0", "1"):
                 properties["checked"] = node["value"] == "1"
@@ -796,8 +859,37 @@ class X86Sim:
         application = node.get("owner_app")
         identifier = node.get("accessibility_id")
         reference = node.get("id")
-        if (application not in self.app_ids or snapshot.get("truncated")
-                or not isinstance(reference, str) or not re.fullmatch(r"e[0-9]+", reference)):
+        is_remote_picker = bool(node.get("remote")) or classify_remote_picker(application) is not None
+        if snapshot.get("truncated") or not isinstance(reference, str) or not re.fullmatch(r"e[0-9]+", reference):
+            return None
+        if is_remote_picker and application not in self.app_ids:
+            # Allow actionable remote-XPC system pickers (Files / Photos / Contacts) hosted over an allowed app (#88).
+            fg = snapshot.get("foreground_app") or ""
+            if fg and fg not in self.app_ids and classify_remote_picker(fg) is None:
+                return None
+            if not node.get("visible") or not node.get("enabled", True):
+                return None
+            started = monotonic()
+            if self.direct_tap and self.viewport is not None and self.capture_size is not None:
+                bounds = node.get("bounds") or {}
+                cx = round(bounds.get("x", 0) + bounds.get("width", 0) / 2)
+                cy = round(bounds.get("y", 0) + bounds.get("height", 0) / 2)
+                px, py = self._pixels(cx, cy)
+                self._run("tap", px, py)
+                return {
+                    "ok": True,
+                    "source": "x86sim-remote-picker-pixel-tap",
+                    "picker_kind": node.get("picker_kind") or classify_remote_picker(application),
+                    "dispatch_ms": round((monotonic() - started) * 1000, 2),
+                }
+            self._run("tap", f"@{reference}", "--after", "none")
+            return {
+                "ok": True,
+                "source": "x86sim-remote-picker-element",
+                "picker_kind": node.get("picker_kind") or classify_remote_picker(application),
+                "dispatch_ms": round((monotonic() - started) * 1000, 2),
+            }
+        if application not in self.app_ids:
             return None
         if snapshot.get("foreground_app") != application:
             raise CommandError("element_not_actionable", "The target app is no longer in the foreground.", 422)
@@ -859,12 +951,37 @@ class X86Sim:
                 return axis, False
             sleep(0.15)
 
+    def _biometric(self, params):
+        """Simulator-only biometric enrollment, match, and non-match/reject control (upstream UITA #89)."""
+        raw_action = str(params["action"]).strip().lower()
+        biometry = str(params.get("biometry") or "face").strip().lower()
+        if raw_action not in ("enroll", "unenroll", "match", "reject", "non_match"):
+            raise CommandError("invalid_arguments", f"Unsupported biometric action: {raw_action!r}.")
+        if biometry not in ("face", "touch"):
+            raise CommandError("invalid_arguments", f"Unsupported biometry type: {biometry!r}.")
+        cli_action = "non-match" if raw_action in ("reject", "non_match") else raw_action
+        try:
+            self._run("biometric", cli_action, biometry, timeout=20)
+        except CommandError:
+            if cli_action == "non-match":
+                self._run("biometric", "reject", biometry, timeout=20)
+            else:
+                raise
+        return {
+            "ok": True,
+            "action": "reject" if raw_action in ("reject", "non_match") else raw_action,
+            "biometry": biometry,
+            "simulator_only": True,
+        }
+
     def execute(self, command, params):
         if command == "device.info":
             width, height = self.viewport or (0, 0)
             return {"platform": "ios", "device_id": self.device, "form_factor_hardware": "simulator",
                     "driver": {"name": "ios_x86sim"}, "viewport": {"width": width, "height": height},
                     "capabilities": sorted(self.capabilities())}
+        if command == "device.biometric":
+            return self._biometric(params)
         if command == "device.rotate":
             direction = params.get("direction")
             wait_settled_ms = params.get("wait_settled_ms", 4000)
