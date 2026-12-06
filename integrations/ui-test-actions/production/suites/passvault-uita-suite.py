@@ -486,8 +486,13 @@ class Suite:
         if any(secret in compact for secret in self.canaries):
             raise LeakFound("Canary visible in screenshot OCR")
         # Check that OCR actually sees the target app. A black or unreadable frame is inconclusive.
-        require(any(word in text for word in ("passvault", "password", "credential", "backup", "unlock")),
-                "Screenshot has no readable PassVault positive control")
+        # Include stable CredentialEditScreen labels ("encrypted vault", "username", "website",
+        # "favorite") because scrolled unfocused credential forms clip the top "New credential"
+        # header and shrink Material3 OutlinedTextField's "Password (optional)" notch label.
+        require(any(word in text for word in (
+            "passvault", "password", "credential", "backup", "unlock",
+            "encrypted vault", "username", "website", "favorite",
+        )), "Screenshot has no readable PassVault positive control")
         self.frames_checked += 1
 
     def redaction(self, name, tag, *, focus):
@@ -711,8 +716,17 @@ class Suite:
         self.step = None
 
     def row(self, *, timeout=35):
-        return self.find(lambda node: node.get("accessibility_id", "").startswith("vault.row.")
-                         and node.get("role") in ("button", "cell", "group"), timeout=timeout)
+        def is_row(node):
+            aid = node.get("accessibility_id", "")
+            if aid.startswith("vault.row.") and node.get("role") in ("button", "cell", "group"):
+                return True
+            # CredentialCard wraps a child IconButton(vault.rowFavorite), so SIMAX leaf walk
+            # descends past the vault.row.<id> Card container to its leaf Text(TITLE) node
+            # (matching PassVault's own e2e/scenarios.py open_credential_detail).
+            label = node.get("label") or ""
+            return aid != "vault.rowFavorite" and (label == TITLE or label.startswith(TITLE + ","))
+
+        return self.find(is_row, timeout=timeout, first=True)
 
     def detail(self, user):
         self.tap(self.row())
@@ -724,19 +738,33 @@ class Suite:
         self.button("nav.back", "Go back", "Back")
 
     def create_and_edit(self):
+        self.step = "credential-open"
         self.button("vault.create", "Add credential", first=True)
+        self.step = "credential-title"
         self.plain("credential.title", "Title", TITLE)
+        self.step = "credential-username"
         self.plain("credential.username", "Username", USER)
+        self.step = "credential-password"
         self.secure("credential", self.login)
+        self.step = "credential-save-1"
         self.button("credential.save", "Save")
+        self.step = "credential-detail-wait"
         self.find(named("credential.edit", "Edit credential", "Edit"))
+        self.step = "credential-back-1"
         self.back()
+        self.step = "credential-detail-open"
         self.detail(USER)
+        self.step = "credential-edit-open"
         self.button("credential.edit", "Edit credential", "Edit")
+        self.step = "credential-edit-username"
         self.plain("credential.username", "Username", ".updated", append=True)
+        self.step = "credential-save-2"
         self.button("credential.save", "Save")
+        self.step = "credential-edit-verify"
         self.find(lambda node: EDITED in (node.get("label"), node.get("value")))
+        self.step = "credential-back-2"
         self.back()
+        self.step = None
 
     def assert_locked(self, *, timeout=35, interval=0.4):
         self.find(named("unlock.submit", "Unlock vault", "Unlock"), timeout=timeout, interval=interval)
@@ -891,7 +919,7 @@ class Suite:
         self.assert_empty_vault()
 
     def assert_empty_vault(self):
-        self.find(named("vault.empty", "Your vault is empty"))
+        self.find(named("vault.empty", "Your vault is empty"), first=True)
         require(not any(node.get("label") == TITLE or
                         node.get("accessibility_id", "").startswith("vault.row.")
                         for node in self.tree()), "Deleted credential remains in the vault")

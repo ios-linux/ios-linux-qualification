@@ -695,7 +695,8 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
                     "processes": [{"pid": 5202, "host_pid": 9999, "state": "busy (main thread not answering)"}],
                 }],
             }).encode()
-            with mock.patch.object(mod.subprocess, "check_output", return_value=fake_app_state):
+            with mock.patch.object(mod.subprocess, "check_output", return_value=fake_app_state), \
+                 mock.patch.object(mod, "gate_summary", lambda *_a, **_kw: {"status": "failed"}):
                 rc = journey.run()
             self.assertEqual(rc, 1)
             for case_name in ("offline-policy-local-library", "room-recovery"):

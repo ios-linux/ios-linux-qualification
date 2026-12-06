@@ -230,6 +230,41 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertFalse(unlock_diag["on_vault_screen"])
         self.assertNotIn("SecretPhraseShouldNotLeak", str(unlock_diag))
 
+    def test_row_resolves_credential_card_leaf_title_when_container_id_omitted(self):
+        # Regression for run 47629493954: CredentialCard has a child IconButton(vault.rowFavorite),
+        # so SIMAX leaf walk descends past vault.row.<id> to leaf Text(TITLE).
+        frames = [[
+            make_node("fav", aid="vault.rowFavorite", role="button", label="Favorite", y=240),
+            make_node("title-leaf", role="text", label=pv_mod.TITLE, y=242),
+            make_node("user-leaf", role="text", label=pv_mod.USER, y=268),
+        ]]
+        suite, _ = self._make_stub_suite(frames)
+        node = suite.row(timeout=2)
+        self.assertEqual(node["id"], "title-leaf")
+
+        # Also still prefers vault.row.<id> when exposed directly.
+        frames_direct = [[
+            make_node("row-card", aid="vault.row.abc123", role="button", label=pv_mod.TITLE, y=240),
+        ]]
+        suite2, _ = self._make_stub_suite(frames_direct)
+        self.assertEqual(suite2.row(timeout=2)["id"], "row-card")
+
+    def test_assert_frame_accepts_credential_edit_screen_positive_controls(self):
+        suite = object.__new__(pv_mod.Suite)
+        suite.args = types.SimpleNamespace(ocr="/usr/bin/tesseract")
+        suite.canaries = ("secretcanaryvalue",)
+        suite.frames_checked = 0
+        suite.screenshot = lambda: b"PNG-BYTES"
+        fake_proc = types.SimpleNamespace(returncode=0, stdout=b"Username\nqa.user\nWebsite\nFavorite\n")
+        with mock.patch.object(pv_mod.subprocess, "run", return_value=fake_proc):
+            suite.assert_frame("credential-unfocused")
+        self.assertEqual(suite.frames_checked, 1)
+
+        blank_proc = types.SimpleNamespace(returncode=0, stdout=b"\n\n")
+        with mock.patch.object(pv_mod.subprocess, "run", return_value=blank_proc):
+            with self.assertRaises(pv_mod.CheckFailed):
+                suite.assert_frame("credential-unfocused")
+
 
 if __name__ == "__main__":
     unittest.main()
