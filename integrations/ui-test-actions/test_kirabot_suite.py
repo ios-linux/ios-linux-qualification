@@ -227,6 +227,84 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertEqual(state["taps"], 2)
         self.assertEqual(len(state["typed"]), len("kiraprobe"))
 
+    def test_startup_recovers_with_single_relaunch_when_app_exits(self):
+        state = {"launches": 0, "running": False}
+
+        class FakeUI:
+            def action(self, command, params=None, timeout=80):
+                if command == "app.status":
+                    return {"running": state["running"]}
+                if command == "app.launch":
+                    state["launches"] += 1
+                    # Simulate launch #1 exiting before AX readiness; launch #2 stays live.
+                    state["running"] = state["launches"] >= 2
+                    return {"ok": True}
+                if command == "tree.snapshot":
+                    if state["launches"] >= 2:
+                        return {
+                            "snapshot_id": "ready",
+                            "foreground_app": BUNDLE,
+                            "truncated": False,
+                            "nodes": [make_node("composer", aid="chat.composer.input", label="Message Kira", role="textfield")],
+                        }
+                    return {
+                        "snapshot_id": "sb",
+                        "foreground_app": "com.apple.springboard",
+                        "truncated": False,
+                        "nodes": [],
+                    }
+                raise AssertionError(f"Unexpected command {command}")
+
+        suite = self._make_suite(FakeUI())
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 5.0
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fake_monotonic):
+            suite.startup()
+
+        self.assertEqual(state["launches"], 2)
+
+    def test_startup_timeout_surfaces_sanitized_ax_diagnostics(self):
+        class FakeUI:
+            def action(self, command, params=None, timeout=80):
+                if command == "app.status":
+                    return {"running": True}
+                if command == "tree.snapshot":
+                    return {
+                        "snapshot_id": "stuck",
+                        "foreground_app": "com.apple.springboard",
+                        "truncated": False,
+                        "nodes": [],
+                        "performance": {
+                            "x86sim_foreground_incomplete": True,
+                            "x86sim_incomplete_reason": "fg_timeout",
+                            "x86sim_busy_count": 1,
+                        },
+                    }
+                raise AssertionError(f"Unexpected command {command}")
+
+        suite = self._make_suite(FakeUI())
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 40.0
+            return clock[0]
+
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None), \
+             mock.patch.object(kirabot_mod, "monotonic", fake_monotonic):
+            with self.assertRaises(AssertionError) as ctx:
+                suite.startup()
+
+        msg = str(ctx.exception)
+        self.assertIn('"app_running": true', msg)
+        self.assertIn('"fg_incomplete": true', msg)
+        self.assertIn('"incomplete_reason": "fg_timeout"', msg)
+        self.assertIn('"busy_count": 1', msg)
+
 
 if __name__ == "__main__":
     unittest.main()

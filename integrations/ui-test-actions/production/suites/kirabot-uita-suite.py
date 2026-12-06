@@ -329,9 +329,13 @@ class Suite:
     def startup(self):
         if not self.action("app.status", {"id": self.bundle_id})["running"]:
             self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
-        deadline = monotonic() + 75
+        relaunch_attempted = False
+        last_status_check = monotonic()
+        last_tree = None
+        deadline = monotonic() + 105
         while monotonic() < deadline:
             tree = self.tree()
+            last_tree = tree
             if (self.nodes(tree, "onboarding.next", "Continue")
                     or self.nodes(tree, "onboarding.skip", "Skip for now")):
                 self.dismiss_onboarding_if_present()
@@ -345,8 +349,31 @@ class Suite:
                     continue
                 if self.nodes(self.tree(), "chat.composer.input", "Message Kira"):
                     return
-            sleep(0.5)
-        self.found("chat.composer.input", "Message Kira", timeout=10)
+            now = monotonic()
+            if (tree.get("foreground_app") != self.bundle_id
+                    and not relaunch_attempted
+                    and now - last_status_check >= 12.0):
+                last_status_check = now
+                if not self.action("app.status", {"id": self.bundle_id}).get("running"):
+                    self.action("app.launch", {"id": self.bundle_id, "timeout_ms": 45000})
+                    relaunch_attempted = True
+                    sleep(1.0)
+                    continue
+            sleep(1.0)
+        try:
+            self.found("chat.composer.input", "Message Kira", timeout=10)
+        except AssertionError as error:
+            status = self.action("app.status", {"id": self.bundle_id})
+            perf = (last_tree or {}).get("performance") or {}
+            diag = {
+                "app_running": bool(status.get("running")),
+                "relaunch_attempted": relaunch_attempted,
+                "fg": (last_tree or {}).get("foreground_app"),
+                "fg_incomplete": bool(perf.get("x86sim_foreground_incomplete")),
+                "incomplete_reason": perf.get("x86sim_incomplete_reason"),
+                "busy_count": perf.get("x86sim_busy_count"),
+            }
+            raise AssertionError(f"{error} startup_diag={json.dumps(diag, sort_keys=True)}") from error
 
     def keychain_store(self):
         snapshot = self.tree()

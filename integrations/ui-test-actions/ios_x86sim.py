@@ -403,6 +403,13 @@ class X86Sim:
         limit = params.get("limit", 2500)
         node_build_ms = round((monotonic() - after_secure) * 1000, 2)
         ocr_info = snapshot.get("ocr") if isinstance(snapshot.get("ocr"), dict) else {}
+        raw_incomplete_reason = snapshot.get("incomplete_reason")
+        incomplete_reason = (
+            raw_incomplete_reason
+            if isinstance(raw_incomplete_reason, str)
+            and re.fullmatch(r"[a-z0-9_.-]{1,64}", raw_incomplete_reason)
+            else None
+        )
         return {
             "nodes": nodes[:limit],
             "truncated": len(nodes) > limit,
@@ -416,6 +423,8 @@ class X86Sim:
                 "x86sim_ocr_ms": ocr_info.get("ms"),
                 "x86sim_ocr_cached": ocr_info.get("cached"),
                 "x86sim_busy_count": len(snapshot.get("busy") or []),
+                "x86sim_foreground_incomplete": bool(snapshot.get("foreground_incomplete")),
+                "x86sim_incomplete_reason": incomplete_reason,
                 "native_secure_check_ms": native_secure_check_ms,
                 "node_build_ms": node_build_ms,
             },
