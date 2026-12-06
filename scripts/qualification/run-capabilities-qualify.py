@@ -2,6 +2,7 @@
 """Hosted x86Sim capability probes. This harness expects an Actions runner."""
 import argparse
 from contextlib import ExitStack, contextmanager
+import fcntl
 import hashlib
 import json
 import math
@@ -10,6 +11,7 @@ from pathlib import Path
 import plistlib
 import re
 import secrets
+import signal
 import socket
 import subprocess
 import sys
@@ -853,6 +855,121 @@ def wireguard(args, host):
     print(f"{name}: cross-runner Bonjour TXT mutation and Multipeer ping/pong passed.")
 
 
+def is_audio_flock_held(path: Path) -> bool:
+    """Return True iff another live process currently holds an advisory flock on `path`."""
+    if not path.is_file():
+        return False
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+
+
+def _wait_for_condition(predicate, *, timeout_s: float, interval_s: float = 0.1) -> float:
+    started = time.monotonic()
+    deadline = started + timeout_s
+    while True:
+        if predicate():
+            return round(time.monotonic() - started, 3)
+        if time.monotonic() >= deadline:
+            return -1.0
+        time.sleep(interval_s)
+
+
+def audio_and_remote_commands(device):
+    """Verify x86sim PR #19 (SIGKILL-safe audio flock) and PR #20 (MediaRemote remote-command)."""
+    lock_path = device.state / "simaudio-out-bundle" / f"{BUNDLE}.lock"
+    device.launch(QUAL_AUDIO="1")
+    device.wait("audio-ready", lambda s: (
+        has_label(s, "audio-state-label", "AUDIO:stopped:SEQ=0")
+        and has_label(s, "remote-cmd-label", "RCMD:0:")
+    ))
+
+    init_state_raw = device.run("audio-state", "--bundle", BUNDLE, label="audio-state-init").stdout
+    init_state = json.loads(init_state_raw)
+    require(init_state.get("ok") is True, "audio-state did not return ok=true")
+    remote_caps = init_state.get("remote_commands") or {}
+    expected_verbs = ("play", "pause", "toggle_play_pause", "next", "previous")
+    require(all(remote_caps.get(k) is True for k in expected_verbs),
+            f"audio-state missing expected registered remote_commands: {remote_caps}")
+
+    # Phase A: Start audio output and verify PR #19 advisory flock is held.
+    device.tap("audio-start")
+    device.wait("audio-playing-1", lambda s: has_label(s, "audio-state-label", "AUDIO:playing:SEQ=1"))
+    acquire_s = _wait_for_condition(lambda: is_audio_flock_held(lock_path), timeout_s=8.0)
+    require(acquire_s >= 0, f"Audio output flock was not acquired at {lock_path}")
+
+    # PR #20: Deliver all 5 remote-command verbs via MediaRemote and observe live app receipt.
+    cli_pairs = [
+        ("play", "play"),
+        ("pause", "pause"),
+        ("toggle-play-pause", "toggle_play_pause"),
+        ("next", "next"),
+        ("previous", "previous"),
+    ]
+    delivered = []
+    for idx, (cli_verb, norm_verb) in enumerate(cli_pairs, 1):
+        res = device.run("remote-command", cli_verb, "--bundle", BUNDLE, label=f"rcmd-{cli_verb}")
+        payload = json.loads(res.stdout)
+        require(payload.get("ok") is True and payload.get("command") == norm_verb
+                and payload.get("via") == "MediaRemote",
+                f"remote-command {cli_verb} returned unexpected payload")
+        delivered.append(norm_verb)
+        expected_label = f"RCMD:{idx}:{','.join(delivered)}"
+        device.wait(f"rcmd-received-{cli_verb}",
+                    lambda s, want=expected_label: has_label(s, "remote-cmd-label", want),
+                    seconds=25)
+
+    # Phase B: Clean stop releases flock while leaving the lock file intact on disk.
+    device.tap("audio-stop")
+    device.wait("audio-stopped-2", lambda s: has_label(s, "audio-state-label", "AUDIO:stopped:SEQ=2"))
+    clean_release_s = _wait_for_condition(lambda: not is_audio_flock_held(lock_path), timeout_s=8.0)
+    require(clean_release_s >= 0, "Audio flock stayed held after clean AVAudioEngine stop")
+    require(lock_path.is_file(), "Audio lock file should remain on disk after clean stop")
+
+    # Phase C: Re-acquire flock, then SIGKILL the guest host_pid and prove instant flock release.
+    device.tap("audio-start")
+    device.wait("audio-playing-3", lambda s: has_label(s, "audio-state-label", "AUDIO:playing:SEQ=3"))
+    reacquire_s = _wait_for_condition(lambda: is_audio_flock_held(lock_path), timeout_s=8.0)
+    require(reacquire_s >= 0, "Audio flock was not re-acquired before SIGKILL test")
+
+    app_state_raw = device.run("app-state", BUNDLE, "--json", label="app-state-before-sigkill").stdout
+    app_state = json.loads(app_state_raw)
+    apps = app_state.get("apps") or []
+    procs = apps[0].get("processes") if apps else []
+    host_pid = procs[0].get("host_pid") if procs else None
+    require(isinstance(host_pid, int) and host_pid > 1, "Could not resolve live host_pid for SIGKILL probe")
+
+    os.kill(host_pid, signal.SIGKILL)
+    sigkill_release_s = _wait_for_condition(lambda: not is_audio_flock_held(lock_path), timeout_s=5.0)
+    require(sigkill_release_s >= 0, "Audio flock stayed held after SIGKILL of app host_pid")
+    stopped_s = _wait_for_condition(
+        lambda: not (json.loads(device.run("app-state", BUNDLE, "--json",
+                                           label="app-state-after-sigkill", evidence=False).stdout)
+                     .get("apps", [{}])[0].get("running")),
+        timeout_s=8.0,
+        interval_s=0.3,
+    )
+    require(stopped_s >= 0, "app-state still reported running after SIGKILL")
+
+    report(device.out / "audio-capabilities.json", {
+        "lock_path": str(lock_path),
+        "flock_acquire_s": acquire_s,
+        "flock_clean_release_s": clean_release_s,
+        "flock_reacquire_s": reacquire_s,
+        "flock_sigkill_release_s": sigkill_release_s,
+        "app_stop_after_sigkill_s": stopped_s,
+        "remote_commands_delivered": delivered,
+    })
+    print("Audio flock (clean stop + SIGKILL) and all 5 MediaRemote remote-command verbs passed.")
+
+
 def local(args):
     device = Device("dev-secure", args.out, args.app)
     try:
@@ -875,6 +992,7 @@ def local(args):
         device.launch()
         device.wait("recording-ready", lambda s: has_label(s, "entry-status", "ENTRY:0:0"))
         video(device, args.min_fps)
+        audio_and_remote_commands(device)
         if secure_error:
             raise secure_error
     finally:

@@ -17,7 +17,9 @@ let package = Package(
                 .swiftLanguageMode(.v5),
             ],
             linkerSettings: [
+                .linkedFramework("AVFoundation"),
                 .linkedFramework("Foundation"),
+                .linkedFramework("MediaPlayer"),
                 .linkedFramework("MultipeerConnectivity"),
                 .linkedFramework("Network"),
                 .linkedFramework("SwiftUI"),

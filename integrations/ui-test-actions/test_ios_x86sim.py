@@ -512,6 +512,46 @@ class TestNativeFocusWait(unittest.TestCase):
             driver.execute("device.orientation", {"orientation": "upside"})
         self.assertEqual(ctx_ori.exception.code, "invalid_arguments")
 
+    def test_is_audio_flock_held_detects_live_lock_clean_release_and_sigkill_release(self):
+        import signal
+        import subprocess
+        import tempfile
+
+        cap_path = Path(__file__).parents[2] / "scripts/qualification/run-capabilities-qualify.py"
+        spec = importlib.util.spec_from_file_location("run_capabilities_qualify_test", cap_path)
+        cap_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cap_mod)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lock_path = Path(tmpdir) / "org.ioslinuxqualification.capabilities.lock"
+            self.assertFalse(cap_mod.is_audio_flock_held(lock_path))
+
+            holder_code = (
+                "import fcntl, sys, time; "
+                "f = open(sys.argv[1], 'wb'); "
+                "fcntl.flock(f.fileno(), fcntl.LOCK_EX); "
+                "sys.stdout.write('LOCKED\\n'); sys.stdout.flush(); "
+                "time.sleep(30)"
+            )
+            proc = subprocess.Popen(
+                [sys.executable, "-c", holder_code, str(lock_path)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                self.assertEqual(proc.stdout.readline().strip(), "LOCKED")
+                self.assertTrue(cap_mod.is_audio_flock_held(lock_path))
+                proc.send_signal(signal.SIGKILL)
+                proc.wait(timeout=5)
+                # Lock file stays on disk (PR #19 invariant), yet flock releases immediately on SIGKILL.
+                self.assertTrue(lock_path.is_file())
+                self.assertFalse(cap_mod.is_audio_flock_held(lock_path))
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+
 
 if __name__ == "__main__":
     unittest.main()

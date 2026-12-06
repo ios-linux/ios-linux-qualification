@@ -1,24 +1,44 @@
+import AVFoundation
 import Darwin
 import Foundation
+import MediaPlayer
 import MultipeerConnectivity
 import Network
 import os
 import SwiftUI
 import UIKit
 
+private enum ProbeMode {
+    case secure
+    case network
+    case audio
+
+    static func initial() -> ProbeMode {
+        let env = ProcessInfo.processInfo.environment
+        if env["QUAL_AUDIO"] == "1" { return .audio }
+        if env["QUAL_PEER"] != nil { return .network }
+        return .secure
+    }
+}
+
 @main
 struct CapabilitiesProbeApp: App {
-    @State private var network = ProcessInfo.processInfo.environment["QUAL_PEER"] != nil
+    @State private var mode: ProbeMode = .initial()
 
     var body: some Scene {
         WindowGroup {
             VStack {
                 HStack {
-                    Button("Secure Fields") { network = false }
-                    Button("Networking") { network = true }
+                    Button("Secure Fields") { mode = .secure }
+                    Button("Networking") { mode = .network }
+                    Button("Audio") { mode = .audio }
                 }
                 .buttonStyle(.bordered)
-                if network { NetworkScreen() } else { SecureScreen() }
+                switch mode {
+                case .secure: SecureScreen()
+                case .network: NetworkScreen()
+                case .audio: AudioScreen()
+                }
                 Spacer(minLength: 0)
             }
             .padding()
@@ -361,5 +381,119 @@ private final class NetworkProbe: NSObject, ObservableObject, NetServiceDelegate
         advertiser?.stopAdvertisingPeer()
         peerBrowser?.stopBrowsingForPeers()
         session?.disconnect()
+    }
+}
+
+private struct AudioScreen: View {
+    @StateObject private var probe = AudioProbeController()
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Button("Start Audio") { probe.startAudio() }
+                    .accessibilityIdentifier("audio-start")
+                Button("Stop Audio") { probe.stopAudio() }
+                    .accessibilityIdentifier("audio-stop")
+            }
+            .buttonStyle(.bordered)
+            Text("AUDIO:\(probe.isPlaying ? "playing" : "stopped"):SEQ=\(probe.seq)")
+                .accessibilityIdentifier("audio-state-label")
+            Text("RCMD:\(probe.receivedCommands.count):\(probe.receivedCommands.joined(separator: ","))")
+                .accessibilityIdentifier("remote-cmd-label")
+        }
+        .onAppear { probe.configure() }
+        .onDisappear { probe.stopAudio() }
+    }
+}
+
+@MainActor
+private final class AudioProbeController: ObservableObject {
+    @Published var isPlaying = false
+    @Published var seq = 0
+    @Published var receivedCommands: [String] = []
+
+    private var configured = false
+    private var engine: AVAudioEngine?
+    private var sourceNode: AVAudioSourceNode?
+
+    func configure() {
+        guard !configured else { return }
+        configured = true
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        try? session.setActive(true)
+
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: "CapabilitiesProbe",
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+        ]
+
+        let center = MPRemoteCommandCenter.shared()
+        let bindings: [(MPRemoteCommand, String)] = [
+            (center.playCommand, "play"),
+            (center.pauseCommand, "pause"),
+            (center.togglePlayPauseCommand, "toggle_play_pause"),
+            (center.nextTrackCommand, "next"),
+            (center.previousTrackCommand, "previous"),
+        ]
+        for (cmd, name) in bindings {
+            cmd.isEnabled = true
+            cmd.addTarget { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.receivedCommands.append(name)
+                }
+                return .success
+            }
+        }
+    }
+
+    func startAudio() {
+        configure()
+        if isPlaying { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        try? session.setActive(true)
+
+        let engine = AVAudioEngine()
+        let format = engine.outputNode.outputFormat(forBus: 0)
+        let sampleRate = format.sampleRate > 0 ? format.sampleRate : 44_100.0
+        let renderFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: max(format.channelCount, 1))!
+        var phase = 0.0
+        let step = 2.0 * Double.pi * 440.0 / sampleRate
+        let source = AVAudioSourceNode(format: renderFormat) { _, _, frameCount, audioBufferList -> OSStatus in
+            let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
+            for frame in 0..<Int(frameCount) {
+                let sample = Float(sin(phase) * 0.01)
+                phase += step
+                if phase >= 2.0 * Double.pi { phase -= 2.0 * Double.pi }
+                for buf in abl {
+                    if let ptr = buf.mData?.assumingMemoryBound(to: Float.self) {
+                        ptr[frame] = sample
+                    }
+                }
+            }
+            return noErr
+        }
+        engine.attach(source)
+        engine.connect(source, to: engine.mainMixerNode, format: renderFormat)
+        do {
+            try engine.start()
+            self.engine = engine
+            self.sourceNode = source
+            isPlaying = true
+            seq += 1
+        } catch {
+            engine.stop()
+        }
+    }
+
+    func stopAudio() {
+        guard isPlaying || engine != nil else { return }
+        engine?.stop()
+        engine?.reset()
+        engine = nil
+        sourceNode = nil
+        isPlaying = false
+        seq += 1
     }
 }
