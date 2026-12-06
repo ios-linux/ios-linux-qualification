@@ -8,6 +8,11 @@ on:
         required: true
         type: string
         default: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:7a3ddd5652510c0cef683f10a6b5d59c5d7e372d52f2969fa0893e6e328ee292
+      x86sim_source_ref:
+        description: Optional ios-linux/x86sim 40-hex commit SHA matching image_ref annotation
+        type: string
+        required: false
+        default: ''
       build_platform:
         description: Fixture build platform (Ubuntu xtool primary; macOS optional reference)
         type: choice
@@ -41,6 +46,7 @@ jobs:
       packages: read
     outputs:
       ref: ${{ steps.resolve.outputs.ref }}
+      source_ref: ${{ steps.resolve.outputs.source_ref }}
     steps:
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
         with:
@@ -49,17 +55,24 @@ jobs:
         id: resolve
         env:
           IMAGE_REF: ${{ inputs.image_ref }}
+          X86SIM_SOURCE_OVERRIDE: ${{ inputs.x86sim_source_ref }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$IMAGE_REF" =~ ^ghcr[.]io/ios-linux/(qualification-)?x86sim-ci(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[0-9a-f]{64})$ ]]
           package="${IMAGE_REF%%[:@]*}"
+          source_sha="$X86SIM_SOURCE_REF"
+          if [[ -n "$X86SIM_SOURCE_OVERRIDE" ]]; then
+            [[ "$X86SIM_SOURCE_OVERRIDE" =~ ^[0-9a-f]{40}$ ]]
+            source_sha="$X86SIM_SOURCE_OVERRIDE"
+          fi
           printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           digest=$(oras resolve "$IMAGE_REF")
-          oras manifest fetch "$package@$digest" | jq -e --arg revision "$X86SIM_SOURCE_REF" \
+          oras manifest fetch "$package@$digest" | jq -e --arg revision "$source_sha" \
             '.annotations["org.opencontainers.image.revision"] == $revision'
           oras logout ghcr.io || true
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           printf 'ref=%s@%s\n' "$package" "$digest" >> "$GITHUB_OUTPUT"
+          printf 'source_ref=%s\n' "$source_sha" >> "$GITHUB_OUTPUT"
 
   fixture-ubuntu:
     if: github.ref == 'refs/heads/main' && (inputs.build_platform || 'ubuntu') == 'ubuntu'
@@ -191,7 +204,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: ${{ env.X86SIM_SOURCE_REF }}
+          ref: ${{ needs.resolve-image.outputs.source_ref }}
           path: .deps/x86sim
           sparse-checkout: ci
           persist-credentials: false

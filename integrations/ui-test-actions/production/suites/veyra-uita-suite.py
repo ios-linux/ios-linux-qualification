@@ -111,8 +111,15 @@ class Journey:
         return reply_result(self.ui.action(name, params or {}, timeout=80), name)
 
     def tree(self):
-        return self.ui.inspect(scope="active", include_hidden=False, force_refresh=True,
-                               limit=500, ref_all=True)["result"]
+        deadline = time.monotonic() + 18
+        while True:
+            try:
+                return self.ui.inspect(scope="active", include_hidden=False, force_refresh=True,
+                                       limit=500, ref_all=True)["result"]
+            except Exception as error:
+                if getattr(error, "status", None) not in (503, 504) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.4)
 
     def nodes(self, *, owner=APP, label=None, identifier=None, role=None, prefix=None, exclude_identifier=None):
         tree = self.tree()
@@ -133,10 +140,38 @@ class Journey:
         return None
 
     def tap(self, **selector):
-        tree, node = until(lambda: self.unique(**selector), description=str(selector))
-        require(node.get("enabled", True), f"Disabled AX target {selector}")
-        reply_result(self.ui.click(id=node["id"], snapshot_id=tree["snapshot_id"],
-                                   settle="off"), "element.click")
+        for attempt in range(4):
+            tree, node = until(lambda: self.unique(**selector), description=str(selector))
+            require(node.get("enabled", True), f"Disabled AX target {selector}")
+            try:
+                reply_result(self.ui.click(id=node["id"], snapshot_id=tree["snapshot_id"],
+                                           settle="off"), "element.click")
+                return
+            except Exception as error:
+                retryable = (
+                    getattr(error, "status", None) in (503, 504)
+                    or (getattr(error, "status", None) == 409 and getattr(error, "code", None) == "stale_snapshot")
+                )
+                if not retryable or attempt == 3:
+                    raise
+                time.sleep(0.4)
+
+    def replace_text(self, selector, desired):
+        for attempt in range(4):
+            try:
+                self.tap(**selector)
+                time.sleep(0.5)
+                self.command("text.replace", {"text": desired, "selector": selector | {"owner_app": APP},
+                                              "method": "native", "verify_text": True})
+                return
+            except Exception as error:
+                retryable = (
+                    getattr(error, "status", None) in (422, 503, 504)
+                    or (getattr(error, "status", None) == 409 and getattr(error, "code", None) == "stale_snapshot")
+                )
+                if not retryable or attempt == 3:
+                    raise
+                time.sleep(0.6)
 
     def seen(self, **selector):
         until(lambda: self.nodes(**selector)[1], seconds=80, description=str(selector))
@@ -246,8 +281,7 @@ class Journey:
     def submit_playlist_name(self, desired, action):
         selector = {"label": "Playlist name", "role": "textfield"}
         until(lambda: self.unique(**selector), description="native playlist name field")
-        self.command("text.replace", {"text": desired, "selector": selector | {"owner_app": APP},
-                                      "method": "native", "verify_text": True})
+        self.replace_text(selector, desired)
         until(lambda: (hit := self.unique(**selector)) and hit[1].get("value") == desired,
               description=f"exact native playlist field value for {action}")
         self.tap(label=action)
@@ -501,8 +535,7 @@ class Journey:
             return None
 
         baseline = until(head_complete, seconds=10, description="recorded host HEAD control")["seq"]
-        self.command("text.replace", {"text": url, "selector": field | {"owner_app": APP},
-                                      "method": "native", "verify_text": True})
+        self.replace_text(field, url)
         until(lambda: (hit := self.unique(role="textfield")) and hit[1].get("value") == url,
               description="exact feed URL in native field")
         submit_after = time.monotonic_ns()
@@ -905,8 +938,15 @@ class Journey:
                 details = case() or {}
                 self.results[name] = {"status": "pass", **details}
             except Exception as error:
-                self.results[name] = {"status": "blocked" if isinstance(error, Blocked) else "fail",
-                                      "type": type(error).__name__, "detail": str(error)}
+                entry = {"status": "blocked" if isinstance(error, Blocked) else "fail",
+                         "type": type(error).__name__, "detail": str(error)}
+                http_status = getattr(error, "status", None)
+                if type(http_status) is int:
+                    entry["http_status"] = http_status
+                error_code = getattr(error, "code", None)
+                if isinstance(error_code, str) and error_code:
+                    entry["error_code"] = error_code[:64]
+                self.results[name] = entry
                 if isinstance(error, (MissingMediaRoute, MissingPlaybackTelemetry)):
                     self.results[name]["reason"] = str(error)
                     continue
