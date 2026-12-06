@@ -134,8 +134,6 @@ case("sheet-detents-nested-alert-gesture", "Adaptive Bottom Sheet", [
     ("scope-tap", "Ok"), ("gone", "Alert Dialog"),
     ("tap", "Close"), ("visible", "Sheet dismissals: 1"), ("gone", "Close"),
 ])
-rendered("slider-variants", "Adaptive Slider", "Volume", "Brightness", "Discrete 0..5 (4 steps)",
-         "Custom range 0..100", "Disabled", fixture="Adjust values and prove disabled control is inert")
 case("dropdown-section-actions", "Adaptive Drop Down", [
     ("scroll", "Sectioned drop down menu"), ("gone", "Archive"),
     ("tap", "Sectioned drop down menu"), ("visible", "Open"), ("visible", "Edit"),
@@ -172,8 +170,6 @@ case("navigation-toolbar", "Adaptive Toolbar", [
     ("tap", "Flexible Space"), ("tap", "Fixed Space"),
     ("tap", "Forward"), ("visible", "Forward tapped"),
 ])
-rendered("glass-native-fallback", "Liquid Glass",
-         fixture="Verify OS-gated glass/fallback, release animation, switch and slider")
 case("icons-search", "Cupertino Icons", [
     ("visible", "Search icons..."), ("visible", "All"),
     ("text", "Search icons...", "QA_NoIcon_04"), ("visible", "~No icons found for"),
@@ -772,6 +768,69 @@ def phone_showcase_switches_sliders(device, view, capture):
     capture("after")
 
 
+def phone_slider_variants(device, _view, capture):
+    device.wait("Brightness — 50%")
+    device.wait("Volume — 75%")
+    device.wait("Custom range 0..100 — 40 / 100")
+    device.wait("Discrete 0..5 (4 steps) — 2 / 5")
+    capture("before")
+    drag_slider(device, rect(device, "Brightness"), 0.5, 1.0)
+    device.wait("Brightness — 100%")
+    drag_slider(device, rect(device, "Volume"), 0.75, 0.0)
+    device.wait("Volume — 0%")
+    disabled = {"label": "Disabled", "enabled": False}
+    device.scroll(disabled)
+    device.wait("Disabled — 40%")
+    drag_slider(device, rect(device, disabled), 0.4, 0.9)
+    device.wait("Disabled — 40%")
+    device.wait(disabled)
+    capture("after")
+
+
+def phone_glass_native_fallback(device, view, capture):
+    if device.nodes("Liquid Glass requires iOS 26 or newer"):
+        device.wait("AdaptiveButton, AdaptiveSwitch and AdaptiveSlider provide the Cupertino fallback on this runtime.")
+        capture("before")
+        capture("after")
+        return
+    device.wait("Glass click 0")
+    device.wait("Glass bordered")
+    device.wait("Glass plain")
+    device.wait({"label": "Glass disabled", "enabled": False})
+    capture("before")
+    device.tap("Glass click 0")
+    device.wait("Glass click 1")
+    device.scroll("Glass switch: true")
+    switches = [
+        n for n in device.nodes({"role": "switch"})
+        if inside(n["bounds"], **view) and n.get("enabled", True)
+    ]
+    require(len(switches) == 1, "Expected one enabled LiquidGlassSwitch")
+    sbox = switches[0]["bounds"]
+    sy = sbox["y"] + sbox["height"] // 2
+    device.command("pointer.drag", x=sbox["x"] + sbox["width"] - 6, y=sy,
+                   end_x=sbox["x"] + 6, end_y=sy, settle="off")
+    try:
+        device.wait("Glass switch: false", seconds=4)
+    except RuntimeError:
+        tap_point(device, sbox["x"] + sbox["width"] // 2, sy)
+        device.wait("Glass switch: false", seconds=10)
+    device.scroll("Glass slider: 45%")
+    sliders = [
+        n for n in device.nodes({"role": "slider"})
+        if inside(n["bounds"], **view) and n.get("enabled", True)
+    ]
+    if not sliders:
+        sliders = [
+            n for n in device.nodes({"role": "adjustable"})
+            if inside(n["bounds"], **view) and n.get("enabled", True)
+        ]
+    require(len(sliders) == 1, "Expected one enabled LiquidGlassSlider")
+    drag_slider(device, sliders[0]["bounds"], 0.45, 1.0)
+    device.wait("Glass slider: 100%")
+    capture("after")
+
+
 def _cover_rows(row):
     return list(row) if isinstance(row, (list, tuple)) else [row]
 
@@ -783,8 +842,11 @@ TABLET_CASES = {
     "tablet-sheet": ("Adaptive Bottom Sheet", "UI-SHEET-003", tablet_sheet),
 }
 PHONE_CASES = {
+    "slider-variants": ("Adaptive Slider", "UI-SLIDER-001", phone_slider_variants),
     "slider-stepped-values": ("Adaptive Slider", "UI-SLIDER-002", stepped_slider),
     "slider-range-and-disabled": ("Adaptive Slider", "UI-SLIDER-003", custom_and_disabled_slider),
+    "glass-native-fallback": ("Liquid Glass", ("UI-LIQUID-001", "UI-LIQUID-002", "UI-LIQUID-003"),
+                              phone_glass_native_fallback),
     "webview-history": ("Web View", "WEB-002", web_history),
     "photos-single-fixture": ("Image Picker", "IO-COIL-001", photos_selection),
     "navigation-scaffold": ("Adaptive Scaffold", "UI-BAR-001", tablet_scaffold),

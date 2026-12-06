@@ -232,6 +232,7 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
                 self.assertIsNone(fixture)
                 self.assertTrue(mod.behavioral_recording(steps))
         for name in (
+            "slider-variants", "glass-native-fallback",
             "navigation-scaffold", "navigation-tabs-badges", "progress-sizes-cupertino",
             "switch-variants", "showcase-progress", "showcase-dropdown", "showcase-switches-sliders",
         ):
