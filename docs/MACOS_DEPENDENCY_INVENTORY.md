@@ -1,18 +1,19 @@
 # macOS and Xcode dependency inventory
 
-This static census covers all **63 workflow files** in the qualification repository after the P1-7 cutover, based on `992af766fd5ff67910ddbf46ea9543c0ff6a31cc`. It follows runner labels, expressions, matrices and local reusable workflow calls. Upstream fork workflows are covered separately in [Upstream maintenance and CI](UPSTREAM_MAINTENANCE_AND_CI.md#sync-workflow-audit).
+This static census covers all **64 workflow files** in the qualification repository after the P1-7 cutover and P1-11 cache provisioning (`cache-public-tool-inputs.yml`). It follows runner labels, expressions, matrices and local reusable workflow calls. Upstream fork workflows are covered separately in [Upstream maintenance and CI](UPSTREAM_MAINTENANCE_AND_CI.md#sync-workflow-audit).
 
 | Runner dependency | Files | Classification |
 | --- | ---: | --- |
-| Ubuntu-only | 41 | All reachable jobs use Ubuntu. Some consume protected Apple inputs or a retained native reference artifact. |
+| Ubuntu-only | 42 | All reachable jobs use Ubuntu. Some consume protected Apple inputs or a retained native reference artifact. |
 | Optional macOS reference | 9 | The default path runs entirely on Ubuntu. An explicit comparison or reference mode can select macOS. |
 | Apple-required | 13 | At least one native check, required producer or cold-store operation needs macOS. Some files also run Ubuntu jobs. |
-| **Total** | **63** | Each workflow file is counted once. |
+| **Total** | **64** | Each workflow file is counted once. |
 
-There are 62 dispatchable workflows. `compose-graphics-fixture-ubuntu.yml` is reusable-only. `compose-soak-30m.yml`, `linux-x86sim-runtime.yml`, `qualify-apps-uita.yml`, `qualify-option-a-apps.yml`, `warm-xcode-store-security.yml` and `x86sim-branch-verify.yml` support dispatches and reusable calls. `evidence.yml`, `linux-sdk-free.yml` and `runner-inventory.yml` also run on scoped pushes. `evidence.yml` and `warm-xcode-store-security.yml` also run on scoped pull requests.
+There are 63 dispatchable workflows. `compose-graphics-fixture-ubuntu.yml` is reusable-only. `cache-public-tool-inputs.yml`, `compose-soak-30m.yml`, `linux-x86sim-runtime.yml`, `qualify-apps-uita.yml`, `qualify-option-a-apps.yml`, `warm-xcode-store-security.yml` and `x86sim-branch-verify.yml` support dispatches and reusable calls. `evidence.yml`, `linux-sdk-free.yml` and `runner-inventory.yml` also run on scoped pushes. `evidence.yml` and `warm-xcode-store-security.yml` also run on scoped pull requests.
 
 ## Ubuntu-only workflows
 
+- `cache-public-tool-inputs.yml`
 - `compose-graphics-fixture-ubuntu.yml`
 - `compose-multi-device.yml`
 - `compose-multidevice-soak.yml`

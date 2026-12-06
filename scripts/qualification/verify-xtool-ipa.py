@@ -347,8 +347,17 @@ def native_symbols(project, evidence, configuration):
         dwarf = bundle / "Contents/Resources/DWARF" / name
         match_uuid(binary, 2, dwarf)
         result.update(dSYMBundleName=bundle.name, **probe_frame(binary, dwarf))
+    elif "dSYMBundleName" in receipt:
+        # xtool PR #10+ emits a fresh UUID-matched Debug dSYM, replacing any stale Release dSYM.
+        require(receipt.get("dSYMBundleName") == bundle.name, "native Debug receipt dSYM name")
+        dwarf = bundle / "Contents/Resources/DWARF" / name
+        match_uuid(binary, 2, dwarf)
+        result.update(
+            dSYMBundleName=bundle.name,
+            stale_dsym_replaced=True,
+            **probe_frame(binary, dwarf),
+        )
     else:
-        require("dSYMBundleName" not in receipt, "Debug receipt omits dSYM")
         require(not bundle.exists() and not bundle.is_symlink(), "Debug rebuild removed Release dSYM")
         result["stale_dsym_removed"] = True
     write_evidence(evidence, f"native-{configuration}-symbols.json", result)
