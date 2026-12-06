@@ -230,6 +230,7 @@ while True:
         missing_telemetry.append("app-pcm-attribution")
     publish({"schema": 1, "sample_seq": sampled,
              "pid": primary.get("pid"), "lifecycle": primary.get("state"),
+             "linux_state": primary.get("linux_state"),
              "process": process, "room": room, "audio": audio_state, "journal": journal,
              "now_playing": now_playing,
              "playback_telemetry": {"status": "unavailable",

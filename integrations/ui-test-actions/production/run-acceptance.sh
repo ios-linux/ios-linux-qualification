@@ -459,7 +459,7 @@ case "$app" in
     fi
     if [[ -s "$work/native-state.json" ]]; then
       jq '{
-        schema, sample_seq, pid, lifecycle, room, audio, journal, now_playing, playback_telemetry
+        schema, sample_seq, pid, lifecycle, linux_state, room, audio, journal, now_playing, playback_telemetry
       } | with_entries(select(.value != null))' "$work/native-state.json" > "$evidence/veyra-native-state.json"
     fi
     for checkpoint in capture background foreground feed-rejected; do

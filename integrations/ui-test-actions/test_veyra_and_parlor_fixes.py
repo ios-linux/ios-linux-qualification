@@ -627,6 +627,12 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
         self.assertIn('tables = {row[1] for row in db.execute("PRAGMA table_list") if row[2] == "table"}', text)
         self.assertIn('"busy"', text)
         self.assertIn("def normalize_lifecycle", text)
+        self.assertIn('"linux_state": primary.get("linux_state")', text)
+        acceptance_text = (Path(__file__).parent / "production/run-acceptance.sh").read_text()
+        self.assertIn(
+            "schema, sample_seq, pid, lifecycle, linux_state, room, audio, journal, now_playing, playback_telemetry",
+            acceptance_text,
+        )
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "test.db"
             conn = sqlite3.connect(db_path)
