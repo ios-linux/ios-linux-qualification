@@ -166,9 +166,9 @@ class Device:
         self.stop_for_warm()
         self.warm_boot_up()
 
-    def launch(self, seconds, label):
+    def launch(self, seconds, label, extra_headroom=0):
         self.phone("launch", "--terminate-running-process", "--env", "QUALIFICATION_GRAPHICS_MODE=compose",
-                   "--env", f"QUALIFICATION_GRAPHICS_SECONDS={seconds + 260}", BUNDLE,
+                   "--env", f"QUALIFICATION_GRAPHICS_SECONDS={seconds + 260 + extra_headroom}", BUNDLE,
                    timeout=85, log=self.evidence / f"{label}.log")
 
     def clock_tail(self):
@@ -255,11 +255,11 @@ class Device:
                                                 - first["started_monotonic_s"]) * 1000)
         return confirmed
 
-    def start_app(self, seconds, label, record):
+    def start_app(self, seconds, label, record, extra_headroom=0):
         record["started_monotonic_s"] = time.monotonic()
         record["started_unix_ns"] = time.time_ns()
         try:
-            self.launch(seconds, label)
+            self.launch(seconds, label, extra_headroom=extra_headroom)
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
             record["error"] = str(exc)
             record["finished_unix_ns"] = time.time_ns()
@@ -781,7 +781,23 @@ def clock_progressed(prior, new):
             and new["frame_clock_ns"] > prior["frame_clock_ns"])
 
 
-def active_run(args, devices, report, diagnostics, output, stop):
+def verify_still_ready(device, expected_identity, stop, timeout=30):
+    deadline = time.monotonic() + timeout
+    last_error = "No verification probe completed"
+    while not stop.is_set() and time.monotonic() < deadline:
+        probe = device.probe(deadline=deadline, expected_identity=expected_identity)
+        if "error" not in probe:
+            return probe
+        last_error = probe["error"]
+        if not probe.get("ax_label_missing"):
+            break
+        stop.wait(.5)
+    raise RuntimeError(
+        f"{device.name} did not remain foreground/ready while peer guests launched: {last_error}"
+    )
+
+
+def active_run(args, devices, report, diagnostics, output, stop, *, staged_launch=False):
     errors = report["errors"]
     target = devices[0]
     restart = report["restart"] = {"device": target.name, "peer_overlap": [], "status": "not_attempted"}
@@ -809,8 +825,24 @@ def active_run(args, devices, report, diagnostics, output, stop):
         thread = threading.Thread(target=capture_rings, args=(rings, stop, failures))
         thread.start()
         with ThreadPoolExecutor(max_workers=len(devices) + 2) as pool:
-            boot_probes = {d.name: pool.submit(d.await_app_ready, stop, d.startup["initial_launch"]) for d in devices}
-            baseline_probes = {name: job.result() for name, job in boot_probes.items()}
+            if staged_launch:
+                # Stage initial Compose cold starts on multi-device runs so 6 simultaneous
+                # Skiko/Lavapipe launches on 4 vCPUs do not exceed SpringBoard's startup watchdog,
+                # then verify all guests simultaneously remain foreground/ready before starting the window.
+                extra_headroom = 45 * len(devices)
+                staged_probes = {}
+                for d in devices:
+                    record = d.startup.setdefault("initial_launch", {})
+                    d.start_app(args.seconds, "launch", record, extra_headroom=extra_headroom)
+                    staged_probes[d.name] = d.await_app_ready(stop, record)
+                verify_jobs = {
+                    d.name: pool.submit(verify_still_ready, d, staged_probes[d.name]["app_identity"], stop)
+                    for d in devices
+                }
+                baseline_probes = {name: job.result() for name, job in verify_jobs.items()}
+            else:
+                boot_probes = {d.name: pool.submit(d.await_app_ready, stop, d.startup["initial_launch"]) for d in devices}
+                baseline_probes = {name: job.result() for name, job in boot_probes.items()}
             report["baseline_probes"] = baseline_probes
             previous_probe = baseline_probes.copy()
             limits = check_admission(args, report, previous_probe, "workload_ready")
@@ -1221,12 +1253,13 @@ def main():
                     d.warm_restart()
                 check_admission(args, report, running, f"{d.name}:warm")
                 diagnostics.sample_lifecycle(attempted, {})
-            with ThreadPoolExecutor(max_workers=len(devices)) as pool:
-                jobs = [pool.submit(d.start_app, args.seconds, "launch", d.startup.setdefault("initial_launch", {}))
-                        for d in devices]
-                for job in jobs:
-                    job.result()
-            active_run(args, devices, report, diagnostics, output, stop)
+            if not staged_cold:
+                with ThreadPoolExecutor(max_workers=len(devices)) as pool:
+                    jobs = [pool.submit(d.start_app, args.seconds, "launch", d.startup.setdefault("initial_launch", {}))
+                            for d in devices]
+                    for job in jobs:
+                        job.result()
+            active_run(args, devices, report, diagnostics, output, stop, staged_launch=staged_cold)
             check_admission(args, report, running, "active_end")
         except (Exception, KeyboardInterrupt) as exc:
             report["errors"].append(f"{type(exc).__name__}: {exc}")
