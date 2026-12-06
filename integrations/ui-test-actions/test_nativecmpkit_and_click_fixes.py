@@ -235,6 +235,7 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             "slider-variants", "glass-native-fallback",
             "navigation-scaffold", "navigation-tabs-badges", "progress-sizes-cupertino",
             "switch-variants", "showcase-progress", "showcase-dropdown", "showcase-switches-sliders",
+            "geo-math-verified", "date-picker-bounds",
         ):
             with self.subTest(journey=name):
                 self.assertIn(name, mod.PHONE_CASES)
@@ -243,6 +244,55 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             with self.subTest(recording=name):
                 self.assertTrue(rows)
                 self.assertTrue(mod.behavioral_recording(mod.CASES[name][1]))
+
+    def test_dismiss_system_alerts_clears_leftover_springboard_permission_prompt(self):
+        qual_path = Path(__file__).parent / "production/suites/qualification_uita.py"
+        qual = _load_module("qualification_uita_alert_test", qual_path, {})
+        clicks = []
+        state = {"alerts_remaining": 1}
+
+        class FakeUI:
+            def inspect(self, scope="all", force_refresh=True):
+                if state["alerts_remaining"] > 0:
+                    return {
+                        "ok": True,
+                        "result": {
+                            "foreground_app": "com.apple.springboard",
+                            "nodes": [
+                                {
+                                    "owner_app": "com.apple.springboard",
+                                    "role": "button",
+                                    "label": "Allow",
+                                    "visible": True,
+                                    "enabled": True,
+                                    "bounds": {"x": 210, "y": 500, "width": 120, "height": 44},
+                                },
+                                {
+                                    "owner_app": "com.apple.springboard",
+                                    "role": "button",
+                                    "label": "Don't Allow",
+                                    "visible": True,
+                                    "enabled": True,
+                                    "bounds": {"x": 70, "y": 500, "width": 120, "height": 44},
+                                },
+                            ],
+                        },
+                    }
+                return {"ok": True, "result": {"foreground_app": "io.example.app", "nodes": []}}
+
+            def screenshot(self):
+                return b"png"
+
+            def action(self, cmd, params, **_kw):
+                clicks.append((cmd, params))
+                state["alerts_remaining"] -= 1
+                return {"ok": True, "result": {"ok": True}}
+
+        with mock.patch.object(qual.time, "sleep", lambda _s: None):
+            dismissed = qual.dismiss_system_alerts(FakeUI())
+        self.assertEqual(dismissed, 1)
+        # Must tap "Don't Allow" (70+60, 500+22) = (130, 522), never "Allow".
+        self.assertEqual(clicks, [("pointer.click", {"x": 130, "y": 522, "settle": "off"})])
 
 
 if __name__ == "__main__":

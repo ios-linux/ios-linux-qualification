@@ -424,6 +424,44 @@ class TestPassVaultOnboarding(unittest.TestCase):
             suite.resume_vault()
         self.assertEqual(tapped, ["nav-v"])
 
+    def test_plain_append_waits_for_async_username_hydration_before_insert(self):
+        # Regression for 47638027655: CredentialEditScreen hydrates existing username asynchronously
+        # from encrypted Room; plain(append=True) must wait for USER instead of failing on empty first frame.
+        suite = object.__new__(pv_mod.Suite)
+        suite.step = "credential-edit-username"
+        suite.step_diagnostics = {}
+        suite.last_tree_meta = {}
+        state = {"polls": 0, "focused": False, "value": ""}
+        calls = []
+
+        def fake_tree(*, app_only=True, require_foreground=False):
+            state["polls"] += 1
+            if state["polls"] == 2 and not state["value"]:
+                state["value"] = pv_mod.USER
+            node = make_node("usr", aid="credential.username", role="textfield", label="Username", y=240)
+            node["value"] = state["value"]
+            node["focused"] = state["focused"]
+            return [node]
+
+        def fake_tap(node):
+            state["focused"] = True
+
+        def fake_call(cmd, params=None):
+            calls.append((cmd, params))
+            if cmd == "text.insert":
+                state["value"] += params["text"]
+            return {"ok": True}
+
+        suite.tree = fake_tree
+        suite.tap = fake_tap
+        suite.call = fake_call
+        suite.dismiss_if_present = lambda: None
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            suite.plain("credential.username", "Username", pv_mod.EDIT_SUFFIX, append=True)
+        self.assertEqual(calls[0][0], "text.insert")
+        self.assertEqual(calls[0][1]["text"], pv_mod.EDIT_SUFFIX)
+        self.assertEqual(state["value"], pv_mod.EDITED)
+
 
 if __name__ == "__main__":
     unittest.main()

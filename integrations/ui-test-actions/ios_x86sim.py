@@ -15,7 +15,8 @@ from time import monotonic, sleep
 from contract import CommandError
 
 CAPABILITIES = frozenset((
-    "device.info", "tree.snapshot", "pointer.click", "pointer.double_tap", "pointer.swipe",
+    "device.info", "device.rotate", "device.orientation", "tree.snapshot",
+    "pointer.click", "pointer.double_tap", "pointer.swipe",
     "pointer.long_press", "pointer.drag", "pointer.pinch", "keyboard.press", "text.insert", "text.replace",
     "app.launch", "app.terminate", "app.status", "app.background", "app.foreground",
     "audio.state", "audio.interrupt", "media.remote_command",
@@ -809,12 +810,86 @@ class X86Sim:
             "dispatch_ms": round((monotonic() - started) * 1000, 2),
         }
 
+    def _current_orientation(self):
+        self._snapshot()
+        width, height = self.viewport or (0, 0)
+        return "landscape" if width > height else "portrait"
+
+    def _wait_orientation_settled(self, expected_axis, wait_settled_ms):
+        deadline = monotonic() + wait_settled_ms / 1000
+        while True:
+            axis = self._current_orientation()
+            if axis == expected_axis:
+                return axis, True
+            if monotonic() >= deadline:
+                return axis, False
+            sleep(0.15)
+
     def execute(self, command, params):
         if command == "device.info":
             width, height = self.viewport or (0, 0)
             return {"platform": "ios", "device_id": self.device, "form_factor_hardware": "simulator",
                     "driver": {"name": "ios_x86sim"}, "viewport": {"width": width, "height": height},
                     "capabilities": sorted(self.capabilities())}
+        if command == "device.rotate":
+            direction = params.get("direction")
+            wait_settled_ms = params.get("wait_settled_ms", 4000)
+            if (direction not in ("left", "right")
+                    or type(wait_settled_ms) is not int or not 0 <= wait_settled_ms <= 10000):
+                raise CommandError("invalid_arguments", "device.rotate requires direction 'left' or 'right'.")
+            before = self._current_orientation()
+            self.capture_size = None
+            self._run("rotate", direction, timeout=15)
+            expected = "landscape" if before == "portrait" else "portrait"
+            after, verified = self._wait_orientation_settled(expected, wait_settled_ms)
+            return {
+                "direction": direction,
+                "previous_orientation": before,
+                "orientation": after,
+                "viewport": list(self.viewport) if self.viewport else None,
+                "verified": verified,
+                "orientation_locked": not verified and after == before,
+            }
+        if command == "device.orientation":
+            orientation = params.get("orientation")
+            wait_settled_ms = params.get("wait_settled_ms", 4000)
+            orientations = {
+                "portrait": "portrait",
+                "landscape": "landscapeLeft",
+                "reverse_portrait": "portraitUpsideDown",
+                "reverse_landscape": "landscapeRight",
+            }
+            if (orientation not in (*orientations, "auto", "current")
+                    or type(wait_settled_ms) is not int or not 0 <= wait_settled_ms <= 10000):
+                raise CommandError("invalid_arguments", "Unsupported device.orientation request.")
+            before = self._current_orientation()
+            if orientation in ("current", "auto"):
+                return {
+                    "orientation": before,
+                    "viewport": list(self.viewport) if self.viewport else None,
+                    "verified": True,
+                }
+            target_axis = "landscape" if "landscape" in orientation else "portrait"
+            if before == target_axis and orientation in ("portrait", "landscape"):
+                return {
+                    "orientation": before,
+                    "requested": orientation,
+                    "previous_orientation": before,
+                    "viewport": list(self.viewport) if self.viewport else None,
+                    "verified": True,
+                    "orientation_locked": False,
+                }
+            self.capture_size = None
+            self._run("orientation", orientations[orientation], timeout=15)
+            after, verified = self._wait_orientation_settled(target_axis, wait_settled_ms)
+            return {
+                "orientation": after,
+                "requested": orientation,
+                "previous_orientation": before,
+                "viewport": list(self.viewport) if self.viewport else None,
+                "verified": verified,
+                "orientation_locked": not verified and after == before,
+            }
         if command == "tree.snapshot":
             return self._tree(params)
         if command in ("pointer.click", "pointer.double_tap"):

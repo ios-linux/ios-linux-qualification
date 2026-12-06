@@ -451,6 +451,67 @@ class TestNativeFocusWait(unittest.TestCase):
         }
         self.assertIsNone(driver.try_semantic_click(unique_node, snap_dup))
 
+    def test_device_rotate_and_orientation_invalidate_capture_size_and_verify_axis(self):
+        driver = ios_x86sim.X86Sim.__new__(ios_x86sim.X86Sim)
+        driver.app_ids = frozenset(("io.example.app",))
+        driver.install_paths = {}
+        driver.viewport = (402, 874)
+        driver.capture_size = (1206, 2622)
+        self.assertIn("device.rotate", driver.capabilities())
+        self.assertIn("device.orientation", driver.capabilities())
+
+        calls = []
+        state = {"axis": "portrait", "locked": False}
+
+        def fake_snapshot():
+            driver.viewport = (874, 402) if state["axis"] == "landscape" else (402, 874)
+            return {"screen": list(driver.viewport)}
+
+        def fake_run(*args, timeout=15):
+            calls.append(args)
+            if state["locked"]:
+                return ""
+            if args[0] == "rotate":
+                state["axis"] = "landscape" if state["axis"] == "portrait" else "portrait"
+            elif args[0] == "orientation":
+                state["axis"] = "landscape" if "landscape" in args[1] else "portrait"
+            return ""
+
+        driver._snapshot = fake_snapshot
+        driver._run = fake_run
+
+        res = driver.execute("device.rotate", {"direction": "left", "wait_settled_ms": 100})
+        self.assertEqual(calls[-1], ("rotate", "left"))
+        self.assertIsNone(driver.capture_size)
+        self.assertEqual(res["previous_orientation"], "portrait")
+        self.assertEqual(res["orientation"], "landscape")
+        self.assertEqual(res["viewport"], [874, 402])
+        self.assertTrue(res["verified"])
+        self.assertFalse(res["orientation_locked"])
+
+        # Orientation mapping + current no-op.
+        cur = driver.execute("device.orientation", {"orientation": "current"})
+        self.assertEqual(cur["orientation"], "landscape")
+        self.assertEqual(len(calls), 1)
+
+        rev = driver.execute("device.orientation", {"orientation": "reverse_landscape", "wait_settled_ms": 100})
+        self.assertEqual(calls[-1], ("orientation", "landscapeRight"))
+        self.assertTrue(rev["verified"])
+
+        # Orientation-locked app reports verified=False, orientation_locked=True.
+        state["locked"] = True
+        locked_res = driver.execute("device.rotate", {"direction": "right", "wait_settled_ms": 0})
+        self.assertFalse(locked_res["verified"])
+        self.assertTrue(locked_res["orientation_locked"])
+
+        with self.assertRaises(StubCommandError) as ctx_rot:
+            driver.execute("device.rotate", {"direction": "up"})
+        self.assertEqual(ctx_rot.exception.code, "invalid_arguments")
+
+        with self.assertRaises(StubCommandError) as ctx_ori:
+            driver.execute("device.orientation", {"orientation": "upside"})
+        self.assertEqual(ctx_ori.exception.code, "invalid_arguments")
+
 
 if __name__ == "__main__":
     unittest.main()

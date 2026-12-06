@@ -384,10 +384,16 @@ class Suite:
 
     def plain(self, tag, label, value, *, append=False):
         predicate = self.field(tag, label)
-        node = self.find(predicate)
-        before = node.get("value") if append else ""
         if append:
-            require(before == USER, "Edit opened with an unexpected username")
+            # CredentialEditScreen hydrates existing fields asynchronously from encrypted Room.
+            try:
+                node = self.find(lambda item: predicate(item) and item.get("value") == USER, timeout=15)
+            except CheckFailed:
+                raise CheckFailed("Edit opened with an unexpected username") from None
+            before = USER
+        else:
+            node = self.find(predicate)
+            before = ""
         for attempt in range(3):
             if attempt > 0:
                 node = self.find(predicate)

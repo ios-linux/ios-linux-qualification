@@ -105,6 +105,8 @@ case("dialog-single", "Adaptive Alert Dialog", [
 case("dialog-standard-cancel", "Adaptive Alert Dialog", [
     ("tap", "Show Alert Dialog"), ("visible", "Alert Dialog"),
     ("scope-tap", "Cancel"), ("gone", "Alert Dialog"),
+    ("tap", "Show Alert Dialog"), ("visible", "Alert Dialog"),
+    ("scope-tap", "Ok"), ("gone", "Alert Dialog"),
 ])
 case("dialog-text-input", "Adaptive Alert Dialog", [
     ("tap", "Show Text Field Dialog"), ("visible", "Enter Name"),
@@ -831,6 +833,46 @@ def phone_glass_native_fallback(device, view, capture):
     capture("after")
 
 
+def phone_geo_math(device, _view, capture):
+    device.scroll("Distance (0,0) to (0,1)")
+    device.wait("~111.19")
+    device.scroll("Bearing (0,0) to (0,1)")
+    device.wait("90.0 degrees")
+    device.scroll("Bearing (0,0) to (1,0)")
+    device.wait("0.0 degrees")
+    capture("before")
+    device.tap("Back")
+    device.wait("#home.search")
+    capture("after")
+
+
+def phone_date_picker_bounds(device, view, capture):
+    device.wait("Inline display: Picker")
+    device.wait("Range: Any date")
+    device.wait("Weekdays only")
+    capture("before")
+    device.tap("Inline display: Picker")
+    device.wait("Inline display: Input")
+    device.tap("From today")
+    device.wait("Range: From today")
+    device.tap("Next 30 days")
+    device.wait("Range: Next 30 days")
+    row = rect(device, "Weekdays only")
+    row_cy = row["y"] + row["height"] / 2
+    switches = [
+        n for n in device.nodes({"role": "switch"})
+        if inside(n["bounds"], **view) and n.get("enabled", True)
+        and abs((n["bounds"]["y"] + n["bounds"]["height"] / 2) - row_cy) <= 64
+    ]
+    require(len(switches) == 1, "Expected one enabled switch aligned with Weekdays only")
+    sbox = switches[0]["bounds"]
+    sy = sbox["y"] + sbox["height"] // 2
+    device.command("pointer.drag", x=sbox["x"] + 6, y=sy,
+                   end_x=sbox["x"] + sbox["width"] - 6, end_y=sy, settle="off")
+    time.sleep(0.4)
+    capture("after")
+
+
 def _cover_rows(row):
     return list(row) if isinstance(row, (list, tuple)) else [row]
 
@@ -856,14 +898,20 @@ PHONE_CASES = {
     "showcase-progress": ("Showcase", (), phone_showcase_progress),
     "showcase-dropdown": ("Showcase", (), phone_showcase_dropdown),
     "showcase-switches-sliders": ("Showcase", (), phone_showcase_switches_sliders),
+    "geo-math-verified": ("Geo Maths", "GEO-001", phone_geo_math),
+    "date-picker-bounds": ("Adaptive Date Picker", "UI-DATE-004", phone_date_picker_bounds),
 }
 for name, (route, _, _) in (TABLET_CASES | PHONE_CASES).items():
     case(name, route, [])
 
 PHONE_RECORDINGS = {
+    "button-counter": ["UI-BUTTON-001"],
     "button-variants": ["UI-BUTTON-002", "UI-BUTTON-003", "UI-BUTTON-004"],
+    "click-single-double-hold": ["UI-CLICK-001"],
+    "dialog-standard-cancel": ["UI-ALERT-001"],
     "dialog-single": ["UI-ALERT-002"],
     "dialog-complex-progress-actionsheet": ["UI-ALERT-003", "UI-ALERT-004", "UI-ALERT-005", "UI-ALERT-PROGRESS"],
+    "sheet-close-callback": ["UI-SHEET-001"],
     "sheet-detents-nested-alert-gesture": ["UI-SHEET-002"],
     "dropdown-variants": ["UI-MENU-001"],
     "dropdown-section-actions": ["UI-MENU-002"],

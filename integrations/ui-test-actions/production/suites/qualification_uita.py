@@ -315,6 +315,48 @@ def data_container(device, app_id, *, timeout=25):
     return path
 
 
+SPRINGBOARD_DISMISS_LABELS = ("Don't Allow", "Don’t Allow", "Not Now", "OK", "Cancel", "Close")
+
+
+def dismiss_system_alerts(ui, *, max_dismissals=3):
+    """Clear leftover SpringBoard system permission alerts between app restarts."""
+    dismissed = 0
+    for _ in range(max_dismissals):
+        try:
+            tree = reply_result(ui.inspect(scope="all", force_refresh=True), "tree.snapshot")
+        except Exception:
+            break
+        if tree.get("foreground_app") != "com.apple.springboard":
+            break
+        nodes = [
+            node for node in tree.get("nodes", [])
+            if node.get("owner_app") == "com.apple.springboard"
+            and node.get("visible") is not False
+            and node.get("enabled") is not False
+            and node.get("role") == "button"
+            and (node.get("label") or "").strip() in SPRINGBOARD_DISMISS_LABELS
+        ]
+        if not nodes:
+            break
+        # Prefer explicit refusal ("Don't Allow") over generic dismiss so leftover permission prompts stay denied.
+        nodes.sort(key=lambda n: SPRINGBOARD_DISMISS_LABELS.index((n.get("label") or "").strip()))
+        box = nodes[0].get("bounds") or {}
+        if box.get("width", 0) <= 0 or box.get("height", 0) <= 0:
+            break
+        try:
+            ui.screenshot()
+            ui.action("pointer.click", {
+                "x": box["x"] + box["width"] // 2,
+                "y": box["y"] + box["height"] // 2,
+                "settle": "off",
+            })
+        except Exception:
+            break
+        dismissed += 1
+        time.sleep(0.45)
+    return dismissed
+
+
 def wait_app(ui, app_id, *, seconds=120):
     deadline = time.monotonic() + seconds
     while True:
@@ -329,6 +371,9 @@ def wait_app(ui, app_id, *, seconds=120):
             node.get("owner_app") == app_id and node.get("visible") for node in tree["nodes"]
         ):
             return tree
+        if tree.get("foreground_app") == "com.apple.springboard":
+            if dismiss_system_alerts(ui, max_dismissals=2):
+                continue
         if time.monotonic() >= deadline:
             raise TimeoutError("App did not expose a visible native accessibility tree")
         time.sleep(0.35)
@@ -346,6 +391,7 @@ def _retry_503(fn, *, deadline_s=15.0):
 
 
 def restart_app(ui, app_id, *, wait_ready=True, timeout_ms=60000):
+    dismiss_system_alerts(ui)
     before = _retry_503(lambda: reply_result(ui.action("app.status", {"id": app_id}), "app.status"))
     if before["running"]:
         _retry_503(lambda: reply_result(ui.action("app.terminate", {"id": app_id}, timeout=80), "app.terminate"))
