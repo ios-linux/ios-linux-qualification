@@ -141,17 +141,25 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             self.assertGreater(idx, 0)
             self.assertEqual(steps[idx - 1], ("scroll", mod.WEB_SECOND_BTN))
 
-        for kind in ("file", "multiple-files"):
-            _, steps, _ = mod.CASES["share-" + kind]
-            self.assertEqual(steps[0][1]["role"], "button")
-
         for promoted in (
-            "share-text", "share-url",
-            "date-inline", "date-compact", "date-range", "date-wheels",
+            "share-text", "share-url", "share-file", "share-multiple-files",
+            "date-inline", "date-compact", "date-range", "date-wheels", "time-local-24h",
+            "showcase-date-time", "photos-picker", "camera",
+            "files-save", "files-picker-and-directory", "files-preview",
             "permission-ReadStorage", "permission-WriteStorage", "permission-ReadAudio", "permission-Notification",
+            "permission-Camera", "permission-multiple", "permission-RecordAudio",
+            "permission-Gallery", "permission-ReadImage", "permission-ReadVideo",
+            "permission-FineLocation", "permission-CoarseLocation", "permission-BackgroundLocation",
+            "permission-WriteCalendar", "permission-ReadCalendar",
+            "permission-ReadContacts", "permission-WriteContacts",
         ):
             self.assertIn(promoted, mod.PHONE_CASES)
             self.assertIsNone(mod.CASES[promoted][2])
+        order = list(mod.CASES)
+        for dependent in ("files-picker-and-directory", "files-preview", "share-file", "share-multiple-files"):
+            self.assertLess(order.index("files-save"), order.index(dependent))
+        self.assertLess(order.index("permission-FineLocation"), order.index("permission-BackgroundLocation"))
+        self.assertLess(order.index("permission-WriteCalendar"), order.index("permission-ReadCalendar"))
         self.assertIn("GEO-003", mod.PHONE_CASES["geo-math-verified"][1])
         self.assertIn("contacts-otp-ios-unsupported", mod.NATIVE_PHONE_CASES)
 

@@ -55,7 +55,6 @@ case("showcase-sheet", "Showcase", [
     ("tap", "Overlays"), ("tap", "Show Bottom Sheet"), ("visible", "Example Toggle"),
     ("evidence", "open"), ("tap", "Dismiss"), ("gone", "Example Toggle"),
 ])
-rendered("showcase-date-time", "Showcase", "Pickers", fixture="Select both native picker values")
 case("showcase-topbar-about-source-share", "Showcase", [
     ("tap", "Share showcase"),
     ("visible", "This is an action preview. No link was copied or shared."),
@@ -152,8 +151,6 @@ case("dropdown-variants", "Adaptive Drop Down", [
     ("tap", "More options"), ("visible", "Edit"), ("visible", "Duplicate"),
     ("scope-tap", "Duplicate"), ("gone", "Duplicate"), ("visible", "Duplicated!"),
 ])
-rendered("time-local-24h", "Adaptive Time Picker", "~24-hour state:",
-         fixture="Select distinct values in default and 24-hour controls")
 case("navigation-topbar", "Adaptive Top Bar", [
     ("visible", "Last action: No top-bar action"),
     ("tap", "Share"), ("visible", "Last action: Share tapped"),
@@ -188,20 +185,6 @@ case("glass-button", "Liquid Glass", [
     ("scroll", "Glass disabled"),
 ])
 rendered("limitations", "Known Limitations", fixture="Assert tracked unavailable paths are disclosed")
-rendered("files-picker-and-directory", "File Picker", "Pick Files", "File type",
-         fixture="Seed Files, test filters, single/multi, cancel, stream and supported directory")
-rendered("files-preview", "Native File Preview", "Pick a file", "Preview file",
-         fixture="Seed PDF/image, open QuickLook, dismiss, check cancel/unavailable")
-rendered("files-save", "File Saver", "Choose Photo", "File name",
-         fixture="Seed image, select/crop, export success/cancel and content validation")
-rendered("photos-picker", "Image Picker", "Pick Image",
-         fixture="Seed Photos; single/multi, selection cap, cancel and thumbnails")
-rendered("camera", "Camera Picker", "Open Camera",
-         fixture="Assert permission behavior or the explicit simulator camera-unavailable result")
-for kind in ("File", "Multiple Files"):
-    rendered("share-" + kind.lower().replace(" ", "-"), "Content Sharing",
-             {"label": "Share " + kind, "role": "button"},
-             fixture="Use synthetic payload and system target, verify result or cancel")
 case("webview-load-html", "Web View", [
     ("visible", WEB_INITIAL), ("visible", "~Finished · errors 0"),
     ("scroll", WEB_SECOND_BTN), ("tap", WEB_SECOND_BTN), ("visible", WEB_SECOND),
@@ -273,16 +256,11 @@ case("contacts-otp-ios-unsupported", "Contacts Picker & OTP", [
 rendered("contacts-otp", "Contacts Picker & OTP", "Pick one contact", "Start OTP retrieval",
          fixture="Seed one contact; cancel, selection, sample parse, and iOS unsupported vs Android retrieval")
 for permission in (
-    "Camera", "Gallery", "ReadImage", "ReadVideo",
-    "FineLocation", "CoarseLocation", "BackgroundLocation",
-    "RemoteNotification", "RecordAudio", "BluetoothLe", "BluetoothScan", "BluetoothConnect",
-    "BluetoothAdvertise", "ReadContacts", "WriteContacts", "ReadCalendar", "WriteCalendar",
-    "WifiAccessState", "WifiChangeState", "WifiNearbyDevices",
+    "RemoteNotification", "BluetoothLe", "BluetoothScan", "BluetoothConnect",
+    "BluetoothAdvertise", "WifiAccessState", "WifiChangeState", "WifiNearbyDevices",
 ):
     rendered("permission-" + permission, "Permissions", permission,
              fixture="Drive platform-supported status transitions or assert explicit unsupported status")
-rendered("permission-multiple", "Permissions", "Request permissions",
-         fixture="Camera plus microphone grant/deny and individual cancellation")
 PHYSICAL_CASES = {}
 for key, title, fixture in (
     ("camera-capture", "Camera Picker", "Actual device camera capture with permission granted"),
@@ -668,6 +646,332 @@ def photos_selection(device, _view, capture):
     capture("after")
 
 
+def _fresh_photo_tiles(device, *, open_button=None):
+    tiles = []
+    for open_attempt in range(2 if open_button else 1):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            tiles = [
+                node for node in device.nodes("~Photo,", scope="all")
+                if node.get("bounds", {}).get("width", 0) > 10 and node.get("bounds", {}).get("height", 0) > 10
+            ]
+            if tiles:
+                break
+            time.sleep(0.25)
+        if tiles or not open_button:
+            break
+        if open_attempt == 0:
+            if device.nodes("Cancel", scope="all"):
+                try:
+                    device.click("Cancel", scope="all")
+                    device.wait("Cancel", absent=True, seconds=10, scope="all")
+                except Exception:
+                    pass
+            time.sleep(1.5)
+            device.tap(open_button)
+    require(bool(tiles), "No photo tiles appeared in PHPicker")
+    stock_years = ("2009", "2010", "2011", "2012")
+    fresh = [
+        node for node in tiles
+        if "today" in (node.get("label") or "").casefold()
+        or not any(year in (node.get("label") or "") for year in stock_years)
+    ]
+    ordered = sorted(
+        fresh or tiles,
+        key=lambda node: (
+            "today" in (node.get("label") or "").casefold(),
+            (node.get("bounds") or {}).get("y", 0),
+            (node.get("bounds") or {}).get("x", 0),
+        ),
+    )
+    return ordered
+
+
+def _tap_box(device, bounds):
+    device.ui.screenshot()
+    reply_result(device.ui.action("pointer.click", {
+        "x": bounds["x"] + bounds["width"] // 2,
+        "y": bounds["y"] + bounds["height"] // 2,
+        "settle": "off",
+    }), "pointer.click")
+
+
+def _drag_aligned_switch_on(device, row_label, view):
+    device.scroll(row_label, top_margin=80, bottom_margin=200)
+    row = rect(device, row_label)
+    row_cy = row["y"] + row["height"] / 2
+    switches = [
+        n for n in device.nodes({"role": "switch"})
+        if inside(n["bounds"], **view) and n.get("enabled", True)
+        and abs((n["bounds"]["y"] + n["bounds"]["height"] / 2) - row_cy) <= 64
+    ]
+    require(len(switches) == 1, f"Expected one enabled switch aligned with {row_label}")
+    sbox = switches[0]["bounds"]
+    sy = sbox["y"] + sbox["height"] // 2
+    device.command("pointer.drag", x=sbox["x"] + 6, y=sy,
+                   end_x=sbox["x"] + sbox["width"] - 6, end_y=sy, settle="off")
+    time.sleep(0.4)
+
+
+def _click_first_scope_button(device, labels, *, seconds=12.0, capture=None, capture_name="prompt"):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        for candidate in labels:
+            hits = [n for n in device.nodes(candidate, scope="all") if n.get("enabled", True)]
+            if hits:
+                if capture is not None:
+                    capture(capture_name)
+                device.click(candidate, scope="all")
+                try:
+                    device.wait(candidate, absent=True, seconds=8, scope="all")
+                except RuntimeError:
+                    pass
+                return candidate
+        time.sleep(0.25)
+    return None
+
+
+def _doc_picker_open_on_my_iphone(device, *, target_prefix="~profile_picture"):
+    deadline = time.monotonic() + 18
+    while time.monotonic() < deadline:
+        if device.nodes(target_prefix, scope="all"):
+            return True
+        if device.nodes("On My iPhone", scope="all"):
+            device.click("On My iPhone", scope="all")
+            time.sleep(0.7)
+            if device.nodes(target_prefix, scope="all"):
+                return True
+        time.sleep(0.3)
+    return bool(device.nodes(target_prefix, scope="all"))
+
+
+def phone_photos_multi(device, view, capture):
+    device.wait("No images selected")
+    capture("before")
+    # 1. Cancel path leaves selection empty.
+    device.tap("Pick Image")
+    device.wait("Cancel", seconds=18, scope="all")
+    device.click("Cancel", scope="all")
+    device.wait("Cancel", absent=True, seconds=10, scope="all")
+    device.wait("No images selected")
+    # 2. Multi-select 2 seeded PNGs and confirm via Add.
+    _drag_aligned_switch_on(device, "Select multiple images?", view)
+    device.tap("Pick Image")
+    ordered = _fresh_photo_tiles(device, open_button="Pick Image")
+    require(len(ordered) >= 2, "Expected at least 2 seeded photos for multi-select")
+    capture("picker")
+    for tile in ordered[-2:]:
+        _tap_box(device, tile["bounds"])
+        time.sleep(0.35)
+    device.wait("Add", seconds=12, scope="all")
+    device.click("Add", scope="all")
+    device.wait("Add", absent=True, seconds=12, scope="all")
+    device.wait("2 images picked:")
+    device.scroll("Picked image")
+    capture("after")
+
+
+def phone_camera_fallback(device, _view, capture):
+    device.wait("Open Camera")
+    device.wait("No photo captured")
+    capture("before")
+    device.tap("Open Camera")
+    # Handle Camera TCC alert if not yet granted, then UIImagePickerController PhotoLibrary fallback.
+    deadline = time.monotonic() + 25
+    tiles = []
+    while time.monotonic() < deadline:
+        for perm_btn in ("Allow", "OK"):
+            if device.nodes(perm_btn, scope="all"):
+                device.click(perm_btn, scope="all")
+                time.sleep(0.5)
+                break
+        tiles = [
+            node for node in device.nodes("~Photo,", scope="all")
+            if node.get("bounds", {}).get("width", 0) > 10 and node.get("bounds", {}).get("height", 0) > 10
+        ]
+        if tiles:
+            break
+        for album in ("Recents", "All Photos", "Moments"):
+            if device.nodes(album, scope="all"):
+                device.click(album, scope="all")
+                time.sleep(0.5)
+                break
+        time.sleep(0.3)
+    require(bool(tiles), "No photo tiles appeared in simulator Camera photo-library fallback")
+    capture("picker")
+    ordered = _fresh_photo_tiles(device)
+    _tap_box(device, ordered[-1]["bounds"])
+    time.sleep(0.6)
+    device.wait("No photo captured", absent=True)
+    device.wait("~Name: ")
+    device.wait("~Path: /")
+    capture("after")
+
+
+def phone_files_save(device, _view, capture):
+    device.wait("Choose Photo")
+    device.wait({"label": "Export Photo", "enabled": False})
+    capture("before")
+    device.tap("Choose Photo")
+    ordered = _fresh_photo_tiles(device, open_button="Choose Photo")
+    _tap_box(device, ordered[-1]["bounds"])
+    time.sleep(0.6)
+    device.wait("Ready to export")
+    device.wait({"label": "Export Photo", "enabled": True})
+    # 1. Export cancel path (IO-SAVE-002).
+    device.tap("Export Photo")
+    device.wait("Cancel", seconds=20, scope="all")
+    capture("export-sheet")
+    device.click("Cancel", scope="all")
+    device.wait("Cancel", absent=True, seconds=12, scope="all")
+    device.wait("Save cancelled")
+    # 2. Export save #1 ("profile_picture") + #2 ("profile_picture_2") into On My iPhone so
+    #    subsequent files-picker, files-preview, share-file, and share-multiple-files have 2 real files.
+    for idx, fname in enumerate((None, "profile_picture_2")):
+        if fname is not None:
+            device.text("File name", fname)
+            time.sleep(0.3)
+        device.tap("Export Photo")
+        save_deadline = time.monotonic() + 20
+        saved_clicked = False
+        while time.monotonic() < save_deadline:
+            enabled_save = [
+                n for n in device.nodes("Save", scope="all") if n.get("enabled", True)
+            ]
+            if enabled_save:
+                device.click("Save", scope="all")
+                saved_clicked = True
+                break
+            if device.nodes("On My iPhone", scope="all"):
+                device.click("On My iPhone", scope="all")
+                time.sleep(0.6)
+                continue
+            time.sleep(0.3)
+        require(saved_clicked, f"UIDocumentPicker Save button did not become enabled (export #{idx + 1})")
+        device.wait("Save", absent=True, seconds=15, scope="all")
+        device.wait("Saved successfully")
+    capture("after")
+
+
+def phone_files_picker_and_directory(device, view, capture):
+    device.wait("No files selected")
+    capture("before")
+    # 1. Single pick + kotlinx-io streaming verification (IO-CTX-001, IO-FILE-001, IO-PICK-001).
+    device.tap("Pick Files")
+    require(_doc_picker_open_on_my_iphone(device), "Exported profile_picture did not appear in Files")
+    capture("picker")
+    device.click("~profile_picture", scope="all")
+    device.wait("Files picked (1):")
+    device.wait("~bytes read in")
+    # 2. Filter chip check (IO-PICK-004; avoid "Image" chip which routes to PHPicker).
+    device.scroll("PDF")
+    device.tap("PDF")
+    device.scroll("Pick Files")
+    device.tap("Pick Files")
+    device.wait("Cancel", seconds=18, scope="all")
+    device.click("Cancel", scope="all")
+    device.wait("Cancel", absent=True, seconds=10, scope="all")
+    device.scroll("All")
+    device.tap("All")
+    # 3. Multi-select 2 exported files (IO-PICK-002).
+    _drag_aligned_switch_on(device, "Select multiple files?", view)
+    device.scroll("Pick Files")
+    device.tap("Pick Files")
+    require(_doc_picker_open_on_my_iphone(device), "Exported files missing in multi-select Files picker")
+    device.click("~profile_picture_2", scope="all")
+    time.sleep(0.35)
+    # Pick the other profile_picture item (non-_2) if distinct, else pick first 2 matching tiles.
+    candidates = [
+        n for n in device.nodes("~profile_picture", scope="all")
+        if "_2" not in (n.get("label") or "")
+    ]
+    if candidates:
+        _tap_box(device, candidates[0]["bounds"])
+    else:
+        all_tiles = device.nodes("~profile_picture", scope="all")
+        require(len(all_tiles) >= 2, "Expected 2 exported profile_picture tiles")
+        _tap_box(device, all_tiles[0]["bounds"])
+    time.sleep(0.35)
+    device.wait("Open", seconds=12, scope="all")
+    device.click("Open", scope="all")
+    device.wait("Open", absent=True, seconds=12, scope="all")
+    device.wait("Files picked (2):")
+    # 4. Directory pick (IO-PICK-003).
+    device.scroll("Pick Directory")
+    device.tap("Pick Directory")
+    device.wait("Open", seconds=18, scope="all")
+    device.click("Open", scope="all")
+    device.wait("Open", absent=True, seconds=12, scope="all")
+    device.wait("Files picked (1):")
+    device.wait("Directory, not streamed")
+    capture("after")
+
+
+def phone_files_preview(device, _view, capture):
+    device.wait("~Preview available: true")
+    device.wait("No file selected")
+    device.wait({"label": "Preview file", "enabled": False})
+    capture("before")
+    # 1. Cancel path.
+    device.tap("Pick a file")
+    device.wait("Cancel", seconds=18, scope="all")
+    device.click("Cancel", scope="all")
+    device.wait("Cancel", absent=True, seconds=10, scope="all")
+    device.wait("File selection cancelled")
+    # 2. Pick exported PNG and open QuickLook (SHARE-PREVIEW-001).
+    device.tap("Pick a file")
+    require(_doc_picker_open_on_my_iphone(device), "Exported profile_picture missing in File Preview picker")
+    device.click("~profile_picture", scope="all")
+    device.wait("~Selected: profile_picture")
+    device.wait({"label": "Preview file", "enabled": True})
+    device.tap("Preview file")
+    device.wait("Done", seconds=20, scope="all")
+    capture("preview")
+    device.click("Done", scope="all")
+    device.wait("Done", absent=True, seconds=12, scope="all")
+    device.wait("Preview result: Dismissed")
+    capture("after")
+
+
+def phone_share_file(device, view, capture):
+    device.scroll("Pick a file")
+    device.wait({"label": "Share File", "role": "button", "enabled": False})
+    capture("before")
+    device.tap("Pick a file")
+    require(_doc_picker_open_on_my_iphone(device), "Exported profile_picture missing in Share File picker")
+    device.click("~profile_picture", scope="all")
+    device.wait("~Picked: profile_picture")
+    device.wait({"label": "Share File", "role": "button", "enabled": True})
+    _phone_share_dismiss(device, view, capture, button_label="Share File", capture_before=False)
+
+
+def phone_share_multiple_files(device, view, capture):
+    device.scroll("Pick up to 3 files")
+    device.wait({"label": "Share Multiple Files", "role": "button", "enabled": False})
+    capture("before")
+    device.tap("Pick up to 3 files")
+    require(_doc_picker_open_on_my_iphone(device), "Exported files missing in Share Multiple Files picker")
+    device.click("~profile_picture_2", scope="all")
+    time.sleep(0.35)
+    others = [
+        n for n in device.nodes("~profile_picture", scope="all")
+        if "_2" not in (n.get("label") or "")
+    ]
+    if others:
+        _tap_box(device, others[0]["bounds"])
+    else:
+        tiles = device.nodes("~profile_picture", scope="all")
+        require(len(tiles) >= 2, "Expected 2 exported files for multi-share")
+        _tap_box(device, tiles[0]["bounds"])
+    time.sleep(0.35)
+    device.wait("Open", seconds=12, scope="all")
+    device.click("Open", scope="all")
+    device.wait("Open", absent=True, seconds=12, scope="all")
+    device.wait("Picked 2 files")
+    device.wait({"label": "Share Multiple Files", "role": "button", "enabled": True})
+    _phone_share_dismiss(device, view, capture, button_label="Share Multiple Files", capture_before=False)
+
+
 def phone_navigation_tabs(device, view, capture):
     device.wait("Favorites")
     tabs = [scaffold_tab(device, label, view) for label in ("Home", "Favorite", "Profile")]
@@ -782,6 +1086,44 @@ def phone_showcase_dropdown(device, view, capture):
     capture("after")
 
 
+def phone_showcase_date_time(device, view, capture):
+    pickers_tab = scaffold_tab(device, "Pickers", view)
+    tap_point(device, pickers_tab["x"] + pickers_tab["width"] // 2,
+              pickers_tab["y"] + pickers_tab["height"] // 2)
+    device.scroll("AdaptiveDatePicker", top_margin=80, bottom_margin=260)
+    before_date = _section_readout(device, "AdaptiveDatePicker", "Selected:", view)["label"]
+    capture("before")
+    date_y = rect(device, "AdaptiveDatePicker")["y"]
+    days = _calendar_day_buttons(device, view, min_y=date_y)
+    require(len(days) >= 5, "Expected visible calendar day buttons under Showcase AdaptiveDatePicker")
+    updated = False
+    for cand in (days[-3], days[2]):
+        b = cand["bounds"]
+        tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
+        time.sleep(0.45)
+        after_date = _section_readout(device, "AdaptiveDatePicker", "Selected:", view)["label"]
+        if after_date != before_date and "None" not in after_date:
+            updated = True
+            break
+    require(updated, "Showcase AdaptiveDatePicker selection did not update")
+    device.scroll("AdaptiveTimePicker", top_margin=80, bottom_margin=260)
+    before_time = _section_readout(device, "AdaptiveTimePicker", "Selected:", view)["label"]
+    time_y = rect(device, "AdaptiveTimePicker")["y"]
+    wheels = [
+        n for n in device.nodes({"role": "pickerwheel"})
+        if inside(n["bounds"], **view) and n["bounds"]["y"] >= time_y
+    ]
+    require(bool(wheels), "No UIPickerWheel found under Showcase AdaptiveTimePicker")
+    wbox = wheels[0]["bounds"]
+    cx = wbox["x"] + wbox["width"] // 2
+    cy = wbox["y"] + wbox["height"] // 2
+    device.command("pointer.drag", x=cx, y=cy + 28, end_x=cx, end_y=cy - 36, settle="off")
+    time.sleep(0.6)
+    after_time = _section_readout(device, "AdaptiveTimePicker", "Selected:", view)["label"]
+    require(after_time != before_time, "Showcase AdaptiveTimePicker readout did not change after wheel drag")
+    capture("after")
+
+
 def phone_showcase_switches_sliders(device, view, capture):
     device.scroll("AdaptiveSwitch")
     device.wait("Notifications")
@@ -874,11 +1216,12 @@ def phone_geo_math(device, _view, capture):
     capture("after")
 
 
-def _phone_share_dismiss(device, _view, capture, *, button_label):
+def _phone_share_dismiss(device, _view, capture, *, button_label, capture_before=True):
     btn = {"label": button_label, "role": "button"}
     device.scroll(btn)
-    device.wait("Last result: None")
-    capture("before")
+    device.wait(btn)
+    if capture_before:
+        capture("before")
     device.tap(btn)
     dismiss_label = None
     deadline = time.monotonic() + 20
@@ -1032,6 +1375,40 @@ def phone_date_wheels(device, view, capture):
     capture("after")
 
 
+def phone_time_local_24h(device, view, capture):
+    device.wait("Selected time: 19:20")
+    capture("before")
+    r1 = rect(device, "Selected time: 19:20")
+    wheels1 = [
+        n for n in device.nodes({"role": "pickerwheel"})
+        if inside(n["bounds"], **view) and n["bounds"]["y"] > r1["y"]
+    ]
+    require(bool(wheels1), "No UIPickerWheel found under default AdaptiveTimePicker")
+    wbox = wheels1[0]["bounds"]
+    cx = wbox["x"] + wbox["width"] // 2
+    cy = wbox["y"] + wbox["height"] // 2
+    device.command("pointer.drag", x=cx, y=cy + 28, end_x=cx, end_y=cy - 36, settle="off")
+    time.sleep(0.6)
+    after_12 = device.wait("~Selected time:")["label"]
+    require(after_12 != "Selected time: 19:20", "Default time picker readout did not change")
+    device.scroll("~24-hour state:", top_margin=80, bottom_margin=260)
+    r2_node = device.wait("~24-hour state:")
+    before_24 = r2_node["label"]
+    wheels24 = [
+        n for n in device.nodes({"role": "pickerwheel"})
+        if inside(n["bounds"], **view) and n["bounds"]["y"] > r2_node["bounds"]["y"]
+    ]
+    require(bool(wheels24), "No UIPickerWheel found under 24-hour AdaptiveTimePicker")
+    w24 = wheels24[0]["bounds"]
+    cx2 = w24["x"] + w24["width"] // 2
+    cy2 = w24["y"] + w24["height"] // 2
+    device.command("pointer.drag", x=cx2, y=cy2 + 28, end_x=cx2, end_y=cy2 - 36, settle="off")
+    time.sleep(0.6)
+    after_24 = device.wait("~24-hour state:")["label"]
+    require(after_24 != before_24, "24-hour time picker readout did not change")
+    capture("after")
+
+
 def _permission_card_controls(device, perm_name, view):
     device.scroll(perm_name, top_margin=80, bottom_margin=240)
     title = rect(device, perm_name)
@@ -1089,6 +1466,57 @@ def phone_permission_notification(device, view, capture):
     raise AssertionError("Notification permission did not transition to Granted after Allow")
 
 
+def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
+    def _run(device, view, capture):
+        capture("before")
+        granted, _status, req_btn = _permission_card_controls(device, perm_name, view)
+        b = req_btn["bounds"]
+        tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
+        if granted["label"] != "Is permission granted: true":
+            for step in range(max_prompts):
+                clicked = _click_first_scope_button(
+                    device, alert_buttons,
+                    seconds=12.0 if step == 0 else 4.0,
+                    capture=capture if step == 0 else None,
+                )
+                if clicked is None:
+                    break
+                time.sleep(0.4)
+        deadline = time.monotonic() + 18
+        while time.monotonic() < deadline:
+            g2, _s2, _ = _permission_card_controls(device, perm_name, view)
+            if g2["label"] == "Is permission granted: true":
+                capture("after")
+                return
+            _click_first_scope_button(device, alert_buttons, seconds=0.5)
+            time.sleep(0.3)
+        raise AssertionError(f"{perm_name} permission did not transition to Granted")
+    return _run
+
+
+def phone_permission_multiple(device, _view, capture):
+    device.wait("Request permissions")
+    capture("before")
+    device.tap("Request permissions")
+    for step in range(3):
+        clicked = _click_first_scope_button(
+            device, ("Allow", "OK"),
+            seconds=10.0 if step == 0 else 4.0,
+            capture=capture if step == 0 else None,
+        )
+        if clicked is None:
+            break
+        time.sleep(0.4)
+    deadline = time.monotonic() + 18
+    while time.monotonic() < deadline:
+        if device.nodes("All permissions granted: true"):
+            capture("after")
+            return
+        _click_first_scope_button(device, ("Allow", "OK"), seconds=0.5)
+        time.sleep(0.3)
+    raise AssertionError("Multiple permissions (Camera, RecordAudio) did not become all granted")
+
+
 def phone_date_picker_bounds(device, view, capture):
     device.scroll("Range: Any date")
     device.scroll("From today")
@@ -1139,12 +1567,22 @@ PHONE_CASES = {
                               phone_glass_native_fallback),
     "webview-history": ("Web View", "WEB-002", web_history),
     "photos-single-fixture": ("Image Picker", "IO-COIL-001", photos_selection),
+    "photos-picker": ("Image Picker", (), phone_photos_multi),
+    "camera": ("Camera Picker", "IO-CAMERA-001", phone_camera_fallback),
+    "files-save": ("File Saver", ("IO-SAVE-001", "IO-SAVE-002"), phone_files_save),
+    "files-picker-and-directory": (
+        "File Picker",
+        ("IO-CTX-001", "IO-FILE-001", "IO-PICK-001", "IO-PICK-002", "IO-PICK-003", "IO-PICK-004"),
+        phone_files_picker_and_directory,
+    ),
+    "files-preview": ("Native File Preview", "SHARE-PREVIEW-001", phone_files_preview),
     "navigation-scaffold": ("Adaptive Scaffold", "UI-BAR-001", tablet_scaffold),
     "navigation-tabs-badges": ("Adaptive Navigation Bar", ("UI-BAR-003", "UI-BAR-006"), phone_navigation_tabs),
     "progress-sizes-cupertino": ("Adaptive Progress Bar", ("UI-PROGRESS-001", "UI-PROGRESS-002"), phone_progress),
     "switch-variants": ("Adaptive Switch", ("UI-SWITCH-001", "UI-SWITCH-002"), phone_switches),
     "showcase-progress": ("Showcase", (), phone_showcase_progress),
     "showcase-dropdown": ("Showcase", (), phone_showcase_dropdown),
+    "showcase-date-time": ("Showcase", (), phone_showcase_date_time),
     "showcase-switches-sliders": ("Showcase", (), phone_showcase_switches_sliders),
     "geo-math-verified": ("Geo Maths", ("GEO-001", "GEO-003"), phone_geo_math),
     "date-picker-bounds": ("Adaptive Date Picker", "UI-DATE-004", phone_date_picker_bounds),
@@ -1152,12 +1590,39 @@ PHONE_CASES = {
     "date-compact": ("Adaptive Date Picker", "UI-DATE-002", phone_date_compact),
     "date-range": ("Adaptive Date Picker", "UI-DATE-003", phone_date_range),
     "date-wheels": ("Adaptive Date Picker", "UI-DATE-005", phone_date_wheels),
+    "time-local-24h": ("Adaptive Time Picker", ("UI-TIME-001", "UI-TIME-002"), phone_time_local_24h),
     "share-text": ("Content Sharing", "SHARE-001", phone_share_text),
     "share-url": ("Content Sharing", "SHARE-002", phone_share_url),
+    "share-file": ("Content Sharing", "SHARE-003", phone_share_file),
+    "share-multiple-files": ("Content Sharing", (), phone_share_multiple_files),
     "permission-ReadStorage": ("Permissions", "PERM-CORE-001", _make_storage_permission_journey("ReadStorage")),
     "permission-WriteStorage": ("Permissions", (), _make_storage_permission_journey("WriteStorage")),
     "permission-ReadAudio": ("Permissions", (), _make_storage_permission_journey("ReadAudio")),
     "permission-Notification": ("Permissions", "PERM-NOTIF-001", phone_permission_notification),
+    "permission-Camera": ("Permissions", ("PERM-SINGLE-001", "PERM-STATE-001"),
+                          _make_tcc_permission_journey("Camera", ("Allow", "OK"))),
+    "permission-multiple": ("Permissions", "PERM-BULK-001", phone_permission_multiple),
+    "permission-RecordAudio": ("Permissions", (), _make_tcc_permission_journey("RecordAudio", ("Allow", "OK"))),
+    "permission-Gallery": ("Permissions", (), _make_tcc_permission_journey(
+        "Gallery", ("Allow Full Access", "Allow Access to All Photos", "Allow"))),
+    "permission-ReadImage": ("Permissions", (), _make_tcc_permission_journey(
+        "ReadImage", ("Allow Full Access", "Allow Access to All Photos", "Allow"))),
+    "permission-ReadVideo": ("Permissions", (), _make_tcc_permission_journey(
+        "ReadVideo", ("Allow Full Access", "Allow Access to All Photos", "Allow"))),
+    "permission-FineLocation": ("Permissions", "PERM-LOC-001", _make_tcc_permission_journey(
+        "FineLocation", ("Allow While Using App", "Allow"))),
+    "permission-CoarseLocation": ("Permissions", (), _make_tcc_permission_journey(
+        "CoarseLocation", ("Allow While Using App", "Allow"))),
+    "permission-BackgroundLocation": ("Permissions", (), _make_tcc_permission_journey(
+        "BackgroundLocation", ("Change to Always Allow", "Always Allow", "Allow While Using App"))),
+    "permission-WriteCalendar": ("Permissions", (), _make_tcc_permission_journey(
+        "WriteCalendar", ("Allow", "OK", "Allow Full Access"))),
+    "permission-ReadCalendar": ("Permissions", "PERM-PIM-001", _make_tcc_permission_journey(
+        "ReadCalendar", ("Allow Full Access", "Full Access", "Allow", "OK"))),
+    "permission-ReadContacts": ("Permissions", (), _make_tcc_permission_journey(
+        "ReadContacts", ("Continue", "Allow Full Access", "Allow", "OK"), max_prompts=2)),
+    "permission-WriteContacts": ("Permissions", (), _make_tcc_permission_journey(
+        "WriteContacts", ("Continue", "Allow Full Access", "Allow", "OK"), max_prompts=2)),
 }
 for name, (route, _, _) in (TABLET_CASES | PHONE_CASES).items():
     case(name, route, [])
@@ -1358,6 +1823,7 @@ def main():
     parser.add_argument("--strict-all-gates", action="store_true")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--photo-fixture-sha256", help="Digest of one image imported into a fresh guest")
+    parser.add_argument("--photo-fixture-2-sha256", help="Digest of a second image imported for multi-select")
     args = parser.parse_args()
     ci_only()
     ios = args.platform == "ios"
@@ -1366,10 +1832,9 @@ def main():
         parser.error("The platform and simulator selector must match")
     window_class = "tablet" if args.device in ("ipad-simulator", "api35-tablet") else "phone"
     ios_tablet = ios and window_class == "tablet"
-    if args.photo_fixture_sha256 and (
-        args.device != "iphone-simulator" or not re.fullmatch(r"[0-9a-f]{64}", args.photo_fixture_sha256)
-    ):
-        parser.error("Photo fixture digest requires the phone lane and a SHA-256")
+    for digest in (args.photo_fixture_sha256, args.photo_fixture_2_sha256):
+        if digest and (args.device != "iphone-simulator" or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            parser.error("Photo fixture digest requires the phone lane and a SHA-256")
     if ios_tablet:
         selected_cases = list(TABLET_CASES)
     else:
@@ -1501,8 +1966,10 @@ def main():
             try:
                 device.last_step_index = None
                 device.last_step_action = None
-                if name == "photos-single-fixture" and not args.photo_fixture_sha256:
+                if name in {"photos-single-fixture", "camera", "files-save"} and not args.photo_fixture_sha256:
                     raise Blocked("Fresh guest Photos fixture import was not verified")
+                if name == "photos-picker" and not (args.photo_fixture_sha256 and args.photo_fixture_2_sha256):
+                    raise Blocked("Fresh guest two-photo fixture import was not verified")
                 ui.heartbeat()
                 restart_app(ui, args.bundle_id)
                 if route:

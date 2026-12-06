@@ -486,16 +486,28 @@ PY
     options=(--device "$showcase_device")
     if [[ "$showcase_device" == iphone-simulator ]]; then
       # Seed a fresh guest's Photos library using the installed simulator service.
+      # Import photo2 first and photo (#efad42) second so photo remains the newest tile
+      # for photos-single-fixture while photos-picker exercises 2-image multi-select.
       # All picker interaction and preview verification take place through UITA.
       photo="$work/nativecmpkit-fixture.png"
-      python3 - "$photo" <<'PYTHON'
+      photo2="$work/nativecmpkit-fixture-2.png"
+      python3 - "$photo" "$photo2" <<'PYTHON'
 from PIL import Image
 import sys
 
 image = Image.new("RGB", (96, 64), "#063c52")
 image.paste("#efad42", (12, 12, 84, 52))
 image.save(sys.argv[1])
+
+image2 = Image.new("RGB", (96, 64), "#1d4ed8")
+image2.paste("#22c55e", (12, 12, 84, 52))
+image2.save(sys.argv[2])
 PYTHON
+      if timeout 145 x86sim --phone qualification addmedia "$photo2" > "$work/addmedia2.log" 2>&1 \
+        && grep -Fxq 'x86sim addmedia: added 1' "$work/addmedia2.log"; then
+        options+=(--photo-fixture-2-sha256 "$(sha256sum "$photo2" | cut -d ' ' -f 1)")
+      fi
+      sleep 1
       if timeout 145 x86sim --phone qualification addmedia "$photo" > "$work/addmedia.log" 2>&1 \
         && grep -Fxq 'x86sim addmedia: added 1' "$work/addmedia.log"; then
         options+=(--photo-fixture-sha256 "$(sha256sum "$photo" | cut -d ' ' -f 1)")
