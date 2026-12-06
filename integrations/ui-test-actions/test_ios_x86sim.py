@@ -574,6 +574,7 @@ class TestNativeFocusWait(unittest.TestCase):
         driver = object.__new__(ios_x86sim.X86Sim)
         driver.command = ("/usr/bin/x86sim", "--phone", "test-phone")
         driver.disable_ocr = True
+        driver.long_install = False
 
         cases = [
             (
