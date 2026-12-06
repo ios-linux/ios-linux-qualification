@@ -179,8 +179,19 @@ class Suite:
         self.until(absent_from_app, f"Expected {identifier or label} to disappear")
 
     def reopen_menu(self):
-        self.tap("shell.more", "More options")
-        self.found("menu.new-chat", "New chat")
+        for attempt in range(3):
+            tree = self.tree()
+            if self.nodes(tree, "menu.new-chat", "New chat") and self.nodes(tree, "nav.settings", "Settings"):
+                return
+            self.tap("shell.more", "More options")
+            try:
+                self.found("menu.new-chat", "New chat", timeout=10)
+                self.found("nav.settings", "Settings", timeout=10)
+                return
+            except AssertionError:
+                if attempt == 2:
+                    raise
+                sleep(0.4)
 
     def open_tab(self, identifier, label):
         self.tap(identifier, label)
@@ -422,7 +433,15 @@ class Suite:
         self.reopen_menu()
         self.tap("nav.settings", "Settings")
         self.tap("settings.models", "Model setup")
-        self.tap("model.provider", "OpenAI", contains=True)
+        for attempt in range(3):
+            self.tap("model.provider", "OpenAI", contains=True)
+            try:
+                self.found("model.provider.compatible", "OpenAI-compatible", timeout=10)
+                break
+            except AssertionError:
+                if attempt == 2:
+                    raise
+                sleep(0.4)
         self.tap("model.provider.compatible", "OpenAI-compatible")
         endpoint = self.opts.fixture_control.rstrip("/") + "/uita-key/v1" if keyed else self.opts.base_url
         self.text("model.endpoint", "Server base URL", endpoint)
