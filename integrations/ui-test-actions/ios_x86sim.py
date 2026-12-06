@@ -988,9 +988,10 @@ class X86Sim:
             if command == "app.install":
                 return self._install(app_id)
             if command in ("app.background", "app.foreground"):
+                default_timeout_ms = 30000 if command == "app.background" else 15000
                 return self._move_app(app_id, foreground=command == "app.foreground",
                                       wait_ready=params.get("wait_ready", False),
-                                      timeout=params.get("timeout_ms", 15000) / 1000)
+                                      timeout=params.get("timeout_ms", default_timeout_ms) / 1000)
             if params.get("wait_ready"):
                 raise CommandError("invalid_arguments", "Use a separate native observation to verify app readiness.")
             timeout = 70 if command == "app.terminate" else params.get("timeout_ms", 30000) / 1000

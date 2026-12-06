@@ -209,7 +209,65 @@ class Journey:
                 time.sleep(0.6)
 
     def seen(self, *, seconds=80, interval=0.35, **selector):
-        until(lambda: self.nodes(**selector)[1], seconds=seconds, description=str(selector), interval=interval)
+        def probe():
+            try:
+                return self.nodes(**selector)[1]
+            except Exception as error:
+                if getattr(error, "status", None) in (503, 504):
+                    return None
+                raise
+
+        until(probe, seconds=seconds, description=str(selector), interval=interval)
+
+    def _wait_launch_target(self, *, seconds=150, interval=1.5, max_relaunches=1, **selector):
+        # Cold-starting Veyra (~110 MiB un-AOT'd arm64 binary + Room v283 init) can take 66-85s,
+        # hit transient >18s snapshot 503s, exit on first launch, or suspend behind SpringBoard.
+        # Keep polling across the full budget and recover dead or suspended processes cleanly.
+        state = {"relaunches": 0, "last_check": 0.0}
+
+        def probe():
+            last_fg = None
+            last_incomplete = False
+            try:
+                tree, nodes = self.nodes(**selector)
+                if nodes:
+                    return nodes
+                last_fg = tree.get("foreground_app")
+                perf = tree.get("performance") if isinstance(tree.get("performance"), dict) else {}
+                last_incomplete = bool(perf.get("x86sim_foreground_incomplete"))
+            except Exception as error:
+                if getattr(error, "status", None) not in (503, 504):
+                    raise
+            now = time.monotonic()
+            if now - state["last_check"] < 10.0:
+                return None
+            state["last_check"] = now
+            try:
+                st = self.status()
+            except Exception as error:
+                if getattr(error, "status", None) in (503, 504):
+                    return None
+                raise
+            if not st.get("running"):
+                if state["relaunches"] < max_relaunches:
+                    state["relaunches"] += 1
+                    try:
+                        self.command("app.launch", {"id": APP})
+                    except Exception as error:
+                        if getattr(error, "status", None) not in (503, 504):
+                            raise
+                return None
+            if st.get("lifecycle") in ("suspended", "background") or (
+                last_fg is not None and last_fg != APP and not last_incomplete
+            ):
+                try:
+                    self.command("app.foreground", {"id": APP, "wait_ready": False, "timeout_ms": 30000})
+                except Exception as error:
+                    if getattr(error, "status", None) not in (409, 503, 504):
+                        raise
+            return None
+
+        until(probe, seconds=seconds, description=str(selector), interval=interval)
 
     def absent(self, **selector):
         until(lambda: not self.nodes(**selector)[1], description=f"absence of {selector}")
@@ -230,7 +288,7 @@ class Journey:
     def home(self):
         # Veyra's ~110 MiB un-AOT'd arm64 binary + Room v283 init takes ~66-85s on cold launch;
         # polling at 1.5s avoids starving its cold-starting main thread with 350ms simax RPCs.
-        self.seen(label="Home", role="button", seconds=150, interval=1.5)
+        self._wait_launch_target(label="Home", role="button", seconds=150, interval=1.5)
         if not self.nodes(identifier="home-search")[1]:
             self.tap(label="Home", role="button")
         self.seen(identifier="home-search", seconds=90, interval=1.0)
@@ -253,7 +311,8 @@ class Journey:
 
     def move(self, *, foreground, pids):
         verb = "foreground" if foreground else "background"
-        params = {"id": APP, "timeout_ms": 30000, **({"wait_ready": True} if foreground else {})}
+        # UITA contract.py enforces additionalProperties=False: app.background only accepts `id`.
+        params = {"id": APP, **({"wait_ready": True, "timeout_ms": 30000} if foreground else {})}
         result = self.command("app." + verb, params)
         require(result["verified"] and set(result["process_ids"]) == pids
                 and result["foreground"] is foreground
@@ -363,19 +422,21 @@ class Journey:
         return {"evidence": {"schema_version": 3, "identity_preserved_on_rename_and_reopen": True,
                              "absence_confirmed_after_cold_restart": True}}
 
-    def settings_target(self, identifier):
-        self.home()
-        self.tap(label="Settings", role="button")
-        # settings-list is on a non-leaf LazyColumn (omitted by SIMAX leaf walk); wait on the leaf heading instead.
-        self.seen(label="Settings", role="heading")
+    def settings_target(self, identifier, *, reuse_current=False):
         viewport = self.command("device.info")["viewport"]
         require(viewport["width"] > 0 and viewport["height"] > 0, "Settings viewport unavailable")
         x, height = viewport["width"] // 2, viewport["height"]
         # SettingsScreen's LazyColumn runs underneath both NativeTopBar (~100 pt) and the floating
         # native UITabBar (~96 pt). Keep the target center strictly inside the unobstructed middle
-        # band before tapping so center HID taps never land on the floating tab bar.
+        # band and stationary (zero fling velocity) before tapping so HID taps fire onClick.
         top_margin = height * 0.22
         bottom_margin = height * 0.72
+        already_on_settings = reuse_current and bool(self.nodes(label="Settings", role="heading")[1])
+        if not already_on_settings:
+            self.home()
+            self.tap(label="Settings", role="button")
+            # settings-list is on a non-leaf LazyColumn (omitted by SIMAX leaf walk); wait on the leaf heading instead.
+            self.seen(label="Settings", role="heading")
         for attempt in range(20):
             found = self.unique(identifier=identifier)
             if found:
@@ -383,36 +444,36 @@ class Journey:
                 bounds = node.get("bounds")
                 if not bounds or not bounds.get("height"):
                     time.sleep(0.35)
-                    return
+                    return node
                 cy = bounds["y"] + bounds["height"] / 2.0
                 if cy > bottom_margin:
                     if attempt < 19:
                         self.command("pointer.swipe", {"x": x, "y": height * 65 // 100, "end_x": x,
-                                                       "end_y": height * 40 // 100, "settle": "off"})
+                                                       "end_y": height * 40 // 100, "duration_ms": 650, "settle": "off"})
                         time.sleep(0.5)
                         continue
                 elif cy < top_margin:
                     if attempt < 19:
                         self.command("pointer.swipe", {"x": x, "y": height * 35 // 100, "end_x": x,
-                                                       "end_y": height * 60 // 100, "settle": "off"})
+                                                       "end_y": height * 60 // 100, "duration_ms": 650, "settle": "off"})
                         time.sleep(0.5)
                         continue
                 else:
-                    # Wait for scroll inertia to settle and verify the row remained clear of chrome.
+                    # Wait for scroll inertia to reach zero velocity and verify the row remained clear of chrome.
                     time.sleep(0.4)
                     settled = self.unique(identifier=identifier)
                     if settled:
                         sbounds = settled[1].get("bounds")
                         if not sbounds or not sbounds.get("height"):
-                            return
+                            return settled[1]
                         scy = sbounds["y"] + sbounds["height"] / 2.0
-                        if top_margin <= scy <= bottom_margin:
-                            return
+                        if top_margin <= scy <= bottom_margin and abs(scy - cy) <= 1.5:
+                            return settled[1]
                     continue
             if attempt < 19:
                 self.command("pointer.swipe", {"x": x, "y": height * 7 // 10, "end_x": x,
-                                               "end_y": height * 3 // 10, "settle": "off"})
-                time.sleep(0.35)
+                                               "end_y": height * 3 // 10, "duration_ms": 650, "settle": "off"})
+                time.sleep(0.45)
         raise AssertionError(f"Settings control unavailable: {identifier}")
 
     def diagnostic_sample(self, name, accept, *, after):
@@ -462,15 +523,31 @@ class Journey:
         return {"evidence": {"journal_capture_and_lifecycle": True, "same_guest_pid": True}}
 
     def toggle_offline(self, setting, desired, description):
-        for attempt in range(2):
-            self.settings_target("settings-offline")
-            self.tap(identifier="settings-offline")
+        budgets = (15, 15, 25)
+        for attempt, wait_seconds in enumerate(budgets):
+            if self.room_read(setting) == [(desired,)]:
+                return
+            node = self.settings_target("settings-offline", reuse_current=(attempt < 2))
+            if attempt == 1 and isinstance(node, dict) and isinstance(node.get("bounds"), dict):
+                bounds = node["bounds"]
+                if bounds.get("width", 0) > 0 and bounds.get("height", 0) > 0:
+                    # Tap Compose ToggleSetting's left text area, strictly clear of NativeSwitch overlay.
+                    self.ui.screenshot()
+                    self.command("pointer.click", {
+                        "x": int(bounds["x"] + bounds["width"] * 0.25),
+                        "y": int(bounds["y"] + bounds["height"] / 2.0),
+                        "settle": "off",
+                    })
+                else:
+                    self.tap(identifier="settings-offline")
+            else:
+                self.tap(identifier="settings-offline")
             try:
                 until(lambda: self.room_read(setting) == [(desired,)],
-                      seconds=20 if attempt == 0 else 25, description=description)
+                      seconds=wait_seconds, description=description)
                 return
             except AssertionError:
-                if attempt == 1:
+                if attempt == len(budgets) - 1:
                     raise
 
     def offline_policy(self):
@@ -560,16 +637,9 @@ class Journey:
             output.write(corrupt)
         quarantined = set(db.parent.glob("veyra.corrupt-*.db"))
         self.command("app.launch", {"id": APP})
-        # If the corrupt-DB cold launch spawns without activating the foreground scene, issue a
-        # best-effort foreground activation without failing early on a slow/busy main thread.
-        time.sleep(5.0)
-        try:
-            if self.status().get("running") and self.tree().get("foreground_app") != APP:
-                self.command("app.foreground", {"id": APP, "wait_ready": True})
-        except Exception:
-            pass
-        # NativeButton.ios.kt wraps UIButton without propagating testTag; match native label/role with cold-launch budget.
-        self.seen(label="Restore last valid backup", role="button", seconds=150, interval=1.5)
+        # NativeButton.ios.kt wraps UIButton without propagating testTag; match native label/role with
+        # cold-launch budget and periodic non-blocking foreground activation if the process suspends.
+        self._wait_launch_target(label="Restore last valid backup", role="button", seconds=150, interval=1.5)
         self.assert_new_process(previous)
         self.tap(label="Restore last valid backup", role="button")
         self.seen(label="Cancel", role="button")
@@ -1096,10 +1166,21 @@ class Journey:
                         ax_summary["x86sim_incomplete_reason"] = incomplete_reason[:48]
                     offline_nodes = [node for node in visible
                                      if node.get("accessibility_id") == "settings-offline"]
-                    if len(offline_nodes) == 1 and isinstance(offline_nodes[0].get("bounds"), dict):
-                        ob = offline_nodes[0]["bounds"]
-                        ax_summary["settings_offline_y"] = round(float(ob.get("y", 0.0)), 1)
-                        ax_summary["settings_offline_h"] = round(float(ob.get("height", 0.0)), 1)
+                    if len(offline_nodes) == 1:
+                        onode = offline_nodes[0]
+                        if isinstance(onode.get("bounds"), dict):
+                            ob = onode["bounds"]
+                            ax_summary["settings_offline_y"] = round(float(ob.get("y", 0.0)), 1)
+                            ax_summary["settings_offline_h"] = round(float(ob.get("height", 0.0)), 1)
+                        role = onode.get("role")
+                        if isinstance(role, str) and role:
+                            ax_summary["settings_offline_role"] = role[:32]
+                        props = onode.get("properties") if isinstance(onode.get("properties"), dict) else {}
+                        checked = props.get("checked")
+                        if isinstance(checked, bool):
+                            ax_summary["settings_offline_checked"] = checked
+                        elif onode.get("value") in ("1", "On", "0", "Off"):
+                            ax_summary["settings_offline_checked"] = onode.get("value") in ("1", "On")
                     self.results[name]["evidence"]["ax"] = ax_summary
                     (self.output / (name + "-AX.json")).write_text(json.dumps(tree, indent=2) + "\n")
                 except Exception:

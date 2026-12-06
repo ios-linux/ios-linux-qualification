@@ -552,6 +552,21 @@ class TestNativeFocusWait(unittest.TestCase):
                     proc.kill()
                     proc.wait(timeout=5)
 
+    def test_app_background_defaults_to_30s_timeout_without_timeout_ms_param(self):
+        captured = {}
+        driver = object.__new__(ios_x86sim.X86Sim)
+        driver.app_ids = {"com.example.app"}
+
+        def fake_move_app(app_id, *, foreground, wait_ready, timeout):
+            captured.update(app_id=app_id, foreground=foreground, wait_ready=wait_ready, timeout=timeout)
+            return {"verified": True, "foreground": foreground, "backgrounded": not foreground}
+
+        driver._move_app = fake_move_app
+        result = driver.execute("app.background", {"id": "com.example.app"})
+        self.assertTrue(result["verified"])
+        self.assertFalse(captured["foreground"])
+        self.assertEqual(captured["timeout"], 30.0)
+
 
 if __name__ == "__main__":
     unittest.main()

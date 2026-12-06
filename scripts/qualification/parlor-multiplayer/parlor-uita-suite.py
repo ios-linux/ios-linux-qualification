@@ -203,18 +203,54 @@ def ensure_foreground(seat, *, timeout_ms=30000):
         app_nodes == 0
         and snap.get("foreground_app") != seat.app_id
         and not perf.get("x86sim_foreground_incomplete")
-        and seat.tag()
     ):
-        for attempt in range(2):
-            try:
-                seat.action("app.foreground", id=seat.app_id, wait_ready=True, timeout_ms=timeout_ms)
-                return True
-            except Exception as err:
-                if attempt == 0 and getattr(err, "status", None) in (503, 504):
-                    time.sleep(0.5)
-                    continue
-                raise
+        if seat.tag():
+            for attempt in range(2):
+                try:
+                    seat.action("app.foreground", id=seat.app_id, wait_ready=True, timeout_ms=timeout_ms)
+                    return True
+                except Exception as err:
+                    if attempt == 0 and getattr(err, "status", None) in (503, 504):
+                        time.sleep(0.5)
+                        continue
+                    raise
+        else:
+            seat.action("app.launch", id=seat.app_id)
+            seat.ready()
+            return True
     return False
+
+
+def admit_peer(host, peer, game, code, lobbies):
+    """Join peer into host's room with suspended-peer catalog retry and verified Approve tap retry."""
+    for catalog_attempt in range(2):
+        try:
+            lobbies.catalog(peer, game)
+            break
+        except Exception:
+            if catalog_attempt == 0 and ensure_foreground(peer):
+                continue
+            raise
+    peer.press(
+        rf"{lobbies.folded_label('Join a room')}|{lobbies.folded_label('Join with a code')}|Enter the host's room code to join their table\.",
+        scroll=4,
+    )
+    lobbies.permission_and_name(peer, False)
+    peer.field("Room code", code)
+    peer.press(r"Find the room|Connect to the host using the entered room code\.", scroll=3)
+    lobbies.wait_network(peer, lobbies.PENDING, timeout=40)
+    requested = rf"{peer.name} wants to join|Approve {peer.name}(?: to join this room\.)?"
+    approve_re = rf"Approve {peer.name}(?: to join this room\.)?|Approve"
+    host.wait(requested, scroll=6)
+    for attempt in range(3):
+        if attempt == 0 or host.find(approve_re, enabled=True):
+            host.press(approve_re, scroll=5)
+        deadline = time.monotonic() + (6.0 if attempt < 2 else 30.0)
+        while time.monotonic() < deadline:
+            if peer.find(lobbies.WAIT_START):
+                return
+            time.sleep(0.5)
+    peer.wait(lobbies.WAIT_START, scroll=3)
 
 
 def reconnect_state(host, peer, wait_marker, away, lobbies):
@@ -409,7 +445,7 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
         record["subphase"] = f"seat-{peer_index}-fg"
         ensure_foreground(peer)
         record["subphase"] = f"seat-{peer_index}-join"
-        lobbies.join(host, peer, game, code)
+        admit_peer(host, peer, game, code, lobbies)
     record["subphase"] = "assert-covered"
     lobbies.assert_covered(devices)
     record.pop("subphase", None)
@@ -524,6 +560,29 @@ def main():
 
         def _dismiss_ios_keyboard(self):
             dismiss_ios_keyboard(self, matching, actionable)
+
+        def scroll(self, direction):
+            # Slower drag + 450ms settle prevents Compose verticalScroll deceleration from
+            # absorbing the immediately following Approve/action HID tap on Lavapipe runners.
+            view = self._viewport()
+            x = int(view["width"] * 0.5)
+            if direction in {"left", "right"}:
+                left, right = int(view["width"] * 0.25), int(view["width"] * 0.75)
+                start, end = (right, left) if direction == "right" else (left, right)
+                y = int(view["height"] * 0.62)
+                self.action("pointer.swipe", x=start, y=y, end_x=end, end_y=y,
+                            duration_ms=520, settle=self._settle())
+                if self.platform == "ios":
+                    time.sleep(0.45)
+                return
+            phase = getattr(self, "_scroll_phase", 0)
+            self._scroll_phase = phase + 1
+            top_frac, bottom_frac = (0.22, 0.56) if phase % 2 == 0 else (0.30, 0.64)
+            top, bottom = int(view["height"] * top_frac), int(view["height"] * bottom_frac)
+            start, end = (bottom, top) if direction == "down" else (top, bottom)
+            self.action("pointer.swipe", x=x, y=start, end_x=x, end_y=end,
+                        duration_ms=650, settle=self._settle())
+            time.sleep(0.45 if self.platform == "ios" else 0.18)
 
         def tree(self, fmt="compact", scope="active"):
             deadline = time.monotonic() + 18

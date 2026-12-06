@@ -760,6 +760,102 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertTrue(any(f.startswith("parlor-uita-suite.py:resolve_host_pid_from_status:") for f in frames))
         self.assertFalse(any("test_parlor_matrix.py" in f for f in frames))
 
+    def test_admit_peer_retries_dropped_approve_tap_and_recovers_dead_peer(self):
+        mod = _load_parlor_uita_suite()
+        approve_presses = []
+        catalog_calls = [0]
+        admitted = [False]
+
+        class FakeHost:
+            name = "QA Seat 1"
+            app_id = "me.parlor.ios.debug"
+
+            def wait(self, pattern, scroll=0):
+                return {"label": pattern}
+
+            def find(self, pattern, enabled=False):
+                if not admitted[0] and "Approve" in pattern:
+                    return {"label": "Approve QA Seat 2"}
+                return None
+
+            def press(self, pattern, scroll=0):
+                approve_presses.append(pattern)
+                if len(approve_presses) >= 2:
+                    admitted[0] = True
+
+        class FakePeer:
+            name = "QA Seat 2"
+            app_id = "me.parlor.ios.debug"
+
+            def __init__(self):
+                self.actions = []
+                self.ready_calls = 0
+
+            def tree(self, fmt="full", scope="all"):
+                return {"foreground_app": "com.apple.springboard", "nodes": [],
+                        "performance": {"x86sim_foreground_incomplete": False}}
+
+            def tag(self):
+                return None  # Process died -> ensure_foreground must relaunch.
+
+            def action(self, cmd, **kw):
+                self.actions.append((cmd, kw))
+                return {"ok": True}
+
+            def ready(self):
+                self.ready_calls += 1
+
+            def press(self, pattern, scroll=0):
+                return None
+
+            def field(self, pattern, value):
+                return None
+
+            def find(self, pattern, enabled=False):
+                return {"label": "Waiting for host to start"} if admitted[0] else None
+
+            def wait(self, pattern, scroll=0):
+                if not admitted[0]:
+                    raise AssertionError("Peer was not admitted")
+
+        class FakeLobbies:
+            PENDING = r"Waiting for approval"
+            WAIT_START = r"Waiting for the host to start"
+
+            @staticmethod
+            def folded_label(text):
+                return text
+
+            @staticmethod
+            def catalog(peer, _game):
+                catalog_calls[0] += 1
+                if catalog_calls[0] == 1:
+                    raise RuntimeError("Peer suspended on SpringBoard")
+
+            @staticmethod
+            def permission_and_name(_peer, _is_host):
+                return None
+
+            @staticmethod
+            def wait_network(_peer, _pattern, timeout=40):
+                return None
+
+        peer = FakePeer()
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 3.5
+            return clock[0]
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None), \
+             mock.patch.object(mod.time, "monotonic", fake_monotonic):
+            mod.admit_peer(FakeHost(), peer, types.SimpleNamespace(id="last-light"), "ABCD", FakeLobbies())
+
+        self.assertEqual(catalog_calls[0], 2)
+        self.assertEqual(peer.actions, [("app.launch", {"id": "me.parlor.ios.debug"})])
+        self.assertEqual(peer.ready_calls, 1)
+        self.assertEqual(len(approve_presses), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

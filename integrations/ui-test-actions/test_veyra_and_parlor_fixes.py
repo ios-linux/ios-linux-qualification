@@ -154,7 +154,7 @@ class TestVeyraUitaFixes(unittest.TestCase):
         self.assertEqual(len(swipes), 1)
 
         # Verify recovery() polls Restore last valid backup by native button label/role with >=150s, >=1.5s cadence.
-        self.assertIn('self.seen(label="Restore last valid backup", role="button", seconds=150, interval=1.5)', src)
+        self.assertIn('self._wait_launch_target(label="Restore last valid backup", role="button", seconds=150, interval=1.5)', src)
         self.assertIn('self.seen(label="Online sources are unavailable. Your saved library and downloaded audio remain here.")', src)
 
     def test_guest_pcm_app_attribution_filters_foreign_pid_streams(self):
@@ -733,6 +733,138 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
         self.assertEqual(params["snapshot_id"], "s3")
         self.assertEqual(params["text"], "QA Playlist")
         self.assertNotIn("selector", params)
+
+    def test_veyra_move_omits_timeout_ms_on_app_background(self):
+        # Regression for Investigation 27 Bug (a) (47637817400): UITA contract.py rejects timeout_ms on app.background.
+        mod = TestVeyraUitaFixes._load_veyra(self)
+        journey = mod.Journey.__new__(mod.Journey)
+        sent = []
+
+        def fake_command(cmd, params=None, *, timeout=80):
+            sent.append((cmd, dict(params or {})))
+            fg = cmd == "app.foreground"
+            return {"verified": True, "process_ids": [123], "foreground": fg,
+                    "ready": fg, "backgrounded": not fg}
+
+        journey.command = fake_command
+        journey.move(foreground=False, pids={123})
+        journey.move(foreground=True, pids={123})
+        self.assertEqual(sent[0], ("app.background", {"id": mod.APP}))
+        self.assertEqual(sent[1], ("app.foreground", {"id": mod.APP, "wait_ready": True, "timeout_ms": 30000}))
+
+    def test_veyra_wait_launch_target_recovers_503_dead_and_suspended_processes(self):
+        # Regression for Investigation 27 Bugs (b) & (d) (47637817400).
+        mod = TestVeyraUitaFixes._load_veyra(self)
+
+        class Fake503(Exception):
+            status = 503
+
+        journey = mod.Journey.__new__(mod.Journey)
+        commands = []
+        polls = [0]
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 6.0
+            return clock[0]
+
+        def fake_tree():
+            polls[0] += 1
+            if polls[0] == 1:
+                raise Fake503("snapshot busy")
+            if polls[0] == 2:
+                return {"foreground_app": "com.apple.springboard", "truncated": False, "nodes": []}
+            if polls[0] == 3:
+                return {"foreground_app": "com.apple.springboard", "truncated": False, "nodes": []}
+            return {
+                "foreground_app": mod.APP, "truncated": False,
+                "nodes": [{"owner_app": mod.APP, "visible": True, "role": "button", "label": "Restore last valid backup"}],
+            }
+
+        statuses = [
+            {"running": False, "process_ids": []},
+            {"running": True, "lifecycle": "suspended", "process_ids": [999]},
+        ]
+
+        def fake_status():
+            return statuses.pop(0) if statuses else {"running": True, "lifecycle": "foreground", "process_ids": [999]}
+
+        journey.tree = fake_tree
+        journey.status = fake_status
+        journey.command = lambda cmd, params=None, timeout=80: commands.append((cmd, dict(params or {}))) or {"ok": True}
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None), \
+             mock.patch.object(mod.time, "monotonic", fake_monotonic):
+            journey._wait_launch_target(label="Restore last valid backup", role="button", seconds=150, interval=1.5)
+
+        self.assertIn(("app.launch", {"id": mod.APP}), commands)
+        self.assertIn(("app.foreground", {"id": mod.APP, "wait_ready": False, "timeout_ms": 30000}), commands)
+
+    def test_veyra_settings_target_waits_for_zero_velocity_and_toggle_offline_retries_left_region(self):
+        # Regression for Investigation 27 Bug (c) (47637817400).
+        mod = TestVeyraUitaFixes._load_veyra(self)
+        journey = mod.Journey.__new__(mod.Journey)
+        # Moving bounds inside [top_margin=185.7, bottom_margin=607.7]: 360 -> 310 -> 290 -> 290.
+        ys = [360, 310, 290, 290]
+        swipes = []
+
+        def fake_tree():
+            y = ys.pop(0) if len(ys) > 1 else ys[0]
+            return {
+                "foreground_app": mod.APP, "truncated": False,
+                "nodes": [
+                    {"id": "h", "owner_app": mod.APP, "visible": True, "role": "heading", "label": "Settings"},
+                    {"id": "sw", "owner_app": mod.APP, "visible": True, "role": "switch",
+                     "accessibility_id": "settings-offline",
+                     "bounds": {"x": 16, "y": y, "width": 358, "height": 62}},
+                ],
+            }
+
+        journey.tree = fake_tree
+        journey.home = lambda: (_ for _ in ()).throw(AssertionError("reuse_current must not return to Home"))
+        journey.tap = lambda **_kw: None
+        journey.command = lambda cmd, params=None, timeout=80: (
+            {"viewport": {"width": 390, "height": 844}} if cmd == "device.info"
+            else (swipes.append(params) or {"ok": True})
+        )
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            node = journey.settings_target("settings-offline", reuse_current=True)
+        self.assertEqual(node["bounds"]["y"], 290)
+        self.assertEqual(swipes, [])
+
+        # toggle_offline: attempt 0 tap swallowed, attempt 1 taps left region (x + 0.25*w) without returning to Home.
+        journey2 = mod.Journey.__new__(mod.Journey)
+        db_val = [1]
+        pointer_clicks = []
+        reuse_flags = []
+        journey2.ui = types.SimpleNamespace(screenshot=lambda: b"")
+        journey2.room_read = lambda _sql: [(db_val[0],)]
+        journey2.settings_target = lambda _id, *, reuse_current=False: (
+            reuse_flags.append(reuse_current) or {"id": "sw", "bounds": {"x": 20, "y": 290, "width": 340, "height": 62}}
+        )
+        journey2.tap = lambda **_kw: None
+
+        def fake_cmd2(cmd, params=None, *, timeout=80):
+            if cmd == "pointer.click":
+                pointer_clicks.append(params)
+                db_val[0] = 0
+            return {"ok": True}
+
+        journey2.command = fake_cmd2
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 8.0
+            return clock[0]
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None), \
+             mock.patch.object(mod.time, "monotonic", fake_monotonic):
+            journey2.toggle_offline("SELECT offlineOnly FROM settings WHERE id = 0", 0, "restored online")
+
+        self.assertEqual(reuse_flags, [True, True])
+        self.assertEqual(len(pointer_clicks), 1)
+        self.assertEqual(pointer_clicks[0]["x"], int(20 + 340 * 0.25))
+        self.assertEqual(pointer_clicks[0]["y"], int(290 + 62 / 2.0))
 
 
 if __name__ == "__main__":
