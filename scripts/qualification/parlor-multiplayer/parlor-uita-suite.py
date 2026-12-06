@@ -435,6 +435,16 @@ def main():
                 status = getattr(error, "status", None)
                 if type(status) is int:
                     record["error_status"] = status
+                code = getattr(error, "code", None)
+                if isinstance(code, str) and code:
+                    record["error_code"] = code[:64]
+                payload = getattr(error, "payload", None)
+                if isinstance(payload, dict):
+                    err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+                    details = err_obj.get("details") if isinstance(err_obj.get("details"), dict) else {}
+                    for k in ("operation", "stage", "backend_reason"):
+                        if details.get(k):
+                            record[f"backend_{k}"] = str(details[k])[:64]
                 if record.get("phase") == "host-code":
                     record["host_room"] = host_room_state(devices[0], lobbies.BY_ID[game], lobbies)
                 for index, device in enumerate(devices, 1):

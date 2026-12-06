@@ -165,41 +165,49 @@ def boot_seat(
 
 
 def start_controller(stack, private, lane, seat, device, address, app, uita):
-    control = private / f"server-{lane}"
-    control.mkdir()
-    token = secrets.token_hex(32)
-    port = CONTROLLER_PORT_BASE + seat
     executable = shutil.which("x86sim")
     require(executable, "x86Sim executable is unavailable")
-    config = os.environ | {
-        "UI_TEST_TARGET": "ios",
-        "UI_TEST_TRANSPORT": "private" if address else "local",
-        "UI_TEST_DEVICE": device,
-        "UI_TEST_DEVICE_ISOLATION": "1",
-        "UI_TEST_IOS_X86SIM": executable,
-        "UI_TEST_IOS_SECURE_FIELD_IDS": "",
-        "UI_TEST_IOS_X86SIM_OCR": "0",
-        "UI_TEST_IOS_X86SIM_TEXT_MODE": "software-targeted",
-        "UI_TEST_IOS_X86SIM_LONG_INSTALL": "1",
-        "UI_TEST_APP_IDS": BUNDLE,
-        "UI_TEST_APP_INSTALLS": json.dumps({BUNDLE: str(app)}),
-        "UI_TEST_TOKEN_SHA256": hashlib.sha256(token.encode()).hexdigest(),
-        "UI_TEST_DURATION": "120",
-        "UI_TEST_MAX_DURATION": "120",
-        "UI_TEST_STARTUP_TIMEOUT": "180",
-        "GITHUB_STEP_SUMMARY": str(control / "summary.md"),
-    }
-    if address:
-        config.update(UI_TEST_PRIVATE_ADDRESS=address, UI_TEST_ORIGIN_PORT=str(port))
-    with (control / "server.log").open("wb") as log:
-        process = subprocess.Popen(
-            [sys.executable, "-u", str(uita / "session.py"), str(control)],
-            env=config, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-    stack.callback(stop_process, process, control)
-    connection = wait_for_file(control / "connection.json", process)
-    return {"connection": connection, "token": token}, (control, process)
+    for attempt in range(2):
+        control = private / (f"server-{lane}" if attempt == 0 else f"server-{lane}-retry")
+        control.mkdir()
+        token = secrets.token_hex(32)
+        port = CONTROLLER_PORT_BASE + seat
+        config = os.environ | {
+            "UI_TEST_TARGET": "ios",
+            "UI_TEST_TRANSPORT": "private" if address else "local",
+            "UI_TEST_DEVICE": device,
+            "UI_TEST_DEVICE_ISOLATION": "1",
+            "UI_TEST_IOS_X86SIM": executable,
+            "UI_TEST_IOS_SECURE_FIELD_IDS": "",
+            "UI_TEST_IOS_X86SIM_OCR": "0",
+            "UI_TEST_IOS_X86SIM_TEXT_MODE": "software-targeted",
+            "UI_TEST_IOS_X86SIM_LONG_INSTALL": "1",
+            "UI_TEST_APP_IDS": BUNDLE,
+            "UI_TEST_APP_INSTALLS": json.dumps({BUNDLE: str(app)}),
+            "UI_TEST_TOKEN_SHA256": hashlib.sha256(token.encode()).hexdigest(),
+            "UI_TEST_DURATION": "120",
+            "UI_TEST_MAX_DURATION": "120",
+            "UI_TEST_STARTUP_TIMEOUT": "180",
+            "GITHUB_STEP_SUMMARY": str(control / "summary.md"),
+        }
+        if address:
+            config.update(UI_TEST_PRIVATE_ADDRESS=address, UI_TEST_ORIGIN_PORT=str(port))
+        with (control / "server.log").open("wb") as log:
+            process = subprocess.Popen(
+                [sys.executable, "-u", str(uita / "session.py"), str(control)],
+                env=config, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        try:
+            connection = wait_for_file(control / "connection.json", process)
+        except QualificationError:
+            stop_process(process, control)
+            if attempt == 1:
+                raise
+            time.sleep(3)
+            continue
+        stack.callback(stop_process, process, control)
+        return {"connection": connection, "token": token}, (control, process)
 
 
 @contextmanager
