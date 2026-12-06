@@ -2460,6 +2460,46 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertEqual(clicked, ["Tile 6 – 4", "Place at A · 6", "Hide tiles"])
         self.assertEqual(scrolls2, [])
 
+    def test_domino_place_cta_re_matches_compose_ios_merged_labels(self):
+        # Regression for 47709976080 (moves_completed=2, selected_tile_visible=True, place_cta_visible=False):
+        # Compose iOS merges DominoButton(contentDescription="Place at A · 6", tile="6–4") + child Texts into
+        # "Place at A · 6, Place at A · 6, 6–4"; ui_driver.labels() splits on ", |\n| · " which splits
+        # "Place at A · 6" in half into ["Place at A", "6"]. DOMINO_PLACE_CTA_RE must match both merged and unmerged.
+        mod = _load_parlor_uita_suite()
+        pat = mod.DOMINO_PLACE_CTA_RE
+
+        def ui_driver_labels(value):
+            out = [value]
+            for part in re.split(r", |\n| · ", value):
+                part = part.strip()
+                if part and part != value:
+                    out.append(part)
+            return out
+
+        def ui_driver_matches(label):
+            return any(re.fullmatch(pat, tok, re.I) for tok in ui_driver_labels(label))
+
+        for positive in (
+            "Place opening tile",
+            "Place opening tile, Place opening tile, 6–6",
+            "Place at A · 6",
+            "Place at A · 6, Place at A · 6, 6–4",
+            "Place at B · 0, 0–3",
+            "Place at B · 5 · 5–2",
+            "Place at A · 4\n4–1",
+        ):
+            self.assertTrue(ui_driver_matches(positive), f"expected match for {positive!r}")
+        for negative in (
+            "Tile 6 – 4",
+            "Playable tile",
+            "Selected tile",
+            "Hide tiles",
+            "Draw one tile",
+            "A · 6",
+            "B · 0",
+        ):
+            self.assertFalse(ui_driver_matches(negative), f"unexpected match for {negative!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

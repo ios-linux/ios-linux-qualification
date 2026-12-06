@@ -578,11 +578,18 @@ def play_state(devices, lobbies, away_pattern):
                 "hide_tiles_visible": bool(lobbies.matching(nodes, r"Hide tiles|Hide hand")),
                 "draw_or_pass_visible": bool(lobbies.matching(nodes, r"Draw one tile|Pass turn")),
                 "playable_or_place_visible": bool(lobbies.matching(
-                    nodes, r"Playable tile|Selected tile|Place opening tile|Place at [AB] · \d+"
+                    nodes, r"Playable tile|Selected tile|" + DOMINO_PLACE_CTA_RE
                 )),
                 "playable_tile_visible": bool(lobbies.matching(nodes, r"Playable tile")),
                 "selected_tile_visible": bool(lobbies.matching(nodes, r"Selected tile")),
-                "place_cta_visible": bool(lobbies.matching(nodes, r"Place opening tile|Place at [AB] · \d+")),
+                "place_cta_visible": bool(lobbies.matching(nodes, DOMINO_PLACE_CTA_RE)),
+                "place_at_split_visible": bool(lobbies.matching(nodes, r"Place at [AB]")),
+                "place_cta_disabled": bool(
+                    any(
+                        n.get("enabled") is False or "disabled" in (n.get("states") or ())
+                        for n in lobbies.matching(nodes, DOMINO_PLACE_CTA_RE)
+                    )
+                ),
                 "terminal_visible": bool(lobbies.matching(
                     nodes,
                     r"LAST LIGHT STANDING|Table champions|The secret is out|All rounds complete|"
@@ -595,6 +602,10 @@ def play_state(devices, lobbies, away_pattern):
     return out
 
 
+# Compose iOS merges DominoButton(contentDescription="Place at A · 6", tile="6–4") + child Texts into
+# "Place at A · 6, Place at A · 6, 6–4" (or "Place at A · 6, 6–4"); ui_driver.labels() splits on
+# ", |\n| · " which splits "Place at A · 6" right at " · ", so match the full merged label prefix too.
+DOMINO_PLACE_CTA_RE = r"(?:Place opening tile|Place at [AB] · \d+)(?:(?:, |\n| · ).+)?"
 ROUND_RESULT_MARKERS = r"Next round|The claim was true\.|Bluff caught\."
 
 
@@ -733,7 +744,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
         domino_hand_state_re = r"Playable tile|Selected tile|Does not fit this turn"
         domino_playable_state_re = r"Playable tile|Selected tile"
         domino_active_turn_re = (
-            r"Your move|Draw one tile|Pass turn|Place opening tile|Place at [AB] · \d+|"
+            r"Your move|Draw one tile|Pass turn|" + DOMINO_PLACE_CTA_RE + r"|"
             r"Pick a tile, then choose an open end\.|Start with your highlighted opening tile\.|"
             r"Playable tile|Selected tile"
         )
@@ -865,7 +876,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 for other in devices:
                     if other is not device and other.find(r"Your tiles are covered\."):
                         other.assert_absent("Playable tile|Does not fit this turn|Selected tile")
-                place_re = r"Place opening tile|Place at [AB] · \d+"
+                place_re = DOMINO_PLACE_CTA_RE
                 placed_done_re = r"Table champions|Deal next hand|Waiting for the host|.+ to play"
                 has_tree_bounds = (
                     callable(getattr(device, "_viewport", None))
