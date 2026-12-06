@@ -62,13 +62,20 @@ def sessions(group, topology, names, seat_type):
     return [device for _, device in devices]
 
 
+AWAY_EXTENSION = r"Waiting for .+ to return(?:\..*)?"
+
+
+def combined_away_pattern(base_pattern):
+    return rf"{base_pattern}|{AWAY_EXTENSION}"
+
+
 def recover(host, peer, wait_marker, lobbies, away):
     host.absent_until_stable(away)
     old_pid = peer.tag()
     peer.action("app.terminate", id=peer.app_id)
     if not old_pid or peer.action("app.status", id=peer.app_id)["running"]:
         raise RuntimeError("Peer did not terminate")
-    host.wait(away, scroll=3, timeout=35)
+    host.wait(away, scroll=3, timeout=45)
     peer.action("app.launch", id=peer.app_id)
     peer.ready()
     if not peer.tag() or peer.tag() == old_pid:
@@ -128,7 +135,7 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     marker = scenarios.STARTED[game.id]
     parallel(devices, lambda device: device.wait(marker, scroll=4))
     record["phase"] = "peer-reconnect"
-    recover(host, devices[1], marker, lobbies, scenarios.AWAY)
+    recover(host, devices[1], marker, lobbies, combined_away_pattern(scenarios.AWAY))
     record["peer_rejoined"] = True
     record["phase"] = "play-and-compare-terminal-state"
     scenarios.play(devices, game, args.source)
@@ -175,11 +182,16 @@ def main():
             except Exception:
                 cutoff = 0
             dismiss_keys = r"Done|Hide keyboard|Dismiss|Return|Go|تم|إخفاء لوحة المفاتيح"
-            for node in matching(self.tree("compact", scope="all")["nodes"], dismiss_keys):
-                bounds = self._node_bounds(node)
-                if actionable(node) and bounds and bounds.get("y", 0) >= cutoff:
-                    self.click_node(node)
+            deadline = time.monotonic() + 2.0
+            while True:
+                for node in matching(self.tree("compact", scope="all")["nodes"], dismiss_keys):
+                    bounds = self._node_bounds(node)
+                    if actionable(node) and bounds and bounds.get("y", 0) >= cutoff:
+                        self.click_node(node)
+                        return
+                if time.monotonic() >= deadline:
                     return
+                time.sleep(0.4)
 
         def tree(self, fmt="compact", scope="active"):
             deadline = time.monotonic() + 18

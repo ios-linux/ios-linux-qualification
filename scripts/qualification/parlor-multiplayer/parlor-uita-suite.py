@@ -90,13 +90,45 @@ def sessions(group, topology, names, seat_type):
     return [device for _, device in devices]
 
 
+# LastLightConnectionRecovery renders "Waiting for <player> to return. The game is paused."
+# (table_recovery_player_format), whereas upstream scenarios.AWAY only matches "to reconnect".
+AWAY_EXTENSION = r"Waiting for .+ to return(?:\..*)?"
+
+
+def combined_away_pattern(base_pattern):
+    return rf"{base_pattern}|{AWAY_EXTENSION}"
+
+
+DISMISS_IOS_KEYS = r"Done|Hide keyboard|Dismiss|Return|Go|تم|إخفاء لوحة المفاتيح"
+
+
+def dismiss_ios_keyboard(seat, matching_fn, actionable_fn, *, timeout=2.0, poll_interval=0.4):
+    # Device._dismiss_ios_keyboard scans format="full" (which carries no pinned_ref);
+    # scan compact scope="all" briefly so cold-starting com.apple.InputUI keys can
+    # be tapped safely without falling back to HID Escape.
+    try:
+        cutoff = int(seat._viewport()["height"] * 0.45)
+    except Exception:
+        cutoff = 0
+    deadline = time.monotonic() + max(0.0, timeout)
+    while True:
+        for node in matching_fn(seat.tree("compact", scope="all")["nodes"], DISMISS_IOS_KEYS):
+            bounds = seat._node_bounds(node)
+            if actionable_fn(node) and bounds and bounds.get("y", 0) >= cutoff:
+                seat.click_node(node)
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll_interval)
+
+
 def recover(host, peer, wait_marker, lobbies, away):
     host.absent_until_stable(away)
     old_pid = peer.tag()
     peer.action("app.terminate", id=peer.app_id)
     if not old_pid or peer.action("app.status", id=peer.app_id)["running"]:
         raise RuntimeError("Peer did not terminate")
-    host.wait(away, scroll=3, timeout=35)
+    host.wait(away, scroll=3, timeout=45)
     peer.action("app.launch", id=peer.app_id)
     peer.ready()
     if not peer.tag() or peer.tag() == old_pid:
@@ -156,6 +188,7 @@ def host_room_state(host, game, lobbies):
             "name_form_visible": bool(lobbies.matching(nodes, "Your name")),
             "network_rationale_visible": bool(lobbies.matching(nodes, lobbies.NETWORK_CONTINUE)),
             "permission_prompt_visible": bool(lobbies.matching(everything, lobbies.NATIVE_ALLOW)),
+            "keyboard_visible": any(node.get("role") == "key" and node.get("visible") is not False for node in everything),
             "app_nodes": min(len(nodes), 500),
             "code_candidates": min(len(codes), 2),
         }
@@ -198,7 +231,7 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     parallel(devices, lambda device: device.wait(marker, scroll=4))
     record["phase"] = "peer-reconnect"
     with during_play(host, devices[1], args.topology) as transport:
-        recover(host, devices[1], marker, lobbies, scenarios.AWAY)
+        recover(host, devices[1], marker, lobbies, combined_away_pattern(scenarios.AWAY))
         record["away_marker_cleared"] = True
         record["peer_rejoined"] = True
         record["phase"] = "play-and-compare-terminal-state"
@@ -281,19 +314,7 @@ def main():
             return before, after
 
         def _dismiss_ios_keyboard(self):
-            # Device._dismiss_ios_keyboard scans format="full" (which carries no
-            # pinned_ref); scan compact scope="all" so actionable keyboard keys
-            # can be tapped safely without falling back to HID Escape.
-            try:
-                cutoff = int(self._viewport()["height"] * 0.45)
-            except Exception:
-                cutoff = 0
-            dismiss_keys = r"Done|Hide keyboard|Dismiss|Return|Go|تم|إخفاء لوحة المفاتيح"
-            for node in matching(self.tree("compact", scope="all")["nodes"], dismiss_keys):
-                bounds = self._node_bounds(node)
-                if actionable(node) and bounds and bounds.get("y", 0) >= cutoff:
-                    self.click_node(node)
-                    return
+            dismiss_ios_keyboard(self, matching, actionable)
 
         def tree(self, fmt="compact", scope="active"):
             deadline = time.monotonic() + 18

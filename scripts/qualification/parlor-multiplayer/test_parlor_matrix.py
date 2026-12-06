@@ -2,10 +2,12 @@
 import copy
 import importlib.util
 from pathlib import Path
+import re
 import socket
 import sys
 import types
 import unittest
+from unittest import mock
 
 from parlor_matrix import validate_game
 from parlor_transport import (
@@ -315,6 +317,137 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(parse_ss_tcp_ports(sample, 123), [54321, 54322, 54323, 54324])
         self.assertEqual(parse_ss_tcp_ports(sample, 1234), [60000])
         self.assertEqual(parse_ss_tcp_ports(sample, 777), [])
+
+
+def _load_parlor_uita_suite():
+    suite_path = Path(__file__).resolve().parent / "parlor-uita-suite.py"
+    spec = importlib.util.spec_from_file_location("parlor_uita_suite_test", suite_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class SuiteHelpersTest(unittest.TestCase):
+    def test_away_pattern_matches_last_light_and_rejects_lobby_wait_strings(self):
+        mod = _load_parlor_uita_suite()
+        base = (
+            r"A player is away|Waiting for .+ to reconnect|(?:.+ disconnected.*)"
+            r"|Reconnecting safely|Waiting for the table to reconnect"
+        )
+        pattern = mod.combined_away_pattern(base)
+        for label in (
+            "Waiting for QA Seat 2 to return. The game is paused.",
+            "Waiting for QA Seat 2 to return",
+            "A player is away",
+            "Waiting for QA Seat 2 to reconnect",
+            "QA Seat 2 disconnected.",
+            "Reconnecting safely",
+        ):
+            with self.subTest(expected_match=label):
+                self.assertIsNotNone(re.fullmatch(pattern, label, re.I))
+        for label in (
+            "Waiting for players\u2026",
+            "Waiting for approval",
+            "Waiting for the host to start\u2026",
+            "Waiting for the round result",
+            "Show hand",
+        ):
+            with self.subTest(expected_non_match=label):
+                self.assertIsNone(re.fullmatch(pattern, label, re.I))
+
+    def test_dismiss_ios_keyboard_retries_for_delayed_inputui_done_key(self):
+        mod = _load_parlor_uita_suite()
+        state = {"polls": 0, "clicked": []}
+
+        class FakeSeat:
+            def _viewport(self):
+                return {"width": 402, "height": 874}
+
+            def tree(self, fmt="compact", scope="active"):
+                assert fmt == "compact" and scope == "all"
+                state["polls"] += 1
+                if state["polls"] == 1:
+                    return {"nodes": [{"id": "e1", "label": "Your name", "role": "textfield", "bounds": {"y": 220}}]}
+                return {"nodes": [
+                    {"id": "e1", "label": "Done", "role": "button", "bounds": {"y": 100}},  # Above cutoff -> skip
+                    {"id": "e2", "label": "Done", "role": "key", "bounds": {"y": 740}, "enabled": True},
+                ]}
+
+            def _node_bounds(self, node):
+                return node.get("bounds")
+
+            def click_node(self, node):
+                state["clicked"].append(node["id"])
+
+        def fake_matching(nodes, pattern):
+            return [n for n in nodes if re.fullmatch(pattern, str(n.get("label", "")), re.I)]
+
+        def fake_actionable(node):
+            return bool(node.get("enabled", True))
+
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 0.3
+            return clock[0]
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None), \
+             mock.patch.object(mod.time, "monotonic", fake_monotonic):
+            dismissed = mod.dismiss_ios_keyboard(FakeSeat(), fake_matching, fake_actionable)
+
+        self.assertTrue(dismissed)
+        self.assertEqual(state["polls"], 2)
+        self.assertEqual(state["clicked"], ["e2"])
+
+    def test_host_room_state_reports_keyboard_visible(self):
+        mod = _load_parlor_uita_suite()
+
+        class FakeLobbies:
+            ROOM_CODE = r"[A-Z0-9]{4,8}"
+            NETWORK_CONTINUE = "Allow Local Network"
+            NATIVE_ALLOW = "Allow"
+
+            @staticmethod
+            def opened(_game):
+                return "Room Open"
+
+            @staticmethod
+            def labels(node):
+                return [node["label"]] if node.get("label") else []
+
+            @staticmethod
+            def matching(nodes, pattern):
+                return [n for n in nodes if re.fullmatch(pattern, str(n.get("label", "")), re.I)]
+
+        def make_host(nodes):
+            class FakeHost:
+                app_id = "me.parlor.ios.debug"
+
+                @staticmethod
+                def tree(fmt="full", scope="all"):
+                    assert fmt == "full" and scope == "all"
+                    return {"nodes": nodes}
+
+            return FakeHost()
+
+        with_kb = mod.host_room_state(
+            make_host([
+                {"owner_app": "me.parlor.ios.debug", "label": "Your name", "role": "textfield", "visible": True},
+                {"owner_app": "com.apple.InputUI", "label": "Done", "role": "key", "visible": True},
+            ]),
+            types.SimpleNamespace(id="last-light"),
+            FakeLobbies(),
+        )
+        without_kb = mod.host_room_state(
+            make_host([
+                {"owner_app": "me.parlor.ios.debug", "label": "Your name", "role": "textfield", "visible": True},
+            ]),
+            types.SimpleNamespace(id="last-light"),
+            FakeLobbies(),
+        )
+        self.assertTrue(with_kb["keyboard_visible"])
+        self.assertTrue(with_kb["name_form_visible"])
+        self.assertFalse(without_kb["keyboard_visible"])
 
 
 if __name__ == "__main__":
