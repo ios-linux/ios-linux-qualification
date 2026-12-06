@@ -789,13 +789,15 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertEqual(state["submit_taps"], 2)
 
     def test_delete_confirm_selects_button_over_matching_dialog_title(self):
-        # Regression for run 47674551172 (21/22): DeleteCredentialDialog exposes both title
-        # Text("Move to trash") and Button("Move to trash") (match_count=2).
+        # Regression for runs 47674551172 & 47676474137: DeleteCredentialDialog exposes both title
+        # Text("Move to trash") and Button("Move to trash") (match_count=2), and may retry if a tap
+        # lands during dialog enter animation and returns to CredentialDetailScreen.
         suite = pv_mod.Suite.__new__(pv_mod.Suite)
         suite.step = None
         suite.last_tree_meta = {}
         suite.step_diagnostics = {}
         tapped = []
+        state = {"confirmed": False}
         dialog_nodes = [
             make_node("dlg-title", label="Move to trash", role="text", y=300),
             make_node("dlg-body", label="You can restore this later.", role="text", y=350),
@@ -804,14 +806,63 @@ class TestPassVaultOnboarding(unittest.TestCase):
         ]
         suite.detail = lambda _u: None
         suite.button = lambda *_a, **_kw: None
-        suite.tree = lambda app_only=True: dialog_nodes
-        suite.tap = lambda node: tapped.append(node["id"])
+        suite.tree = lambda app_only=True: vault_screen_nodes() if state["confirmed"] else dialog_nodes
+
+        def fake_tap(node):
+            tapped.append(node["id"])
+            if node["id"] == "dlg-confirm":
+                state["confirmed"] = True
+
+        suite.tap = fake_tap
         suite.assert_empty_vault = lambda: None
         suite.terminated = lambda: {101}
         suite.relaunch_locked = lambda _p: None
         suite.unlock = lambda: None
-        suite.delete()
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            suite.delete()
         self.assertEqual(tapped, ["dlg-confirm"])
+
+    def test_delete_retries_when_first_confirm_returns_to_detail(self):
+        suite = pv_mod.Suite.__new__(pv_mod.Suite)
+        suite.step = None
+        suite.last_tree_meta = {}
+        suite.step_diagnostics = {}
+        dialog_nodes = [
+            make_node("dlg-title", label="Move to trash", role="text", y=300),
+            make_node("dlg-cancel", aid="dialog.cancel", label="Cancel", role="button", y=460),
+            make_node("dlg-confirm", aid="dialog.confirm", label="Move to trash", role="button", y=460),
+        ]
+        detail_nodes = [
+            make_node("edit-btn", aid="credential.edit", label="Edit credential", role="button", y=120),
+            make_node("del-btn", aid="credential.delete", label="Delete credential", role="button", y=120),
+        ]
+        state = {"opens": 0, "confirms": 0, "phase": "detail"}
+        suite.detail = lambda _u: None
+
+        def fake_button(tag, *_a, **_kw):
+            if tag == "credential.delete":
+                state["opens"] += 1
+                state["phase"] = "dialog"
+
+        def fake_tap(node):
+            if node["id"] == "dlg-confirm":
+                state["confirms"] += 1
+                state["phase"] = "detail" if state["confirms"] == 1 else "vault"
+
+        suite.button = fake_button
+        suite.tap = fake_tap
+        suite.tree = lambda app_only=True: (
+            dialog_nodes if state["phase"] == "dialog"
+            else (detail_nodes if state["phase"] == "detail" else vault_screen_nodes())
+        )
+        suite.assert_empty_vault = lambda: None
+        suite.terminated = lambda: {101}
+        suite.relaunch_locked = lambda _p: None
+        suite.unlock = lambda: None
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            suite.delete()
+        self.assertEqual(state["opens"], 2)
+        self.assertEqual(state["confirms"], 2)
 
 
 if __name__ == "__main__":

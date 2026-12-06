@@ -297,8 +297,18 @@ def secure(device):
         previous_entry = entered
 
     def capture(stage, focus):
-        device.wait(f"focus-{stage}", lambda s: has_label(s, "focus-status", f"FOCUS:{focus}"))
-        snapshot, _ = device.snapshot(label=f"secure-{stage}", fast=False)
+        device.wait(
+            f"focus-{stage}",
+            lambda s: (
+                has_label(s, "focus-status", f"FOCUS:{focus}")
+                and not any(s.get(flag) for flag in ("busy", "animating", "overlay", "locked"))
+            ),
+        )
+        for attempt in range(3):
+            snapshot, _ = device.snapshot(label=f"secure-{stage}", fast=False)
+            if not snapshot.get("busy") or attempt == 2:
+                break
+            time.sleep(1)
         require(is_front(snapshot), "Fixture lost the foreground")
         require(has_label(snapshot, "focus-status", f"FOCUS:{focus}"), f"Focus changed at {stage}")
         require(has_label(snapshot, "entry-status", "ENTRY:1:1"), "Fixture could not confirm both canaries")

@@ -518,6 +518,12 @@ PYTHON
         && grep -Fxq 'x86sim addmedia: added 1' "$work/addmedia.log"; then
         options+=(--photo-fixture-sha256 "$(sha256sum "$photo" | cut -d ' ' -f 1)")
       fi
+      if timeout 90 x86sim --phone qualification addcontact Jane \
+        --family Qualification --phone "+1-555-0100" \
+        --email "jane.qualification@example.test" > "$work/addcontact.log" 2>&1 \
+        && grep -Eq '^x86sim addcontact: added .+' "$work/addcontact.log"; then
+        :
+      fi
     fi
     if [[ -f "$inputs/showcase-profile.json" ]]; then
       options+=(--profile "$inputs/showcase-profile.json")

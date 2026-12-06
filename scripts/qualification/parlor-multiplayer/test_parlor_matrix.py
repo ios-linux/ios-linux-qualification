@@ -1697,6 +1697,114 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertEqual(swipes[0]["y"], 520)
         self.assertGreater(swipes[0]["x"], swipes[0]["end_x"])
 
+    def test_press_scrollable_scrolls_up_when_target_is_above_viewport(self):
+        mod = _load_parlor_uita_suite()
+        scrolls = []
+        clicked = []
+
+        class FakeScrolledUpSeat:
+            def __init__(self):
+                self.y = -40
+
+            def _offscreen(self, node):
+                return node["bounds"]["y"] < 0
+
+            def _node_bounds(self, node):
+                return node["bounds"]
+
+            def find(self, pattern, enabled=False):
+                if "Next round" in pattern:
+                    return {"label": "Next round · new word", "bounds": {"x": 20, "y": self.y, "width": 300, "height": 48}}
+                return None
+
+            def scroll(self, direction):
+                scrolls.append(direction)
+                if direction == "up":
+                    self.y = 140
+
+            def click_node(self, node):
+                clicked.append(node["label"])
+
+            def press(self, pattern, scroll=0):
+                raise AssertionError("Should click once scrolled into view, not fall back to press")
+
+        seat = FakeScrolledUpSeat()
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            mod._press_scrollable(seat, "Next round · new word", scroll=6, timeout=10.0)
+        self.assertEqual(scrolls, ["up"])
+        self.assertEqual(clicked, ["Next round · new word"])
+
+    def test_mafia_prefers_radio_target_over_plain_tally_text(self):
+        mod = _load_parlor_uita_suite()
+        clicked = []
+
+        def fake_drive(devices, terminal, move, budget=180):
+            for _ in range(5):
+                if devices[0].find(terminal):
+                    return
+                move()
+
+        fake_matches = types.SimpleNamespace(
+            LAST_LIGHT_CARD=r"Card",
+            DOMINO_TILE=r"Playable tile",
+            MAFIA_VERDICT=r"Mafia wins|Town wins",
+            WHODUNIT_VERDICT=r"The culprit is",
+            GHAMZA_ROLE=r"Winker",
+            GHAMZA_RESULT=r"wins",
+            GHAMZA_COMPLETE=r"complete",
+            WORD_ROLE=r"Impostor",
+            WORD_RESULT=r"Points",
+            WORD_CHAMPIONS=r"champions",
+            public_result=lambda *_a, **_kw: None,
+            drive=fake_drive,
+        )
+        mod.install_parlor_match_adapters(fake_matches)
+
+        class FakeMafiaRadioSeat:
+            name = "QA Seat 1"
+
+            def __init__(self):
+                self.selected = False
+                self.done = False
+
+            def _offscreen(self, _n):
+                return False
+
+            def _node_bounds(self, n):
+                return n["bounds"]
+
+            def scroll(self, _d):
+                pass
+
+            def find(self, pattern, enabled=False):
+                if self.done and "Mafia wins" in pattern:
+                    return {"label": "Mafia wins", "bounds": {"x": 20, "y": 100, "width": 200, "height": 40}}
+                if self.selected and "Submit vote" in pattern:
+                    return {"id": "submit", "label": "Submit vote", "role": "button", "bounds": {"x": 20, "y": 600, "width": 200, "height": 48}}
+                return None
+
+            def tree(self):
+                return {
+                    "nodes": [
+                        {"id": "hdr", "label": "Cast your vote", "role": "text", "enabled": True, "visible": True, "bounds": {"x": 20, "y": 80, "width": 200, "height": 30}},
+                        {"id": "tally-text", "label": "QA Seat 2", "role": "text", "enabled": True, "visible": True, "bounds": {"x": 20, "y": 140, "width": 200, "height": 30}},
+                        {"id": "radio-seat2", "label": "QA Seat 2", "role": "radiobutton", "enabled": True, "visible": True, "bounds": {"x": 20, "y": 320, "width": 200, "height": 48}},
+                    ]
+                }
+
+            def click_node(self, node):
+                clicked.append(node["id"])
+                if node["id"] == "radio-seat2":
+                    self.selected = True
+                elif node["id"] == "submit":
+                    self.done = True
+
+        seat1 = FakeMafiaRadioSeat()
+        seat2 = types.SimpleNamespace(name="QA Seat 2", tree=lambda: {"nodes": []}, find=lambda *_a, **_kw: None)
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.mafia([seat1, seat2])
+        self.assertEqual(clicked, ["radio-seat2", "submit"])
+
 
 if __name__ == "__main__":
     unittest.main()

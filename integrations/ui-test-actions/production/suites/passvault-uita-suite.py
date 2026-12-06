@@ -1316,20 +1316,44 @@ class Suite:
     def delete(self):
         self.step = "delete-detail"
         self.detail(EDITED)
-        self.step = "delete-open-dialog"
-        self.button("credential.delete", "Delete credential", "Delete")
-        # VaultRouteAdapters passes encryptedTrash=true, so DeleteCredentialDialog labels
-        # both the dialog title and dialog.confirm "Move to trash" (match_count=2 on run 47674551172).
-        # Filter to role=="button" (falling back to aid=="dialog.confirm") so we never tap the title.
-        self.step = "delete-confirm"
         confirm_pred = named("dialog.confirm", "Move to trash", "Delete permanently")
-        confirm_node = self.find(
-            lambda node: confirm_pred(node) and node.get("enabled", True) and (
-                node.get("role") == "button" or node.get("accessibility_id") == "dialog.confirm"
-            ),
-            first=True,
-        )
-        self.tap(confirm_node)
+        for attempt in range(2):
+            self.step = "delete-open-dialog"
+            self.button("credential.delete", "Delete credential", "Delete")
+            # VaultRouteAdapters passes encryptedTrash=true, so DeleteCredentialDialog labels
+            # both the dialog title and dialog.confirm "Move to trash" (match_count=2 on run 47674551172).
+            # Wait briefly for dialog enter animation to settle and filter to role=="button" / aid=="dialog.confirm"
+            # so pointer coordinates never land on the dialog title or scrim.
+            self.step = "delete-confirm"
+            confirm_node = self.find(
+                lambda node: confirm_pred(node) and node.get("enabled", True) and (
+                    node.get("role") == "button" or node.get("accessibility_id") == "dialog.confirm"
+                ),
+                first=True,
+            )
+            sleep(0.4)
+            confirm_node = self.find(
+                lambda node: confirm_pred(node) and node.get("enabled", True) and (
+                    node.get("role") == "button" or node.get("accessibility_id") == "dialog.confirm"
+                ),
+                first=True,
+                timeout=10,
+            )
+            self.tap(confirm_node)
+            # Confirm we leave CredentialDetailScreen; if the tap hit scrim during dialog animation, retry once.
+            until = monotonic() + 10
+            left_detail = False
+            while monotonic() < until:
+                nodes = self.tree()
+                dialog_open = any(named("dialog.cancel", "Cancel")(n) for n in nodes)
+                if not dialog_open and not self._is_credential_detail(nodes):
+                    left_detail = True
+                    break
+                if not dialog_open and self._is_credential_detail(nodes) and attempt == 0:
+                    break
+                sleep(0.3)
+            if left_detail:
+                break
         self.step = "delete-verify-empty-1"
         self.assert_empty_vault()
         self.step = "delete-relaunch"
@@ -1341,7 +1365,25 @@ class Suite:
         self.step = None
 
     def assert_empty_vault(self):
-        self.find(named("vault.empty", "Your vault is empty"), first=True)
+        empty_pred = named("vault.empty", "Your vault is empty")
+        try:
+            self.find(empty_pred, first=True)
+        except CheckFailed:
+            all_nodes = self.tree()
+            if any(empty_pred(n) for n in all_nodes):
+                self.scroll()
+                self.find(empty_pred, first=True, timeout=15)
+            else:
+                self.step_diagnostics = {
+                    **getattr(self, "last_tree_meta", {}),
+                    "match_count": 0,
+                    "on_detail": self._is_credential_detail(all_nodes),
+                    "on_vault_home": self._is_vault_home(all_nodes),
+                    "has_row": self._row_node(all_nodes) is not None,
+                    "has_dialog": any(named("dialog.confirm", "dialog.cancel", "Cancel")(n) for n in all_nodes),
+                    "has_no_results": any(named("vault.noResults", "No matching credentials")(n) for n in all_nodes),
+                }
+                raise
         require(not any(node.get("label") == TITLE or
                         node.get("accessibility_id", "").startswith("vault.row.")
                         for node in self.tree()), "Deleted credential remains in the vault")
