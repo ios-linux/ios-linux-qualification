@@ -557,6 +557,60 @@ def admission_state(devices, lobbies):
     return out
 
 
+def _domino_playable_diag(device, nodes, lobbies):
+    """Return zero-PII geometry summary for visible Playable tile nodes (counts + edge flags only)."""
+    matches = lobbies.matching(nodes, r"Playable tile")
+    if not matches:
+        return {"count": 0}
+    try:
+        view = device._viewport() if callable(getattr(device, "_viewport", None)) else None
+    except Exception:
+        view = None
+    node_bounds = getattr(device, "_node_bounds", None)
+    enabled_n = 0
+    pinned_n = 0
+    actionable_n = 0
+    bounds_n = 0
+    x_out = 0
+    y_out = 0
+    min_x = max_x = min_y = max_y = None
+    for n in matches:
+        if n.get("enabled", True) and "disabled" not in (n.get("states") or ()):
+            enabled_n += 1
+        if n.get("pinned_ref"):
+            pinned_n += 1
+        if n.get("actionable", True):
+            actionable_n += 1
+        b = node_bounds(n) if callable(node_bounds) else n.get("bounds")
+        if b and b.get("width", 0) > 0 and b.get("height", 0) > 0:
+            bounds_n += 1
+            x0, y0 = int(b["x"]), int(b["y"])
+            x1, y1 = int(b["x"] + b["width"]), int(b["y"] + b["height"])
+            min_x = x0 if min_x is None else min(min_x, x0)
+            max_x = x1 if max_x is None else max(max_x, x1)
+            min_y = y0 if min_y is None else min(min_y, y0)
+            max_y = y1 if max_y is None else max(max_y, y1)
+            if view:
+                if x0 < 8 or x1 > view["width"] - 8:
+                    x_out += 1
+                if y0 < 64 or y1 > view["height"]:
+                    y_out += 1
+    out = {
+        "count": len(matches),
+        "enabled": enabled_n,
+        "pinned": pinned_n,
+        "actionable": actionable_n,
+        "with_bounds": bounds_n,
+        "x_out": x_out,
+        "y_out": y_out,
+    }
+    if min_x is not None:
+        out["bbox"] = [min_x, min_y, max_x, max_y]
+    if view:
+        out["view"] = [int(view["width"]), int(view["height"])]
+    return out
+
+
 def play_state(devices, lobbies, away_pattern):
     """Sanitized UITA-only AX snapshot across seats when match play/terminal comparison fails."""
     out = {}
@@ -590,6 +644,7 @@ def play_state(devices, lobbies, away_pattern):
                         for n in lobbies.matching(nodes, DOMINO_PLACE_CTA_RE)
                     )
                 ),
+                "playable_tile_diag": _domino_playable_diag(device, nodes, lobbies),
                 "terminal_visible": bool(lobbies.matching(
                     nodes,
                     r"LAST LIGHT STANDING|Table champions|The secret is out|All rounds complete|"
@@ -940,33 +995,49 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 if has_playable:
                     direct_fallback = False
                     if not selected_ready and not on_screen and off_screen and view is not None:
+                        # Prefer the off-screen playable tile closest to the visible viewport.
+                        def _viewport_dist(item):
+                            b = item[1]
+                            dx = max(0.0, 8.0 - (b["x"] + b["width"]), b["x"] - (view["width"] - 8.0))
+                            dy = max(0.0, 64.0 - (b["y"] + b["height"]), b["y"] - view["height"])
+                            return (dx + dy, abs((b["x"] + b["width"] / 2) - view["width"] / 2))
+
+                        off_screen.sort(key=_viewport_dist)
                         _, off_bounds = off_screen[0]
                         cx = off_bounds["x"] + off_bounds["width"] / 2
                         cy = off_bounds["y"] + off_bounds["height"] / 2
                         vert_key = id(device)
-                        if (off_bounds["y"] < 64 or cy < 96) and vert_scroll_steps[vert_key] < 2:
+                        horiz_overlap = (
+                            off_bounds["x"] + off_bounds["width"] > 8
+                            and off_bounds["x"] < view["width"] - 8
+                        )
+                        vert_overlap = (
+                            off_bounds["y"] + off_bounds["height"] > 64
+                            and off_bounds["y"] < view["height"] - 8
+                        )
+                        if (off_bounds["y"] < 64 or cy < 96) and (not vert_overlap or vert_scroll_steps[vert_key] < 2):
                             device.scroll("up")
                             vert_scroll_steps[vert_key] += 1
                             return False
                         if (
                             (cy > view["height"] - 34 or off_bounds["y"] + off_bounds["height"] > view["height"])
-                            and vert_scroll_steps[vert_key] < 2
+                            and (not vert_overlap or vert_scroll_steps[vert_key] < 2)
                         ):
                             device.scroll("down")
                             vert_scroll_steps[vert_key] += 1
                             return False
                         if (
                             (off_bounds["x"] < 8 or off_bounds["x"] + off_bounds["width"] > view["width"] - 8)
-                            and rack_steps[id(device)] < 3
+                            and (not horiz_overlap or rack_steps[id(device)] < 3)
                         ):
                             direction = (
                                 "right" if off_bounds["x"] + off_bounds["width"] > view["width"] - 8 else "left"
                             )
                             _scroll_rack(device, direction, rack_y)
-                            rack_steps[id(device)] += 1
+                            rack_steps[id(device)] = (rack_steps[id(device)] + 1) % 6
                             vert_scroll_steps[vert_key] = 0
                             return False
-                        # At scroll limit after vertical/horizontal retries: fall through and click directly.
+                        # At scroll limit with visible overlap: fall through and click directly.
                         on_screen = [off_screen[0]]
                         direct_fallback = True
                         vert_scroll_steps[vert_key] = 0
@@ -1018,6 +1089,8 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                                     if getattr(error, "status", None) not in (409, 422):
                                         raise
                         if not clicked_tile:
+                            if has_tree_bounds and (cur_off or off_screen):
+                                break
                             press_pattern = (
                                 domino_playable_state_re if has_tree_bounds else matches_mod.DOMINO_TILE
                             )
