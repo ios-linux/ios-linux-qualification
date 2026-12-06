@@ -816,13 +816,13 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                                     clicked_tile = True
                                     break
                                 except Exception as error:
-                                    if getattr(error, "status", None) != 422:
+                                    if getattr(error, "status", None) not in (409, 422):
                                         raise
                         if not clicked_tile:
                             try:
                                 device.press(matches_mod.DOMINO_TILE, scroll=4)
                             except Exception as error:
-                                if getattr(error, "status", None) != 422:
+                                if getattr(error, "status", None) not in (409, 422):
                                     raise
                                 continue
                         sel_deadline = time.monotonic() + 3.0
