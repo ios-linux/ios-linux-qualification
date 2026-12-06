@@ -475,25 +475,32 @@ class Suite:
     def assert_frame(self, name):
         if not self.args.ocr:
             raise Blocked("Screenshot redaction requires a runner OCR executable")
-        image = self.screenshot()
-        # Tesseract's stdin/stdout keeps pixels and recognized text off disk and out of job logs.
-        completed = subprocess.run([self.args.ocr, "stdin", "stdout", "--psm", "11"],
-                                   input=image, capture_output=True, check=False, timeout=60)
-        require(completed.returncode == 0, "Screenshot OCR failed")
-        self.reject_leaks(completed.stdout)
-        text = completed.stdout.decode(errors="replace").lower()
-        compact = re.sub(r"[^a-z]", "", text)
-        if any(secret in compact for secret in self.canaries):
-            raise LeakFound("Canary visible in screenshot OCR")
         # Check that OCR actually sees the target app. A black or unreadable frame is inconclusive.
         # Include stable CredentialEditScreen labels ("encrypted vault", "username", "website",
-        # "favorite") because scrolled unfocused credential forms clip the top "New credential"
-        # header and shrink Material3 OutlinedTextField's "Password (optional)" notch label.
-        require(any(word in text for word in (
+        # "favorite") plus TotpEnrollmentSection copy ("two-factor", "authenticator", "algorithm",
+        # "verification codes", "email") visible directly below credential.password after blur.
+        positive_controls = (
             "passvault", "password", "credential", "backup", "unlock",
             "encrypted vault", "username", "website", "favorite",
-        )), "Screenshot has no readable PassVault positive control")
-        self.frames_checked += 1
+            "two-factor", "authenticator", "algorithm", "verification codes", "email",
+        )
+        for attempt in range(2):
+            image = self.screenshot()
+            # Tesseract's stdin/stdout keeps pixels and recognized text off disk and out of job logs.
+            completed = subprocess.run([self.args.ocr, "stdin", "stdout", "--psm", "11"],
+                                       input=image, capture_output=True, check=False, timeout=60)
+            require(completed.returncode == 0, "Screenshot OCR failed")
+            self.reject_leaks(completed.stdout)
+            text = completed.stdout.decode(errors="replace").lower()
+            compact = re.sub(r"[^a-z]", "", text)
+            if any(secret in compact for secret in self.canaries):
+                raise LeakFound("Canary visible in screenshot OCR")
+            if any(word in text for word in positive_controls):
+                self.frames_checked += 1
+                return
+            if attempt == 0:
+                sleep(0.5)
+        raise CheckFailed("Screenshot has no readable PassVault positive control")
 
     def redaction(self, name, tag, *, focus):
         def verify():
@@ -715,24 +722,80 @@ class Suite:
         self.keyboard_transitions["confirmation"]["vault_reached"] = True
         self.step = None
 
-    def row(self, *, timeout=35):
-        def is_row(node):
+    @staticmethod
+    def _is_credential_detail(nodes):
+        return any(named("credential.edit", "Edit credential", "Edit")(n) for n in nodes)
+
+    @classmethod
+    def _row_node(cls, nodes):
+        if cls._is_credential_detail(nodes):
+            return None
+        for node in nodes:
+            if not node.get("visible", True):
+                continue
             aid = node.get("accessibility_id", "")
             if aid.startswith("vault.row.") and node.get("role") in ("button", "cell", "group"):
-                return True
+                return node
+        for node in nodes:
+            if not node.get("visible", True):
+                continue
+            aid = node.get("accessibility_id", "")
+            label = node.get("label") or ""
             # CredentialCard wraps a child IconButton(vault.rowFavorite), so SIMAX leaf walk
             # descends past the vault.row.<id> Card container to its leaf Text(TITLE) node
             # (matching PassVault's own e2e/scenarios.py open_credential_detail).
-            label = node.get("label") or ""
-            return aid != "vault.rowFavorite" and (label == TITLE or label.startswith(TITLE + ","))
+            if aid != "vault.rowFavorite" and (label == TITLE or label.startswith(TITLE + ",")):
+                return node
+        return None
 
-        return self.find(is_row, timeout=timeout, first=True)
+    def wait_vault_home(self, *, timeout=20):
+        until = monotonic() + timeout
+        while True:
+            nodes = self.tree()
+            if not self._is_credential_detail(nodes) and any(
+                named("vault.searchOpen", "Search credentials")(n)
+                or named("vault.empty", "Your vault is empty")(n)
+                or named("nav.lock", "Lock vault", "Lock")(n)
+                for n in nodes
+            ):
+                return
+            if monotonic() >= until:
+                raise CheckFailed("Vault home screen did not appear after navigation")
+            sleep(0.35)
+
+    def row(self, *, timeout=35):
+        until = monotonic() + timeout
+        while True:
+            nodes = self.tree()
+            hit = self._row_node(nodes)
+            if hit is not None:
+                return hit
+            if monotonic() >= until:
+                self.step_diagnostics = {
+                    **getattr(self, "last_tree_meta", {}),
+                    "app_nodes": len(nodes),
+                    "match_count": 0,
+                }
+                raise CheckFailed("Expected accessibility target did not resolve uniquely")
+            sleep(0.4)
 
     def detail(self, user):
-        self.tap(self.row())
-        self.find(lambda node: node.get("label") == TITLE)
-        self.find(lambda node: user in (node.get("label"), node.get("value")))
-        self.find(lambda node: "password is hidden" in node.get("label", "").casefold(), visible=False)
+        for attempt in range(3):
+            if attempt > 0 and self._is_credential_detail(self.tree()):
+                break
+            self.tap(self.row())
+            try:
+                self.find(named("credential.edit", "Edit credential", "Edit"),
+                          timeout=12 if attempt < 2 else 35)
+                break
+            except CheckFailed:
+                if attempt == 2:
+                    raise
+        # CredentialDetailScreen renders TITLE in both EditorialPageHeader and CredentialField("Title").
+        self.find(lambda node: node.get("label") == TITLE, first=True)
+        self.find(lambda node: user in (node.get("label"), node.get("value")), first=True)
+        self.find(lambda node: "password is hidden" in node.get("label", "").casefold(),
+                  visible=False, first=True)
 
     def back(self):
         self.button("nav.back", "Go back", "Back")
@@ -752,6 +815,7 @@ class Suite:
         self.find(named("credential.edit", "Edit credential", "Edit"))
         self.step = "credential-back-1"
         self.back()
+        self.wait_vault_home()
         self.step = "credential-detail-open"
         self.detail(USER)
         self.step = "credential-edit-open"
@@ -761,13 +825,16 @@ class Suite:
         self.step = "credential-save-2"
         self.button("credential.save", "Save")
         self.step = "credential-edit-verify"
-        self.find(lambda node: EDITED in (node.get("label"), node.get("value")))
+        self.find(named("credential.edit", "Edit credential", "Edit"))
+        self.find(lambda node: EDITED in (node.get("label"), node.get("value")), first=True)
         self.step = "credential-back-2"
         self.back()
+        self.wait_vault_home()
         self.step = None
 
     def assert_locked(self, *, timeout=35, interval=0.4):
-        self.find(named("unlock.submit", "Unlock vault", "Unlock"), timeout=timeout, interval=interval)
+        self.find(named("unlock.submit", "Unlock vault", "Unlock"),
+                  timeout=timeout, interval=interval, visible=False)
         require(not any(node.get("label") == TITLE or
                         node.get("accessibility_id", "").startswith("vault.row.")
                         for node in self.tree()), "Credential data was available while locked")
@@ -780,13 +847,13 @@ class Suite:
         self.button("unlock.submit", "Unlock vault", "Unlock", scroll=True)
         if wrong:
             self.find(named("unlock.error", "Incorrect master password. Check it and try again."),
-                      timeout=75, interval=0.8)
+                      timeout=75, interval=0.8, first=True)
             self.assert_locked()
             # The pinned view model clears the field on rejection and canUnlock
             # then disables this button. Verify without reading the secure value.
             submit = named("unlock.submit", "Unlock vault", "Unlock")
             self.find(lambda node: submit(node) and node.get("role") == "button"
-                      and node.get("enabled") is False)
+                      and node.get("enabled") is False, visible=False)
         else:
             self.find(named("nav.lock", "Lock vault", "Lock"), timeout=75, interval=0.8)
 
@@ -798,11 +865,12 @@ class Suite:
         self.lock()
         self.button("unlock.forgot", "Forgot password?", "Forgot master password?")
         self.find(lambda node: RECOVERY in node.get("label", "") or RECOVERY in node.get("value", ""))
-        self.button("dialog.close", "Close")
+        self.button("dialog.close", "OK", "Close")
         self.unlock(wrong=True)
         self.unlock(evidence=True)
         self.detail(EDITED)
         self.back()
+        self.wait_vault_home()
 
     def lifecycle(self, command):
         params = {"id": BUNDLE}
@@ -912,7 +980,9 @@ class Suite:
     def delete(self):
         self.detail(EDITED)
         self.button("credential.delete", "Delete credential", "Delete")
-        self.button("dialog.confirm", "Delete", "Delete credential")
+        # VaultRouteAdapters passes encryptedTrash=true, so DeleteCredentialDialog labels
+        # dialog.confirm "Move to trash" (and avoids colliding with toolbar "Delete credential").
+        self.button("dialog.confirm", "Move to trash", "Delete permanently")
         self.assert_empty_vault()
         self.relaunch_locked(self.terminated())
         self.unlock()
@@ -1040,7 +1110,7 @@ class Suite:
 
     def biometric_availability(self):
         self.button("nav.settings", "Settings")
-        self.button("settings.security", "Security")
+        self.button("settings.security", "Security Settings")
         return self.find(named("settings.biometric"), visible=False)
 
     def biometric_unavailable_fallback(self):
@@ -1048,7 +1118,7 @@ class Suite:
         require(not availability.get("enabled", True), "Unavailable biometric control can be enabled")
         self.find(lambda node: node.get("label") in (
             "Biometric authentication is not available on this device.",
-            "Set up biometrics in your device settings first."))
+            "Set up biometrics in your device settings first."), visible=False, first=True)
         self.back()
         self.lock()
         require(not any(node.get("accessibility_id") == "unlock.biometric"
@@ -1084,7 +1154,7 @@ class Suite:
         self.results["biometric-match"] = {"status": "pass"}
         self.back()
         self.button("nav.settings", "Settings")
-        self.button("settings.security", "Security")
+        self.button("settings.security", "Security Settings")
         self.button("settings.biometric")
         self.find(lambda node: node.get("label", "").endswith("unlock is off"))
         self.back()
@@ -1183,16 +1253,18 @@ class Suite:
         nodes = self.tree()
         if any(named("unlock.submit", "Unlock vault", "Unlock")(node) for node in nodes):
             self.unlock()
-        nodes = self.tree()
         for _ in range(4):
             nodes = self.tree()
-            if any(node.get("accessibility_id", "").startswith("vault.row.") for node in nodes):
+            if self._row_node(nodes) is not None:
                 return
             if any(named("nav.vault", "Vault")(node) for node in nodes):
                 self.button("nav.vault", "Vault", first=True)
                 self.row()
                 return
-            self.back()
+            if any(named("nav.back", "Go back", "Back")(node) for node in nodes):
+                self.back()
+            else:
+                sleep(0.4)
         raise CheckFailed("Could not restore the main vault route")
 
 

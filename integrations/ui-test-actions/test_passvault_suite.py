@@ -304,6 +304,126 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertEqual(state["replace_calls"], 2)
         self.assertEqual(state["value"], pv_mod.TITLE)
 
+    def test_assert_frame_accepts_totp_controls_and_retries_once_without_hiding_leaks(self):
+        suite = object.__new__(pv_mod.Suite)
+        suite.args = types.SimpleNamespace(ocr="tesseract")
+        suite.canaries = ("secretcanaryvalue",)
+        suite.frames_checked = 0
+        suite.screenshot = lambda: b"PNG-BYTES"
+        outputs = [
+            types.SimpleNamespace(returncode=0, stdout=b"\n"),
+            types.SimpleNamespace(returncode=0, stdout=b"Two-factor authentication\nAlgorithm\nSHA1\n"),
+        ]
+        with mock.patch.object(pv_mod.subprocess, "run", side_effect=outputs), \
+             mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            suite.assert_frame("credential-unfocused")
+        self.assertEqual(suite.frames_checked, 1)
+
+        leak_proc = types.SimpleNamespace(returncode=0, stdout=b"Two-factor secretcanaryvalue\n")
+        with mock.patch.object(pv_mod.subprocess, "run", return_value=leak_proc), \
+             mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            with self.assertRaises(pv_mod.LeakFound):
+                suite.assert_frame("credential-unfocused")
+
+    def test_row_ignores_outgoing_detail_screen_and_detail_handles_duplicate_title(self):
+        # Regression for Investigation 23 (47634121466): row() must ignore CredentialDetailScreen's
+        # own TITLE text, and detail() must accept both EditorialPageHeader and CredentialField TITLE.
+        suite = object.__new__(pv_mod.Suite)
+        suite.step = None
+        suite.step_diagnostics = {}
+        suite.last_tree_meta = {}
+        detail_tree = [
+            make_node("edit", aid="credential.edit", role="button", label="Edit credential", y=54),
+            make_node("hdr", aid="", role="text", label=pv_mod.TITLE, y=140),
+            make_node("fld", aid="", role="text", label=pv_mod.TITLE, y=220),
+            make_node("usr", aid="", role="text", label=pv_mod.USER, y=280),
+            make_node("hid", aid="", role="text", label="Password is hidden", y=340, visible=False),
+        ]
+        vault_tree = [
+            make_node("srch", aid="vault.searchOpen", role="button", label="Search credentials", y=54),
+            make_node("row", aid="", role="text", label=pv_mod.TITLE, y=220),
+            make_node("usr", aid="", role="text", label=pv_mod.USER, y=250),
+        ]
+        state = {"opened": False, "polls": 0}
+        tapped = []
+
+        def fake_tree(*, app_only=True, require_foreground=False):
+            state["polls"] += 1
+            if state["opened"]:
+                return detail_tree
+            # First poll still shows outgoing CredentialDetailScreen; second lands on VaultScreen.
+            return detail_tree if state["polls"] == 1 else vault_tree
+
+        def fake_tap(node):
+            tapped.append(node["id"])
+            if node["id"] == "row":
+                state["opened"] = True
+
+        suite.tree = fake_tree
+        suite.tap = fake_tap
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            suite.detail(pv_mod.USER)
+        self.assertEqual(tapped, ["row"])
+
+    def test_biometric_security_delete_confirm_and_resume_vault_avoid_collisions(self):
+        suite = object.__new__(pv_mod.Suite)
+        suite.step = None
+        suite.step_diagnostics = {}
+        suite.last_tree_meta = {}
+        tapped = []
+        suite.tap = lambda node: tapped.append(node["id"])
+
+        # D1: SettingsSection("Security") must not collide with SettingsItem(settings.security, "Security Settings").
+        settings_tree = [
+            make_node("sec-hdr", aid="", role="text", label="Security", y=120),
+            make_node("sec-row", aid="settings.security", role="button", label="Security Settings", y=160),
+            make_node("nav-set", aid="nav.settings", role="button", label="Settings", y=800),
+            make_node("bio-ctl", aid="settings.biometric", role="switch", label="Biometric", y=520, visible=False, enabled=False),
+            make_node("bio-msg", aid="", role="text", label="Set up biometrics in your device settings first.", y=560, visible=False),
+        ]
+        suite.tree = lambda *, app_only=True, require_foreground=False: settings_tree
+        suite.back = lambda: None
+        suite.lock = lambda: None
+        suite.unlock = lambda: None
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            suite.biometric_unavailable_fallback()
+        self.assertIn("sec-row", tapped)
+
+        # D2: dialog.confirm ("Move to trash") must not collide with toolbar credential.delete ("Delete credential").
+        delete_tree = [
+            make_node("del-bar", aid="credential.delete", role="button", label="Delete credential", y=54),
+            make_node("del-ok", aid="dialog.confirm", role="button", label="Move to trash", y=480),
+        ]
+        tapped.clear()
+        suite.detail = lambda _u: None
+        suite.assert_empty_vault = lambda: None
+        suite.relaunch_locked = lambda _p: None
+        suite.terminated = lambda: set()
+        suite.tree = lambda *, app_only=True, require_foreground=False: delete_tree
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            suite.delete()
+        self.assertEqual(tapped, ["del-bar", "del-ok"])
+
+        # D5: resume_vault from SettingsScreen uses nav.vault and recognizes leaf TITLE on VaultScreen.
+        tapped.clear()
+        on_vault = [False]
+
+        def fake_resume_tree(*, app_only=True, require_foreground=False):
+            if on_vault[0]:
+                return [
+                    make_node("srch", aid="vault.searchOpen", role="button", label="Search credentials", y=54),
+                    make_node("leaf", aid="", role="text", label=pv_mod.TITLE, y=220),
+                ]
+            return [make_node("nav-v", aid="nav.vault", role="button", label="Vault", y=800)]
+
+        suite.lifecycle = lambda cmd: {"running": True}
+        suite.tree = fake_resume_tree
+        suite.tap = lambda node: (tapped.append(node["id"]), on_vault.__setitem__(0, node["id"] == "nav-v"))
+        suite.back = lambda: (_ for _ in ()).throw(AssertionError("must not call back() on SettingsScreen"))
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            suite.resume_vault()
+        self.assertEqual(tapped, ["nav-v"])
+
 
 if __name__ == "__main__":
     unittest.main()
