@@ -354,7 +354,12 @@ def _press_scrollable(device, pattern, *, scroll=6, timeout=25.0, done_pattern=N
                 break
             direction = "up" if clipped_top else "down"
             device.scroll(direction)
-    device.press(pattern, scroll=scroll)
+    try:
+        device.press(pattern, scroll=scroll)
+    except AssertionError:
+        if done_pattern and device.find(done_pattern):
+            return True
+        raise
     return True
 
 

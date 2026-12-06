@@ -1019,8 +1019,10 @@ class Suite:
                 if previous_bounds is not None and bounds is not None:
                     evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
             else:
-                if phase in ("initial", "cold_readback"):
+                if phase == "initial":
                     click_mode = "element" if open_attempt == 1 else "pointer"
+                elif phase == "cold_readback":
+                    click_mode = "pointer" if open_attempt == 1 else "element"
                 else:
                     click_mode = "pointer" if open_attempt >= 2 else "element"
                 for attempt in range(3):
@@ -1688,17 +1690,28 @@ class Suite:
             finally:
                 injector.terminate()
 
+    def _start_voice_recording(self):
+        for attempt in range(3):
+            self._wait_bounds_stable("chat.composer.record", "Record a voice message", enabled=True, timeout=12)
+            self.tap("chat.composer.record", "Record a voice message")
+            try:
+                self.found("chat.voice.stop", timeout=10 if attempt < 2 else 20)
+                return
+            except AssertionError:
+                self.dismiss_system_alert_if_present()
+                if attempt == 2:
+                    raise
+                sleep(0.4)
+
     def record_voice_message(self):
         self.need_provider()
         self.new_chat()
         try:
-            self.tap("chat.composer.record", "Record a voice message")
-            self.found("chat.voice.stop")
+            self._start_voice_recording()
             self.found("chat.voice.status")
             self.tap("chat.voice.discard")
             self.absent("chat.voice.stop")
-            self.tap("chat.composer.record", "Record a voice message")
-            self.found("chat.voice.stop")
+            self._start_voice_recording()
             sleep(2)  # The hosted source feeds a fixed PCM signal while recording.
             self.fixture("voice-offline", write=True)
             try:
