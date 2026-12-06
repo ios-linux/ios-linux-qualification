@@ -33,6 +33,11 @@ on:
         description: Optional exact GHCR digest for the pinned route-ifindex build
         type: string
         required: false
+      x86sim_source_ref:
+        description: Optional ios-linux/x86sim 40-hex commit SHA matching image_ref annotation
+        type: string
+        required: false
+        default: ''
 
 permissions: {}
 
@@ -58,6 +63,7 @@ jobs:
     outputs:
       roles: ${{ steps.plan.outputs.roles }}
       image: ${{ steps.plan.outputs.image }}
+      x86sim_source_ref: ${{ steps.plan.outputs.x86sim_source_ref }}
       artifact_id: ${{ steps.plan.outputs.artifact_id }}
       producer_sha: ${{ steps.plan.outputs.producer_sha }}
       producer_workflow: ${{ steps.plan.outputs.producer_workflow }}
@@ -72,6 +78,7 @@ jobs:
           APP_RUN_ID: ${{ inputs.app_run_id }}
           BUILD_SOURCE: ${{ inputs.build_source }}
           IMAGE_REF: ${{ inputs.image_ref }}
+          X86SIM_SOURCE_OVERRIDE: ${{ inputs.x86sim_source_ref }}
           TOPOLOGY: ${{ inputs.topology }}
           COUNT: ${{ inputs.device_count }}
         run: |
@@ -116,9 +123,15 @@ jobs:
             { echo '::error::The pinned route-ifindex AppImage is unavailable in GHCR'; exit 1; }
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           image="$registry@$digest"
-          oras manifest fetch "$image" | jq -e --arg sha "$X86SIM_SOURCE_REF" \
+          source_sha="$X86SIM_SOURCE_REF"
+          if [[ -n "$X86SIM_SOURCE_OVERRIDE" ]]; then
+            [[ "$X86SIM_SOURCE_OVERRIDE" =~ ^[0-9a-f]{40}$ ]]
+            source_sha="$X86SIM_SOURCE_OVERRIDE"
+          fi
+          oras manifest fetch "$image" | jq -e --arg sha "$source_sha" \
             '.annotations["org.opencontainers.image.revision"] == $sha' > /dev/null
           printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+          printf 'x86sim_source_ref=%s\n' "$source_sha" >> "$GITHUB_OUTPUT"
           if [[ "$TOPOLOGY" == same-runner ]]; then
             printf 'roles=["solo"]\n' >> "$GITHUB_OUTPUT"
           else
@@ -158,7 +171,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: ${{ env.X86SIM_SOURCE_REF }}
+          ref: ${{ needs.plan.outputs.x86sim_source_ref }}
           path: .deps/x86sim
           sparse-checkout: ci
           persist-credentials: false

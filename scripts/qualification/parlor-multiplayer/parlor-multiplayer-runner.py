@@ -286,7 +286,7 @@ def configure_mc_ethernet(stack, role, exchange):
     run([*ip, "link", "add", MC_INTERFACE, "type", "gretap",
          "local", WG[role], "remote", WG[peer_role], "dev", WG_INTERFACE])
     stack.callback(run, [*ip, "link", "del", MC_INTERFACE], timeout=10)
-    run([*ip, "addr", "add", f"{local}/30", "dev", MC_INTERFACE])
+    run([*ip, "addr", "add", f"{local}/30", "brd", "+", "dev", MC_INTERFACE])
     run([*ip, "link", "set", "dev", MC_INTERFACE, "mtu", "1360", "up"])
     route = json.loads(run(["ip", "-j", "-4", "route", "get", remote, "from", local]))
     require(route[0]["dev"] == MC_INTERFACE, "Multipeer Ethernet route is unavailable")
