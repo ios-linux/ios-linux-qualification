@@ -1,7 +1,7 @@
 #if QUALIFICATION_MAPKIT
 import CoreLocation
 import Foundation
-import MapKit
+@preconcurrency import MapKit
 import SwiftUI
 import UIKit
 
@@ -119,15 +119,15 @@ private final class MapKitProbe: NSObject, ObservableObject, MKMapViewDelegate {
     nonisolated func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
         MainActor.assumeIsolated {
             results.delegateRendererCalls += 1
-            if let circle = overlay as? MKCircle {
-                let renderer = MKCircleRenderer(circle: circle)
-                renderer.strokeColor = UIColor.systemBlue
-                renderer.fillColor = UIColor.systemBlue.withAlphaComponent(0.15)
-                renderer.lineWidth = 2
-                return renderer
-            }
-            return MKOverlayRenderer(overlay: overlay)
         }
+        if let circle = overlay as? MKCircle {
+            let renderer = MKCircleRenderer(circle: circle)
+            renderer.strokeColor = UIColor.systemBlue
+            renderer.fillColor = UIColor.systemBlue.withAlphaComponent(0.15)
+            renderer.lineWidth = 2
+            return renderer
+        }
+        return MKOverlayRenderer(overlay: overlay)
     }
 
     nonisolated func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
