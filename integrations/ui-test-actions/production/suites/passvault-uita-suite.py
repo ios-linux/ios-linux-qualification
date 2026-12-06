@@ -382,14 +382,55 @@ class Suite:
         target = named(tag, label)
         return lambda node: target(node) and node.get("role") in ("textbox", "textfield", "textview")
 
+    @staticmethod
+    def _field_has_text(node, expected):
+        if node.get("value") == expected:
+            return True
+        label = str(node.get("label") or "")
+        return expected == label or expected in [part.strip() for part in label.split(",")]
+
     def plain(self, tag, label, value, *, append=False):
         predicate = self.field(tag, label)
+        already_focused = False
         if append:
-            # CredentialEditScreen hydrates existing fields asynchronously from encrypted Room.
-            try:
-                node = self.find(lambda item: predicate(item) and item.get("value") == USER, timeout=15)
-            except CheckFailed:
-                raise CheckFailed("Edit opened with an unexpected username") from None
+            # CredentialEditScreen hydrates existing fields asynchronously from encrypted Room,
+            # and unfocused Compose iOS OutlinedTextField nodes may report value in label or only
+            # expose value once native UITextField focus is acquired.
+            node = self.find(predicate, timeout=20)
+            if not self._field_has_text(node, USER):
+                try:
+                    node = self.find(lambda item: predicate(item) and self._field_has_text(item, USER), timeout=5)
+                except CheckFailed:
+                    self.tap(node)
+                    try:
+                        node = self.find(lambda item: predicate(item) and focused(item), timeout=8)
+                        already_focused = True
+                    except CheckFailed:
+                        pass
+                    if not self._field_has_text(node, USER):
+                        try:
+                            node = self.find(
+                                lambda item: predicate(item) and self._field_has_text(item, USER),
+                                timeout=8,
+                            )
+                        except CheckFailed:
+                            nodes = [n for n in self.tree() if n.get("visible", True)]
+                            fields = [n for n in nodes if predicate(n)]
+                            sample = fields[0] if fields else {}
+                            raw_val = sample.get("value")
+                            val_state = (
+                                "empty" if raw_val in ("", None)
+                                else ("matches_user" if raw_val == USER else "other")
+                            )
+                            self.step_diagnostics = {
+                                **getattr(self, "last_tree_meta", {}),
+                                "field_matches": len(fields),
+                                "value_state": val_state,
+                                "label_has_user": self._field_has_text(sample, USER) if fields else False,
+                                "field_focused": focused(sample) if fields else False,
+                                "on_edit_screen": any(named("credential.save", "Save")(n) for n in nodes),
+                            }
+                            raise CheckFailed("Edit opened with an unexpected username") from None
             before = USER
         else:
             node = self.find(predicate)
@@ -397,14 +438,16 @@ class Suite:
         for attempt in range(3):
             if attempt > 0:
                 node = self.find(predicate)
-            self.tap(node)
-            try:
-                self.find(lambda item: predicate(item) and focused(item), timeout=8)
-            except CheckFailed:
-                if attempt == 2:
-                    raise
-                sleep(0.4)
-                continue
+                already_focused = False
+            if not already_focused:
+                self.tap(node)
+                try:
+                    self.find(lambda item: predicate(item) and focused(item), timeout=8)
+                except CheckFailed:
+                    if attempt == 2:
+                        raise
+                    sleep(0.4)
+                    continue
             try:
                 self.call("text.insert" if append else "text.replace",
                           {"text": value, "method": "native", "settle": "off"})
@@ -413,7 +456,7 @@ class Suite:
                 if attempt == 2 or error.report.get("http_status") not in (422, 503, 504):
                     raise
                 sleep(0.5)
-        self.find(lambda item: predicate(item) and item.get("value") == before + value)
+        self.find(lambda item: predicate(item) and self._field_has_text(item, before + value))
         self.dismiss_if_present()
 
     def secure_node(self, wanted=None):
@@ -825,7 +868,14 @@ class Suite:
         self.step = "credential-detail-open"
         self.detail(USER)
         self.step = "credential-edit-open"
-        self.button("credential.edit", "Edit credential", "Edit")
+        for attempt in range(3):
+            self.button("credential.edit", "Edit credential", "Edit")
+            try:
+                self.find(named("credential.save", "Save"), timeout=10 if attempt < 2 else 35)
+                break
+            except CheckFailed:
+                if attempt == 2:
+                    raise
         self.step = "credential-edit-username"
         self.plain("credential.username", "Username", ".updated", append=True)
         self.step = "credential-save-2"

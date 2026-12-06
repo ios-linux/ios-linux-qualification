@@ -493,6 +493,7 @@ private final class AudioProbeController: ObservableObject {
         engine?.reset()
         engine = nil
         sourceNode = nil
+        try? AVAudioSession.sharedInstance().setActive(false)
         isPlaying = false
         seq += 1
     }

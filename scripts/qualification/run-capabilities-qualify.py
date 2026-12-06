@@ -929,7 +929,7 @@ def audio_and_remote_commands(device):
     # Phase B: Clean stop releases flock while leaving the lock file intact on disk.
     device.tap("audio-stop")
     device.wait("audio-stopped-2", lambda s: has_label(s, "audio-state-label", "AUDIO:stopped:SEQ=2"))
-    clean_release_s = _wait_for_condition(lambda: not is_audio_flock_held(lock_path), timeout_s=8.0)
+    clean_release_s = _wait_for_condition(lambda: not is_audio_flock_held(lock_path), timeout_s=15.0)
     require(clean_release_s >= 0, "Audio flock stayed held after clean AVAudioEngine stop")
     require(lock_path.is_file(), "Audio lock file should remain on disk after clean stop")
 

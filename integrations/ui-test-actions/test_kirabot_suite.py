@@ -944,10 +944,15 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             state["menu_open"] = False
             return {"ok": True}
 
+        def fake_action(command, params=None):
+            if command == "pointer.click":
+                state["menu_open"] = False
+            return {"ok": True}
+
         suite.ui = types.SimpleNamespace(click=fake_click, screenshot=lambda: {"ok": True})
         suite.theme_menu = fake_theme_menu
         suite.found = lambda *a, **kw: ({"snapshot_id": "c"}, {"id": "c", "bounds": {"x": 16, "y": 760, "width": 340, "height": 44}})
-        suite.action = lambda *a, **kw: {"ok": True}
+        suite.action = fake_action
         suite.tree = lambda: {
             "snapshot_id": "t", "foreground_app": BUNDLE, "truncated": False,
             "nodes": [make_node("n", label="New chat")] if state["menu_open"] else [],

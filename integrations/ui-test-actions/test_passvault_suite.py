@@ -462,6 +462,47 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertEqual(calls[0][1]["text"], ".updated")
         self.assertEqual(state["value"], pv_mod.EDITED)
 
+    def test_plain_append_focuses_unfocused_field_to_read_hydrated_username(self):
+        # Regression for 47640089431: unfocused Compose iOS OutlinedTextField may withhold value
+        # until native UITextField focus is acquired; focusing must expose USER before insert.
+        suite = object.__new__(pv_mod.Suite)
+        suite.step = "credential-edit-username"
+        suite.step_diagnostics = {}
+        suite.last_tree_meta = {}
+        state = {"focused": False, "value": pv_mod.USER}
+        calls = []
+
+        def fake_tree(*, app_only=True, require_foreground=False):
+            node = make_node("usr", aid="credential.username", role="textfield", label="Username", y=240)
+            node["value"] = state["value"] if state["focused"] else ""
+            node["focused"] = state["focused"]
+            return [node]
+
+        def fake_tap(node):
+            state["focused"] = True
+
+        def fake_call(cmd, params=None):
+            calls.append((cmd, params))
+            if cmd == "text.insert":
+                state["value"] += params["text"]
+            return {"ok": True}
+
+        suite.tree = fake_tree
+        suite.tap = fake_tap
+        suite.call = fake_call
+        suite.dismiss_if_present = lambda: None
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 2.0
+            return clock[0]
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None), \
+             mock.patch.object(pv_mod, "monotonic", fake_monotonic):
+            suite.plain("credential.username", "Username", ".updated", append=True)
+        self.assertEqual(calls[0][0], "text.insert")
+        self.assertEqual(state["value"], pv_mod.EDITED)
+
 
 if __name__ == "__main__":
     unittest.main()
