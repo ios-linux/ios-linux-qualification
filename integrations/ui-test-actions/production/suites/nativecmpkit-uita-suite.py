@@ -310,8 +310,10 @@ def tablet_popover(device, view, capture):
 
 
 def enter_home_search(device, value):
-    # Resolve the native editor from the new focus after the Compose tap,
-    # retrying transient focus-settle HTTP 422/503/504 errors.
+    # Ensure #home.search is visible (e.g. after scrolling to WebView), then replace text
+    # with focus-settle retries on transient HTTP 422/503/504 or unverified replacement.
+    if len(device.nodes("#home.search")) != 1:
+        device.scroll("#home.search", top_margin=0, bottom_margin=0)
     result = device.text("#home.search", value, verify=True, method="native")
     require(result.get("verified") is True, "Home search replacement was not verified")
 

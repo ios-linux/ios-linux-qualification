@@ -230,7 +230,12 @@ class Device:
                     raise RuntimeError("Text replacement was not verified")
                 return result
             except Exception as error:
-                if getattr(error, "status", None) not in (422, 503, 504) or attempt == 3:
+                retryable = (
+                    getattr(error, "status", None) in (422, 503, 504)
+                    or (getattr(error, "status", None) == 409 and getattr(error, "code", None) == "stale_snapshot")
+                    or (isinstance(error, RuntimeError) and str(error) == "Text replacement was not verified")
+                )
+                if not retryable or attempt == 3:
                     raise
                 last_error = error
                 time.sleep(0.8)
