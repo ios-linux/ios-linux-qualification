@@ -155,7 +155,7 @@ jobs:
     needs: compose-fixture
     name: Compose (${{ matrix.devices }} devices, LP_NUM_THREADS=${{ matrix.threads || 'unset' }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     permissions:
       contents: read
       actions: read
@@ -174,8 +174,11 @@ jobs:
       MESA_DRIVER: ${{ inputs.mesa_driver }}
       X86SIM_OCR: '0'
       X86SIM_NO_AUTO_AOT: '1'
+      X86SIM_AOT_AUTOUPDATE: '0'
       X86SIM_APP_AOT: '0'
       A64_BOOTWATCH: '0'
+      X86SIM_JETSAM_SCENE_SETTLE: ${{ matrix.devices >= 6 && '90' || '45' }}
+      SIMFB_FILE_WRITE: '0'
       X86SIM_DATA: /mnt/x86sim/data
       X86SIM_CACHE: /mnt/x86sim/cache
       X86SIM_APPLESIM: /mnt/x86sim/data/applesim

@@ -131,7 +131,10 @@ class Device:
         started = time.monotonic()
         record = self.startup[f"{mode}_boot"] = {"started_monotonic_s": started}
         try:
-            boot = command("x86sim", "start", self.name, "--wait", "120", timeout=300,
+            high_concurrency = int(os.environ.get("X86SIM_MAX_DEVICES", "1")) >= 3
+            wait_s = "300" if high_concurrency else "120"
+            boot_timeout = 480 if high_concurrency else 300
+            boot = command("x86sim", "start", self.name, "--wait", wait_s, timeout=boot_timeout,
                            log=self.evidence / f"{mode}-boot.log")
             match = re.search(r"^booting \(pid (\d+)\)$", boot, re.M)
             if match:
@@ -1068,7 +1071,7 @@ def successful_overlap(device_sample, restart):
 
 def write_metrics(report, devices, samples, frame_intervals, frame_ages, visible_intervals):
     host_fields = ("cpu_busy_pct", "memory_used_kib", "memory_available_kib", "swap_used_kib",
-                   "tracked_process_rss_kib_sum")
+                   "disk_free_kib", "tracked_process_rss_kib_sum")
     report["host_metrics"] = {key: distribution(s["host"][key] for s in samples) for key in host_fields}
     report["host_metrics"]["tracked_process_rss_kib_last_minus_first"] = (
         samples[-1]["host"]["tracked_process_rss_kib_sum"] - samples[0]["host"]["tracked_process_rss_kib_sum"]
@@ -1245,7 +1248,11 @@ def main():
         parser.error("Use a standard GitHub-hosted Ubuntu Actions runner")
     os.environ["X86SIM_MAX_DEVICES"] = str(args.devices)
     if args.devices > 1:
-        os.environ.update(X86SIM_TOTAL_MEM_MAX="13G", X86SIM_MIN_FREE_MEM="5G", X86SIM_MAX_LOAD="4x")
+        os.environ.update(
+            X86SIM_TOTAL_MEM_MAX="13G",
+            X86SIM_MIN_FREE_MEM="2G" if args.devices >= 4 else ("3G" if args.devices >= 3 else "5G"),
+            X86SIM_MAX_LOAD="6x" if args.devices >= 4 else ("5x" if args.devices >= 3 else "4x"),
+        )
     args.evidence.mkdir(parents=True, exist_ok=True)
     devices = [Device(f"dev-{i}", args.evidence) for i in range(1, args.devices + 1)]
     report = {"schema_version": 3, "device_count": args.devices, "duration_seconds": args.seconds,

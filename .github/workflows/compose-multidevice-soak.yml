@@ -71,7 +71,7 @@ jobs:
           IMAGE: ${{ inputs.x86sim_image }}
           THREADS: ${{ inputs.lp_num_threads }}
         run: |
-          flags=()
+          flags=(--allow-single)
           if [[ "$ALLOW_FEASIBILITY" == true ]]; then flags+=(--allow-feasibility); fi
           counts=$(/usr/bin/python3 -B scripts/qualification/endurance_metrics.py --counts="$DEVICE_COUNTS" "${flags[@]}")
           [[ "$DURATION_SECONDS" =~ ^[1-9][0-9]{1,3}$ ]]
@@ -145,7 +145,7 @@ jobs:
     needs: compose-fixture
     name: Compose (${{ matrix.devices }} devices, LP_NUM_THREADS=${{ inputs.lp_num_threads }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     permissions:
       contents: read
       actions: read

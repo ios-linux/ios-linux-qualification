@@ -545,15 +545,27 @@ class Suite:
                         self.scroll(upper=True)
                     else:
                         self.scroll()
+            if focus_attempt > 0 and not self.keyboard_keys_present(self.tree(app_only=False)):
+                # Blur stale Compose FocusManager state (e.g., after dismiss_if_present()) so the
+                # next tap triggers a fresh startInput() -> CMPTextInputView.becomeFirstResponder().
+                try:
+                    box = node.get("bounds") or {}
+                    blur_x = int(box.get("x", 180) + max(20, box.get("width", 200) // 2))
+                    blur_y = max(90, int(box.get("y", 220)) - 60)
+                    self.call("pointer.click", {"x": blur_x, "y": blur_y, "settle": "off"})
+                    sleep(0.45)
+                    node = self.find(masked_editor(tag), timeout=10)
+                except Exception:
+                    pass
             if (not focused(node) or not password(node) or
-                    not self.keyboard_present(self.tree(app_only=False))):
+                    not self.keyboard_keys_present(self.tree(app_only=False))):
                 self.tap(node)
             try:
                 self.secure_node(True)
                 kb_until = monotonic() + 20
-                while not self.keyboard_present(self.tree(app_only=False)) and monotonic() < kb_until:
+                while not self.keyboard_keys_present(self.tree(app_only=False)) and monotonic() < kb_until:
                     sleep(0.4)
-                if self.keyboard_present(self.tree(app_only=False)):
+                if self.keyboard_keys_present(self.tree(app_only=False)):
                     break
                 if focus_attempt == 2:
                     break
@@ -616,6 +628,10 @@ class Suite:
 
     def keyboard_present(self, nodes):
         return any(node.get("role") in ("key", "keyboard") and node.get("visible", True)
+                   for node in nodes)
+
+    def keyboard_keys_present(self, nodes):
+        return any(node.get("role") == "key" and node.get("visible", True)
                    for node in nodes)
 
     def dismiss_if_present(self):
