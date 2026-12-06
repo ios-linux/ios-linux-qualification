@@ -150,7 +150,7 @@ jobs:
         if: inputs.ui_latency || inputs.soak || inputs.background_probe
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          ref: eb4aa1116513de6228b23a599782a7a2c2e16f41
           path: .deps/ui-test-actions
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -270,7 +270,7 @@ jobs:
         if: inputs.share_extension_ui
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: bdb80c8cb288f839b4ca06f45271f320b7fff1f4
+          ref: eb4aa1116513de6228b23a599782a7a2c2e16f41
           path: .deps/ui-test-actions
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0

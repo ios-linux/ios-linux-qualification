@@ -15,7 +15,7 @@ import traceback
 
 
 SOURCE = "719926cb872267b2f7be3c07d2da12114bef465f"
-UI_ACTIONS_PIN = "bdb80c8cb288f839b4ca06f45271f320b7fff1f4"
+UI_ACTIONS_PIN = "eb4aa1116513de6228b23a599782a7a2c2e16f41"
 BUNDLE = "me.parlor.ios.debug"
 REQUIRED_COMMANDS = {
     "device.info", "tree.snapshot", "element.click", "pointer.swipe",
