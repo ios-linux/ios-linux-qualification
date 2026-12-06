@@ -1,0 +1,265 @@
+"""Regression tests for ios_x86sim native focus waiting and sanitized diagnostics."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import threading
+import types
+import unittest
+
+
+class StubCommandError(Exception):
+    def __init__(self, code, message, status=500, details=None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+        self.details = details
+
+
+def load_ios_x86sim():
+    contract = types.ModuleType("contract")
+    contract.CommandError = StubCommandError
+    sys.modules["contract"] = contract
+    path = Path(__file__).with_name("ios_x86sim.py")
+    spec = importlib.util.spec_from_file_location("ios_x86sim", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ios_x86sim = load_ios_x86sim()
+
+
+class FakeSimaxServer:
+    """Minimal Unix-domain SIMAX stub answering info + scripted focus responses."""
+
+    def __init__(self, sock_path, pid, bundle, focus_replies):
+        self.sock_path = Path(sock_path)
+        self.pid = pid
+        self.bundle = bundle
+        self.focus_replies = list(focus_replies)
+        self.requests = []
+        self._stop = threading.Event()
+        self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._sock.bind(str(self.sock_path))
+        self._sock.listen(8)
+        self._sock.settimeout(0.2)
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self):
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            with conn, conn.makefile("rb") as reader:
+                while True:
+                    line = reader.readline(65536)
+                    if not line:
+                        break
+                    req = json.loads(line)
+                    self.requests.append(req)
+                    if req.get("op") == "info":
+                        reply = {"pid": self.pid, "bundle": self.bundle}
+                    else:
+                        reply = self.focus_replies.pop(0) if len(self.focus_replies) > 1 else self.focus_replies[0]
+                    conn.sendall((json.dumps(reply) + "\n").encode())
+
+    def close(self):
+        self._stop.set()
+        try:
+            self._sock.close()
+        except OSError:
+            pass
+        self._thread.join(timeout=2)
+
+
+class TestNativeFocusWait(unittest.TestCase):
+    def _make_driver(self, tmp, device_name, udid, pid, bundle, focus_replies):
+        var_dir = Path(tmp) / "data" / "var"
+        # Exercise truncated directory name resolved via <dir>/name (MAX_SLUG=24).
+        dev_dir = var_dir / f"device-a64-{device_name[:24]}"
+        dev_dir.mkdir(parents=True)
+        (dev_dir / "name").write_text(device_name + "\n")
+        (dev_dir / "sim.env").write_text(f"SIMULATOR_UDID={udid}\n")
+        run_dir = Path(tmp) / "run"
+        run_dir.mkdir()
+        sock_path = run_dir / f"x86sim-ax-{udid}-{pid}.sock"
+        server = FakeSimaxServer(sock_path, pid, bundle, focus_replies)
+        driver = object.__new__(ios_x86sim.X86Sim)
+        driver.device = device_name
+        driver.app_ids = {bundle}
+        driver.secure_field_ids = set()
+        driver.text_mode = "software-targeted"
+        return driver, server, {"X86SIM_DATA": str(Path(tmp) / "data"), "XDG_RUNTIME_DIR": str(run_dir)}
+
+    def _snapshot(self, device, bundle, pid, oid, value=""):
+        return {
+            "phone": device,
+            "front": [bundle],
+            "elements": [{
+                "ref": "e7",
+                "app": bundle,
+                "pid": pid,
+                "oid": oid,
+                "role": "textfield",
+                "enabled": True,
+                "focused": True,
+                "value": value,
+                "frame": [20, 120, 320, 44],
+            }],
+        }
+
+    def test_compose_async_focus_waits_for_first_responder_and_succeeds(self):
+        device = "parlor-47612685322-1-host"
+        udid = "11111111-2222-3333-4444-555555555555"
+        pid, bundle, oid = 4242, "me.parlor.ios.debug", "0x1000"
+        replies = [
+            {"focused": False, "text_input": False, "kind": "other", "privacy": "plain"},
+            {"focused": True, "text_input": False, "kind": "other", "privacy": "plain"},
+            {
+                "focused": True,
+                "text_input": True,
+                "kind": "keyinput",
+                "privacy": "plain",
+                "expected_oid": oid,
+                "input_binding": "bind-uuid-1",
+            },
+            {
+                "focused": True,
+                "text_input": True,
+                "kind": "keyinput",
+                "privacy": "plain",
+                "expected_oid": oid,
+                "input_binding": "bind-uuid-1",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            driver, server, env = self._make_driver(tmp, device, udid, pid, bundle, replies)
+            typed_value = [""]
+            driver._snapshot = lambda timeout=15: self._snapshot(device, bundle, pid, oid, value=typed_value[0])
+
+            def fake_run(*args, **kwargs):
+                if args and args[0] == "type":
+                    typed_value[0] = args[-1]
+                return ""
+
+            driver._run = fake_run
+            old_env = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+            try:
+                result = driver.replace_text(
+                    {"text": "QA Seat 1"},
+                    target={"id": "e7", "owner_app": bundle},
+                )
+            finally:
+                server.close()
+                for k, v in old_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
+            self.assertEqual(result, {"ok": True, "verified": True, "method": "native"})
+            focus_reqs = [r for r in server.requests if r.get("op") == "focus"]
+            self.assertEqual(len(focus_reqs), 4)
+            self.assertIn("timeout", focus_reqs[0])
+            self.assertGreaterEqual(focus_reqs[0]["timeout"], 1.0)
+
+    def test_persistent_focus_mismatch_and_busy_emit_sanitized_reason(self):
+        device = "parlor-47612685322-1-host"
+        udid = "11111111-2222-3333-4444-555555555555"
+        pid, bundle, oid = 4242, "me.parlor.ios.debug", "0x2000"
+        cases = [
+            (
+                {
+                    "focused": True,
+                    "text_input": True,
+                    "kind": "keyinput",
+                    "privacy": "plain",
+                    "oid": "0x9999",
+                    "expected_oid": oid,
+                    "binding_miss": "no_scope",
+                    "value": "SECRET_GUEST_TEXT_MUST_NOT_LEAK",
+                },
+                "owner_mismatch|f=1|t=1|o=0|b=0|m=no_scope|k=keyinput|p=plain",
+            ),
+            (
+                {"error": "busy: the main thread did not answer in time", "value": "SECRET_GUEST_TEXT"},
+                "simax_busy",
+            ),
+        ]
+        for reply, expected_reason in cases:
+            with tempfile.TemporaryDirectory() as tmp:
+                driver, server, env = self._make_driver(tmp, device, udid, pid, bundle, [reply])
+                snap = self._snapshot(device, bundle, pid, oid)
+                driver._snapshot = lambda timeout=15, s=snap: s
+                old_env = {k: os.environ.get(k) for k in env}
+                os.environ.update(env)
+                try:
+                    with self.assertRaises(StubCommandError) as ctx:
+                        driver._wait_native_focus(snap, snap["elements"][0], lambda s: s["elements"][0], timeout=0.05)
+                finally:
+                    server.close()
+                    for k, v in old_env.items():
+                        if v is None:
+                            os.environ.pop(k, None)
+                        else:
+                            os.environ[k] = v
+
+                err = ctx.exception
+                self.assertEqual(err.status, 503)
+                self.assertEqual(err.code, "backend_failed")
+                self.assertEqual(err.details["operation"], "native_focus")
+                self.assertEqual(err.details["stage"], "native-focus-identity")
+                self.assertEqual(err.details["backend_reason"], expected_reason)
+                self.assertNotIn("SECRET_GUEST_TEXT", json.dumps(err.details))
+
+    def test_secure_focus_remains_fail_closed_422(self):
+        device = "parlor-47612685322-1-host"
+        udid = "11111111-2222-3333-4444-555555555555"
+        pid, bundle, oid = 4242, "me.parlor.ios.debug", "0x3000"
+        reply = {
+            "focused": True,
+            "text_input": True,
+            "kind": "securefield",
+            "privacy": "secure",
+            "oid": oid,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            driver, server, env = self._make_driver(tmp, device, udid, pid, bundle, [reply])
+            snap = self._snapshot(device, bundle, pid, oid)
+            driver._snapshot = lambda timeout=15: snap
+            typed = []
+            driver._run = lambda *args, **kwargs: typed.append(args) or ""
+            old_env = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+            try:
+                with self.assertRaises(StubCommandError) as ctx:
+                    driver.replace_text(
+                        {"text": "should-never-type"},
+                        target={"id": "e7", "owner_app": bundle},
+                    )
+            finally:
+                server.close()
+                for k, v in old_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
+            self.assertEqual(ctx.exception.status, 422)
+            self.assertEqual(ctx.exception.code, "element_not_actionable")
+            self.assertEqual(typed, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -148,19 +148,15 @@ on:
         type: choice
         options: [stock, no-watchdog, extended-watchdog, signal-bootstrap, v0.11.0-default-watchdog, v0.11.0-extended-watchdog, v0.11.0-no-watchdog, v0.11.0-no-watchdog-one-render-thread, v0.11.0-no-watchdog-bundled-lavapipe, v0.11.0-no-watchdog-software-compositing, v0.11.0-no-watchdog-ipad-mini, v0.11.0-no-watchdog-ios-27-0]
         default: stock
-      x86sim_image_ref:
-        description: Optional digest-pinned ghcr.io/ios-linux/qualification-x86sim-ci@sha256:... override
-        type: string
-        default: ''
-      x86sim_source_ref:
-        description: Required 40-hex ios-linux/x86sim commit SHA matching x86sim_image_ref revision annotation
+      x86sim_oci_override:
+        description: Optional ghcr.io/ios-linux/qualification-x86sim-ci@sha256:<64hex>#<40hex> revision-pinned override
         type: string
         default: ''
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.x86sim_image_ref != '' && inputs.x86sim_source_ref || 'release' }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ startsWith(inputs.compose_app_jit, 'graphics') && inputs.compose_fixture_run || 'self' }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
+  group: x86sim-runtime-${{ inputs.pretranslate }}-${{ inputs.software_vulkan }}-${{ inputs.boot_experiment }}-${{ inputs.x86sim_oci_override != '' && 'oci' || 'release' }}-${{ inputs.two_devices }}-${{ inputs.distributed }}-${{ inputs.parallel_ui }}-${{ inputs.ui_latency }}-${{ inputs.ui_secure_field }}-${{ inputs.peer_network }}-${{ inputs.peer_staged_boot }}-${{ inputs.hybrid_compose }}-${{ inputs.compose_cinterop }}-${{ inputs.compose_app_jit }}-${{ startsWith(inputs.compose_app_jit, 'graphics') && inputs.compose_fixture_run || 'self' }}-${{ inputs.hybrid_xcuitest }}-${{ inputs.swiftpm_tests }}-${{ inputs.kmp_test_fixture_run }}-${{ inputs.xtool_app }}-${{ inputs.warm_restart }}-${{ inputs.lifecycle }}-${{ inputs.clone_erase_only }}
   cancel-in-progress: false
 jobs:
   macos-overlay-peer:
@@ -445,7 +441,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128
-        if: (env.COMPONENT_PACKAGE == 'registry' && github.ref == 'refs/heads/main') || inputs.x86sim_image_ref != ''
+        if: (env.COMPONENT_PACKAGE == 'registry' && github.ref == 'refs/heads/main') || inputs.x86sim_oci_override != ''
         with:
           version: 1.4.0
       - name: Fetch and verify the signed component package handoff
@@ -553,20 +549,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
-          X86SIM_IMAGE_REF: ${{ inputs.x86sim_image_ref }}
-          X86SIM_SOURCE_REF: ${{ inputs.x86sim_source_ref }}
+          X86SIM_OCI_OVERRIDE: ${{ inputs.x86sim_oci_override }}
         run: |
           source=".deps/x86sim"
           evidence="$RUNNER_TEMP/runtime-evidence"
-          if [[ -n "$X86SIM_IMAGE_REF" || -n "$X86SIM_SOURCE_REF" ]]; then
-            if [[ ! "$X86SIM_IMAGE_REF" =~ ^ghcr[.]io/ios-linux/qualification-x86sim-ci@sha256:[a-f0-9]{64}$ ]]; then
-              echo '::error::x86sim_image_ref must be ghcr.io/ios-linux/qualification-x86sim-ci@sha256:<64 lowercase hex>.'
+          if [[ -n "$X86SIM_OCI_OVERRIDE" ]]; then
+            if [[ ! "$X86SIM_OCI_OVERRIDE" =~ ^(ghcr[.]io/ios-linux/qualification-x86sim-ci@sha256:[a-f0-9]{64})#([0-9a-f]{40})$ ]]; then
+              echo '::error::x86sim_oci_override must be ghcr.io/ios-linux/qualification-x86sim-ci@sha256:<64hex>#<40hex>.'
               exit 2
             fi
-            if [[ ! "$X86SIM_SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]; then
-              echo '::error::x86sim_source_ref must be a 40-hex ios-linux/x86sim commit SHA.'
-              exit 2
-            fi
+            X86SIM_IMAGE_REF="${BASH_REMATCH[1]}"
+            X86SIM_SOURCE_REF="${BASH_REMATCH[2]}"
             umask 077
             stage=$(mktemp -d "$RUNNER_TEMP/x86sim-oci.XXXXXXXX")
             trap 'rm -rf "$stage"' EXIT

@@ -200,7 +200,7 @@ class X86Sim:
                 or focus.get("privacy") in ("secure", "unknown")
                 or focus.get("id") in self.secure_field_ids)
 
-    def _native_focus(self, snapshot, field, *, allow_unfocused=False):
+    def _native_focus(self, snapshot, field, *, allow_unfocused=False, simax_timeout=None):
         stage = "focused-element"
         reason = None
         try:
@@ -230,8 +230,9 @@ class X86Sim:
             runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
             endpoint = runtime / f"x86sim-ax-{udid}-{pid}.sock"
             stage = "native-endpoint"
+            sock_timeout = max(5.0, float(simax_timeout) + 1.0) if simax_timeout is not None else 5.0
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-                connection.settimeout(5)
+                connection.settimeout(sock_timeout)
                 connection.connect(str(endpoint))
                 with connection.makefile("rb") as response:
                     stage = "native-app-identity"
@@ -241,7 +242,10 @@ class X86Sim:
                             or identity.get("error")):
                         raise ValueError("SIMAX identity mismatch")
                     stage = "native-focus-identity"
-                    connection.sendall((json.dumps({"op": "focus", "expected_oid": oid}) + "\n").encode())
+                    focus_req = {"op": "focus", "expected_oid": oid}
+                    if simax_timeout is not None:
+                        focus_req["timeout"] = round(float(simax_timeout), 2)
+                    connection.sendall((json.dumps(focus_req) + "\n").encode())
                     focus = json.loads(response.readline(65536))
             if allow_unfocused and not focus.get("error"):
                 if focus.get("focused") is False or (
@@ -272,25 +276,35 @@ class X86Sim:
                     or not matched_owner or focus.get("error")
                     or kind not in (*TEXT_ROLES, "keyinput", "securefield")
                     or (focus.get("id") is not None and not isinstance(focus["id"], str))):
-                code = (
-                    "simax_err" if focus.get("error") else
-                    "unfocused" if focus.get("focused") is not True else
-                    "not_text" if focus.get("text_input") is not True else
-                    "owner_mismatch" if not matched_owner else
-                    "bad_kind" if kind not in (*TEXT_ROLES, "keyinput", "securefield") else
-                    "bad_id"
-                )
-                miss = focus.get("binding_miss")
-                if not isinstance(miss, str) or not re.fullmatch(r"[a-z0-9_]{1,24}", miss):
-                    miss = "none"
-                safe_kind = kind if kind in (*TEXT_ROLES, "keyinput", "securefield", "web", "other") else "other"
-                safe_priv = focus.get("privacy") if focus.get("privacy") in ("plain", "secure", "unknown") else "other"
-                reason = (
-                    f"{code}|f={int(focus.get('focused') is True)}|t={int(focus.get('text_input') is True)}"
-                    f"|b={int(bound)}|m={miss}|k={safe_kind}|p={safe_priv}"
-                )[:64]
+                if focus.get("error"):
+                    code = "simax_busy" if "busy" in str(focus.get("error")).lower() else "simax_err"
+                    reason = code
+                else:
+                    code = (
+                        "unfocused" if focus.get("focused") is not True else
+                        "not_text" if focus.get("text_input") is not True else
+                        "owner_mismatch" if not matched_owner else
+                        "bad_kind" if kind not in (*TEXT_ROLES, "keyinput", "securefield") else
+                        "bad_id"
+                    )
+                    miss = focus.get("binding_miss")
+                    if not isinstance(miss, str) or not re.fullmatch(r"[a-z0-9_]{1,24}", miss):
+                        miss = "none"
+                    safe_kind = kind if kind in (*TEXT_ROLES, "keyinput", "securefield", "web", "other") else "other"
+                    safe_priv = focus.get("privacy") if focus.get("privacy") in ("plain", "secure", "unknown") else "other"
+                    reason = (
+                        f"{code}|f={int(focus.get('focused') is True)}|t={int(focus.get('text_input') is True)}"
+                        f"|o={int(matched_owner)}|b={int(bound)}|m={miss}|k={safe_kind}|p={safe_priv}"
+                    )[:64]
                 raise ValueError("native first responder does not match the focused element")
-        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
+            if reason is None:
+                if isinstance(exc, (socket.timeout, TimeoutError)):
+                    reason = "sock_timeout"
+                elif isinstance(exc, OSError):
+                    reason = "sock_err"
+                elif isinstance(exc, json.JSONDecodeError):
+                    reason = "json_err"
             # A refresh can settle a focus transition. Do not return the unverified field.
             details = {"operation": "native_focus", "stage": stage}
             if reason:
@@ -298,6 +312,27 @@ class X86Sim:
             raise CommandError("backend_failed", "x86Sim could not verify native text focus.", 503,
                                details=details) from None
         return focus
+
+    def _wait_native_focus(self, snapshot, field, matching_focus, *, timeout=8.0):
+        # Compose Multiplatform sets CMPAccessibilityTraitIsEditing synchronously on tap while
+        # attaching UIKit's IntermediateTextInputUIView / first responder asynchronously via
+        # coroutine (and first-keyboard InputUI init can take several seconds under Dynarmic).
+        deadline = monotonic() + timeout
+        current_snapshot, current_field = snapshot, field
+        while True:
+            remaining = max(1.0, min(timeout, deadline - monotonic()))
+            try:
+                return self._native_focus(current_snapshot, current_field, simax_timeout=remaining)
+            except CommandError as error:
+                details = error.details if isinstance(error.details, dict) else {}
+                if details.get("stage") != "native-focus-identity" or monotonic() >= deadline:
+                    raise
+                sleep(0.2)
+                current_snapshot = self._snapshot(timeout=15)
+                refreshed = matching_focus(current_snapshot)
+                if refreshed is None:
+                    raise
+                current_field = refreshed
 
     def _tree(self, params):
         started = monotonic()
@@ -556,7 +591,7 @@ class X86Sim:
                     raise CommandError("element_not_actionable", denied, 422)
                 sleep(0.15)
 
-        focus_before = self._native_focus(snapshot, field)
+        focus_before = self._wait_native_focus(snapshot, field, matching_focus, timeout=8.0)
         if self._is_secure_focus(focus_before):
             raise CommandError("element_not_actionable", denied, 422)
 
