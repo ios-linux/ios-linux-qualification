@@ -304,6 +304,10 @@ class Device:
                 self.command(args[0], id=app)
             elif action == "scope-tap":
                 self.click(args[0], scope="all")
+            elif action == "scope-visible":
+                self.wait(*args, scope="all")
+            elif action == "scope-gone":
+                self.wait(*args, absent=True, scope="all")
             elif action == "evidence" and checkpoint:
                 if len(args) != 1 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", args[0]):
                     raise ValueError("Invalid evidence checkpoint name")

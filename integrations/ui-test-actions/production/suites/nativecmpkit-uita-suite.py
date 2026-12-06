@@ -240,15 +240,15 @@ case("webview-javascript-toggle", "Web View", [
 ])
 case("files-picker-cancel", "File Picker", [
     ("scroll", "No files selected"), ("visible", "No files selected"),
-    ("scroll", "Pick Files"), ("tap", "Pick Files"), ("visible", "Cancel"),
-    ("evidence", "picker"), ("scope-tap", "Cancel"), ("gone", "Cancel"),
+    ("scroll", "Pick Files"), ("tap", "Pick Files"), ("scope-visible", "Cancel"),
+    ("evidence", "picker"), ("scope-tap", "Cancel"), ("scope-gone", "Cancel"),
     ("scroll", "No files selected"), ("visible", "No files selected"),
     ("gone", "~Files picked ("),
 ])
 case("contacts-picker-cancel", "Contacts Picker & OTP", [
     ("scroll", "Pick one contact"), ("visible", "Contact result: No result yet"),
-    ("tap", "Pick one contact"), ("visible", "Cancel"), ("evidence", "picker"),
-    ("scope-tap", "Cancel"), ("gone", "Cancel"),
+    ("tap", "Pick one contact"), ("scope-visible", "Cancel"), ("evidence", "picker"),
+    ("scope-tap", "Cancel"), ("scope-gone", "Cancel"),
     ("visible", "Contact result: Cancelled"),
 ])
 case("sample-sms-parser", "Contacts Picker & OTP", [

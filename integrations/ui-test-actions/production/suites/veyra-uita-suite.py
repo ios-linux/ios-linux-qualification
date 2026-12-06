@@ -334,8 +334,17 @@ class Journey:
     def status(self):
         return self.command("app.status", {"id": APP})
 
+    def _launch_with_retry(self, params):
+        for attempt in range(2):
+            try:
+                return self.command("app.launch", params)
+            except Exception as err:
+                if getattr(err, "status", None) not in (503, 504) or attempt == 1:
+                    raise
+                time.sleep(1.0)
+
     def launch(self):
-        self.command("app.launch", {"id": APP})
+        self._launch_with_retry({"id": APP})
         self.home()
         require(self.status()["running"], "App lacks a running process")
 
@@ -351,7 +360,16 @@ class Journey:
         previous = self.status()
         if previous["running"]:
             self.command("app.terminate", {"id": APP})
-        until(lambda: not self.status()["running"], description="process termination")
+
+        def terminated():
+            try:
+                return not self.status()["running"]
+            except Exception as err:
+                if getattr(err, "status", None) in (503, 504):
+                    return False
+                raise
+
+        until(terminated, description="process termination")
         return set(previous["process_ids"])
 
     def assert_new_process(self, previous):
@@ -691,14 +709,29 @@ class Journey:
             output.write(corrupt)
         quarantined = set(db.parent.glob("veyra.corrupt-*.db"))
         time.sleep(1.0)
-        self.command("app.launch", {"id": APP, "timeout_ms": 45000})
+        self._launch_with_retry({"id": APP, "timeout_ms": 45000})
         # NativeButton.ios.kt wraps UIButton without propagating testTag; match native label/role with
         # cold-launch budget and periodic non-blocking foreground activation if the process suspends.
         self._wait_launch_target(label="Restore last valid backup", role="button", seconds=180, interval=1.5)
         self.assert_new_process(previous)
         self.tap(label="Restore last valid backup", role="button")
-        self.seen(label="Cancel", role="button")
-        self.tap(label="Restore last valid backup", role="button")
+        cancel_node = self.seen(label="Cancel", role="button")
+        # If the underlying recovery button stays in the AX tree alongside the confirmation alert's
+        # confirm button, pick the button closest vertically to Cancel inside the alert.
+        _, restore_matches = self.nodes(label="Restore last valid backup", role="button")
+        if len(restore_matches) > 1 and isinstance(cancel_node, dict) and cancel_node.get("bounds"):
+            cancel_y = cancel_node["bounds"]["y"]
+            alert_btn = min(
+                restore_matches,
+                key=lambda n: abs((n.get("bounds") or {}).get("y", 0) - cancel_y),
+            )
+            box = alert_btn["bounds"]
+            self.command(
+                "pointer.click",
+                {"x": int(box["x"] + box["width"] / 2), "y": int(box["y"] + box["height"] / 2), "settle": "off"},
+            )
+        else:
+            self.tap(label="Restore last valid backup", role="button")
         self.home()
         self.by_name(TITLE)
         require(self.row(TITLE) == [(identifier,)] and not self.row(sentinel),
