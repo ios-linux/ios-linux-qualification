@@ -525,7 +525,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
     def test_found_dismisses_late_onboarding_redirect(self):
         # Regression for run 47628354864: KiraBot's async DataStore redirected to onboarding
         # after startup() returned, leaving 9 downstream checks staring at onboarding.skip.
-        suite = make_suite()
+        suite = self._make_suite(types.SimpleNamespace())
         state = {"onboarded": False}
         taps = []
 
@@ -568,7 +568,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertFalse(suite._dismissing_onboarding)
 
     def test_startup_catches_late_onboarding_during_settle_window(self):
-        suite = make_suite()
+        suite = self._make_suite(types.SimpleNamespace())
         calls = [0]
         state = {"dismissed": False}
         taps = []

@@ -575,12 +575,7 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
         self.assertEqual(tapped_keys, ["a"])
 
     def test_settings_target_scrolls_row_clear_of_floating_tab_bar_and_top_bar(self):
-        veyra_path = Path(__file__).parent / "production/suites/veyra-uita-suite.py"
-        mod = load_module_with_stubs(
-            "veyra_bounds_test",
-            veyra_path,
-            {"ui_sdk": types.SimpleNamespace(LiveUI=object)},
-        )
+        mod = self._load_veyra()
         journey = mod.Journey.__new__(mod.Journey)
         swipes = []
         # Viewport height 874 -> safe band [192.28, 629.28].
@@ -647,12 +642,7 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
                 conn.close()
 
     def test_veyra_failure_evidence_collected_for_recovery_and_offline_policy(self):
-        veyra_path = Path(__file__).parent / "production/suites/veyra-uita-suite.py"
-        mod = load_module_with_stubs(
-            "veyra_evidence_test",
-            veyra_path,
-            {"ui_sdk": types.SimpleNamespace(LiveUI=object)},
-        )
+        mod = self._load_veyra()
         journey = mod.Journey.__new__(mod.Journey)
         with tempfile.TemporaryDirectory() as tmp:
             journey.args = types.SimpleNamespace(
