@@ -46,13 +46,13 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-def until(probe, seconds=45, description="condition"):
+def until(probe, seconds=45, description="condition", interval=0.35):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         result = probe()
         if result:
             return result
-        time.sleep(0.35)
+        time.sleep(interval)
     raise AssertionError(f"Timed out waiting for {description}")
 
 
@@ -105,10 +105,10 @@ class Journey:
         self.playlist_ready = False
         self.journal_ready = False
 
-    def command(self, name, params=None):
+    def command(self, name, params=None, *, timeout=80):
         if name not in self.commands:
             raise Blocked(f"ui-test-actions backend lacks {name}")
-        return reply_result(self.ui.action(name, params or {}, timeout=80), name)
+        return reply_result(self.ui.action(name, params or {}, timeout=timeout), name)
 
     def tree(self):
         deadline = time.monotonic() + 18
@@ -173,8 +173,8 @@ class Journey:
                     raise
                 time.sleep(0.6)
 
-    def seen(self, **selector):
-        until(lambda: self.nodes(**selector)[1], seconds=80, description=str(selector))
+    def seen(self, *, seconds=80, interval=0.35, **selector):
+        until(lambda: self.nodes(**selector)[1], seconds=seconds, description=str(selector), interval=interval)
 
     def absent(self, **selector):
         until(lambda: not self.nodes(**selector)[1], description=f"absence of {selector}")
@@ -193,10 +193,12 @@ class Journey:
         require(self.status()["running"], "App lacks a running process")
 
     def home(self):
-        self.seen(label="Home", role="button")
+        # Veyra's ~110 MiB un-AOT'd arm64 binary + Room v283 init takes ~66-85s on cold launch;
+        # polling at 1.5s avoids starving its cold-starting main thread with 350ms simax RPCs.
+        self.seen(label="Home", role="button", seconds=150, interval=1.5)
         if not self.nodes(identifier="home-search")[1]:
             self.tap(label="Home", role="button")
-        self.seen(identifier="home-search")
+        self.seen(identifier="home-search", seconds=90, interval=1.0)
 
     def stop(self):
         previous = self.status()
@@ -245,7 +247,8 @@ class Journey:
         driver = self.ui.device_info()["result"]["driver"]["name"]
         require(driver == "ios_x86sim", "Acceptance requires the x86Sim UITA session")
         require(not self.status()["installed"], "Expected a fresh app slot")
-        self.command("app.install", {"id": APP})
+        # Match run-acceptance.sh (230s) and ios_x86sim LONG_INSTALL (145s install + 70s status).
+        self.command("app.install", {"id": APP}, timeout=230)
         route = "ui-test-actions app.install"
         require(self.status()["installed"] and not self.status()["running"], "Expected installed, stopped app")
         self.launch()

@@ -56,9 +56,11 @@ if [[ $PHASE == app || $PHASE == device-ipa ]]; then
 fi
 rm -rf "$root/handoff"
 usr="$root/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr"
-bash "$KOTLIN_LINUX_APPLE/scripts/toolchain.sh" "$APPLE_TOOLCHAIN" "$LLVM_HOME" "$usr"
 xtool sdk install --slim "$root/Xcode.app"
 bundle="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"
+export LD64_LLD="$bundle/toolset/bin/orig/ld64.lld"
+test -x "$LD64_LLD"
+bash "$KOTLIN_LINUX_APPLE/scripts/toolchain.sh" "$APPLE_TOOLCHAIN" "$LLVM_HOME" "$usr"
 if [[ $PHASE == device-ipa ]]; then
   sdk_triple="arm64-apple-ios"
 else

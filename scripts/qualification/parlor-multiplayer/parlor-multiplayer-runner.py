@@ -97,40 +97,75 @@ def host_limits(env):
         return "unavailable"
     if not isinstance(values, dict):
         return "unavailable"
-    return {key: value for key, value in sorted(values.items())[:40]
-            if LIMIT_KEY.fullmatch(key) and type(value) in (int, float, bool)}
+    result = {key: value for key, value in sorted(values.items())[:20]
+              if LIMIT_KEY.fullmatch(key) and type(value) in (int, float, bool)}
+    usage = values.get("usage")
+    if isinstance(usage, dict):
+        for key in ("mem_available_mb", "mem_total_mb", "load1", "devices", "nproc"):
+            val = usage.get(key)
+            if type(val) in (int, float, bool):
+                result[key] = val
+        sl = usage.get("slice")
+        if isinstance(sl, dict):
+            for key in ("memory_current", "memory_max"):
+                val = sl.get(key)
+                if type(val) in (int, float):
+                    result[f"slice_{key}"] = val
+    lim = values.get("limits")
+    if isinstance(lim, dict):
+        for key in ("max_devices", "min_free_mem_mb", "total_mem_max_mb", "device_swap"):
+            val = lim.get(key)
+            if type(val) in (int, float, bool):
+                result[f"limit_{key}"] = val
+    return result
+
+
+def parse_wait_home_stdout(raw):
+    text = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw or "")
+    for line in reversed(text.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("{") and stripped.endswith("}"):
+            try:
+                parsed = json.loads(stripped)
+            except ValueError:
+                continue
+            if isinstance(parsed, dict):
+                return {k: parsed[k] for k in ("seq", "dark", "bright", "sat") if type(parsed.get(k)) in (int, float)}
+    return None
 
 
 def boot_step(report, lane, step, args, *, env, timeout):
     # Record fixed step labels, exit statuses and durations. x86Sim output stays private.
     report["boot_step"] = step
     started = time.monotonic()
+    home_frame = None
     try:
         run(args, env=env, timeout=timeout)
     except subprocess.CalledProcessError as error:
         outcome, detail = "exited", f"exited {error.returncode}"
         status = error.returncode
-    except subprocess.TimeoutExpired:
+        if step in ("home", "template-home"):
+            home_frame = parse_wait_home_stdout(error.stdout)
+    except subprocess.TimeoutExpired as error:
         outcome, detail, status = "command-timeout", f"exceeded its {timeout} s budget", None
+        if step in ("home", "template-home"):
+            home_frame = parse_wait_home_stdout(error.stdout)
     else:
         report.setdefault("boot_seconds", {}).setdefault(lane, {})[step] = round(time.monotonic() - started)
         return
-    report["boot_failure"] = {
+    failure = {
         "lane": lane, "step": step, "outcome": outcome, "exit_status": status,
         "elapsed_seconds": round(time.monotonic() - started), "budget_seconds": timeout,
         "limits": host_limits(env),
     }
+    if home_frame:
+        failure["home_frame"] = home_frame
+    report["boot_failure"] = failure
     raise QualificationError(f"x86Sim {step} for {lane} {detail}")
 
 
-def boot_seat(
-    stack, temp, lane, broker_address, broker_token, advertise_ip, limits, report,
-    *, admission_wait, primary_interface=None, primary_router=None, capabilities=None,
-):
-    device = f"parlor-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{lane}"
-    with (temp / "parlor-devices").open("a") as file:
-        file.write(device + "\n")
-    stack.callback(stop_guest, device)
+def seat_env(device, broker_address, broker_token, advertise_ip, limits,
+             *, primary_interface=None, primary_router=None):
     inherited = {key: value for key, value in os.environ.items() if key not in RENDERER_ENV_DROP}
     config = inherited | limits | {
         "LP_NUM_THREADS": "1",
@@ -143,10 +178,72 @@ def boot_seat(
         config["X86SIM_PRIMARY_INTERFACE"] = primary_interface
     if primary_router:
         config["X86SIM_PRIMARY_ROUTER"] = primary_router
-    boot_step(report, lane, "create",
-              ["x86sim", "device", "create", "--model", "iPhone 17 Pro", "--ios", os.environ["IOS_BUILD"], device],
-              env=config, timeout=CREATE_TIMEOUT)
-    boot_step(report, lane, "fidelity", ["x86sim", "fidelity", device, "fast"], env=config, timeout=FIDELITY_TIMEOUT)
+    return config
+
+
+def remove_saved_template(template_id):
+    try:
+        run(["x86sim", "saved", "delete", template_id], timeout=30)
+    except (subprocess.SubprocessError, OSError):
+        pass
+
+
+def save_home_template(stack, device, template_id, config, report, lane):
+    workspace = Path(os.environ["GITHUB_WORKSPACE"])
+    orphan_helper = workspace / "scripts/qualification/release-x86sim-orphan-sleeper.py"
+    stack.callback(remove_saved_template, template_id)
+    report["boot_step"] = "template-save"
+    started = time.monotonic()
+    saved_ok = False
+    for attempt in range(9):
+        result = subprocess.run(
+            ["x86sim", "saved", "save", device, template_id],
+            env=config, timeout=180, capture_output=True, text=True,
+        )
+        if result.returncode == 0:
+            saved_ok = True
+            break
+        combined = (result.stdout or "") + "\n" + (result.stderr or "")
+        if "is running, starting or stopping" in combined and orphan_helper.is_file():
+            try:
+                dev_path = run(["x86sim", "device", "path", device], env=config, timeout=30).decode().strip()
+                subprocess.run([sys.executable, str(orphan_helper), dev_path], env=config, timeout=30)
+            except (subprocess.SubprocessError, OSError):
+                pass
+        elif "is running: stop it first" not in combined:
+            break
+        if attempt < 8:
+            time.sleep(5)
+    if saved_ok:
+        listed = json.loads(run(["x86sim", "saved", "list", "--json"], env=config, timeout=30))
+        saved_ok = any(
+            item.get("id") == template_id and item.get("home_reached") is True
+            for item in listed.get("saved", [])
+        )
+    if not saved_ok:
+        raise QualificationError(f"x86Sim saved template failed for {lane}")
+    report.setdefault("boot_seconds", {}).setdefault(lane, {})["template-save"] = round(time.monotonic() - started)
+
+
+def boot_seat(
+    stack, temp, lane, broker_address, broker_token, advertise_ip, limits, report,
+    *, admission_wait, primary_interface=None, primary_router=None, capabilities=None,
+    device=None, created=False,
+):
+    if device is None:
+        device = f"parlor-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{lane}"
+        with (temp / "parlor-devices").open("a") as file:
+            file.write(device + "\n")
+        stack.callback(stop_guest, device)
+    config = seat_env(
+        device, broker_address, broker_token, advertise_ip, limits,
+        primary_interface=primary_interface, primary_router=primary_router,
+    )
+    if not created:
+        boot_step(report, lane, "create",
+                  ["x86sim", "device", "create", "--model", "iPhone 17 Pro", "--ios", os.environ["IOS_BUILD"], device],
+                  env=config, timeout=CREATE_TIMEOUT)
+        boot_step(report, lane, "fidelity", ["x86sim", "fidelity", device, "fast"], env=config, timeout=FIDELITY_TIMEOUT)
     boot_step(report, lane, "start", ["x86sim", "start", device, "--wait", str(admission_wait)],
               env=config, timeout=admission_wait + START_MARGIN)
     boot_step(report, lane, "home", ["x86sim", "--phone", device, "wait", "home", str(HOME_WAIT)],
@@ -162,6 +259,75 @@ def boot_seat(
             raise QualificationError(str(error)) from None
     report.pop("boot_step", None)
     return device
+
+
+def boot_owned_seats(
+    stack, temp, owned, broker_address, broker_token, advertise_ip, limits, report,
+    *, primary_interface=None, primary_router=None, capabilities=None,
+):
+    owned_lanes = list(owned)
+    devices = {}
+    if len(owned_lanes) <= 1:
+        for lane in owned_lanes:
+            report.update(phase="guest-boot", lane=lane)
+            devices[lane] = boot_seat(
+                stack, temp, lane, broker_address, broker_token, advertise_ip, limits, report,
+                admission_wait=120, primary_interface=primary_interface,
+                primary_router=primary_router, capabilities=capabilities,
+            )
+        return devices
+
+    # Multi-seat runner: cold-boot the first seat once, save a home-reached template, restore
+    # sibling seats from it, and warm-boot all seats sequentially (matching run-acceptance.sh).
+    first_lane = owned_lanes[0]
+    for lane in owned_lanes:
+        device = f"parlor-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{lane}"
+        with (temp / "parlor-devices").open("a") as file:
+            file.write(device + "\n")
+        stack.callback(stop_guest, device)
+        devices[lane] = device
+
+    first_dev = devices[first_lane]
+    first_cfg = seat_env(
+        first_dev, broker_address, broker_token, advertise_ip, limits,
+        primary_interface=primary_interface, primary_router=primary_router,
+    )
+    report.update(phase="guest-boot", lane=first_lane)
+    boot_step(report, first_lane, "create",
+              ["x86sim", "device", "create", "--model", "iPhone 17 Pro", "--ios", os.environ["IOS_BUILD"], first_dev],
+              env=first_cfg, timeout=CREATE_TIMEOUT)
+    boot_step(report, first_lane, "fidelity", ["x86sim", "fidelity", first_dev, "fast"],
+              env=first_cfg, timeout=FIDELITY_TIMEOUT)
+    boot_step(report, first_lane, "template-start", ["x86sim", "start", first_dev, "--wait", "120"],
+              env=first_cfg, timeout=120 + START_MARGIN)
+    boot_step(report, first_lane, "template-home", ["x86sim", "--phone", first_dev, "wait", "home", str(HOME_WAIT)],
+              env=first_cfg, timeout=HOME_WAIT + HOME_MARGIN)
+    boot_step(report, first_lane, "template-stop", ["x86sim", "stop", first_dev],
+              env=first_cfg, timeout=120)
+    template_id = f"parlor-base-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+    save_home_template(stack, first_dev, template_id, first_cfg, report, first_lane)
+
+    for lane in owned_lanes[1:]:
+        report.update(phase="guest-boot", lane=lane)
+        dev = devices[lane]
+        cfg = seat_env(
+            dev, broker_address, broker_token, advertise_ip, limits,
+            primary_interface=primary_interface, primary_router=primary_router,
+        )
+        boot_step(report, lane, "restore", ["x86sim", "saved", "restore", template_id, dev],
+                  env=cfg, timeout=CREATE_TIMEOUT)
+        boot_step(report, lane, "fidelity", ["x86sim", "fidelity", dev, "fast"],
+                  env=cfg, timeout=FIDELITY_TIMEOUT)
+
+    for idx, lane in enumerate(owned_lanes):
+        report.update(phase="guest-boot", lane=lane)
+        boot_seat(
+            stack, temp, lane, broker_address, broker_token, advertise_ip, limits, report,
+            admission_wait=300 if idx else 120, primary_interface=primary_interface,
+            primary_router=primary_router, capabilities=capabilities,
+            device=devices[lane], created=True,
+        )
+    return devices
 
 
 def start_controller(stack, private, lane, seat, device, address, app, uita):
@@ -445,16 +611,10 @@ def qualify(report, temp, evidence):
             advertise_ip = json.loads(run(["ip", "-j", "-4", "route", "get", "192.0.2.1"]))[0]["prefsrc"]
             primary_interface, primary_router = None, None
 
-        devices = {}
-        for lane in owned:
-            report.update(phase="guest-boot", lane=lane)
-            # The minute-load average can stay elevated after each preceding boot.
-            admission_wait = 300 if devices else 120
-            devices[lane] = boot_seat(
-                stack, temp, lane, broker_address, broker_token, advertise_ip, limits, report,
-                admission_wait=admission_wait, primary_interface=primary_interface,
-                primary_router=primary_router, capabilities=capabilities,
-            )
+        devices = boot_owned_seats(
+            stack, temp, owned, broker_address, broker_token, advertise_ip, limits, report,
+            primary_interface=primary_interface, primary_router=primary_router, capabilities=capabilities,
+        )
         report.pop("lane", None)
         if exchange:
             report["phase"] = "guests-ready"
