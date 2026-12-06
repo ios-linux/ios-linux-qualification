@@ -742,6 +742,51 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertFalse(suite2.step_diagnostics["edit_enabled"])
         self.assertEqual(suite2.step_diagnostics["nav_back_count"], 1)
 
+    def test_dismiss_if_present_waits_for_keyboard_and_unlock_retries_swallowed_submit(self):
+        # Regression for run 47672277616 (18/21): cold-restart unlock(evidence=False) must wait
+        # for Done keyboard dismissal to settle and retry unlock.submit if the first tap is dropped.
+        suite = pv_mod.Suite.__new__(pv_mod.Suite)
+        suite.master = "QaMaster#2026!"
+        suite.wrong = "QaWrong#2026!"
+        suite.last_tree_meta = {}
+        suite.step_diagnostics = {}
+        state = {"kb_polls": 0, "done_taps": 0, "submit_taps": 0}
+
+        def fake_tree(app_only=True):
+            if not app_only:
+                state["kb_polls"] += 1
+                if state["kb_polls"] < 2:
+                    return [make_node("k1", label="a", role="key")]
+                return []
+            if state["done_taps"] == 0:
+                return [make_node("d1", aid="nav.dismissKeyboard", label="Done", role="button")]
+            if state["submit_taps"] >= 2:
+                return vault_screen_nodes()
+            return [make_node("u-sub", aid="unlock.submit", label="Unlock vault", role="button", enabled=True)]
+
+        suite.tree = fake_tree
+        suite.tap = lambda _n: state.__setitem__("done_taps", state["done_taps"] + 1)
+        suite.enter_secret = lambda *_a, **_kw: None
+
+        def fake_button(aid, *_labels, **_kw):
+            if aid == "unlock.submit":
+                state["submit_taps"] += 1
+
+        suite.button = fake_button
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 1.0
+            return clock[0]
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None), \
+             mock.patch.object(pv_mod, "monotonic", fake_monotonic):
+            suite.unlock(wrong=False, evidence=False)
+
+        self.assertEqual(state["done_taps"], 1)
+        self.assertEqual(state["kb_polls"], 2)
+        self.assertEqual(state["submit_taps"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

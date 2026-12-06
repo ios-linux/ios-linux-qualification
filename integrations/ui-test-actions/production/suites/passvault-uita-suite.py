@@ -701,6 +701,11 @@ class Suite:
                        (node.get("role") == "button" and node.get("label") == "Done"))]
         if len(candidates) == 1:
             self.tap(candidates[0])
+            until = monotonic() + 5.0
+            while monotonic() < until:
+                if not self.keyboard_present(self.tree(app_only=False)):
+                    break
+                sleep(0.3)
 
     def blur(self, name):
         evidence = self.keyboard_transitions.setdefault(name, {})
@@ -1120,20 +1125,43 @@ class Suite:
         else:
             self.enter_secret(self.wrong if wrong else self.master, MASKED_EDITORS["unlock"])
             self.dismiss_if_present()
-        self.button("unlock.submit", "Unlock vault", "Unlock", scroll=True)
+        submit_pred = named("unlock.submit", "Unlock vault", "Unlock")
+        for attempt in range(2):
+            self.button("unlock.submit", "Unlock vault", "Unlock", scroll=True)
+            if wrong:
+                try:
+                    self.find(named("unlock.error", "Incorrect master password. Check it and try again."),
+                              timeout=25 if attempt == 0 else 75, interval=0.8, first=True)
+                    break
+                except CheckFailed:
+                    if attempt == 0 and any(
+                        submit_pred(n) and n.get("enabled", True) for n in self.tree()
+                    ):
+                        continue
+                    raise
+            else:
+                try:
+                    self.find(named("nav.lock", "Lock vault", "Lock"),
+                              timeout=30 if attempt == 0 else 75, interval=0.8)
+                    break
+                except CheckFailed:
+                    if attempt == 0 and any(
+                        submit_pred(n) and n.get("enabled", True) for n in self.tree()
+                    ):
+                        continue
+                    raise
         if wrong:
-            self.find(named("unlock.error", "Incorrect master password. Check it and try again."),
-                      timeout=75, interval=0.8, first=True)
             self.assert_locked()
             # The pinned view model clears the field on rejection and canUnlock
             # then disables this button. Verify without reading the secure value.
-            submit = named("unlock.submit", "Unlock vault", "Unlock")
-            self.find(lambda node: submit(node) and node.get("role") == "button"
+            self.find(lambda node: submit_pred(node) and node.get("role") == "button"
                       and node.get("enabled") is False, visible=False)
-        else:
-            self.find(named("nav.lock", "Lock vault", "Lock"), timeout=75, interval=0.8)
 
     def lock(self):
+        nodes = self.tree()
+        if (not any(named("nav.lock", "Lock vault", "Lock")(n) for n in nodes)
+                and any(named("nav.vault", "Vault")(n) for n in nodes)):
+            self.button("nav.vault", "Vault", first=True)
         for attempt in range(3):
             self.button("nav.lock", "Lock vault", "Lock")
             try:
@@ -1197,13 +1225,21 @@ class Suite:
         self.assert_locked(timeout=90, interval=1.0)
 
     def cold_restart(self):
+        self.step = "cold-restart-terminate"
         previous = self.terminated()
+        self.step = "cold-restart-database"
         self.stage("encrypted-room-database", self.check_database)
+        self.step = "cold-restart-relaunch"
         self.relaunch_locked(previous)
+        self.step = "cold-restart-unlock-wrong"
         self.unlock(wrong=True)
+        self.step = "cold-restart-unlock-right"
         self.unlock()
+        self.step = "cold-restart-detail"
         self.detail(EDITED)
-        self.back()
+        self.step = "cold-restart-back"
+        self.back_to_vault_home()
+        self.step = None
 
     def sqlcipher(self):
         evidence = inspect_storage_linkage(installed_app(self.device["device_id"]))
@@ -1276,15 +1312,23 @@ class Suite:
         self.button("backup." + name, "Export" if name == "export" else "Import", scroll=True)
 
     def delete(self):
+        self.step = "delete-detail"
         self.detail(EDITED)
+        self.step = "delete-open-dialog"
         self.button("credential.delete", "Delete credential", "Delete")
         # VaultRouteAdapters passes encryptedTrash=true, so DeleteCredentialDialog labels
         # dialog.confirm "Move to trash" (and avoids colliding with toolbar "Delete credential").
+        self.step = "delete-confirm"
         self.button("dialog.confirm", "Move to trash", "Delete permanently")
+        self.step = "delete-verify-empty-1"
         self.assert_empty_vault()
+        self.step = "delete-relaunch"
         self.relaunch_locked(self.terminated())
+        self.step = "delete-unlock"
         self.unlock()
+        self.step = "delete-verify-empty-2"
         self.assert_empty_vault()
+        self.step = None
 
     def assert_empty_vault(self):
         self.find(named("vault.empty", "Your vault is empty"), first=True)
@@ -1412,17 +1456,24 @@ class Suite:
         return self.find(named("settings.biometric"), visible=False)
 
     def biometric_unavailable_fallback(self):
+        self.step = "biometric-availability"
         availability = self.biometric_availability()
         require(not availability.get("enabled", True), "Unavailable biometric control can be enabled")
+        self.step = "biometric-copy"
         self.find(lambda node: node.get("label") in (
             "Biometric authentication is not available on this device.",
             "Set up biometrics in your device settings first."), visible=False, first=True)
+        self.step = "biometric-back"
         self.back()
+        self.step = "biometric-lock"
         self.lock()
+        self.step = "biometric-verify-absent"
         require(not any(node.get("accessibility_id") == "unlock.biometric"
                         and node.get("enabled", True) for node in self.tree()),
                 "Biometric unlock was offered without enrollment")
+        self.step = "biometric-unlock"
         self.unlock()
+        self.step = None
 
     def biometrics(self):
         availability = self.biometric_availability()
