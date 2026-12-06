@@ -620,6 +620,8 @@ def run_leg(args, fixture, image, folder, work, leg):
         x86sim_os_log = leg.get("x86sim_os_log", "default")
         if x86sim_os_log != "default":
             env["X86SIM_OS_LOG"] = x86sim_os_log
+        if args.perf_profile == "1":
+            env["X86SIM_A64_PERFMAP"] = "1"
         system_aot_only = leg.get("system_aot_only", "none")
         features_preset = leg.get("features_preset", "default")
         fidelity = leg.get("fidelity", "fast")

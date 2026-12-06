@@ -95,6 +95,11 @@ on:
         type: choice
         options: ['none', 'draw-stats', 'log-passes', 'quad-diag']
         default: 'none'
+      perf_profile:
+        description: Optional linux perf + X86SIM_A64_PERFMAP=1 CPU profile ('0' or '1')
+        type: choice
+        options: ['0', '1']
+        default: '0'
 
 permissions: {}
 
@@ -338,6 +343,7 @@ jobs:
           X86SIM_OS_LOG_MODE: ${{ inputs.x86sim_os_log || 'default' }}
           ARM_B_X86SIM_OS_LOG_MODE: ${{ inputs.arm_b_x86sim_os_log || 'same' }}
           MTLVK_DIAG_MODE: ${{ inputs.mtlvk_diag || 'none' }}
+          PERF_PROFILE_MODE: ${{ inputs.perf_profile || '0' }}
         run: |
           /usr/bin/python3 scripts/qualification/run-mtlvk-paired-ab.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
@@ -348,7 +354,7 @@ jobs:
             --lp-num-threads "$LP_NUM_THREADS_MODE" --arm-b-lp-num-threads "$ARM_B_LP_NUM_THREADS_MODE" \
             --fidelity "$FIDELITY_MODE" --arm-b-fidelity same \
             --x86sim-os-log "$X86SIM_OS_LOG_MODE" --arm-b-x86sim-os-log "$ARM_B_X86SIM_OS_LOG_MODE" \
-            --mtlvk-diag "$MTLVK_DIAG_MODE"
+            --mtlvk-diag "$MTLVK_DIAG_MODE" --perf-profile "$PERF_PROFILE_MODE"
 
       - name: Restore runner settings
         if: always()
