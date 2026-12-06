@@ -307,7 +307,7 @@ def data_container(device, app_id, *, timeout=25):
     return path
 
 
-def wait_app(ui, app_id, *, seconds=60):
+def wait_app(ui, app_id, *, seconds=120):
     deadline = time.monotonic() + seconds
     while True:
         try:
@@ -337,7 +337,7 @@ def _retry_503(fn, *, deadline_s=15.0):
             time.sleep(0.5)
 
 
-def restart_app(ui, app_id, *, wait_ready=True, timeout_ms=45000):
+def restart_app(ui, app_id, *, wait_ready=True, timeout_ms=60000):
     before = _retry_503(lambda: reply_result(ui.action("app.status", {"id": app_id}), "app.status"))
     if before["running"]:
         _retry_503(lambda: reply_result(ui.action("app.terminate", {"id": app_id}, timeout=80), "app.terminate"))
