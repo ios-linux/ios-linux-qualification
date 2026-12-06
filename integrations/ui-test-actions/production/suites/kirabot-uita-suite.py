@@ -123,6 +123,38 @@ class Suite:
                 raise AssertionError(f"{exc} ({json.dumps(last_diag, sort_keys=True)})") from None
             raise
 
+    @staticmethod
+    def _is_retryable_text_error(error):
+        return ((error.status == 409 and error.code == "stale_snapshot")
+                or (error.status == 422 and error.code == "element_not_actionable")
+                or error.status in (503, 504))
+
+    def _wait_bounds_stable(self, identifier=None, label=None, *, contains=False, enabled=None,
+                            checks=2, interval=0.25, timeout=12):
+        # Wait for UIKit navigation bar rebuilds, Liquid Glass UIMenu spring animations,
+        # or modal page-sheet presentations to settle before dispatching coordinate/target actions.
+        deadline = monotonic() + timeout
+        previous = None
+        stable = 0
+        last = None
+        while True:
+            remaining = max(1.0, deadline - monotonic())
+            tree, node = self.found(identifier, label, contains=contains, enabled=enabled, timeout=remaining)
+            last = (tree, node)
+            bounds = node.get("bounds")
+            if bounds is not None and bounds == previous:
+                stable += 1
+                if stable >= checks:
+                    return tree, node
+            else:
+                previous = bounds
+                stable = 1
+                if checks <= 1:
+                    return tree, node
+            if monotonic() >= deadline:
+                return last
+            sleep(interval)
+
     def tap(self, identifier=None, label=None, *, contains=False, hold_ms=0):
         if hold_ms:
             _, node = self.found(identifier, label, contains=contains, enabled=True)
@@ -147,12 +179,28 @@ class Suite:
                 sleep(0.3)
 
     def text(self, identifier, label, value, *, append=False):
-        _, field = self.found(identifier, label)
+        tree, field = self._wait_bounds_stable(identifier, label)
         expected = str(field.get("value") or "") + value if append else value
-        self.tap(identifier, label)
-        # No raw x86sim invocation or accessibility-focus bypass.
-        self.action("text.insert" if append else "text.replace",
-                    {"text": value, "method": "native", "settle": "off"})
+        for attempt in range(3):
+            try:
+                if append:
+                    self.tap(identifier, label)
+                    # No raw x86sim invocation or accessibility-focus bypass.
+                    self.action("text.insert", {"text": value, "method": "native", "settle": "off"})
+                else:
+                    # Pass target id + snapshot_id so ios_x86sim.replace_text performs targeted
+                    # tap-to-focus and native SIMAX first-responder confirmation instead of failing 422
+                    # on a newly presented modal sheet field.
+                    self.action("text.replace", {
+                        "id": field["id"], "snapshot_id": tree["snapshot_id"],
+                        "text": value, "method": "native", "settle": "off",
+                    })
+                break
+            except ClientError as error:
+                if attempt == 2 or not self._is_retryable_text_error(error):
+                    raise
+                sleep(0.5)
+                tree, field = self._wait_bounds_stable(identifier, label)
 
         def input_matches():
             nodes = self.nodes(self.tree(), identifier, value)
@@ -182,14 +230,28 @@ class Suite:
         for attempt in range(3):
             tree = self.tree()
             if self.nodes(tree, "menu.new-chat", "New chat") and self.nodes(tree, "nav.settings", "Settings"):
+                self._wait_bounds_stable("nav.settings", "Settings", timeout=6)
                 return
+            self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=10)
             self.tap("shell.more", "More options")
             try:
-                self.found("menu.new-chat", "New chat", timeout=10)
-                self.found("nav.settings", "Settings", timeout=10)
+                self._wait_bounds_stable("menu.new-chat", "New chat", timeout=10)
+                self._wait_bounds_stable("nav.settings", "Settings", timeout=10)
                 return
             except AssertionError:
                 if attempt == 2:
+                    raise
+                sleep(0.4)
+
+    def open_settings(self, *, target_id="settings.models", target_label="Model setup"):
+        for attempt in range(2):
+            self.reopen_menu()
+            self.tap("nav.settings", "Settings")
+            try:
+                self.found(target_id, target_label, timeout=8)
+                return
+            except AssertionError:
+                if attempt == 1:
                     raise
                 sleep(0.4)
 
@@ -304,21 +366,6 @@ class Suite:
     def theme_menu(self, phase, expected=None, previous_bounds=None):
         evidence = self.menu_transitions.setdefault(phase, {})
         bounds = None
-        for attempt in range(3):
-            tree, anchor = self.found("shell.more", "More options", enabled=True)
-            evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
-            bounds = anchor["bounds"]
-            if previous_bounds is not None:
-                evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
-            try:
-                reply_result(self.ui.click(id=anchor["id"], snapshot_id=tree["snapshot_id"],
-                                           settle="off"), "element.click")
-                break
-            except ClientError as error:
-                if attempt == 2 or not self._is_retryable_click_error(error):
-                    raise
-                sleep(0.3)
-        evidence["anchor_click_dispatched"] = True
 
         def observe():
             tree = self.tree()
@@ -335,7 +382,35 @@ class Suite:
                 if hits[0].get("enabled"):
                     return actions[0], bounds, tree, hits[0]
 
-        return self.until(observe, "Expected ordinary menu rows and exactly one enabled theme action")
+        for open_attempt in range(3):
+            for attempt in range(3):
+                tree, anchor = self._wait_bounds_stable("shell.more", "More options", enabled=True, timeout=12)
+                evidence["guest_foreground"] = tree.get("foreground_app") == self.bundle_id
+                bounds = anchor["bounds"]
+                if previous_bounds is not None:
+                    evidence["ax_anchor_bounds_stable"] = bounds == previous_bounds
+                try:
+                    reply_result(self.ui.click(id=anchor["id"], snapshot_id=tree["snapshot_id"],
+                                               settle="off"), "element.click")
+                    break
+                except ClientError as error:
+                    if attempt == 2 or not self._is_retryable_click_error(error):
+                        raise
+                    sleep(0.3)
+            evidence["anchor_click_dispatched"] = True
+            try:
+                action, bounds, _, _ = self.until(
+                    observe,
+                    "Expected ordinary menu rows and exactly one enabled theme action",
+                    timeout=5 if open_attempt < 2 else 18,
+                )
+                # Wait for Liquid Glass UIMenu spring animation to settle before tapping the theme row.
+                tree, row = self._wait_bounds_stable(label=action, enabled=True, timeout=8)
+                return action, bounds, tree, row
+            except AssertionError:
+                if open_attempt == 2:
+                    raise
+                sleep(0.4)
 
     def theme(self):
         _, composer = self.found("chat.composer.input", "Message Kira")
@@ -363,7 +438,7 @@ class Suite:
                     if attempt == 2 or not self._is_retryable_click_error(error):
                         raise
                     sleep(0.3)
-                    tree, row = self.found(label=action, enabled=True)
+                    tree, row = self._wait_bounds_stable(label=action, enabled=True, timeout=8)
             self.menu_transitions[phase] = {"theme_click_dispatched": True}
             self.absent(label="New chat")
             action, bounds, tree, row = self.theme_menu(phase, expected, bounds)
@@ -374,8 +449,7 @@ class Suite:
                 self.menu_transitions["cold_readback"] = {"distinct_pid": True}
                 self.keychain_store()
                 action, bounds, tree, row = self.theme_menu("cold_readback", expected)
-        self.tap("nav.settings", "Settings")
-        self.found("settings.dark", "Dark mode")
+        self.open_settings(target_id="settings.dark", target_label="Dark mode")
         self.tap("shell.back", "Back")
         self.chat_tab()
         self.need_store()
@@ -383,11 +457,11 @@ class Suite:
     def secure_field(self):
         # The OpenAI form requires both a model ID and a nonempty key to enable Save.
         self.restart()
-        self.reopen_menu()
-        self.tap("nav.settings", "Settings")
+        self.open_settings()
         self.tap("settings.models", "Model setup")
         self.tap("model.provider", contains=True)
         self.tap("model.provider.openai", "OpenAI")
+        self.absent("model.provider.openai", "OpenAI")
         device = Device(self.ui)
         device.scroll("#model.id")
         self.text("model.id", "Chat model ID", "fixture-chat")
@@ -403,26 +477,55 @@ class Suite:
 
     def enter_fixture_key(self, device):
         # UITA masks the pinned key field's ID, label and value.
-        device.scroll("Secure field")
-        self.tap(label="Secure field")
         self.ui.screenshot()  # Initialize pointer coordinate conversion.
         marker = "kiraprobe"
+        diag = {}
+
         def keyboard_target(letter):
             tree = self.action("tree.snapshot", {"scope": "all", "force_refresh": True, "limit": 2500,
                                                  "include_hidden": False, "format": "full"})
             if marker in json.dumps(tree):
                 raise AssertionError("Synthetic secure input exposed in accessibility tree")
-            if tree.get("foreground_app") != self.bundle_id or tree.get("truncated"):
+            fg = tree.get("foreground_app")
+            trunc = bool(tree.get("truncated"))
+            if fg != self.bundle_id or trunc:
+                diag.update(fg=fg, trunc=trunc, secure_focused=0, keys_total=0, keys_match=0)
                 return None
             fields = [n for n in tree["nodes"] if n.get("owner_app") == self.bundle_id
                       and n.get("focused", n.get("properties", {}).get("focused"))
                       and n.get("password", n.get("properties", {}).get("password"))]
+            all_keys = [n for n in tree["nodes"] if n.get("role") == "key" and n.get("visible") and n.get("enabled")]
+            keys = [n for n in all_keys if n.get("label") == letter]
+            diag.update(fg=fg, trunc=trunc, secure_focused=len(fields),
+                        keys_total=len(all_keys), keys_match=len(keys))
             if len(fields) != 1 or fields[0].get("value") or fields[0].get("accessibility_id"):
                 return None
-            keys = [n for n in tree["nodes"] if n.get("role") == "key"
-                    and n.get("label") == letter and n.get("visible") and n.get("enabled")]
             return keys[0]["bounds"] if len(keys) == 1 else None
-        for letter in marker:
+
+        first_box = None
+        for focus_attempt in range(3):
+            device.scroll("Secure field")
+            self._wait_bounds_stable(label="Secure field", enabled=True, timeout=8)
+            self.tap(label="Secure field")
+            try:
+                first_box = self.until(
+                    lambda: keyboard_target(marker[0]),
+                    "Expected a redacted focused field and native keyboard",
+                    timeout=10,
+                )
+                break
+            except AssertionError:
+                if focus_attempt == 2:
+                    raise AssertionError(
+                        "Expected a redacted focused field and native keyboard "
+                        f"(fg={diag.get('fg')}, trunc={diag.get('trunc')}, "
+                        f"secure_focused={diag.get('secure_focused')}, "
+                        f"keys_total={diag.get('keys_total')}, keys_match={diag.get('keys_match')})"
+                    )
+                sleep(0.5)
+        self.action("pointer.click", {"x": first_box["x"] + first_box["width"] // 2,
+                                      "y": first_box["y"] + first_box["height"] // 2, "settle": "off"})
+        for letter in marker[1:]:
             box = self.until(lambda: keyboard_target(letter), "Expected a redacted focused field and native keyboard")
             self.action("pointer.click", {"x": box["x"] + box["width"] // 2,
                                           "y": box["y"] + box["height"] // 2, "settle": "off"})
@@ -430,8 +533,7 @@ class Suite:
 
     def provider(self, *, keyed=False):
         self.need_store()
-        self.reopen_menu()
-        self.tap("nav.settings", "Settings")
+        self.open_settings()
         self.tap("settings.models", "Model setup")
         for attempt in range(3):
             self.tap("model.provider", "OpenAI", contains=True)
@@ -642,11 +744,11 @@ class Suite:
         self.contains("Kira fixture renamed chat")
 
     def configure_native_fixture(self, provider, *, live=False):
-        self.reopen_menu()
-        self.tap("nav.settings", "Settings")
+        self.open_settings()
         self.tap("settings.models", "Model setup")
         self.tap("model.provider", contains=True)
         self.tap("model.provider." + provider.lower(), provider)
+        self.absent("model.provider." + provider.lower(), provider)
         device = Device(self.ui)
         self.enter_fixture_key(device)
         device.scroll("#model.id")
