@@ -26,10 +26,13 @@ class BackendSelection(unittest.TestCase):
         self.assertIsNone(session.selected_x86sim("ios", "Linux", {}))
         self.assertEqual(session.selected_x86sim("ios", "Linux", {"UI_TEST_IOS_BACKEND": "x86sim"}), "x86sim")
         self.assertEqual(session.selected_x86sim("ios", "Linux", {"UI_TEST_IOS_X86SIM": "/bin/x"}), "/bin/x")
-        for target, system, backend in [("ios", "Darwin", "x86sim"), ("linux", "Linux", "x86sim"),
-                                        ("ios", "Linux", "typo")]:
+        for target, system, env in [
+            ("ios", "Darwin", {"UI_TEST_IOS_BACKEND": "x86sim"}),
+            ("linux", "Linux", {"UI_TEST_IOS_BACKEND": "x86sim"}),
+            ("ios", "Linux", {"UI_TEST_IOS_BACKEND": "typo", "UI_TEST_IOS_X86SIM": "/bin/x"}),
+        ]:
             with self.assertRaises(ValueError):
-                session.selected_x86sim(target, system, {"UI_TEST_IOS_BACKEND": backend})
+                session.selected_x86sim(target, system, env)
 
     def test_darwin_opens_native_simulator(self):
         class OpenedSimulator(Exception):
