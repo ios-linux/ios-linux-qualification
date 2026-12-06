@@ -504,6 +504,33 @@ def resources(devices, app_owners, previous):
     return host, tracked, state
 
 
+def host_hardware():
+    cpuinfo = read(PROC / "cpuinfo")
+    models, physical_ids, core_pairs = set(), set(), set()
+    for stanza in cpuinfo.split("\n\n"):
+        if m := re.search(r"^model name\s*:\s*(.+)$", stanza, re.M):
+            models.add(m.group(1).strip())
+        pid = re.search(r"^physical id\s*:\s*(\d+)$", stanza, re.M)
+        cid = re.search(r"^core id\s*:\s*(\d+)$", stanza, re.M)
+        if pid:
+            physical_ids.add(pid.group(1))
+        if pid and cid:
+            core_pairs.add((pid.group(1), cid.group(1)))
+    memory = {key: int(value) for key, value in re.findall(
+        r"^(MemTotal|SwapTotal):\s+(\d+)", read(PROC / "meminfo"), re.M
+    )}
+    return {
+        "cpu_model": sorted(models)[0] if models else "unknown",
+        "logical_cpus": len(os.sched_getaffinity(0)),
+        "physical_sockets": len(physical_ids) if physical_ids else None,
+        "physical_cores": len(core_pairs) if core_pairs else None,
+        "mem_total_kib": memory.get("MemTotal"),
+        "swap_total_kib": memory.get("SwapTotal"),
+        "runner_image_os": os.getenv("ImageOS"),
+        "runner_image_version": os.getenv("ImageVersion"),
+    }
+
+
 def host_capacity():
     memory = {key: int(value) for key, value in re.findall(
         r"^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+)", read(PROC / "meminfo"), re.M
@@ -1038,12 +1065,14 @@ def render(report, evidence):
 
     report["status"] = "failed" if report["errors"] else "passed"
     (evidence / "summary.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    hw = report.get("runner_hardware") or {}
     lines = [
         f"### Compose endurance · {report['device_count']} devices",
         "",
         f"**{report['status']}** · {report['duration_seconds']}s target · "
         f"LP_NUM_THREADS={report['lp_num_threads'] or 'unset'} · "
-        f"{report['admission']['mode']} admission **{report['admission']['status']}**",
+        f"{report['admission']['mode']} admission **{report['admission']['status']}** · "
+        f"CPU `{hw.get('cpu_model', 'unknown')}` ({hw.get('logical_cpus', '?')} vCPU)",
         "",
         "| Startup phase | Successful / attempted | p50 / p95 / p99 / max (ms) |",
         "| --- | ---: | ---: |",
@@ -1131,6 +1160,7 @@ def main():
     devices = [Device(f"dev-{i}", args.evidence) for i in range(1, args.devices + 1)]
     report = {"schema_version": 3, "device_count": args.devices, "duration_seconds": args.seconds,
               "interval_seconds": INTERVAL, "runtime_build": RUNTIME_BUILD, "lp_num_threads": os.getenv("LP_NUM_THREADS"),
+              "runner_hardware": host_hardware(),
               "admission": {"mode": "feasibility" if args.devices > 6 else "qualification",
                             "status": "not_run", "checks": []},
               "devices": {d.name: {"startup": d.startup} for d in devices},
