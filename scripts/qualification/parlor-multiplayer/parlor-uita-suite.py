@@ -373,16 +373,17 @@ def host_room_state(host, game, lobbies):
         codes = {label for node in nodes for label in lobbies.labels(node)
                  if re.fullmatch(lobbies.ROOM_CODE, label)}
         game_title = getattr(game, "title", None)
+        name_form_visible = bool(lobbies.matching(nodes, "Your name"))
         return {
             "lobby_visible": bool(lobbies.matching(nodes, lobbies.opened(game))),
             "opening_visible": bool(lobbies.matching(nodes, r"Opening room(?:\u2026|\.\.\.)")),
             "open_error_visible": bool(lobbies.matching(nodes, "Could not open room")),
-            "name_form_visible": bool(lobbies.matching(nodes, "Your name")),
+            "name_form_visible": name_form_visible,
             "network_rationale_visible": bool(lobbies.matching(nodes, lobbies.NETWORK_CONTINUE)),
             "permission_prompt_visible": bool(lobbies.matching(everything, lobbies.NATIVE_ALLOW)),
             "keyboard_visible": any(node.get("role") == "key" and node.get("visible") is not False for node in everything),
             "setup_visible": bool(lobbies.matching(nodes, "GAME SETUP")),
-            "home_visible": bool(lobbies.matching(nodes, re.escape(game_title))) if game_title else False,
+            "home_visible": (bool(lobbies.matching(nodes, re.escape(game_title))) and not name_form_visible) if game_title else False,
             "app_nodes": min(len(nodes), 500),
             "code_candidates": min(len(codes), 2),
             **_ax_diag(snap, host.app_id),
@@ -1016,6 +1017,23 @@ def main():
                             pass
                         if code == "element_not_actionable" and scroll > 0:
                             self.scroll("down")
+                        if "r_not_keyinput" in reason or "not_text" in reason:
+                            # Blur Compose's stale FocusManager (kTraitIsEditing=True while UIKit's
+                            # firstResponder is non-UIKeyInput) so the retry tap triggers a fresh
+                            # startInput() -> CMPTextInputView.becomeFirstResponder().
+                            try:
+                                view = self._viewport()
+                                bounds = self._node_bounds(node) or {}
+                                blur_y = max(90, int(bounds.get("y", 220)) - 48)
+                                super().action(
+                                    "pointer.click",
+                                    x=int(view["width"] // 2),
+                                    y=blur_y,
+                                    settle="off",
+                                )
+                                time.sleep(0.4)
+                            except Exception:
+                                pass
                         time.sleep(0.8 if "r_not_keyinput" in reason else 0.5)
                         continue
                     raise

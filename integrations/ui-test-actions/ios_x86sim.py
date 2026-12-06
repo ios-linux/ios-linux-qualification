@@ -465,7 +465,7 @@ class X86Sim:
                 "x86sim_ocr_ms": ocr_info.get("ms"),
                 "x86sim_ocr_cached": ocr_info.get("cached"),
                 "x86sim_busy_count": len(snapshot.get("busy") or []),
-                "x86sim_foreground_incomplete": bool(snapshot.get("foreground_incomplete")),
+                "x86sim_foreground_incomplete": bool(snapshot.get("foreground_incomplete") or snapshot.get("busy")),
                 "x86sim_incomplete_reason": incomplete_reason,
                 "native_secure_check_ms": native_secure_check_ms,
                 "node_build_ms": node_build_ms,
@@ -682,7 +682,9 @@ class X86Sim:
                        and tuple(item.get(key) for key in identity_keys) == identity]
             return matches[0] if len(matches) == 1 else None
 
+        tapped = False
         if not field.get("focused"):
+            tapped = True
             self._run("tap", reference, "--after", "none", timeout=15)
             deadline = monotonic() + 5
             while True:
@@ -694,7 +696,25 @@ class X86Sim:
                     raise CommandError("element_not_actionable", denied, 422)
                 sleep(0.15)
 
-        focus_before = self._wait_native_focus(snapshot, field, matching_focus, timeout=8.0)
+        try:
+            focus_before = self._wait_native_focus(snapshot, field, matching_focus, timeout=8.0)
+        except CommandError as error:
+            reason = str((error.details or {}).get("backend_reason") or "")
+            if not tapped and error.status == 503 and any(
+                tok in reason for tok in ("r_not_keyinput", "not_text|", "unfocused|")
+            ):
+                # Compose can keep kTraitIsEditing=True (reporting field["focused"]==True) while
+                # UIKit's firstResponder is a non-UIKeyInput view. Force a real tap to re-attach
+                # CMPTextInputView instead of deadlocking retries with zero touch events.
+                self._run("tap", reference, "--after", "none", timeout=15)
+                sleep(0.25)
+                snapshot = self._snapshot(timeout=15)
+                refreshed = matching_focus(snapshot)
+                if refreshed is not None:
+                    field = refreshed
+                focus_before = self._wait_native_focus(snapshot, field, matching_focus, timeout=8.0)
+            else:
+                raise
         if self._is_secure_focus(focus_before):
             raise CommandError("element_not_actionable", denied, 422)
 
@@ -998,7 +1018,7 @@ class X86Sim:
             if app_id not in self.app_ids:
                 raise CommandError("app_not_allowed", "The app is outside UI_TEST_APP_IDS.", 403)
             if command == "app.status":
-                return self._app_status(app_id, timeout=70 if self.long_install else 15)
+                return self._app_status(app_id, timeout=20 if self.long_install else 15)
             if command == "app.install":
                 return self._install(app_id)
             if command in ("app.background", "app.foreground"):

@@ -605,6 +605,72 @@ class TestNativeFocusWait(unittest.TestCase):
                 self.assertEqual(err.details["backend_reason"], expected_reason)
                 self.assertNotIn("SECRET_", json.dumps(err.details))
 
+    def test_busy_snapshot_marks_foreground_incomplete_and_replace_text_retaps_on_r_not_keyinput(self):
+        # Part A: busy non-empty sets x86sim_foreground_incomplete=True even when ax.rs skips the bool.
+        driver = object.__new__(ios_x86sim.X86Sim)
+        driver.app_ids = frozenset({"dev.veyra.app"})
+        driver.secure_field_ids = frozenset()
+        driver.native_secure_focus = False
+        driver.native_details = False
+        driver.disable_ocr = True
+        driver._snapshot = lambda native_details=False, timeout=30: {
+            "front": ["com.apple.springboard"],
+            "busy": ["dev.veyra.app"],
+            "elements": [],
+        }
+        tree = driver._tree({"scope": "active"})
+        self.assertTrue(tree["performance"]["x86sim_foreground_incomplete"])
+        self.assertEqual(tree["performance"]["x86sim_busy_count"], 1)
+
+        # Part B: when Compose reports focused=True (kTraitIsEditing) while UIKit firstResponder
+        # is non-UIKeyInput (r_not_keyinput), replace_text must force a real tap before failing.
+        bundle = "me.parlor.ios.debug"
+        driver2 = object.__new__(ios_x86sim.X86Sim)
+        driver2.device = "parlor-host"
+        driver2.app_ids = frozenset({bundle})
+        driver2.secure_field_ids = frozenset()
+        typed_val = [""]
+        runs = []
+        focus_calls = [0]
+
+        def fake_snap(timeout=15):
+            return {
+                "phone": "parlor-host",
+                "front": [bundle],
+                "elements": [{
+                    "ref": "e5", "app": bundle, "pid": 100, "oid": "0x55",
+                    "role": "textfield", "enabled": True, "focused": True,
+                    "value": typed_val[0], "frame": [20, 200, 320, 44],
+                }],
+            }
+
+        def fake_wait_focus(_snap, _field, _match, timeout=8.0):
+            focus_calls[0] += 1
+            if focus_calls[0] == 1:
+                raise StubCommandError(
+                    "backend_failed", "not keyinput", 503,
+                    details={"backend_reason": "not_text|f=1|t=0|o=0|b=0|m=r_not_keyinput|k=other|p=plain"},
+                )
+            return {
+                "focused": True, "text_input": True, "kind": "keyinput",
+                "privacy": "plain", "expected_oid": "0x55", "input_binding": "bind-1",
+            }
+
+        def fake_run(*args, **kwargs):
+            runs.append(args)
+            if args and args[0] == "type":
+                typed_val[0] = args[-1]
+            return ""
+
+        driver2._snapshot = fake_snap
+        driver2._wait_native_focus = fake_wait_focus
+        driver2._run = fake_run
+
+        res = driver2.replace_text({"text": "QA Seat 1"}, target={"id": "e5", "owner_app": bundle})
+        self.assertEqual(res, {"ok": True, "verified": True, "method": "native"})
+        self.assertEqual(focus_calls[0], 2)
+        self.assertIn(("tap", "@e5", "--after", "none"), runs)
+
 
 if __name__ == "__main__":
     unittest.main()

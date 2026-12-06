@@ -47,7 +47,7 @@ def normalize_lifecycle(state):
 def query(*args):
     try:
         result = subprocess.run([*sim, *args], stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, timeout=5, check=True)
+                                stderr=subprocess.DEVNULL, timeout=15, check=True)
         return result.stdout.decode()
     except (subprocess.SubprocessError, OSError, UnicodeError):
         return None
@@ -223,5 +223,5 @@ while True:
              "now_playing": now_playing,
              "playback_telemetry": {"status": "unavailable",
                                     "missing": missing_telemetry}})
-    time.sleep(3)
+    time.sleep(10 if process.get("status") == "command-unavailable" else 3)
 PY

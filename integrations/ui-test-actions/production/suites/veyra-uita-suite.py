@@ -235,12 +235,19 @@ class Journey:
                     return nodes
                 last_fg = tree.get("foreground_app")
                 perf = tree.get("performance") if isinstance(tree.get("performance"), dict) else {}
-                last_incomplete = bool(perf.get("x86sim_foreground_incomplete"))
+                last_incomplete = (
+                    bool(perf.get("x86sim_foreground_incomplete"))
+                    or int(perf.get("x86sim_busy_count") or 0) > 0
+                )
             except Exception as error:
                 if getattr(error, "status", None) not in (503, 504):
                     raise
+            if last_incomplete:
+                # Active cold launch (x86sim_busy_count > 0); never pile duplicate app-state /
+                # app.launch / app.foreground RPCs onto single-threaded host/openurl while booting.
+                return None
             now = time.monotonic()
-            if now - state["last_check"] < 10.0:
+            if now - state["last_check"] < 20.0:
                 return None
             state["last_check"] = now
             try:
@@ -248,8 +255,8 @@ class Journey:
             except Exception as error:
                 if getattr(error, "status", None) in (503, 504):
                     # Even if app.status/CoreSimulatorBridge is transiently unavailable, do not let
-                    # a backgrounded or dead process starve for the whole 150s budget.
-                    if now - start_t >= 25.0 and last_fg != APP and not last_incomplete:
+                    # a backgrounded or dead process starve for the whole launch budget.
+                    if now - start_t >= 50.0 and last_fg != APP and not last_incomplete:
                         if state["relaunches"] < max_relaunches:
                             state["relaunches"] += 1
                             try:
@@ -656,7 +663,7 @@ class Journey:
         self.command("app.launch", {"id": APP, "timeout_ms": 45000})
         # NativeButton.ios.kt wraps UIButton without propagating testTag; match native label/role with
         # cold-launch budget and periodic non-blocking foreground activation if the process suspends.
-        self._wait_launch_target(label="Restore last valid backup", role="button", seconds=150, interval=1.5)
+        self._wait_launch_target(label="Restore last valid backup", role="button", seconds=180, interval=1.5)
         self.assert_new_process(previous)
         self.tap(label="Restore last valid backup", role="button")
         self.seen(label="Cancel", role="button")

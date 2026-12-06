@@ -254,6 +254,20 @@ def main():
                             pass
                         if code == "element_not_actionable" and scroll > 0:
                             self.scroll("down")
+                        if "r_not_keyinput" in reason or "not_text" in reason:
+                            try:
+                                view = self._viewport()
+                                bounds = self._node_bounds(node) or {}
+                                blur_y = max(90, int(bounds.get("y", 220)) - 48)
+                                super().action(
+                                    "pointer.click",
+                                    x=int(view["width"] // 2),
+                                    y=blur_y,
+                                    settle="off",
+                                )
+                                time.sleep(0.4)
+                            except Exception:
+                                pass
                         time.sleep(0.8 if "r_not_keyinput" in reason else 0.5)
                         continue
                     raise

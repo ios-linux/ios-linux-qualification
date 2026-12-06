@@ -129,6 +129,19 @@ class Device:
                 if scope:
                     node = nodes[0]
                     bounds = node.get("bounds") or {}
+                    # Wait briefly for modal/alert/sheet button bounds to stop animating before tapping.
+                    for _ in range(3):
+                        time.sleep(0.1)
+                        check = self._retry_read(lambda: reply_result(
+                            self.ui.find(selector(query), scope=scope, include_hidden=False), "element.find"))
+                        check_nodes = check["nodes"]
+                        if len(check_nodes) != 1:
+                            break
+                        new_bounds = check_nodes[0].get("bounds") or {}
+                        node = check_nodes[0]
+                        if new_bounds == bounds:
+                            break
+                        bounds = new_bounds
                     if not node.get("enabled") or min(bounds.get("width", 0), bounds.get("height", 0)) <= 0:
                         raise Blocked("Scoped target has no visible, enabled touch bounds")
                     self.ui.screenshot()
@@ -184,7 +197,7 @@ class Device:
             view = self._viewport()
             width, height = view["width"], view["height"]
             center_x = width // 2
-            gutter_x = min(24, max(8, width // 12))
+            gutter_x = min(10, max(4, width // 40))
             swipes = [(swipe_start, swipe_end)] * max_swipes + [(swipe_end, swipe_start)] * max_swipes
             for idx, (start, end) in enumerate(swipes):
                 # Alternate to left edge gutter after 4 swipes so tall native pickers don't eat drags.
@@ -219,7 +232,7 @@ class Device:
         self.wait(query)
 
     def text(self, query, value, *, verify=False, method=None):
-        params = {"text": value}
+        params = {"text": value, "selector": selector(query)}
         if method:
             params["method"] = method
         if verify:
@@ -227,8 +240,7 @@ class Device:
         last_error = None
         for attempt in range(4):
             try:
-                self.tap(query)
-                time.sleep(0.8)
+                self.wait(query)
                 result = self.command("text.replace", **params)
                 if verify and result.get("verified") is not True:
                     raise RuntimeError("Text replacement was not verified")

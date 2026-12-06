@@ -137,9 +137,13 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             "webview-javascript-toggle",
         ):
             _, steps, _ = mod.CASES[name]
-            idx = steps.index(("tap", "Load second HTML page"))
+            idx = steps.index(("tap", mod.WEB_SECOND_BTN))
             self.assertGreater(idx, 0)
-            self.assertEqual(steps[idx - 1], ("scroll", "Load second HTML page"))
+            self.assertEqual(steps[idx - 1], ("scroll", mod.WEB_SECOND_BTN))
+
+        for kind in ("text", "url", "file", "multiple-files"):
+            _, steps, _ = mod.CASES["share-" + kind]
+            self.assertEqual(steps[0][1]["role"], "button")
 
         src = (Path(__file__).parent / "production/suites/nativecmpkit-uita-suite.py").read_text()
         self.assertNotIn('"WebView": "#screen.web-view"', src)

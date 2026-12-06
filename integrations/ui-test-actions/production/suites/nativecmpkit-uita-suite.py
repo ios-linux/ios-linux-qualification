@@ -17,6 +17,7 @@ from qualification_uita import Blocked, Device, UITA_PIN, ci_only, dump, gate_su
 
 WEB_INITIAL = {"label": "NativeCmpKit WebView Demo", "role": "text"}
 WEB_SECOND = {"label": "NativeCmpKit Second Page", "role": "text"}
+WEB_SECOND_BTN = {"label": "Load second HTML page", "role": "button"}
 
 APP = "io.github.apdelrahman1911.nativecmpkit.sample"
 SOURCE = "8e12f50ca9902290c211dd0908575dfc9bb5ac34"
@@ -134,7 +135,7 @@ case("sheet-detents-nested-alert-gesture", "Adaptive Bottom Sheet", [
     ("visible", "Allow swipe to hide: off"),
     ("tap", "Show Alert Dialog"), ("visible", "Alert Dialog"), ("evidence", "nested-alert"),
     ("scope-tap", "Ok"), ("gone", "Alert Dialog"),
-    ("tap", "Close"), ("visible", "Sheet dismissals: 1"), ("gone", "Close"),
+    ("scope-tap", "Close"), ("visible", "Sheet dismissals: 1"), ("gone", "Close"),
 ])
 case("dropdown-section-actions", "Adaptive Drop Down", [
     ("scroll", "Sectioned drop down menu"), ("gone", "Archive"),
@@ -202,22 +203,23 @@ rendered("photos-picker", "Image Picker", "Pick Image",
 rendered("camera", "Camera Picker", "Open Camera",
          fixture="Assert permission behavior or the explicit simulator camera-unavailable result")
 for kind in ("Text", "URL", "File", "Multiple Files"):
-    rendered("share-" + kind.lower().replace(" ", "-"), "Content Sharing", "Share " + kind,
+    rendered("share-" + kind.lower().replace(" ", "-"), "Content Sharing",
+             {"label": "Share " + kind, "role": "button"},
              fixture="Use synthetic payload and system target, verify result or cancel")
 case("webview-load-html", "Web View", [
     ("visible", WEB_INITIAL), ("visible", "~Finished · errors 0"),
-    ("scroll", "Load second HTML page"), ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("scroll", WEB_SECOND_BTN), ("tap", WEB_SECOND_BTN), ("visible", WEB_SECOND),
     ("visible", "Second deterministic page"), ("visible", "~Finished · errors 0"),
     ("gone", WEB_INITIAL),
 ])
 case("webview-navigation-js", "Web View", [
     ("visible", "~No cookie operation"), ("visible", "JavaScript: on"),
-    ("scroll", "Load second HTML page"), ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("scroll", WEB_SECOND_BTN), ("tap", WEB_SECOND_BTN), ("visible", WEB_SECOND),
     ("scroll", "Evaluate JavaScript title"), ("tap", "Evaluate JavaScript title"),
     ("visible", "~JS: NativeCmpKit Second Page · Second deterministic page"),
 ])
 case("webview-reload", "Web View", [
-    ("scroll", "Load second HTML page"), ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("scroll", WEB_SECOND_BTN), ("tap", WEB_SECOND_BTN), ("visible", WEB_SECOND),
     ("visible", "~Finished · errors 0"), ("evidence", "second-page"),
     ("scroll", "Reload"),
     ("command", "element.click", {"selector": {"label": "Reload", "visible": True}, "settle": "off"}),
@@ -227,7 +229,7 @@ case("webview-reload", "Web View", [
 case("webview-invalid-recovery", "Web View", [
     ("visible", "~Finished · errors 0"), ("scroll", "Load invalid URL"), ("tap", "Load invalid URL"),
     ("visible", "~errors 1"), ("evidence", "invalid"),
-    ("scroll", "Load second HTML page"), ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("scroll", WEB_SECOND_BTN), ("tap", WEB_SECOND_BTN), ("visible", WEB_SECOND),
     ("visible", "~Finished · errors 0"),
 ])
 case("webview-cookies", "Web View", [
@@ -242,7 +244,7 @@ case("webview-javascript-toggle", "Web View", [
     ("scroll", "Evaluate JavaScript title"), ("tap", "Evaluate JavaScript title"), ("visible", "~JS: null"),
     ("gone", "~JS: NativeCmpKit WebView Demo"), ("evidence", "disabled"),
     ("scroll", "JavaScript: off"), ("tap", "JavaScript: off"), ("visible", "JavaScript: on"),
-    ("scroll", "Load second HTML page"), ("tap", "Load second HTML page"), ("visible", WEB_SECOND),
+    ("scroll", WEB_SECOND_BTN), ("tap", WEB_SECOND_BTN), ("visible", WEB_SECOND),
     ("scroll", "Evaluate JavaScript title"), ("tap", "Evaluate JavaScript title"),
     ("visible", "~JS: NativeCmpKit Second Page"),
 ])
@@ -256,7 +258,8 @@ case("files-picker-cancel", "File Picker", [
 case("contacts-picker-cancel", "Contacts Picker & OTP", [
     ("scroll", "Pick one contact"), ("visible", "Contact result: No result yet"),
     ("tap", "Pick one contact"), ("visible", "Cancel"), ("evidence", "picker"),
-    ("scope-tap", "Cancel"), ("gone", "Cancel"), ("visible", "Contact result: Cancelled"),
+    ("scope-tap", "Cancel"), ("gone", "Cancel"),
+    ("scroll", "Contact result: Cancelled"), ("visible", "Contact result: Cancelled"),
 ])
 case("sample-sms-parser", "Contacts Picker & OTP", [
     ("scroll", "Parsed code: 123456"),
@@ -569,8 +572,8 @@ def web_history(device, _view, capture):
     device.wait({"label": back, "enabled": False})
     device.wait({"label": forward, "enabled": False})
     capture("before")
-    device.scroll("Load second HTML page")
-    device.tap("Load second HTML page")
+    device.scroll(WEB_SECOND_BTN)
+    device.tap(WEB_SECOND_BTN)
     device.wait("~Finished · errors 0 · back true")
     device.wait({"label": back, "enabled": True})
     device.wait(WEB_SECOND)
@@ -597,18 +600,31 @@ def photos_selection(device, _view, capture):
     # alongside the newly imported fixture. Pick the newly added tile (preferring Today/recent
     # non-stock tiles, else the bottom-right tile) and still verify the #efad42 fixture pixels below.
     photo = "~Photo,"
-    deadline = time.monotonic() + 30
-    while True:
-        tiles = [
-            node for node in device.nodes(photo, scope="all")
-            if node.get("enabled", True)
-            and (node.get("bounds") or {}).get("width", 0) > 0
-            and (node.get("bounds") or {}).get("height", 0) > 0
-        ]
+    tiles = []
+    for open_attempt in range(2):
+        deadline = time.monotonic() + (20 if open_attempt == 0 else 25)
+        while time.monotonic() < deadline:
+            tiles = [
+                node for node in device.nodes(photo, scope="all")
+                if node.get("enabled", True)
+                and (node.get("bounds") or {}).get("width", 0) > 0
+                and (node.get("bounds") or {}).get("height", 0) > 0
+            ]
+            if tiles:
+                break
+            time.sleep(0.25)
         if tiles:
             break
-        require(time.monotonic() < deadline, "No photo tiles appeared in PHPicker")
-        time.sleep(0.25)
+        if open_attempt == 0:
+            if device.nodes("Cancel", scope="all"):
+                try:
+                    device.click("Cancel", scope="all")
+                    device.wait("Cancel", absent=True, seconds=10, scope="all")
+                except Exception:
+                    pass
+            time.sleep(1.5)
+            device.tap("Pick Image")
+    require(bool(tiles), "No photo tiles appeared in PHPicker")
     capture("picker")
     stock_years = ("2009", "2010", "2011", "2012")
     fresh = [
@@ -656,7 +672,7 @@ def phone_navigation_tabs(device, view, capture):
     capture("before")
     tap_point(device, tabs[0]["x"] + tabs[0]["width"] // 2, tabs[0]["y"] + tabs[0]["height"] // 2)
     device.wait("Welcome")
-    device.wait("Dashboard")
+    device.scroll("Dashboard")
     capture("home")
     tap_point(device, tabs[2]["x"] + tabs[2]["width"] // 2, tabs[2]["y"] + tabs[2]["height"] // 2)
     device.wait("ACCOUNT")
@@ -735,6 +751,7 @@ def phone_showcase_dropdown(device, view, capture):
     tap_point(device, pickers_tab["x"] + pickers_tab["width"] // 2,
               pickers_tab["y"] + pickers_tab["height"] // 2)
     device.wait("Tap the button to open the menu")
+    device.scroll("Context actions")
     row = rect(device, "Context actions")
     row_cy = row["y"] + row["height"] / 2
     capture("before")
@@ -746,8 +763,15 @@ def phone_showcase_dropdown(device, view, capture):
         ]
         require(len(candidates) == 1, "Expected one context-actions More options button")
         box = candidates[0]["bounds"]
-        tap_point(device, box["x"] + box["width"] // 2, box["y"] + box["height"] // 2)
-        device.wait("Copy")
+        for open_attempt in range(2):
+            tap_point(device, box["x"] + box["width"] // 2, box["y"] + box["height"] // 2)
+            try:
+                device.wait("Copy", seconds=8 if open_attempt == 0 else 20)
+                break
+            except RuntimeError:
+                if open_attempt == 1:
+                    raise
+                time.sleep(0.4)
         device.wait("Share")
         device.wait("Delete")
         device.click(action, scope="all")
@@ -760,7 +784,7 @@ def phone_showcase_switches_sliders(device, view, capture):
     device.scroll("AdaptiveSwitch")
     device.wait("Notifications")
     device.wait("Enabled")
-    device.wait("Dark Mode")
+    device.scroll("Dark Mode")
     device.wait("Off")
     capture("before")
     _toggle_row_switch(device, "Dark Mode", "On", view, turn_on=True)
@@ -847,16 +871,21 @@ def phone_geo_math(device, _view, capture):
 
 
 def phone_date_picker_bounds(device, view, capture):
-    device.wait("Inline display: Picker")
-    device.wait("Range: Any date")
-    device.wait("Weekdays only")
+    device.scroll("Range: Any date")
+    device.scroll("From today")
+    device.scroll("Weekdays only")
+    inline_display = {"label_contains": "Inline display:"}
+    device.wait(inline_display)
     capture("before")
-    device.tap("Inline display: Picker")
+    device.tap(inline_display)
     device.wait("Inline display: Input")
+    device.scroll("From today")
     device.tap("From today")
     device.wait("Range: From today")
+    device.scroll("Next 30 days")
     device.tap("Next 30 days")
     device.wait("Range: Next 30 days")
+    device.scroll("Weekdays only")
     row = rect(device, "Weekdays only")
     row_cy = row["y"] + row["height"] / 2
     switches = [
