@@ -51,7 +51,7 @@ defaults:
     shell: bash
 
 env:
-  X86SIM_SOURCE_REF: 5ef4ae56626905846d041cedbfed02180bbfb02d
+  X86SIM_SOURCE_REF: ba0cd233a8268163159e48057caf7b4cd6f8be29
   UITA_REF: eb4aa1116513de6228b23a599782a7a2c2e16f41
   PARLOR_REF: 719926cb872267b2f7be3c07d2da12114bef465f
   IOS_BUILD: '24B8117'
@@ -120,7 +120,7 @@ jobs:
           if [[ -n "$IMAGE_REF" ]]; then
             [[ "$IMAGE_REF" == "$registry@"* && "${IMAGE_REF#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]
           else
-            IMAGE_REF="$registry@sha256:f7ff4910595f9fb7aef755bd96efd2de7b1158ae8cc1d48a6fb4b6696d7f1181"
+            IMAGE_REF="$registry@sha256:a60fe3cbf853ad921c42f55e4132378d62fc622360253ddf49613760003f621e"
           fi
           printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin > /dev/null
           trap 'oras logout ghcr.io > /dev/null 2>&1 || true' EXIT
