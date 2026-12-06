@@ -5,13 +5,55 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tarfile
+from tempfile import TemporaryDirectory
+import zipfile
 
 import yaml
 from kirabot_sqlite3mc import export_sqlite3mc
-from macho import inspect, need
+from macho import inspect, need, read_dsym_uuid
+
+
+def expand_template(raw, gradle_target, konan_target, configuration):
+    cap_target = gradle_target[:1].upper() + gradle_target[1:]
+    cap_config = configuration[:1].upper() + configuration[1:]
+    return (raw.replace("{gradleTarget}", gradle_target)
+               .replace("{GradleTarget}", cap_target)
+               .replace("{konanTarget}", konan_target)
+               .replace("{configuration}", configuration)
+               .replace("{Configuration}", cap_config))
+
+
+def extract_ipa(ipa_path, product, dest_dir):
+    prefix = f"Payload/{product}.app/"
+    with zipfile.ZipFile(ipa_path, "r") as zf:
+        entries = zf.infolist()
+        need(len(entries) > 0, "Empty IPA archive")
+        for info in entries:
+            name = info.filename
+            parts = Path(name).parts
+            need(not Path(name).is_absolute() and ".." not in parts, "Unsafe IPA entry: " + name)
+            mode = info.external_attr >> 16
+            need(not stat.S_ISLNK(mode), "Symlink in IPA archive: " + name)
+            if info.is_dir():
+                need(name in ("Payload/", prefix) or name.startswith(prefix), "Unexpected IPA directory: " + name)
+                target = dest_dir / name
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                need(name.startswith(prefix), "Unexpected IPA entry outside app bundle: " + name)
+                target = dest_dir / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info, "r") as src, target.open("wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                if mode & 0o111:
+                    target.chmod(0o755)
+    bundle = dest_dir / "Payload" / (product + ".app")
+    need(bundle.is_dir() and not bundle.is_symlink(), "Missing Payload/<Product>.app in IPA")
+    return bundle
 
 
 def digest(path):
@@ -47,7 +89,7 @@ def check_map(app):
         need(re.search(provider, live), "PassVaultShared's libsodium did not provide crypto_pwhash")
 
 
-def compiled_resources(app, bundle, plist):
+def compiled_resources(app, bundle, plist, *, expect_signed=True):
     if app not in {"parlor", "passvault", "kirabot"}:
         return set()
     generated = {Path("Assets.car"), Path("AppIcon60x60@2x.png"), Path("AppIcon76x76@2x~ipad.png")}
@@ -72,16 +114,48 @@ def compiled_resources(app, bundle, plist):
             with (bundle / nib).open("rb") as stream:
                 need(stream.read(10) == b"NIBArchive", "Invalid launch scene nib: " + name)
             generated.add(nib)
-    seal = plistlib.loads((bundle / "_CodeSignature/CodeResources").read_bytes())["files2"]
-    for path in generated:
-        need(seal[path.as_posix()]["hash2"].hex() == digest(bundle / path), "Invalid resource seal: " + str(path))
+    if expect_signed:
+        seal = plistlib.loads((bundle / "_CodeSignature/CodeResources").read_bytes())["files2"]
+        for path in generated:
+            need(seal[path.as_posix()]["hash2"].hex() == digest(bundle / path), "Invalid resource seal: " + str(path))
     return generated
 
 
-def check_app(app, spec, fw, built, result):
+def check_app(app, spec, fw, built, result, *, phase):
+    is_device = phase == "device-ipa"
+    gradle_target = "iosArm64" if is_device else "iosSimulatorArm64"
+    konan_target = "ios_arm64" if is_device else "ios_simulator_arm64"
+    configuration = "release" if is_device else "debug"
+    expected_platform = 2 if is_device else 7
+    expected_triple = "arm64-apple-ios" if is_device else "arm64-apple-ios-simulator"
+    expected_plist_platform = "iPhoneOS" if is_device else "iPhoneSimulator"
+    expect_signed = (not is_device) or bool(spec["host"].get("entitlementsPath") or spec.get("entitlementsPath"))
+
     product = spec["product"]
-    bundle = Path("xtool") / (product + ".app")
-    need(bundle.is_dir() and not bundle.is_symlink(), "Expected a regular app bundle directory")
+    expected_bundle = Path("xtool") / (product + ".app")
+    ipa_path = Path("xtool") / (product + ".ipa")
+    with TemporaryDirectory() as tmp:
+        if is_device:
+            need(ipa_path.is_file() and not ipa_path.is_symlink(), "Expected a regular device IPA file")
+            bundle = extract_ipa(ipa_path, product, Path(tmp))
+        else:
+            bundle = expected_bundle
+            need(bundle.is_dir() and not bundle.is_symlink(), "Expected a regular app bundle directory")
+        return _verify_bundle(
+            app, spec, fw, built, result, bundle, expected_bundle,
+            is_device=is_device, ipa_path=ipa_path, gradle_target=gradle_target,
+            konan_target=konan_target, configuration=configuration,
+            expected_platform=expected_platform, expected_triple=expected_triple,
+            expected_plist_platform=expected_plist_platform, expect_signed=expect_signed,
+        )
+
+
+def _verify_bundle(
+    app, spec, fw, built, result, bundle, expected_bundle, *,
+    is_device, ipa_path, gradle_target, konan_target, configuration,
+    expected_platform, expected_triple, expected_plist_platform, expect_signed,
+):
+    product = spec["product"]
     files = inventory(bundle)
     plist = plistlib.loads((bundle / "Info.plist").read_bytes())
     sources = spec["host"]["sources"]
@@ -89,18 +163,21 @@ def check_app(app, spec, fw, built, result):
     arch = raw["destination"]
     need(raw["schemaVersion"] == 2 and raw["product"] == product and
          raw["bundleID"] == spec["bundleID"] == plist["CFBundleIdentifier"] and
-         Path(raw["appBundlePath"]).resolve() == bundle.resolve(), "Bundle identity mismatch")
+         Path(raw["appBundlePath"]).resolve() == expected_bundle.resolve(), "Bundle identity mismatch")
     need([Path(p).resolve().relative_to(Path.cwd()).as_posix() for p in raw["hostSources"]] == sources,
          "Original host source list mismatch")
     subprocess.run(["git", "diff", "--exit-code", "HEAD", "--", *sources], check=True)
-    need(arch["triple"] == "arm64-apple-ios-simulator" and arch["platform"] == "iPhoneSimulator" and
+    need(arch["triple"] == expected_triple and arch["platform"] == expected_plist_platform and
          Path(arch["sdkRootPath"]).resolve() == Path(os.environ["SDKROOT"]), "Unexpected destination")
-    need(plist["CFBundleExecutable"] == product and plist["CFBundleSupportedPlatforms"] == ["iPhoneSimulator"],
+    need(plist["CFBundleExecutable"] == product and plist["CFBundleSupportedPlatforms"] == [expected_plist_platform],
          "Unexpected host executable or platform")
     loads, rpaths = inspect(bundle / product, 2, spec["host"]["deploymentTarget"],
-                            receipt_slices=raw.get("hostMachOUUIDs"))
+                            receipt_slices=raw.get("hostMachOUUIDs"),
+                            expected_platform=expected_platform, require_signature=expect_signed)
     need("@executable_path/Frameworks" in rpaths, "Missing framework search path")
-    allowed = {Path(product), Path("Info.plist"), Path("_CodeSignature/CodeResources")}
+    allowed = {Path(product), Path("Info.plist")}
+    if expect_signed:
+        allowed.add(Path("_CodeSignature/CodeResources"))
     expected = {}
 
     def include(source, dest):
@@ -110,7 +187,7 @@ def check_app(app, spec, fw, built, result):
         else:
             expected[dest] = source
 
-    compose = Path(fw["composeResourcesPath"])
+    compose = Path(expand_template(fw["composeResourcesPath"], gradle_target, konan_target, configuration))
     need(any(p.is_file() for p in compose.rglob("*")), "Empty Compose aggregate")
     include(compose, Path("compose-resources"))
     for item in spec.get("resources", []):
@@ -131,17 +208,19 @@ def check_app(app, spec, fw, built, result):
         nested = plistlib.loads((bundle / rel / "Info.plist").read_bytes())
         need(nested["CFBundleIdentifier"] == fw["bundleID"] != spec["bundleID"] and
              nested["CFBundleExecutable"] == name, "Nested identity mismatch")
-        inspect(bundle / rel / name, 6, None, receipt_slices=framework_slices)
+        inspect(bundle / rel / name, 6, None, receipt_slices=framework_slices,
+                expected_platform=expected_platform, require_signature=expect_signed)
         need("@rpath/" + name + ".framework/" + name in loads, "Missing dynamic framework load")
-        allowed.update(rel / p for p in [name, "Info.plist", "_CodeSignature/CodeResources"])
+        fw_allowed = [name, "Info.plist", "_CodeSignature/CodeResources"] if expect_signed else [name, "Info.plist"]
+        allowed.update(rel / p for p in fw_allowed)
         for item in ["Headers/" + name + ".h", "Modules/module.modulemap"]:
             if (built / item).is_file():
                 expected[rel / item] = built / item
 
     for rel, src in expected.items():
         need(rel in files and digest(files[rel]) == digest(src), "Bundle resource mismatch: " + str(rel))
-    generated = compiled_resources(app, bundle, plist)
-    need(set(files) <= allowed | set(expected) | generated, "Unexpected files in signed bundle")
+    generated = compiled_resources(app, bundle, plist, expect_signed=expect_signed)
+    need(set(files) <= allowed | set(expected) | generated, "Unexpected files in bundle")
     # Resources may be generated by Gradle. Reject embedded development files and
     # executable/archive payloads even when named like an ordinary app resource.
     for rel in set(expected) | generated:
@@ -161,12 +240,13 @@ def check_app(app, spec, fw, built, result):
         need((bundle / "Assets.car").read_bytes()[:8] == b"BOMStore", "Missing compiled catalog")
     if app == "passvault":
         need(str(plist["CFBundleVersion"]) == spec["host"]["buildVersion"], "Wrong PassVault baseline build")
-        verifier = Path(__file__).resolve().parents[2] / "scripts/qualification/check-storage-entitlements.py"
-        verified = subprocess.run(
-            [sys.executable, str(verifier), str(bundle / product), ".option-a/simulator.entitlements", "signature"],
-            capture_output=True,
-        )
-        need(verified.returncode == 0, "PassVault simulator signing entitlements mismatch")
+        if expect_signed:
+            verifier = Path(__file__).resolve().parents[2] / "scripts/qualification/check-storage-entitlements.py"
+            verified = subprocess.run(
+                [sys.executable, str(verifier), str(bundle / product), ".option-a/simulator.entitlements", "signature"],
+                capture_output=True,
+            )
+            need(verified.returncode == 0, "PassVault signing entitlements mismatch")
         need(plist["UILaunchStoryboardName"] == "PassVaultLaunchScreen" and "UILaunchScreen" not in plist, "Wrong launch storyboard")
         story = bundle / "PassVaultLaunchScreen.storyboardc"
         need(len(list(story.glob("*.nib"))) == 2, "Missing compiled launch scene")
@@ -199,9 +279,10 @@ def check_app(app, spec, fw, built, result):
                     need(digest(p) not in sizes[p.stat().st_size], "SDK material matched app payload")
     provenance = {
         "repository": os.environ["SOURCE_REPOSITORY"],
-        "product": bundle.name,
+        "product": expected_bundle.name,
         "bundle_id": plist["CFBundleIdentifier"],
-        "platform": "iOS Simulator",
+        "platform": "iOS" if is_device else "iOS Simulator",
+        "configuration": configuration,
         "architecture": "arm64",
         "build_source": "ubuntu-option-a",
         "build_host": "ubuntu-24.04",
@@ -209,6 +290,7 @@ def check_app(app, spec, fw, built, result):
         "producer_run_id": os.environ["GITHUB_RUN_ID"],
         "sdk_xcode_build": os.environ["SDK_XCODE_BUILD"],
         "hostSources": sources,
+        "hostMachOUUIDs": raw.get("hostMachOUUIDs"),
     }
     if app == "veyra":
         source_plist = spec["host"]["infoPath"]
@@ -231,6 +313,37 @@ def check_app(app, spec, fw, built, result):
             resources={name: digest(files[resource_root / name]) for name in resource_names},
         )
 
+    if is_device:
+        if spec["host"].get("emitDSYM"):
+            dsym_name = product + ".app.dSYM"
+            need(raw.get("dSYMBundleName") == dsym_name, "Missing dSYMBundleName in receipt")
+            dsym_bundle = Path("xtool") / dsym_name
+            dwarf = dsym_bundle / "Contents/Resources/DWARF" / product
+            need(dwarf.is_file() and not dwarf.is_symlink(), "Missing dSYM DWARF binary")
+            dsym_slice = read_dsym_uuid(dwarf)
+            need(raw.get("hostMachOUUIDs") == [dsym_slice], "dSYM UUID mismatch with host executable")
+            dsym_manifest = result / "dsym-manifest.json"
+            dsym_manifest.write_text(json.dumps({
+                "dSYMBundleName": dsym_name,
+                "dwarfSHA256": digest(dwarf),
+                "slice": dsym_slice,
+            }, indent=2) + "\n")
+            provenance["dSYMBundleName"] = dsym_name
+            provenance["dSYMDwarfSHA256"] = digest(dwarf)
+            provenance["dSYMUUID"] = dsym_slice["uuid"]
+        exported_ipa = result / "device-release.ipa"
+        shutil.copyfile(ipa_path, exported_ipa)
+        ipa_sha256 = digest(exported_ipa)
+        (result / "ipa.sha256").write_text(f"{ipa_sha256}  {exported_ipa.name}\n")
+        provenance["ipaSHA256"] = ipa_sha256
+        if app == "kirabot":
+            device_archive = Path("core/database/build/sqlite3mc/iosArm64/libsqlite3mc.a")
+            provenance.update(export_sqlite3mc(
+                result, bundle / product, built / name, ipa_sha256,
+                archive=device_archive, include_probe=False,
+            ))
+        return provenance
+
     archive = result / "simulator-app.tar"
     with tarfile.open(archive, "w", dereference=True) as tar:
         # Add only the inspected regular files, preserving executable mode.
@@ -246,18 +359,23 @@ def check_app(app, spec, fw, built, result):
 
 
 app = os.environ["APP"]
+phase = os.environ["PHASE"]
+is_device = phase == "device-ipa"
 spec = yaml.safe_load((Path(__file__).parent / app / "xtool.yml").read_bytes())
 fw, = spec["frameworks"]
 module = Path(*fw["module"].strip(":").split(":"))
-built = module / "build/bin/iosSimulatorArm64/debugFramework" / (fw["name"] + ".framework")
+gradle_target = "iosArm64" if is_device else "iosSimulatorArm64"
+fw_config = "releaseFramework" if is_device else "debugFramework"
+built = module / "build/bin" / gradle_target / fw_config / (fw["name"] + ".framework")
 result = Path(os.environ["EXPORT_DIR"])
 result.mkdir(mode=0o700)
-receipt = dict(app=app, phase=os.environ["PHASE"], commit=subprocess.check_output(
-    ["git", "rev-parse", "HEAD"], text=True).strip(), target="arm64-apple-ios-simulator",
+receipt = dict(app=app, phase=phase, commit=subprocess.check_output(
+    ["git", "rev-parse", "HEAD"], text=True).strip(),
+    target="arm64-apple-ios" if is_device else "arm64-apple-ios-simulator",
     frameworkSHA256=digest(built / fw["name"]),
     xtool=os.environ["XTOOL_REF"], x86sim=os.environ["SIM_REF"])
-if receipt["phase"] == "app":
-    receipt.update(check_app(app, spec, fw, built, result))
+if phase in ("app", "device-ipa"):
+    receipt.update(check_app(app, spec, fw, built, result, phase=phase))
     receipt_name = "build-receipt.json"
 else:
     receipt["bundleID"] = spec["bundleID"]

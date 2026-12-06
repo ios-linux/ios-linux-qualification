@@ -40,14 +40,14 @@ unset PACKAGE_AGE_IDENTITY GH_TOKEN
 (
   cd "$root/handoff"
   unzip -q artifact.zip sdk.sha256 xcode-sdk-input.tar.zst
-  if [[ $PHASE == app ]]; then
+  if [[ $PHASE == app || $PHASE == device-ipa ]]; then
     unzip -q artifact.zip manifest.json
   fi
   rm artifact.zip
   grep -Ex '[0-9a-f]{64}  (\./)?xcode-sdk-input.tar.zst' sdk.sha256 | sha256sum -c -
   tar --warning=no-unknown-keyword --zstd -xf xcode-sdk-input.tar.zst -C "$root/Xcode.app"
 )
-if [[ $PHASE == app ]]; then
+if [[ $PHASE == app || $PHASE == device-ipa ]]; then
   sdk_sha256=$(sha256sum "$root/handoff/xcode-sdk-input.tar.zst" | cut -d' ' -f1)
   SDK_XCODE_BUILD=$(jq -er --arg sha256 "$sdk_sha256" '
     select(.sdk_sha256 == $sha256) | .xcode_build | strings | select(test("^[0-9]+[A-Z][0-9]+[a-z]?$"))
@@ -59,7 +59,12 @@ usr="$root/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr"
 bash "$KOTLIN_LINUX_APPLE/scripts/toolchain.sh" "$APPLE_TOOLCHAIN" "$LLVM_HOME" "$usr"
 xtool sdk install --slim "$root/Xcode.app"
 bundle="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"
-sdk=$(jq -er '.targetTriples["arm64-apple-ios-simulator"].sdkRootPath' "$bundle/swift-sdk.json")
+if [[ $PHASE == device-ipa ]]; then
+  sdk_triple="arm64-apple-ios"
+else
+  sdk_triple="arm64-apple-ios-simulator"
+fi
+sdk=$(jq -er --arg triple "$sdk_triple" '.targetTriples[$triple].sdkRootPath' "$bundle/swift-sdk.json")
 export SDKROOT
 SDKROOT=$(realpath -e "$bundle/$sdk")
 [[ $SDKROOT == "$root/"* ]]

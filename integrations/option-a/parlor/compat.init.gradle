@@ -2,9 +2,10 @@
 gradle.beforeProject { p ->
     if (p.path != ':composeApp') return
     p.pluginManager.withPlugin('org.jetbrains.kotlin.multiplatform') {
-        p.kotlin.targets.matching { it.name == 'iosSimulatorArm64' }.configureEach { target ->
-            target.binaries.matching { it.name == 'debugFramework' }.configureEach { binary ->
-                def libraries = new File(System.getenv('APPLE_TOOLCHAIN'), 'lib/swift/iphonesimulator')
+        p.kotlin.targets.matching { it.name in ['iosSimulatorArm64', 'iosArm64'] }.configureEach { target ->
+            def swiftLibDir = target.name == 'iosArm64' ? 'lib/swift/iphoneos' : 'lib/swift/iphonesimulator'
+            target.binaries.matching { it.name in ['debugFramework', 'releaseFramework'] }.configureEach { binary ->
+                def libraries = new File(System.getenv('APPLE_TOOLCHAIN'), swiftLibDir)
                 def archives = ['56', 'Concurrency', 'Packs'].collect {
                     def archive = new File(libraries, "libswiftCompatibility${it}.a")
                     if (!archive.isFile()) throw new GradleException("Missing genuine " + archive.name)

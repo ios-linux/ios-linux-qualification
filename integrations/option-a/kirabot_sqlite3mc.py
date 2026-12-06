@@ -69,27 +69,32 @@ def linked_member(link_map, archive, expected_object, framework=None):
     return "KiraShared.framework/KiraShared"
 
 
-def export_sqlite3mc(result, executable, framework, app_sha256):
-    obj = archive_member(ARCHIVE, MEMBER)
+def export_sqlite3mc(result, executable, framework, app_sha256, *, archive=ARCHIVE, include_probe=True):
+    obj = archive_member(archive, MEMBER)
     require_symbols(executable)
-    linked_from = linked_member(Path(".option-a/host-link.map"), ARCHIVE, obj, framework)
-    probe = Path(".option-a/kira-cipher-probe")
-    loads, _ = inspect(probe, 2, "17.0")
-    need(not any("sqlite" in name.lower() for name in loads), "Cipher probe imports a SQLite dylib")
-    require_symbols(probe)
-    linked_member(Path(".option-a/cipher-probe.map"), ARCHIVE, obj)
+    linked_from = linked_member(Path(".option-a/host-link.map"), archive, obj, framework)
+    exported = {}
+    if include_probe:
+        probe = Path(".option-a/kira-cipher-probe")
+        loads, _ = inspect(probe, 2, "17.0")
+        need(not any("sqlite" in name.lower() for name in loads), "Cipher probe imports a SQLite dylib")
+        require_symbols(probe)
+        linked_member(Path(".option-a/cipher-probe.map"), archive, obj)
 
     link = result / "sqlite3mc-link.json"
     link.write_text(json.dumps({
         "app_sha256": app_sha256,
         "executable_sha256": digest(executable),
-        "archive_sha256": digest(ARCHIVE),
+        "archive_sha256": digest(archive),
         "archive_member_sha256": sha256(obj).hexdigest(),
-        "archive_member": f"{ARCHIVE.name}({MEMBER})",
+        "archive_member": f"{archive.name}({MEMBER})",
         "linked_from": linked_from,
         "defined_symbol": SYMBOLS[0],
         "cipher_symbol": SYMBOLS[1],
     }, indent=2) + "\n")
-    exported_probe = result / probe.name
-    shutil.copyfile(probe, exported_probe)
-    return {"sqlite3mcLinkSHA256": digest(link), "sqlite3mcProbeSHA256": digest(exported_probe)}
+    exported["sqlite3mcLinkSHA256"] = digest(link)
+    if include_probe:
+        exported_probe = result / probe.name
+        shutil.copyfile(probe, exported_probe)
+        exported["sqlite3mcProbeSHA256"] = digest(exported_probe)
+    return exported

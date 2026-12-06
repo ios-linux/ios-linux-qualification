@@ -10,7 +10,7 @@ def need(ok, message):
         raise ValueError(message)
 
 
-def inspect(path, filetype, minimum, *, receipt_slices=None):
+def inspect(path, filetype, minimum, *, receipt_slices=None, expected_platform=7, require_signature=True):
     data = path.read_bytes()
     magic, cpu, subtype, kind, commands, size = struct.unpack_from("<6I", data)
     need((magic, cpu, kind) == (0xfeedfacf, 0x0100000c, filetype), "Wrong Mach-O type")
@@ -36,7 +36,8 @@ def inspect(path, filetype, minimum, *, receipt_slices=None):
             value = data[offset + start:offset + length].split(b"\0", 1)[0].decode()
             (rpaths if cmd == 0x8000001c else loads).append(value)
         offset += length
-    need(offset == size + 32 and platform == 7, "Expected simulator build version")
+    need(offset == size + 32 and platform == expected_platform,
+         f"Expected Mach-O build platform {expected_platform}, got {platform}")
     if receipt_slices is not None:
         need(receipt_slices == [slice_record], "Mach-O UUID receipt mismatch: " + path.name)
     if minimum:
@@ -44,6 +45,8 @@ def inspect(path, filetype, minimum, *, receipt_slices=None):
         need(version == (major << 16 | minor << 8), "Wrong host deployment target")
     need(all(p.startswith(("/usr/lib/", "/System/Library/", "@rpath/", "@loader_path/"))
              for p in loads), "Non-runtime library install name")
+    if not require_signature and signature is None:
+        return loads, rpaths
     need(signature is not None, "Unsigned Mach-O")
     magic, length, count = struct.unpack_from(">III", signature)
     need(magic == 0xfade0cc0 and length <= len(signature), "Invalid signature superblob")
@@ -68,3 +71,21 @@ def inspect(path, filetype, minimum, *, receipt_slices=None):
                 need(stored == digest((path.parent / rel).read_bytes()).digest()[:hashsize],
                      "Bundle signature slot mismatch")
     return loads, rpaths
+
+
+def read_dsym_uuid(path):
+    """Inspect a thin arm64 MH_DSYM Mach-O companion binary and return its slice UUID record."""
+    data = path.read_bytes()
+    magic, cpu, subtype, kind, commands, size = struct.unpack_from("<6I", data)
+    need((magic, cpu, kind) == (0xfeedfacf, 0x0100000c, 10), "Wrong dSYM Mach-O type")
+    offset = 32
+    slice_record = {"cpuType": cpu, "cpuSubtype": subtype}
+    for _ in range(commands):
+        cmd, length = struct.unpack_from("<II", data, offset)
+        need(length >= 8 and offset + length <= 32 + size, "Invalid dSYM load command")
+        if cmd == 0x1b:  # LC_UUID
+            need(length == 24 and "uuid" not in slice_record, "Invalid dSYM LC_UUID")
+            slice_record["uuid"] = str(UUID(bytes=data[offset + 8:offset + 24])).upper()
+        offset += length
+    need(offset == size + 32 and "uuid" in slice_record, "Missing dSYM LC_UUID")
+    return slice_record

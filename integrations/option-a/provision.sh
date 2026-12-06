@@ -65,7 +65,7 @@ wrap_host_tool() {
   chmod 755 "$tools/bin/$name"
 }
 wrap_host_tool x86sim "$X86SIM_CI_DIR/bin/x86sim"
-if [[ $PHASE == app && $APP != veyra && $APP != nativecmpkit ]]; then
+if [[ ( $PHASE == app || $PHASE == device-ipa ) && $APP != veyra && $APP != nativecmpkit ]]; then
   pkg="$GITHUB_WORKSPACE/.deps/x86sim/tools/dev/actool"
   swift build --package-path "$pkg" --only-use-versions-from-resolved-file -c release --product actool
   bin=$(swift build --package-path "$pkg" -c release --show-bin-path)
