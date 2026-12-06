@@ -341,8 +341,8 @@ def _press_scrollable(device, pattern, *, scroll=6, timeout=25.0, done_pattern=N
         offscreen = getattr(device, "_offscreen", lambda _n: False)
         node_bounds = getattr(device, "_node_bounds", None)
         deadline = time.monotonic() + timeout
-        max_steps = max(scroll + 4, 10)
-        down_budget = max(4, max_steps // 2)
+        down_budget = min(max(scroll, 2), 4)
+        max_steps = 2 * down_budget + max(scroll, 4) + 2
         for step in range(max_steps):
             node = device.find(pattern, enabled=True)
             bounds = node_bounds(node) if node and callable(node_bounds) else None
