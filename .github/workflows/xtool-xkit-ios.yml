@@ -7,7 +7,7 @@ on:
         description: Full commit SHA from ios-linux/xtool main history
         type: string
         required: true
-        default: 20ea6c0f64940a5ffbfd5fb58716c140a2397851
+        default: 4af76c8807293861beb9fe948b781477ec3d35bf
       sdk_source:
         description: Authorized Xcode 27.2 store pin
         type: choice

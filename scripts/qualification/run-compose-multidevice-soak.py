@@ -171,6 +171,9 @@ class Device:
                    "--env", f"QUALIFICATION_GRAPHICS_SECONDS={seconds + 260 + extra_headroom}", BUNDLE,
                    timeout=85, log=self.evidence / f"{label}.log")
 
+    def activate_foreground(self, timeout=20):
+        self.phone("app", BUNDLE, timeout=timeout)
+
     def clock_tail(self):
         filename = self.container / "Documents" / CLOCK
         with filename.open("rb") as handle:
@@ -181,7 +184,7 @@ class Device:
             raise ValueError("Compose clock has no complete frame-clock batch")
         return {"inode": file.st_ino, "bytes": file.st_size, "frame_clock_ns": int(tail[-1])}
 
-    def probe(self, *, startup_record=None, deadline=None, expected_identity=None):
+    def probe(self, *, startup_record=None, deadline=None, expected_identity=None, snapshot_timeout=10):
         start = time.monotonic()
         result = {"started_monotonic_s": start}
         try:
@@ -189,8 +192,16 @@ class Device:
                                         timeout=command_timeout(10, deadline)))["apps"]
             if startup_record is not None:
                 startup_record["last_app_state"] = app
+            result["app_running"] = bool(app.get("running"))
             entries = app.get("processes", [])
             if not app["running"] or any(e.get("state") in ("suspended", "background") for e in entries):
+                if app["running"] and any(e.get("state") in ("suspended", "background") for e in entries):
+                    result["app_suspended"] = True
+                    pids = {int(entry["host_pid"]) for entry in entries if entry.get("host_pid")}
+                    if len(pids) == 1:
+                        proc = proc_stat(next(iter(pids)))
+                        if proc is not None:
+                            result["suspended_identity"] = process_identity(proc)
                 raise ValueError("Compose app is not running in the foreground")
             pid, = {int(entry["host_pid"]) for entry in entries if entry.get("host_pid")}
             process = proc_stat(pid)
@@ -200,7 +211,7 @@ class Device:
             result.update(app_identity=identity, app_ready_monotonic_s=time.monotonic())
             if expected_identity is not None and identity != expected_identity:
                 raise ValueError("Compose PID/start-time changed during AX confirmation")
-            labels = self.snapshot_labels(app, result, deadline)
+            labels = self.snapshot_labels(app, result, deadline, snapshot_timeout=snapshot_timeout)
             result.update(labels=labels, ax_ready_monotonic_s=time.monotonic())
             result["clock"] = self.clock_tail()
         except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as exc:
@@ -209,11 +220,11 @@ class Device:
         result.update(finished_monotonic_s=finish, latency_ms=(finish - start) * 1000)
         return result
 
-    def snapshot_labels(self, app, probe, deadline):
+    def snapshot_labels(self, app, probe, deadline, *, snapshot_timeout=10):
         started = time.monotonic_ns()
         capture = {"stdout": None, "stderr": None, "returncode": None}
         try:
-            capture["timeout_s"] = command_timeout(10, deadline)
+            capture["timeout_s"] = command_timeout(snapshot_timeout, deadline)
             tree = json.loads(self.phone("snapshot", "--json", timeout=capture["timeout_s"], capture=capture))
             elements = tree["elements"]
             if not isinstance(elements, list) or any(not isinstance(e, dict) for e in elements):
@@ -258,6 +269,7 @@ class Device:
     def start_app(self, seconds, label, record, extra_headroom=0):
         record["started_monotonic_s"] = time.monotonic()
         record["started_unix_ns"] = time.time_ns()
+        self._last_launch_args = (seconds, label, extra_headroom)
         try:
             self.launch(seconds, label, extra_headroom=extra_headroom)
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
@@ -271,8 +283,11 @@ class Device:
         try:
             deadline = time.monotonic() + (120 if prior else 180)
             problem = "No probe completed"
+            foreground_attempts = 0
+            last_activate = 0.0
+            relaunch_attempts = 0
             while not stop.is_set() and time.monotonic() < deadline:
-                probe = self.probe(startup_record=record)
+                probe = self.probe(startup_record=record, snapshot_timeout=25)
                 if "ax_snapshot_evidence" in probe:
                     record["last_ax_snapshot_miss"] = probe
                 identity = probe.get("app_identity")
@@ -295,7 +310,31 @@ class Device:
                             record["probe"] = probe
                             return probe
                         problem = "Previous app's Compose clock is still present"
-                stop.wait(.5)
+                    elif problem == "Compose app is not running in the foreground":
+                        last_state = record.get("last_app_state") or {}
+                        running = bool(probe.get("app_running", last_state.get("running")))
+                        now = time.monotonic()
+                        if running:
+                            if foreground_attempts < 4 and (last_activate == 0.0 or now - last_activate >= 10.0):
+                                foreground_attempts += 1
+                                last_activate = now
+                                record["foreground_activations"] = foreground_attempts
+                                try:
+                                    self.activate_foreground()
+                                except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                                    record["last_activate_error"] = str(exc)
+                        elif not prior and relaunch_attempts < 1:
+                            launch_args = getattr(self, "_last_launch_args", None)
+                            if launch_args is not None:
+                                relaunch_attempts += 1
+                                record["cold_launch_relaunches"] = relaunch_attempts
+                                try:
+                                    seconds, label, extra_headroom = launch_args
+                                    self.launch(seconds, f"{label}-retry-{relaunch_attempts}",
+                                                extra_headroom=extra_headroom)
+                                except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                                    record["last_relaunch_error"] = str(exc)
+                stop.wait(1.5)
             phase = "relaunch" if prior else "launch"
             try:
                 self.phone("logs", BUNDLE, "--lines", "200", timeout=10,
@@ -784,11 +823,21 @@ def clock_progressed(prior, new):
 def verify_still_ready(device, expected_identity, stop, timeout=30):
     deadline = time.monotonic() + timeout
     last_error = "No verification probe completed"
+    reactivated = False
     while not stop.is_set() and time.monotonic() < deadline:
-        probe = device.probe(deadline=deadline, expected_identity=expected_identity)
+        probe = device.probe(deadline=deadline, expected_identity=expected_identity, snapshot_timeout=20)
         if "error" not in probe:
             return probe
         last_error = probe["error"]
+        if (not reactivated and probe.get("app_suspended")
+                and probe.get("suspended_identity") == expected_identity):
+            reactivated = True
+            try:
+                device.activate_foreground()
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                pass
+            stop.wait(1.0)
+            continue
         if not probe.get("ax_label_missing"):
             break
         stop.wait(.5)
