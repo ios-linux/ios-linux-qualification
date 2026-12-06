@@ -265,6 +265,44 @@ class TestPassVaultOnboarding(unittest.TestCase):
             with self.assertRaises(pv_mod.CheckFailed):
                 suite.assert_frame("credential-unfocused")
 
+    def test_plain_retries_transient_503_and_504_on_text_replace(self):
+        # Regression for run 47631622210: credential-title hit a transient HTTP 503 backend_failed
+        # on text.replace while plain() only retried HTTP 422.
+        state = {"replace_calls": 0, "value": ""}
+
+        def fake_tree(*, app_only=True, require_foreground=False):
+            return [
+                {
+                    "id": "t1", "owner_app": pv_mod.BUNDLE, "accessibility_id": "credential.title",
+                    "role": "textfield", "label": "Title", "value": state["value"],
+                    "visible": True, "enabled": True, "focused": True,
+                    "bounds": {"x": 20, "y": 220, "width": 320, "height": 48},
+                },
+            ]
+
+        def fake_call(command, params=None):
+            if command == "text.replace":
+                state["replace_calls"] += 1
+                if state["replace_calls"] == 1:
+                    raise pv_mod.SessionRequestFailed({"http_status": 503, "error_code": "backend_failed"})
+                state["value"] = params["text"]
+            return {"ok": True}
+
+        suite = object.__new__(pv_mod.Suite)
+        suite.tree = fake_tree
+        suite.tap = lambda _node: None
+        suite.call = fake_call
+        suite.dismiss_if_present = lambda: None
+        suite.step = "credential-title"
+        suite.step_diagnostics = {}
+        suite.last_tree_meta = {}
+
+        with mock.patch.object(pv_mod, "sleep", lambda _s: None):
+            suite.plain("credential.title", "Title", pv_mod.TITLE)
+
+        self.assertEqual(state["replace_calls"], 2)
+        self.assertEqual(state["value"], pv_mod.TITLE)
+
 
 if __name__ == "__main__":
     unittest.main()

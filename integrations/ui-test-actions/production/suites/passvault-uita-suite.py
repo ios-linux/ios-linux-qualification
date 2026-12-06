@@ -404,7 +404,7 @@ class Suite:
                           {"text": value, "method": "native", "settle": "off"})
                 break
             except SessionRequestFailed as error:
-                if attempt == 2 or error.report.get("http_status") != 422:
+                if attempt == 2 or error.report.get("http_status") not in (422, 503, 504):
                     raise
                 sleep(0.5)
         self.find(lambda item: predicate(item) and item.get("value") == before + value)
