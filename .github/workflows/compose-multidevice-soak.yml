@@ -54,9 +54,9 @@ on:
         options: ['0', '1']
         default: '0'
       x86sim_os_log:
-        description: Control X86SIM_OS_LOG ('default' or 'off' — quiets system daemons while keeping app os_log enabled)
+        description: Control X86SIM_OS_LOG ('default', 'off', or 'none' — silences app os_log too)
         type: choice
-        options: ['default', 'off']
+        options: ['default', 'off', 'none']
         default: 'default'
 
 permissions: {}

@@ -939,8 +939,8 @@ def main():
     parser.add_argument("--arm-b-fidelity", choices=("same", "1x", "fast", "high"), default="same")
     parser.add_argument("--perf-profile", choices=("0", "1"), default="0")
     parser.add_argument("--mtlvk-diag", choices=("none", "draw-stats", "log-passes", "quad-diag"), default="none")
-    parser.add_argument("--x86sim-os-log", choices=("default", "off"), default="default")
-    parser.add_argument("--arm-b-x86sim-os-log", choices=("same", "default", "off"), default="same")
+    parser.add_argument("--x86sim-os-log", choices=("default", "off", "none"), default="default")
+    parser.add_argument("--arm-b-x86sim-os-log", choices=("same", "default", "off", "none"), default="same")
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
         parser.error("Run this entry point in GitHub Actions")

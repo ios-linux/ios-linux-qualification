@@ -81,10 +81,20 @@ on:
         options: [fast, 1x, standard]
         default: fast
       x86sim_os_log:
-        description: Control X86SIM_OS_LOG (default or off)
+        description: Control X86SIM_OS_LOG for Arm A (default, off, or none)
         type: choice
-        options: ['default', 'off']
+        options: ['default', 'off', 'none']
         default: 'default'
+      arm_b_x86sim_os_log:
+        description: Optional Arm B X86SIM_OS_LOG override (same, default, off, or none)
+        type: choice
+        options: ['same', 'default', 'off', 'none']
+        default: 'same'
+      mtlvk_diag:
+        description: Optional mtlvk diagnostics (none, draw-stats, log-passes, or quad-diag)
+        type: choice
+        options: ['none', 'draw-stats', 'log-passes', 'quad-diag']
+        default: 'none'
 
 permissions: {}
 
@@ -326,6 +336,8 @@ jobs:
           ARM_B_LP_NUM_THREADS_MODE: ${{ inputs.arm_b_lp_num_threads || 'same' }}
           FIDELITY_MODE: ${{ inputs.fidelity || 'fast' }}
           X86SIM_OS_LOG_MODE: ${{ inputs.x86sim_os_log || 'default' }}
+          ARM_B_X86SIM_OS_LOG_MODE: ${{ inputs.arm_b_x86sim_os_log || 'same' }}
+          MTLVK_DIAG_MODE: ${{ inputs.mtlvk_diag || 'none' }}
         run: |
           /usr/bin/python3 scripts/qualification/run-mtlvk-paired-ab.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
@@ -335,7 +347,8 @@ jobs:
             --simfb-file-write "$SIMFB_FILE_WRITE_MODE" --arm-b-simfb-file-write "$ARM_B_SIMFB_FILE_WRITE_MODE" \
             --lp-num-threads "$LP_NUM_THREADS_MODE" --arm-b-lp-num-threads "$ARM_B_LP_NUM_THREADS_MODE" \
             --fidelity "$FIDELITY_MODE" --arm-b-fidelity same \
-            --x86sim-os-log "$X86SIM_OS_LOG_MODE" --arm-b-x86sim-os-log same
+            --x86sim-os-log "$X86SIM_OS_LOG_MODE" --arm-b-x86sim-os-log "$ARM_B_X86SIM_OS_LOG_MODE" \
+            --mtlvk-diag "$MTLVK_DIAG_MODE"
 
       - name: Restore runner settings
         if: always()
