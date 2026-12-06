@@ -2344,6 +2344,7 @@ class SuiteHelpersTest(unittest.TestCase):
             drive=fake_drive,
         )
         mod.install_parlor_match_adapters(fake_matches)
+        fake_matches.drive = fake_drive
 
         class FakeBottomDeadZoneSeat:
             app_id = "me.parlor.ios.debug"
