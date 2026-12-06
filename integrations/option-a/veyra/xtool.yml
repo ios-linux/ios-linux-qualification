@@ -12,11 +12,17 @@ host:
   infoPath: "iosApp/iosApp/Info.plist"
 frameworks:
   - producer: "gradle"
-    wrapper: ".option-a/gradle"
+    wrapper: ".option-a/gradle-bridge"
     root: "."
     module: ":composeApp"
     name: "Veyra"
     linkage: "static"
     bundleID: "dev.veyra.app.shared"
+    preLinkTasks:
+      - ":composeApp:compileKotlin{GradleTarget}"
+    linkGradleArgs:
+      - "-Pkotlin.native.disableCompilerDaemon=true"
+      - "-Pkotlin.native.jvmArgs=-Xmx5g -XX:ErrorFile=.option-a/veyra-link-%p.log"
+    retryTransientRepoFailures: true
     composeResourcesTask: ":composeApp:{gradleTarget}AggregateResources"
     composeResourcesPath: "composeApp/build/kotlin-multiplatform-resources/aggregated-resources/{gradleTarget}"

@@ -75,7 +75,7 @@ echo "acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a  $work/gr
 unzip -q "$work/gradle.zip" -d "$work"
 rm "$work/gradle.zip"
 ln -s "$work/gradle-9.7.1/bin/gradle" "$project/gradlew"
-install -m755 "$option_a/gradle" "$project/.option-a/gradle"
+install -m755 "$option_a/gradle-bridge" "$project/.option-a/gradle-bridge"
 cp "$option_a/$APP/build.gradle.kts" "$project/shared/build.gradle.kts"
 
 /usr/bin/python3 - "$option_a/$APP/xtool.yml" "$project" "$graphics" "$cinterop" <<'PYTHON'

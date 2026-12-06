@@ -17,12 +17,23 @@ host:
   entitlementsPath: "testing/ci/ios-uitest.entitlements"
 frameworks:
   - producer: "gradle"
-    wrapper: ".option-a/gradle"
+    wrapper: ".option-a/gradle-bridge"
     root: "."
     module: ":app:shared"
     name: "KiraShared"
     linkage: "static"
     bundleID: "dev.kira.app.uitest.KiraShared"
+    preLinkTasks:
+      - ":core:database:cinteropSqlite3mc{GradleTarget}"
+      - ":app:shared:compileKotlin{GradleTarget}"
+    preLinkGradleArgs:
+      - "--max-workers=1"
+    linkGradleArgs:
+      - "--max-workers=1"
+      - "-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8"
+      - "-Pkotlin.native.disableCompilerDaemon=true"
+      - "-Pkotlin.native.jvmArgs=-Xmx5g -XX:ErrorFile=.option-a/kirabot-link-%p.log"
+    retryTransientRepoFailures: true
     composeResourcesTask: ":app:shared:{gradleTarget}AggregateResources"
     composeResourcesPath: "app/shared/build/kotlin-multiplatform-resources/aggregated-resources/{gradleTarget}"
 resources:

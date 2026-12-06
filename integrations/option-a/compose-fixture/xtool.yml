@@ -11,11 +11,21 @@ host:
   extraLinkerFlags: ["-ObjC"]
 frameworks:
   - producer: gradle
-    wrapper: ".option-a/gradle"
+    wrapper: ".option-a/gradle-bridge"
     root: "."
     module: ":shared"
     name: ComposeProbe
     linkage: static
     bundleID: org.ioslinuxqualification.compose.shared
+    preLinkTasks:
+      - ":shared:compileKotlin{GradleTarget}"
+    preLinkGradleArgs:
+      - "--max-workers=1"
+    linkGradleArgs:
+      - "--max-workers=1"
+      - "-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8"
+      - "-Pkotlin.native.disableCompilerDaemon=true"
+      - "-Pkotlin.native.jvmArgs=-Xmx5g -XX:ErrorFile=.option-a/compose-fixture-link-%p.log"
+    retryTransientRepoFailures: true
     composeResourcesTask: ":shared:{gradleTarget}AggregateResources"
     composeResourcesPath: shared/build/kotlin-multiplatform-resources/aggregated-resources/{gradleTarget}

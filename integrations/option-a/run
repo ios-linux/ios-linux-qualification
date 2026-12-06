@@ -22,7 +22,10 @@ mkdir -p "$XTOOL_WORK"
 "$KOTLIN_LINUX_APPLE/scripts/build-fast.sh"
 "$KOTLIN_LINUX_APPLE/scripts/prepare.sh"
 mkdir .option-a
-install -m755 "$OPTION_A/gradle" .option-a/gradle
+install -m755 "$OPTION_A/gradle-bridge" .option-a/gradle-bridge
+if [[ $APP == parlor ]]; then
+  cp "$OPTION_A/parlor/compat.init.gradle" .option-a/compat.init.gradle
+fi
 cp "$OPTION_A/$APP/xtool.yml" xtool.yml
 python3 "$OPTION_A/overlay-verification.py"
 if [[ $APP == kirabot ]]; then

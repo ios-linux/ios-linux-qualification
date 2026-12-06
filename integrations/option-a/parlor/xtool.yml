@@ -25,12 +25,26 @@ host:
       - "PRLR000000.me.parlor.ios.debug"
 frameworks:
   - producer: "gradle"
-    wrapper: ".option-a/gradle"
+    wrapper: ".option-a/gradle-bridge"
     root: "."
     module: ":composeApp"
     name: "ComposeApp"
     linkage: "dynamic"
     bundleID: "me.parlor.ios.debug.ComposeApp"
+    gradleArgs:
+      - "-Pkotlin.disableSwiftPMImport=true"
+      - "-I"
+      - ".option-a/compat.init.gradle"
+    preLinkTasks:
+      - ":composeApp:compileKotlin{GradleTarget}"
+    preLinkGradleArgs:
+      - "--max-workers=1"
+    linkGradleArgs:
+      - "--max-workers=1"
+      - "-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8"
+      - "-Pkotlin.native.disableCompilerDaemon=true"
+      - "-Pkotlin.native.jvmArgs=-Xmx5g -XX:ErrorFile=.option-a/parlor-link-%p.log"
+    retryTransientRepoFailures: true
     composeResourcesTask: ":composeApp:{gradleTarget}AggregateResources"
     composeResourcesPath: "composeApp/build/kotlin-multiplatform-resources/aggregated-resources/{gradleTarget}"
 resources:
