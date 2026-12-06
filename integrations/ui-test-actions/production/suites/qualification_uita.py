@@ -197,12 +197,13 @@ class Device:
             view = self._viewport()
             width, height = view["width"], view["height"]
             center_x = width // 2
-            # Stay safely past iOS's ~20 px left-edge interactive-pop zone while avoiding centered pickers.
-            gutter_x = max(28, min(40, width // 11))
+            # Use the right-edge gutter on fallback swipes so wide centered UIDatePicker cards
+            # do not swallow vertical drags, while staying clear of the left-edge pop gesture.
+            gutter_x = max(center_x, width - 14)
             swipes = [(swipe_start, swipe_end)] * max_swipes + [(swipe_end, swipe_start)] * max_swipes
             for idx, (start, end) in enumerate(swipes):
-                # Alternate to left gutter after 4 swipes so tall native pickers don't eat drags.
-                swipe_x = gutter_x if (idx % max_swipes) >= 4 else center_x
+                # Alternate to right gutter after 3 swipes so tall native pickers don't eat drags.
+                swipe_x = gutter_x if (idx % max_swipes) >= 3 else center_x
                 self.command("pointer.swipe", x=swipe_x, y=height * start // 100, end_x=swipe_x,
                              end_y=height * end // 100, duration_ms=520, settle="off")
                 time.sleep(0.55)
@@ -212,6 +213,7 @@ class Device:
 
         if len(nodes) == 1 and not self._safe_bounds(nodes[0], height, top_margin, bottom_margin):
             self.ui.screenshot()
+            nudge_x = max(x, width - 14)
             nudge_low = min(swipe_start, 62)
             nudge_high = max(swipe_end, 40)
             if nudge_low - nudge_high < 12:
@@ -223,7 +225,7 @@ class Device:
                 if top >= top_margin and bottom <= height - bottom_margin:
                     break
                 start, end = (nudge_low, nudge_high) if bottom > height - bottom_margin else (nudge_high, nudge_low)
-                self.command("pointer.swipe", x=x, y=height * start // 100, end_x=x,
+                self.command("pointer.swipe", x=nudge_x, y=height * start // 100, end_x=nudge_x,
                              end_y=height * end // 100, duration_ms=550, settle="off")
                 time.sleep(0.55)
                 nodes = self.nodes(query)
@@ -432,7 +434,7 @@ def run_showcase():
         def action(self, command, params=None, **kwargs):
             params = params or {}
             if command == "app.restart":
-                return restart_app(self, params["id"], wait_ready=params.get("wait_ready", False),
+                return restart_app(self, params["id"], wait_ready=params.get("wait_ready", True),
                                    timeout_ms=params.get("timeout_ms", 45000))
             if command == "text.insert" and params.get("replace"):
                 command = "text.replace"

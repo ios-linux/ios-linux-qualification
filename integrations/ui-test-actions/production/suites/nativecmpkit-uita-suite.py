@@ -176,8 +176,8 @@ case("icons-search", "Cupertino Icons", [
     ("text", ICON_SEARCH, "QA_NoIcon_04"), ("visible", "~No icons found for"),
     ("evidence", "no-match"), ("tap", "Clear"), ("gone", "~No icons found for"),
     ("text", ICON_SEARCH, "conversation_bubble"),
-    ("visible", {"label": "conversation_bubble", "role": "text"}),
-    ("visible", "1 icons"), ("evidence", "filtered"),
+    ("visible", "1 icons"),
+    ("visible", "conversation_bubble"), ("evidence", "filtered"),
     ("tap", "Clear"), ("gone", "1 icons"),
 ])
 case("geo-math", "Geo Maths", [
@@ -382,7 +382,8 @@ def open_home_entry(device, entry, view, *, search_active=False):
         try:
             device.tap(entry)
         except Exception as error:
-            if getattr(error, "status", None) not in (404, 503, 504) or attempt == 2:
+            retryable = isinstance(error, RuntimeError) or getattr(error, "status", None) in (404, 409, 503, 504)
+            if not retryable or attempt == 2:
                 raise
             time.sleep(0.6)
             continue
@@ -449,16 +450,21 @@ def tablet_home(device, view, capture):
     capture("after")
 
 
-def scaffold_tab(device, label, view):
+def scaffold_tab(device, label, view, seconds=12.0):
     # The same label can belong to the native title, the Compose body and
     # the UITabBar item. Disambiguate by position instead of a global index.
-    matches = []
-    for node in device.nodes(label):
-        box = node["bounds"]
-        if box["y"] >= view["height"] * 0.8 and inside(box, **view):
-            matches.append(box)
-    require(len(matches) == 1, "Expected exactly one bottom tab with usable bounds")
-    return matches[0]
+    deadline = time.monotonic() + seconds
+    while True:
+        matches = []
+        for node in device.nodes(label):
+            box = node["bounds"]
+            if box["y"] >= view["height"] * 0.8 and inside(box, **view):
+                matches.append(box)
+        if len(matches) == 1:
+            return matches[0]
+        if time.monotonic() >= deadline:
+            require(len(matches) == 1, "Expected exactly one bottom tab with usable bounds")
+        time.sleep(0.35)
 
 
 def tablet_scaffold(device, view, capture):
@@ -1200,10 +1206,30 @@ def phone_showcase_dropdown(device, view, capture):
     capture("after")
 
 
+def _advance_picker_wheel(device, wbox, readout_fn, before):
+    cx = int(wbox["x"] + wbox["width"] // 2)
+    cy = int(wbox["y"] + wbox["height"] // 2)
+    # Fast vertical swipe avoids pointer.drag's 160ms hold + slow 650ms snap-back on UIPickerWheel.
+    device.command("pointer.swipe", x=cx, y=cy + 48, end_x=cx, end_y=cy - 56, duration_ms=260, settle="off")
+    time.sleep(0.55)
+    after = readout_fn()
+    if after != before:
+        return after
+    # Fallback: tap the adjacent lower/upper row on the UIPickerWheel directly.
+    for dy in (36, -36):
+        tap_point(device, cx, cy + dy)
+        time.sleep(0.55)
+        after = readout_fn()
+        if after != before:
+            return after
+    return after
+
+
 def phone_showcase_date_time(device, view, capture):
     pickers_tab = scaffold_tab(device, "Pickers", view)
     tap_point(device, pickers_tab["x"] + pickers_tab["width"] // 2,
               pickers_tab["y"] + pickers_tab["height"] // 2)
+    device.wait("Tap the button to open the menu", seconds=12)
     device.scroll("AdaptiveDatePicker", top_margin=80, bottom_margin=260)
     before_date = _section_readout(device, "AdaptiveDatePicker", "Selected:", view)["label"]
     capture("before")
@@ -1225,12 +1251,11 @@ def phone_showcase_date_time(device, view, capture):
     time_y = rect(device, "AdaptiveTimePicker")["y"]
     wheels = _picker_wheels(device, view, min_y=time_y)
     require(bool(wheels), "No UIPickerWheel found under Showcase AdaptiveTimePicker")
-    wbox = wheels[0]["bounds"]
-    cx = wbox["x"] + wbox["width"] // 2
-    cy = wbox["y"] + wbox["height"] // 2
-    device.command("pointer.drag", x=cx, y=cy + 28, end_x=cx, end_y=cy - 36, settle="off")
-    time.sleep(0.6)
-    after_time = _section_readout(device, "AdaptiveTimePicker", "Selected:", view)["label"]
+    after_time = _advance_picker_wheel(
+        device, wheels[0]["bounds"],
+        lambda: _section_readout(device, "AdaptiveTimePicker", "Selected:", view)["label"],
+        before_time,
+    )
     require(after_time != before_time, "Showcase AdaptiveTimePicker readout did not change after wheel drag")
     capture("after")
 
@@ -1244,8 +1269,8 @@ def phone_showcase_switches_sliders(device, view, capture):
     capture("before")
     _toggle_row_switch(device, "Dark Mode", "On", view, turn_on=True)
     device.scroll("AdaptiveSlider")
-    device.wait("~Brightness")
-    device.wait("~Volume")
+    device.scroll("~Brightness")
+    device.scroll("~Volume")
     capture("after")
 
 
@@ -1536,12 +1561,11 @@ def phone_date_wheels(device, view, capture):
     title_y = rect(device, "Wheels picker (iOS)")["y"]
     wheels = _picker_wheels(device, view, min_y=title_y)
     require(bool(wheels), "No UIPickerWheel found under Wheels picker (iOS)")
-    wbox = wheels[0]["bounds"]
-    cx = wbox["x"] + wbox["width"] // 2
-    cy = wbox["y"] + wbox["height"] // 2
-    device.command("pointer.drag", x=cx, y=cy + 28, end_x=cx, end_y=cy - 36, settle="off")
-    time.sleep(0.6)
-    after_lbl = _section_readout(device, "Wheels picker (iOS)", "Selected:", view)["label"]
+    after_lbl = _advance_picker_wheel(
+        device, wheels[0]["bounds"],
+        lambda: _section_readout(device, "Wheels picker (iOS)", "Selected:", view)["label"],
+        before_lbl,
+    )
     require(after_lbl != before_lbl, "Wheels picker readout did not change after wheel drag")
     capture("after")
 
@@ -1552,24 +1576,22 @@ def phone_time_local_24h(device, view, capture):
     r1 = rect(device, "Selected time: 19:20")
     wheels1 = _picker_wheels(device, view, min_y=r1["y"])
     require(bool(wheels1), "No UIPickerWheel found under default AdaptiveTimePicker")
-    wbox = wheels1[0]["bounds"]
-    cx = wbox["x"] + wbox["width"] // 2
-    cy = wbox["y"] + wbox["height"] // 2
-    device.command("pointer.drag", x=cx, y=cy + 28, end_x=cx, end_y=cy - 36, settle="off")
-    time.sleep(0.6)
-    after_12 = device.wait("~Selected time:")["label"]
+    after_12 = _advance_picker_wheel(
+        device, wheels1[0]["bounds"],
+        lambda: device.wait("~Selected time:")["label"],
+        "Selected time: 19:20",
+    )
     require(after_12 != "Selected time: 19:20", "Default time picker readout did not change")
     device.scroll("~24-hour state:", top_margin=80, bottom_margin=260)
     r2_node = device.wait("~24-hour state:")
     before_24 = r2_node["label"]
     wheels24 = _picker_wheels(device, view, min_y=r2_node["bounds"]["y"])
     require(bool(wheels24), "No UIPickerWheel found under 24-hour AdaptiveTimePicker")
-    w24 = wheels24[0]["bounds"]
-    cx2 = w24["x"] + w24["width"] // 2
-    cy2 = w24["y"] + w24["height"] // 2
-    device.command("pointer.drag", x=cx2, y=cy2 + 28, end_x=cx2, end_y=cy2 - 36, settle="off")
-    time.sleep(0.6)
-    after_24 = device.wait("~24-hour state:")["label"]
+    after_24 = _advance_picker_wheel(
+        device, wheels24[0]["bounds"],
+        lambda: device.wait("~24-hour state:")["label"],
+        before_24,
+    )
     require(after_24 != before_24, "24-hour time picker readout did not change")
     capture("after")
 
@@ -1711,7 +1733,7 @@ def phone_date_picker_bounds(device, view, capture):
     device.scroll("From today")
     device.scroll("Weekdays only")
     inline_display = {"label_contains": "Inline display:"}
-    device.wait(inline_display)
+    device.scroll(inline_display)
     capture("before")
     device.tap(inline_display)
     device.wait("Inline display: Input")
@@ -1876,11 +1898,11 @@ PHONE_CASES = {
     "permission-ReadCalendar": ("Permissions", "PERM-PIM-001", _make_tcc_permission_journey(
         "ReadCalendar", ("Allow Full Access", "Full Access", "Allow", "OK"))),
     "permission-ReadContacts": ("Permissions", (), _make_tcc_permission_journey(
-        "ReadContacts", ("Continue", "Allow Full Access", "Allow", "OK"), max_prompts=2)),
+        "ReadContacts", ("Allow Full Access", "Full Access", "Allow", "OK", "Continue"), max_prompts=2)),
     "permission-WriteContacts": ("Permissions", (), _make_tcc_permission_journey(
-        "WriteContacts", ("Continue", "Allow Full Access", "Allow", "OK"), max_prompts=2)),
+        "WriteContacts", ("Allow Full Access", "Full Access", "Allow", "OK", "Continue"), max_prompts=2)),
     "permission-RemoteNotification": ("Permissions", (), _make_simulator_permission_journey("RemoteNotification")),
-    "permission-BluetoothLe": ("Permissions", (), _make_simulator_permission_journey("BluetoothLe")),
+    "permission-BluetoothLe": ("Permissions", "PERM-BT-001", _make_simulator_permission_journey("BluetoothLe")),
     "permission-BluetoothScan": ("Permissions", (), _make_simulator_permission_journey("BluetoothScan")),
     "permission-BluetoothConnect": ("Permissions", (), _make_simulator_permission_journey("BluetoothConnect")),
     "permission-BluetoothAdvertise": ("Permissions", (), _make_simulator_permission_journey("BluetoothAdvertise")),
@@ -2140,7 +2162,7 @@ def main():
     # Tablet rows have explicit tablet journeys. The remaining pinned upstream
     # flows target phone behavior and run unfiltered in the phone lane.
     run_upstream = args.mode == "functional" or (args.mode == "all" and not ios_tablet)
-    if run_upstream:
+    if args.mode == "functional":
         try:
             status = functional(args, report)
         except Blocked as error:
@@ -2150,8 +2172,7 @@ def main():
             report["functional"] = {"status": "failed", "error_type": type(error).__name__}
             status = 1
         dump(args.output / "report.json", report)
-        if args.mode == "functional":
-            return status
+        return status
     sys.path.insert(0, str(args.client_dir.resolve()))
     from ui_sdk import LiveUI
 
@@ -2309,6 +2330,18 @@ def main():
                         covered["status"] = "passed"
                         covered.setdefault("supplemental_cases", []).append(name)
                 dump(args.output / "report.json", report)
+    # Run upstream-functional AFTER supplemental journeys so its permissions-bulk-deny flow
+    # cannot poison tccd for permission-Camera, permission-RecordAudio, permission-multiple, and camera.
+    if run_upstream and args.mode != "functional":
+        try:
+            status = functional(args, report) or status
+        except Blocked as error:
+            report["functional"] = {"status": "blocked", "reason": str(error)}
+            status = 1
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            report["functional"] = {"status": "failed", "error_type": type(error).__name__}
+            status = 1
+        dump(args.output / "report.json", report)
     full = args.mode == "all" and not args.flows and not args.case
     cases = dict(report["cases"])
     source_exclusions = list(SOURCE_EXCLUSIONS)

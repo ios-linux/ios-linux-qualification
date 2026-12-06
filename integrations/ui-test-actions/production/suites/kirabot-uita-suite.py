@@ -1427,7 +1427,21 @@ class Suite:
                 self.contains("No source activity is cached for this thread.")
             else:
                 self.found("machines.raw." + str(self.opts.agent_item_position))
-            self.tap("machines.raw.close", "Done")
+            for close_attempt in range(3):
+                try:
+                    _, close_node = self._wait_bounds_stable("machines.raw.close", "Done", enabled=True, timeout=8)
+                    if close_attempt == 0:
+                        self.tap("machines.raw.close", "Done")
+                    else:
+                        self._tap_menu_node(close_node)
+                    self.absent("machines.raw.close", "Done", timeout=6)
+                    break
+                except (AssertionError, ClientError) as error:
+                    if isinstance(error, ClientError) and not self._is_retryable_click_error(error):
+                        raise
+                    if close_attempt == 2:
+                        raise
+                    sleep(0.35)
             self.chat_tab()
 
     def inbox(self):
@@ -1514,6 +1528,15 @@ class Suite:
         if self.theme_action:
             for attempt in range(3):
                 try:
+                    if attempt >= 1:
+                        # Mirror open_settings: on a heavy 31-node chat screen, switch to a lightweight
+                        # screen (Memory tab if visible, else empty New chat) before opening shell.more -> Settings.
+                        cur = self.tree()
+                        memory_tabs = self.nodes(cur, "nav.memory", "Memory")
+                        if memory_tabs and not any(node.get("selected") is True for node in memory_tabs):
+                            self.open_tab("nav.memory", "Memory")
+                        elif self.nodes(cur, "chat.new", "New chat"):
+                            self.new_chat()
                     menu_tree, settings_node = self.reopen_menu()
                     if len(self.nodes(menu_tree, label=self.theme_action)) != 1:
                         raise AssertionError(f"Expected theme menu row {self.theme_action}")
@@ -1765,7 +1788,21 @@ class Suite:
         if self.results["voice_message"]["status"] != "passed":
             raise Blocked("The voice message journey did not pass")
         if self.opts.microphone_socket:
-            capture_playback(self.opts.microphone_socket, lambda: self.tap("chat.message.voice.play"))
+            self.dismiss_chat_keyboard_if_up()
+            for attempt in range(2):
+                _, play_node = self._wait_bounds_stable("chat.message.voice.play", enabled=True, timeout=10)
+                try:
+                    trigger = (
+                        (lambda: self.tap("chat.message.voice.play"))
+                        if attempt == 0
+                        else (lambda node=play_node: self._tap_menu_node(node))
+                    )
+                    capture_playback(self.opts.microphone_socket, trigger, timeout=14)
+                    return
+                except AssertionError:
+                    if attempt == 1:
+                        raise
+                    sleep(0.5)
             return
         if json.loads(self.opts.playback_receipt.read_text()).get("voice_message_fixture_output_matches") is not True:
             raise AssertionError("Host playback did not match the synthetic input")
