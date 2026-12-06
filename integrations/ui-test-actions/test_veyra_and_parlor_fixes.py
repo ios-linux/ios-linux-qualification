@@ -632,7 +632,7 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
         self.assertIn('"linux_task_states": primary.get("linux_task_states")', text)
         acceptance_text = (Path(__file__).parent / "production/run-acceptance.sh").read_text()
         self.assertIn(
-            "schema, sample_seq, pid, lifecycle, linux_state, linux_wchan, linux_task_states, room, audio, journal, now_playing, playback_telemetry",
+            "schema, sample_seq, pid, lifecycle, linux_state, linux_wchan, linux_task_states, deadlock_probe, room, audio, journal, now_playing, playback_telemetry",
             acceptance_text,
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -1113,6 +1113,61 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
 
         self.assertEqual(state["taps"], 1)
         self.assertTrue(state["on_detail"])
+
+    def test_veyra_deadlock_probe_strips_private_symbols_and_paths(self):
+        import importlib.util
+        probe_path = Path(__file__).parent / "production/suites/veyra_deadlock_probe.py"
+        spec = importlib.util.spec_from_file_location("veyra_deadlock_probe", probe_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        fake_dump = "\n".join([
+            "=== gbt VeyraApp pid 5275 time 100.000 threads 3",
+            "--- tid 5275 (5275/task/5275) depth 2 in thunk mach_msg2_trap | wchan __skb_wait_for_more_packets | syscall 47 3",
+            "  pc 0x180123450 lr 0x180456780 sp 0x16f000000 fp 0x16f000040 port 0x103 pthread 0x1000",
+            "  msg bits 0x1513 size 64 remote 0x1203 local 0x1303 voucher 0x0 id 40200 (0x9d08)",
+            "  #-1 0x180123450 ",
+            "  #0  0x180456780 ",
+            "  #1  0x104abc120 /private/var/Containers/VeyraApp+0xabc120 SecretPrivateFunc",
+            "  #2  0x104abc240 /private/var/Containers/VeyraApp+0xabc240 StartupFailureSecret",
+            "  #3  0x182000100 ",
+            "  #4  0x182000200 FakeNonEmptyWhere",
+            "--- tid 5276 (5275/task/5276) depth 1 in thunk __psynch_cvwait | wchan __skb_wait_for_more_packets | syscall 47 3",
+            "--- tid 5277 (5275/task/5277) depth 0 idle (no guest call) | wchan do_sys_poll | syscall 7",
+        ])
+
+        def fake_sym(addr):
+            return {
+                0x180123450: "libsystem_kernel.dylib:mach_msg2_trap+0x8",
+                0x180456780: "QuartzCore:CA::Transaction::commit()+0x120",
+                0x182000100: "UIKitCore:-[UIApplication _run]+0x40",
+            }.get(addr)
+
+        res = mod.sanitize_gbt_dump(fake_dump, main_tid=5275, symbolizer=fake_sym)
+        serialized = json.dumps(res)
+        self.assertEqual(res["status"], "observed")
+        self.assertEqual(res["main_in_thunk"], "mach_msg2_trap")
+        self.assertEqual(res["mach_msg_header"], {"bits": 0x1513, "size": 64, "id": 40200})
+        self.assertEqual(res["apple_frames"], [
+            "libsystem_kernel.dylib:mach_msg2_trap+0x8",
+            "QuartzCore:CA::Transaction::commit()+0x120",
+            "<non-system x2>",
+            "UIKitCore:-[UIApplication _run]+0x40",
+            "<non-system>",
+        ])
+        self.assertEqual(res["other_threads_thunks"], {"__psynch_cvwait": 1, "idle": 1})
+        for forbidden in ("SecretPrivateFunc", "StartupFailureSecret", "VeyraApp", "FakeNonEmptyWhere", "0x104abc"):
+            self.assertNotIn(forbidden, serialized)
+
+        ports_dump = "\n".join([
+            "=== ports VeyraApp pid 5275 time 100.000 kr 0 names 3",
+            "  0x103 R q=0/5 s=2",
+            "  0x203 R q=2/5 s=1 pset=0x303 <== queued",
+        ])
+        self.assertEqual(
+            mod.sanitize_ports_dump(ports_dump),
+            {"receive_ports": 2, "queued_ports": 1, "queued_in_port_set": 1},
+        )
 
 
 if __name__ == "__main__":

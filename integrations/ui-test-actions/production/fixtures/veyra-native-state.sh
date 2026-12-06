@@ -24,6 +24,7 @@ import tempfile
 import time
 
 sys.path.insert(0, sys.argv[1])
+from veyra_deadlock_probe import collect_deadlock_probe
 from veyra_observations import (ROOM_TABLES, SnapshotUnavailable, file_stamp, guest_pcm,
                                journal_events, room_path, room_snapshot)
 
@@ -217,11 +218,33 @@ def stop(_signal, _frame):
 signal.signal(signal.SIGTERM, stop)
 _last_media_daemon = None
 _poll_index = 0
+_busy_streak_pid = None
+_busy_streak_count = 0
+_probed_host_pids = set()
+_last_deadlock_probe = None
 while True:
     sampled = time.monotonic_ns()
     process = app_state(bundle)
     processes = process.get("processes", [])
     primary = processes[0] if len(processes) == 1 else {}
+    primary_host_pid = primary.get("host_pid")
+    if primary.get("state") == "busy" and primary_host_pid:
+        if primary_host_pid == _busy_streak_pid:
+            _busy_streak_count += 1
+        else:
+            _busy_streak_pid = primary_host_pid
+            _busy_streak_count = 1
+        if _busy_streak_count >= 2 and primary_host_pid not in _probed_host_pids:
+            _probed_host_pids.add(primary_host_pid)
+            try:
+                _last_deadlock_probe = collect_deadlock_probe(primary_host_pid, primary.get("pid"))
+            except Exception:
+                _last_deadlock_probe = {"status": "probe-error"}
+    else:
+        _busy_streak_pid = None
+        _busy_streak_count = 0
+        if primary_host_pid and primary_host_pid not in _probed_host_pids:
+            _last_deadlock_probe = None
     room, journal = storage() if process.get("installed") else (
         {"status": "app-not-installed"}, {"status": "app-not-installed"})
     audio_state = audio(primary.get("host_pid"))
@@ -270,6 +293,7 @@ while True:
              "linux_state": primary.get("linux_state"),
              "linux_wchan": primary.get("linux_wchan"),
              "linux_task_states": primary.get("linux_task_states"),
+             "deadlock_probe": _last_deadlock_probe,
              "process": process, "room": room, "audio": audio_state, "journal": journal,
              "now_playing": now_playing,
              "playback_telemetry": {"status": "unavailable",

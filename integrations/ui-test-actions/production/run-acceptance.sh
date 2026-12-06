@@ -444,6 +444,10 @@ case "$app" in
     fi
     collector="$root/fixtures/veyra-native-state.sh"
     if [[ -x "$collector" ]]; then
+      veyra_exe=$(python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb")).get("CFBundleExecutable", ""))' "$handoff/$product/Info.plist" 2>/dev/null || true)
+      if [[ -n "$veyra_exe" ]]; then
+        x86sim translator qualification set --program "$veyra_exe" GBT=1 >/dev/null 2>&1 || true
+      fi
       # The collector writes sanitized, read-only diagnostics even without an active media recipe.
       "$collector" qualification "$bundle" "$work/native-state.json" > "$work/collector.log" 2>&1 &
       children+=("$!")
@@ -459,7 +463,7 @@ case "$app" in
     fi
     if [[ -s "$work/native-state.json" ]]; then
       jq '{
-        schema, sample_seq, pid, lifecycle, linux_state, linux_wchan, linux_task_states, room, audio, journal, now_playing, playback_telemetry
+        schema, sample_seq, pid, lifecycle, linux_state, linux_wchan, linux_task_states, deadlock_probe, room, audio, journal, now_playing, playback_telemetry
       } | with_entries(select(.value != null))' "$work/native-state.json" > "$evidence/veyra-native-state.json"
     fi
     for checkpoint in capture background foreground feed-rejected; do
