@@ -260,6 +260,55 @@ class TestNativeFocusWait(unittest.TestCase):
             self.assertEqual(ctx.exception.code, "element_not_actionable")
             self.assertEqual(typed, [])
 
+    def test_audio_state_and_audio_interrupt_commands_validate_and_dispatch(self):
+        driver = ios_mod.X86Sim.__new__(ios_mod.X86Sim)
+        driver.app_ids = frozenset(("dev.veyra.app",))
+        driver.install_paths = {}
+        self.assertIn("audio.state", driver.capabilities())
+        self.assertIn("audio.interrupt", driver.capabilities())
+
+        calls = []
+
+        def fake_run(*args, timeout=15):
+            calls.append((args, timeout))
+            if args[0] == "audio-state":
+                return json.dumps({
+                    "ok": True,
+                    "pid": 4242,
+                    "audio_session": {"category": "AVAudioSessionCategoryPlayback"},
+                    "now_playing": {"title": "QA Tone", "playback_rate": 1.0},
+                })
+            return json.dumps({"ok": True, "pid": 4242, "phase": args[1], "should_resume": "--should-resume" in args})
+
+        driver._run = fake_run
+
+        st = driver.execute("audio.state", {"id": "dev.veyra.app"})
+        self.assertTrue(st["ok"])
+        self.assertEqual(st["now_playing"]["title"], "QA Tone")
+        self.assertEqual(calls[-1][0], ("audio-state", "--bundle", "dev.veyra.app"))
+
+        began = driver.execute("audio.interrupt", {"id": "dev.veyra.app", "phase": "began"})
+        self.assertEqual(began["phase"], "began")
+        self.assertEqual(calls[-1][0], ("audio-interrupt", "began", "--bundle", "dev.veyra.app"))
+
+        ended_resume = driver.execute("audio.interrupt", {"id": "dev.veyra.app", "phase": "ended", "should_resume": True})
+        self.assertTrue(ended_resume["should_resume"])
+        self.assertEqual(calls[-1][0], ("audio-interrupt", "ended", "--bundle", "dev.veyra.app", "--should-resume"))
+
+        ended_hold = driver.execute("audio.interrupt", {"id": "dev.veyra.app", "phase": "ended", "should_resume": False})
+        self.assertFalse(ended_hold["should_resume"])
+        self.assertEqual(calls[-1][0], ("audio-interrupt", "ended", "--bundle", "dev.veyra.app", "--no-resume"))
+
+        # Fail-closed checks: disallowed bundle ID and invalid phase.
+        with self.assertRaises(StubCommandError) as ctx_app:
+            driver.execute("audio.state", {"id": "com.other.app"})
+        self.assertEqual(ctx_app.exception.status, 403)
+        self.assertEqual(ctx_app.exception.code, "app_not_allowed")
+
+        with self.assertRaises(StubCommandError) as ctx_phase:
+            driver.execute("audio.interrupt", {"id": "dev.veyra.app", "phase": "pause"})
+        self.assertEqual(ctx_phase.exception.code, "invalid_arguments")
+
 
 if __name__ == "__main__":
     unittest.main()

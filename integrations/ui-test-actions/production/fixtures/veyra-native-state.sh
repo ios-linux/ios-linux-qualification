@@ -133,6 +133,17 @@ def audio(host_pid):
     return result
 
 
+def native_audio_info(identity):
+    raw = query("audio-state", "--bundle", identity)
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and data.get("ok") is True else None
+
+
 def publish(state):
     fd, name = tempfile.mkstemp(prefix=f".{output.name}.", dir=output.parent)
     try:
@@ -159,6 +170,35 @@ while True:
     audio_state = audio(primary.get("host_pid"))
     media_daemon = app_state("com.apple.mediaremoted")
     media_daemon = {"status": media_daemon["status"], "running": media_daemon.get("running")}
+    now_playing = {"status": "metadata-unavailable", "daemon": media_daemon}
+    if primary.get("pid"):
+        info = native_audio_info(bundle)
+        if info:
+            av = info.get("audio_session")
+            if isinstance(av, dict):
+                for src_key, dst_key in (
+                    ("category", "session_category"),
+                    ("mode", "session_mode"),
+                    ("sample_rate", "session_sample_rate"),
+                    ("output_channels", "session_output_channels"),
+                ):
+                    if src_key in av:
+                        audio_state[dst_key] = av[src_key]
+            np = info.get("now_playing")
+            if isinstance(np, dict) and np:
+                now_playing = {"status": "observed", "daemon": media_daemon}
+                if isinstance(np.get("title"), str):
+                    now_playing["title"] = np["title"][:128]
+                if isinstance(np.get("playback_state"), int):
+                    now_playing["playback_state"] = np["playback_state"]
+                for src_key, dst_key, scale in (
+                    ("duration_s", "duration_ms", 1000),
+                    ("elapsed_s", "elapsed_ms", 1000),
+                    ("playback_rate", "rate", 1),
+                ):
+                    val = np.get(src_key)
+                    if isinstance(val, (int, float)):
+                        now_playing[dst_key] = round(val * scale, 3) if scale == 1 else int(round(val * scale))
     for proc in processes:
         proc.pop("host_pid")
     missing_telemetry = ["native-player-samples"]
@@ -167,7 +207,7 @@ while True:
     publish({"schema": 1, "sample_seq": sampled,
              "pid": primary.get("pid"), "lifecycle": primary.get("state"),
              "process": process, "room": room, "audio": audio_state, "journal": journal,
-             "now_playing": {"status": "metadata-unavailable", "daemon": media_daemon},
+             "now_playing": now_playing,
              "playback_telemetry": {"status": "unavailable",
                                     "missing": missing_telemetry}})
     time.sleep(1)

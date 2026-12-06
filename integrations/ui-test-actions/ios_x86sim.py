@@ -18,6 +18,7 @@ CAPABILITIES = frozenset((
     "device.info", "tree.snapshot", "pointer.click", "pointer.double_tap", "pointer.swipe",
     "pointer.long_press", "pointer.drag", "pointer.pinch", "keyboard.press", "text.insert", "text.replace",
     "app.launch", "app.terminate", "app.status", "app.background", "app.foreground",
+    "audio.state", "audio.interrupt",
 ))
 TEXT_ROLES = ("textfield", "textview", "searchfield")
 SPRINGBOARD = "com.apple.springboard"
@@ -845,6 +846,39 @@ class X86Sim:
             timeout = 70 if command == "app.terminate" else params.get("timeout_ms", 30000) / 1000
             self._run(command.split(".")[1], app_id, timeout=timeout)
             return {"ok": True, "id": app_id}
+        if command == "audio.state":
+            app_id = params.get("id")
+            if not isinstance(app_id, str) or app_id not in self.app_ids:
+                raise CommandError("app_not_allowed", "The app is outside UI_TEST_APP_IDS.", 403)
+            raw = self._run("audio-state", "--bundle", app_id, timeout=10)
+            try:
+                payload = json.loads(raw)
+            except ValueError as error:
+                raise CommandError("backend_failed", "x86Sim returned unreadable audio-state output.", 503) from error
+            if not isinstance(payload, dict) or payload.get("ok") is not True:
+                raise CommandError("backend_failed", "x86Sim audio-state query failed.", 503)
+            return payload
+        if command == "audio.interrupt":
+            app_id = params.get("id")
+            if not isinstance(app_id, str) or app_id not in self.app_ids:
+                raise CommandError("app_not_allowed", "The app is outside UI_TEST_APP_IDS.", 403)
+            phase = params.get("phase")
+            if phase not in ("began", "ended"):
+                raise CommandError("invalid_arguments", "audio.interrupt requires phase 'began' or 'ended'.")
+            should_resume = params.get("should_resume", True)
+            if not isinstance(should_resume, bool):
+                raise CommandError("invalid_arguments", "audio.interrupt should_resume must be a boolean.")
+            cli = ["audio-interrupt", phase, "--bundle", app_id]
+            if phase == "ended":
+                cli.append("--should-resume" if should_resume else "--no-resume")
+            raw = self._run(*cli, timeout=10)
+            try:
+                payload = json.loads(raw)
+            except ValueError as error:
+                raise CommandError("backend_failed", "x86Sim returned unreadable audio-interrupt output.", 503) from error
+            if not isinstance(payload, dict) or payload.get("ok") is not True:
+                raise CommandError("backend_failed", "x86Sim audio-interrupt delivery failed.", 503)
+            return payload
         raise CommandError("unsupported_command", "This command is unavailable on the x86Sim backend.")
 
     def pointer(self, kind, points, duration):
