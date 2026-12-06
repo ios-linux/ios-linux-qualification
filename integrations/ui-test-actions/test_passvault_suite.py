@@ -549,6 +549,28 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertEqual(calls[1][1]["text"], pv_mod.EDITED)
         self.assertEqual(state["value"], pv_mod.EDITED)
 
+    def test_lock_retries_nav_lock_when_first_tap_lands_during_pop_transition(self):
+        # Regression for 47663128810: tapping nav.lock immediately after credential-back-2 can
+        # miss during the pop transition; lock() must retry nav.lock before failing.
+        suite = object.__new__(pv_mod.Suite)
+        taps = [0]
+        locked = [False]
+
+        def fake_button(tag, *labels, **_kw):
+            self.assertEqual(tag, "nav.lock")
+            taps[0] += 1
+            if taps[0] >= 2:
+                locked[0] = True
+
+        def fake_assert_locked(*, timeout=35, interval=0.4):
+            if not locked[0]:
+                raise pv_mod.CheckFailed("still on vault home")
+
+        suite.button = fake_button
+        suite.assert_locked = fake_assert_locked
+        suite.lock()
+        self.assertEqual(taps[0], 2)
+
     def test_stage_records_last_exit_and_sanitized_snapshot_backend_details(self):
         # Regression for Investigation 30 (47642248434): SessionRequestFailed records sanitized
         # snapshot backend_operation/backend_failure, and stage() preserves last_exit + lifecycle.

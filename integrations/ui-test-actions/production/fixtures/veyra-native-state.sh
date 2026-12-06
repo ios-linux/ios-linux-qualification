@@ -53,6 +53,16 @@ def query(*args):
         return None
 
 
+def linux_proc_state(host_pid):
+    try:
+        stat = Path(f"/proc/{host_pid}/stat").read_text(encoding="ascii", errors="ignore")
+        tail = stat.rsplit(")", 1)[1].lstrip()
+        code = tail.split(" ", 1)[0]
+        return code if code in ("R", "S", "D", "T", "t", "Z", "X") else "unknown"
+    except (OSError, IndexError, ValueError):
+        return "unknown"
+
+
 def app_state(identity):
     raw = query("app-state", identity, "--json")
     if raw is None:
@@ -71,7 +81,8 @@ def app_state(identity):
         return {"status": "observed", "installed": installed, "running": running,
                 "processes": [
                     {"pid": proc["pid"], "host_pid": proc["host_pid"],
-                     "state": normalize_lifecycle(proc["state"])}
+                     "state": normalize_lifecycle(proc["state"]),
+                     "linux_state": linux_proc_state(proc["host_pid"])}
                     for proc in processes
                 ]}
     except (ValueError, KeyError, TypeError):

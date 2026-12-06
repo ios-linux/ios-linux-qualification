@@ -1061,6 +1061,7 @@ class Suite:
             self.secure("unlock", self.master)
         else:
             self.enter_secret(self.wrong if wrong else self.master, MASKED_EDITORS["unlock"])
+            self.dismiss_if_present()
         self.button("unlock.submit", "Unlock vault", "Unlock", scroll=True)
         if wrong:
             self.find(named("unlock.error", "Incorrect master password. Check it and try again."),
@@ -1075,18 +1076,41 @@ class Suite:
             self.find(named("nav.lock", "Lock vault", "Lock"), timeout=75, interval=0.8)
 
     def lock(self):
-        self.button("nav.lock", "Lock vault", "Lock")
-        self.assert_locked()
+        for attempt in range(3):
+            self.button("nav.lock", "Lock vault", "Lock")
+            try:
+                self.assert_locked(timeout=12 if attempt < 2 else 35)
+                return
+            except CheckFailed:
+                if attempt == 2:
+                    raise
 
     def lock_and_recover(self):
+        self.step = "lock-vault"
         self.lock()
-        self.button("unlock.forgot", "Forgot password?", "Forgot master password?")
-        self.find(lambda node: RECOVERY in node.get("label", "") or RECOVERY in node.get("value", ""))
+        self.step = "unlock-forgot-open"
+        for attempt in range(2):
+            self.button("unlock.forgot", "Forgot password?", "Forgot master password?", scroll=True)
+            self.step = "unlock-recovery-copy"
+            try:
+                self.find(lambda node: RECOVERY in node.get("label", "") or RECOVERY in node.get("value", ""),
+                          timeout=15 if attempt == 0 else 35)
+                break
+            except CheckFailed:
+                if attempt == 1:
+                    raise
+                self.step = "unlock-forgot-open"
+        self.step = "unlock-recovery-close"
         self.button("dialog.close", "OK", "Close")
+        self.step = "unlock-wrong-password"
         self.unlock(wrong=True)
+        self.step = "unlock-right-password"
         self.unlock(evidence=True)
+        self.step = "unlock-detail-verify"
         self.detail(EDITED)
+        self.step = "unlock-back-home"
         self.back_to_vault_home()
+        self.step = None
 
     def lifecycle(self, command):
         params = {"id": BUNDLE}
