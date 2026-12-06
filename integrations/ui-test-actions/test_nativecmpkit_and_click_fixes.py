@@ -212,6 +212,31 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
         # Must click center of the "Today" tile (204+50, 222+50) = (254, 272), not a 2012 stock photo.
         self.assertEqual((params["x"], params["y"]), (254, 272))
 
+    def test_promoted_pure_ui_phone_cases_are_behavioral_recordings(self):
+        mod = self._load_suite()
+        promoted_steps = (
+            "showcase-topbar-about-source-share",
+            "button-variants",
+            "dialog-complex-progress-actionsheet",
+            "sheet-detents-nested-alert-gesture",
+            "dropdown-variants",
+            "navigation-topbar",
+            "navigation-toolbar",
+            "icons-search",
+        )
+        for name in promoted_steps:
+            with self.subTest(case=name):
+                route, steps, fixture = mod.CASES[name]
+                self.assertIsNotNone(route)
+                self.assertIsNone(fixture)
+                self.assertTrue(mod.behavioral_recording(steps))
+        self.assertIn("navigation-scaffold", mod.PHONE_CASES)
+        self.assertIsNone(mod.CASES["navigation-scaffold"][2])
+        for name, rows in mod.PHONE_RECORDINGS.items():
+            with self.subTest(recording=name):
+                self.assertTrue(rows)
+                self.assertTrue(mod.behavioral_recording(mod.CASES[name][1]))
+
 
 if __name__ == "__main__":
     unittest.main()

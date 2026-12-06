@@ -57,8 +57,20 @@ case("showcase-sheet", "Showcase", [
     ("evidence", "open"), ("tap", "Dismiss"), ("gone", "Example Toggle"),
 ])
 rendered("showcase-date-time", "Showcase", "Pickers", fixture="Select both native picker values")
-rendered("showcase-topbar-about-source-share", "Showcase", "Component Showcase",
-         fixture="Record overflow About and Source dismissal, native share and back")
+case("showcase-topbar-about-source-share", "Showcase", [
+    ("tap", "Share showcase"),
+    ("visible", "This is an action preview. No link was copied or shared."),
+    ("evidence", "share-preview"), ("scope-tap", "Ok"),
+    ("gone", "This is an action preview. No link was copied or shared."),
+    ("tap", "More options"), ("visible", "About NativeCmpKit"), ("visible", "View Source"),
+    ("scope-tap", "About NativeCmpKit"),
+    ("visible", "~NativeCmpKit is an independent Kotlin Multiplatform library"),
+    ("scope-tap", "Ok"), ("gone", "~NativeCmpKit is an independent Kotlin Multiplatform library"),
+    ("tap", "More options"), ("scope-tap", "View Source"),
+    ("visible", "github.com/NativeCmpKit/NativeCmpKit"),
+    ("scope-tap", "Ok"), ("gone", "github.com/NativeCmpKit/NativeCmpKit"),
+    ("tap", "Back"), ("visible", "#home.search"),
+])
 case("navigation-pop-resets-button", "Adaptive Buttons", [
     ("tap", "Clicked 0 times"), ("visible", "Clicked 1 times"),
     ("evidence", "clicked"),
@@ -69,8 +81,15 @@ case("navigation-pop-resets-button", "Adaptive Buttons", [
 case("button-counter", "Adaptive Buttons", [
     ("tap", "Clicked 0 times"), ("visible", "Clicked 1 times"),
 ])
-rendered("button-variants", "Adaptive Buttons", "Buttons with Icons",
-         fixture="Plain, bordered, filled, icon, disabled, glass and cross-platform Cupertino variants")
+case("button-variants", "Adaptive Buttons", [
+    ("visible", "Clicked 0 times"), ("tap", "Clicked 0 times"), ("visible", "Clicked 1 times"),
+    ("scroll", "Favorite"), ("visible", "Favorite"), ("visible", "Add"),
+    ("scroll", "Buttons with Icons"), ("visible", "Create New"),
+    ("scroll", "Cupertino Buttons (all platforms)"),
+    ("scroll", "Filled"), ("visible", "Filled"),
+    ("scroll", "Bordered"), ("visible", "Bordered"),
+    ("scroll", "Plain"), ("visible", "Plain"),
+])
 case("click-single-double-hold", "Adaptive Clickable", [
     ("tap", "Tap me"), ("visible", "Clicks: 1 · Long: 0 · Double: 0"),
     ("command", "element.click", {"selector": {"label": "Tap me", "visible": True}, "count": 2}),
@@ -94,14 +113,29 @@ case("dialog-text-input", "Adaptive Alert Dialog", [
     ("text", "Name", "QA Typing 123"), ("visible", {"value": "QA Typing 123"}),
     ("evidence", "typed"), ("scope-tap", "Confirm"), ("gone", "Enter Name"),
 ])
-rendered("dialog-complex-progress-actionsheet", "Adaptive Alert Dialog", "Show Complex Dialog",
-         fixture="Confirm complex body, transient progress presentation and destructive/cancel action sheet")
+case("dialog-complex-progress-actionsheet", "Adaptive Alert Dialog", [
+    ("scroll", "Show Progress Dialog"), ("tap", "Show Progress Dialog"),
+    ("visible", "Preparing preview"), ("evidence", "progress"),
+    ("scope-tap", "Close"), ("gone", "Preparing preview"), ("visible", "Progress dialog dismissed"),
+    ("scroll", "Show Complex Dialog"), ("tap", "Show Complex Dialog"),
+    ("visible", "Alert Dialog"), ("visible", "Remove"), ("evidence", "complex"),
+    ("scope-tap", "Remove"), ("gone", "Remove"), ("gone", "Alert Dialog"),
+    ("scroll", "Show ActionSheet"), ("tap", "Show ActionSheet"),
+    ("visible", "Alert Dialog"), ("visible", {"label": "Remove", "enabled": False}),
+    ("evidence", "actionsheet"), ("scope-tap", "Cancel"), ("gone", "Alert Dialog"),
+])
 case("sheet-close-callback", "Adaptive Bottom Sheet", [
     ("tap", "Show Bottom Sheet"), ("visible", "Close"), ("evidence", "open"),
     ("tap", "Close"), ("visible", "Sheet dismissals: 1"), ("gone", "Close"),
 ])
-rendered("sheet-detents-nested-alert-gesture", "Adaptive Bottom Sheet", "Large detent only",
-         fixture="Exercise medium and large detents, swipe allowed/denied and nested alert")
+case("sheet-detents-nested-alert-gesture", "Adaptive Bottom Sheet", [
+    ("visible", "Large detent only"), ("tap", "Show Bottom Sheet"),
+    ("visible", "Allow swipe to hide: on"), ("tap", "Allow swipe to hide: on"),
+    ("visible", "Allow swipe to hide: off"),
+    ("tap", "Show Alert Dialog"), ("visible", "Alert Dialog"), ("evidence", "nested-alert"),
+    ("scope-tap", "Ok"), ("gone", "Alert Dialog"),
+    ("tap", "Close"), ("visible", "Sheet dismissals: 1"), ("gone", "Close"),
+])
 rendered("progress-sizes-cupertino", "Adaptive Progress Bar", "60dp", "90dp", "Cupertino Activity Indicator",
          fixture="Prove spinner motion and configured styles using frame evidence")
 rendered("switch-variants", "Adaptive Switch", "Notifications", "Dark Mode", "Wi-Fi",
@@ -115,8 +149,14 @@ case("dropdown-section-actions", "Adaptive Drop Down", [
     ("scope-tap", "Archive"), ("gone", "Archive"), ("scroll", "Archived!"),
     ("visible", "Archived!"),
 ])
-rendered("dropdown-variants", "Adaptive Drop Down", "Simple drop down menu", "Sectioned drop down menu",
-         fixture="Select nested/sectioned actions, check destructive/disabled and dismiss without selection")
+case("dropdown-variants", "Adaptive Drop Down", [
+    ("scroll", "Simple drop down menu"), ("tap", "Simple drop down menu"),
+    ("visible", "Copy"), ("visible", "Share"), ("visible", "Delete"),
+    ("visible", {"label": "Archive (disabled)", "enabled": False}), ("evidence", "simple-menu"),
+    ("scope-tap", "Copy"), ("gone", "Copy"), ("visible", "Copied!"),
+    ("tap", "More options"), ("visible", "Edit"), ("visible", "Duplicate"),
+    ("scope-tap", "Duplicate"), ("gone", "Duplicate"), ("visible", "Duplicated!"),
+])
 for style, name in [("compact", "Compact picker"), ("inline", "Inline picker"),
                     ("range", "Range picker"), ("wheels", "Wheels picker (iOS)")]:
     rendered("date-" + style, "Adaptive Date Picker", name,
@@ -125,16 +165,31 @@ rendered("time-local-24h", "Adaptive Time Picker", "~24-hour state:",
          fixture="Select distinct values in default and 24-hour controls")
 rendered("navigation-tabs-badges", "Adaptive Navigation Bar",
          fixture="Select each destination, assert selected state/badge/alert, back")
-rendered("navigation-scaffold", "Adaptive Scaffold",
-         fixture="Test top/bottom bars, tab state, scroll and safe-area inset")
-rendered("navigation-topbar", "Adaptive Top Bar",
-         fixture="Test native back, share and overflow, return to restored scroll position")
-rendered("navigation-toolbar", "Adaptive Toolbar",
-         fixture="Test Back, Forward, Bookmark and Share callbacks")
+case("navigation-topbar", "Adaptive Top Bar", [
+    ("visible", "Last action: No top-bar action"),
+    ("tap", "Share"), ("visible", "Last action: Share tapped"),
+    ("tap", "More"), ("visible", "Last action: More tapped"),
+    ("tap", "Favorite"), ("visible", "Last action: Favorite tapped"),
+    ("tap", "Back"), ("visible", "#home.search"),
+])
+case("navigation-toolbar", "Adaptive Toolbar", [
+    ("visible", "Tap a toolbar button"),
+    ("tap", "Forward"), ("visible", "Forward tapped"),
+    ("tap", "Bookmark"), ("visible", "Bookmark tapped"),
+    ("tap", "Share"), ("visible", "Share tapped"),
+    ("tap", "Flexible Space"), ("tap", "Fixed Space"),
+    ("tap", "Forward"), ("visible", "Forward tapped"),
+])
 rendered("glass-native-fallback", "Liquid Glass",
          fixture="Verify OS-gated glass/fallback, release animation, switch and slider")
-rendered("icons-search", "Cupertino Icons", "Search icons...",
-         fixture="Exercise the categories, query/clear/reset, and accessible icon name")
+case("icons-search", "Cupertino Icons", [
+    ("visible", "Search icons..."), ("visible", "All"),
+    ("text", "Search icons...", "QA_NoIcon_04"), ("visible", "~No icons found for"),
+    ("evidence", "no-match"), ("tap", "Clear"), ("gone", "~No icons found for"),
+    ("text", "Search icons...", "conversation_bubble"), ("visible", "conversation_bubble"),
+    ("visible", "1 icons"), ("evidence", "filtered"),
+    ("tap", "Clear"), ("gone", "1 icons"),
+])
 case("geo-math", "Geo Maths", [
     ("scroll", "Distance (0,0) to (0,1)"), ("scroll", "~111.19"),
     ("scroll", "Bearing (0,0) to (0,1)"), ("scroll", "90.0 degrees"),
@@ -616,13 +671,21 @@ PHONE_CASES = {
     "slider-range-and-disabled": ("Adaptive Slider", "UI-SLIDER-003", custom_and_disabled_slider),
     "webview-history": ("Web View", "WEB-002", web_history),
     "photos-single-fixture": ("Image Picker", "IO-COIL-001", photos_selection),
+    "navigation-scaffold": ("Adaptive Scaffold", "UI-BAR-001", tablet_scaffold),
 }
 for name, (route, _, _) in (TABLET_CASES | PHONE_CASES).items():
     case(name, route, [])
 
 PHONE_RECORDINGS = {
+    "button-variants": ["UI-BUTTON-002", "UI-BUTTON-003", "UI-BUTTON-004"],
     "dialog-single": ["UI-ALERT-002"],
+    "dialog-complex-progress-actionsheet": ["UI-ALERT-003", "UI-ALERT-004", "UI-ALERT-005", "UI-ALERT-PROGRESS"],
+    "sheet-detents-nested-alert-gesture": ["UI-SHEET-002"],
+    "dropdown-variants": ["UI-MENU-001"],
     "dropdown-section-actions": ["UI-MENU-002"],
+    "navigation-topbar": ["UI-BAR-002", "UI-ICON-002", "UI-BAR-005"],
+    "navigation-toolbar": ["UI-BAR-004", "UI-BAR-007"],
+    "icons-search": ["UI-ICON-001", "UI-ICON-003", "UI-ICON-004"],
     "webview-load-html": ["WEB-001"],
     "webview-invalid-recovery": ["WEB-003"],
     "webview-navigation-js": ["WEB-004"],
