@@ -489,8 +489,14 @@ private final class AudioProbeController: ObservableObject {
 
     func stopAudio() {
         guard isPlaying || engine != nil else { return }
-        engine?.stop()
-        engine?.reset()
+        if let eng = engine {
+            eng.stop()
+            eng.outputNode.auAudioUnit.stopHardware()
+            if let src = sourceNode {
+                eng.detach(src)
+            }
+            eng.reset()
+        }
         engine = nil
         sourceNode = nil
         try? AVAudioSession.sharedInstance().setActive(false)

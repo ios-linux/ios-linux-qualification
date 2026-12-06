@@ -223,6 +223,7 @@ class Journey:
         # Cold-starting Veyra (~110 MiB un-AOT'd arm64 binary + Room v283 init) can take 66-85s,
         # hit transient >18s snapshot 503s, exit on first launch, or suspend behind SpringBoard.
         # Keep polling across the full budget and recover dead or suspended processes cleanly.
+        start_t = time.monotonic()
         state = {"relaunches": 0, "last_check": 0.0}
 
         def probe():
@@ -246,13 +247,29 @@ class Journey:
                 st = self.status()
             except Exception as error:
                 if getattr(error, "status", None) in (503, 504):
+                    # Even if app.status/CoreSimulatorBridge is transiently unavailable, do not let
+                    # a backgrounded or dead process starve for the whole 150s budget.
+                    if now - start_t >= 25.0 and last_fg != APP and not last_incomplete:
+                        if state["relaunches"] < max_relaunches:
+                            state["relaunches"] += 1
+                            try:
+                                self.command("app.launch", {"id": APP, "timeout_ms": 45000})
+                            except Exception as launch_err:
+                                if getattr(launch_err, "status", None) not in (409, 503, 504):
+                                    raise
+                        else:
+                            try:
+                                self.command("app.foreground", {"id": APP, "wait_ready": False, "timeout_ms": 30000})
+                            except Exception as fg_err:
+                                if getattr(fg_err, "status", None) not in (409, 503, 504):
+                                    raise
                     return None
                 raise
             if not st.get("running"):
                 if state["relaunches"] < max_relaunches:
                     state["relaunches"] += 1
                     try:
-                        self.command("app.launch", {"id": APP})
+                        self.command("app.launch", {"id": APP, "timeout_ms": 45000})
                     except Exception as error:
                         if getattr(error, "status", None) not in (503, 504):
                             raise
@@ -636,7 +653,7 @@ class Journey:
         with db.open("xb") as output:
             output.write(corrupt)
         quarantined = set(db.parent.glob("veyra.corrupt-*.db"))
-        self.command("app.launch", {"id": APP})
+        self.command("app.launch", {"id": APP, "timeout_ms": 45000})
         # NativeButton.ios.kt wraps UIButton without propagating testTag; match native label/role with
         # cold-launch budget and periodic non-blocking foreground activation if the process suspends.
         self._wait_launch_target(label="Restore last valid backup", role="button", seconds=150, interval=1.5)
@@ -1052,8 +1069,20 @@ class Journey:
             if (not isinstance(state, dict)
                     or any(type(state.get(key)) is not bool for key in ("installed", "running"))):
                 raise ValueError("Unexpected UITA app.status")
-        except Exception:
-            evidence["app_state"] = {"status": "unavailable"}
+        except Exception as status_err:
+            unavail = {"status": "unavailable", "type": type(status_err).__name__}
+            if type(getattr(status_err, "status", None)) is int:
+                unavail["http_status"] = status_err.status
+            err_code = getattr(status_err, "code", None)
+            if isinstance(err_code, str) and err_code:
+                unavail["error_code"] = err_code[:64]
+            payload = getattr(status_err, "payload", None)
+            if isinstance(payload, dict):
+                err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+                details = err_obj.get("details") if isinstance(err_obj.get("details"), dict) else {}
+                if isinstance(details.get("operation"), str):
+                    unavail["backend_operation"] = details["operation"][:48]
+            evidence["app_state"] = unavail
             return evidence
 
         app_state = {"installed": state["installed"], "running": state["running"]}

@@ -503,6 +503,44 @@ class TestPassVaultOnboarding(unittest.TestCase):
         self.assertEqual(calls[0][0], "text.insert")
         self.assertEqual(state["value"], pv_mod.EDITED)
 
+    def test_stage_records_last_exit_and_sanitized_snapshot_backend_details(self):
+        # Regression for Investigation 30 (47642248434): SessionRequestFailed records sanitized
+        # snapshot backend_operation/backend_failure, and stage() preserves last_exit + lifecycle.
+        err = StubClientError(503, "backend_failed", "SECRET_CANARY_SHOULD_NOT_LEAK")
+        err.details = {
+            "operation": "snapshot",
+            "failure": "TimeoutExpired",
+            "backend_reason": "busy_timeout",
+        }
+        srf = pv_mod.SessionRequestFailed("tree.snapshot", err)
+        self.assertEqual(srf.report["backend_operation"], "snapshot")
+        self.assertEqual(srf.report["backend_failure"], "TimeoutExpired")
+        self.assertEqual(srf.report["backend_reason"], "busy_timeout")
+        self.assertNotIn("SECRET_CANARY", str(srf.report))
+
+        suite = object.__new__(pv_mod.Suite)
+        suite.results = {}
+        suite.step = None
+        suite.step_diagnostics = {}
+        suite.last_tree_meta = {}
+        suite.lifecycle = lambda _cmd: {
+            "running": False,
+            "lifecycle": "other",
+            "last_exit": {"how": "SIGKILL", "category": "unclassified"},
+        }
+
+        def fail_dead():
+            suite.step = "credential-password"
+            suite.step_diagnostics = {"foreground_app_is_target": False, "foreground_app_kind": "springboard", "app_nodes": 0}
+            raise srf
+
+        ok = suite.stage("credential-create-read-edit", fail_dead)
+        self.assertFalse(ok)
+        entry = suite.results["credential-create-read-edit"]
+        self.assertEqual(entry["backend_operation"], "snapshot")
+        self.assertEqual(entry["diagnostics"]["app_running"], False)
+        self.assertEqual(entry["diagnostics"]["last_exit"], {"how": "SIGKILL", "category": "unclassified"})
+
 
 if __name__ == "__main__":
     unittest.main()

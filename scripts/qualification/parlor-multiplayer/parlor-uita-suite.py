@@ -615,14 +615,39 @@ def main():
                 except Exception as error:
                     status = getattr(error, "status", None)
                     code = getattr(error, "code", None)
+                    payload = getattr(error, "payload", None)
+                    err_details = (
+                        payload.get("error", {}).get("details", {})
+                        if isinstance(payload, dict) and isinstance(payload.get("error"), dict)
+                        else {}
+                    )
+                    reason = str(err_details.get("backend_reason") or "")
                     if attempt < 3 and (
                         status in (422, 503, 504)
                         or (status == 409 and code == "stale_snapshot")
                         or (isinstance(error, RuntimeError) and str(error) == "Text replacement was not verified")
                     ):
+                        # Accept any late asynchronous Local Network SpringBoard prompt and
+                        # restore foreground if SpringBoard stole focus mid-input.
+                        try:
+                            full = self.tree("compact", scope="all")
+                            sb_allow = [
+                                n for n in full.get("nodes", [])
+                                if n.get("owner_app") == "com.apple.springboard"
+                                and n.get("visible") is not False
+                                and n.get("enabled", True)
+                                and re.fullmatch(r"(?i)allow|ok", str(n.get("label") or "").strip())
+                            ]
+                            if sb_allow:
+                                self.click_node(sb_allow[0])
+                                time.sleep(0.6)
+                            elif full.get("foreground_app") not in (None, "", self.app_id):
+                                ensure_foreground(self)
+                        except Exception:
+                            pass
                         if code == "element_not_actionable" and scroll > 0:
                             self.scroll("down")
-                        time.sleep(0.5)
+                        time.sleep(0.8 if "r_not_keyinput" in reason else 0.5)
                         continue
                     raise
             time.sleep(0.35)

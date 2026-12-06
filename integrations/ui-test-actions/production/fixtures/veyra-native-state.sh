@@ -78,13 +78,20 @@ def app_state(identity):
         return {"status": "invalid-app-state"}
 
 
+_cached_container = None
+
+
 def storage():
-    raw = query("get_app_container", bundle, "data")
-    if not raw or not Path(raw.strip()).is_absolute():
+    global _cached_container
+    if not _cached_container or not Path(_cached_container).is_dir():
+        raw = query("get_app_container", bundle, "data")
+        if raw and Path(raw.strip()).is_absolute():
+            _cached_container = raw.strip()
+    if not _cached_container:
         unavailable = {"status": "data-container-unavailable"}
         return unavailable, unavailable
     try:
-        database = room_path(Path(raw.strip()))
+        database = room_path(Path(_cached_container))
     except (OSError, RuntimeError, SnapshotUnavailable):
         unavailable = {"status": "unexpected-database-path"}
         return unavailable, unavailable
@@ -160,6 +167,8 @@ def stop(_signal, _frame):
 
 
 signal.signal(signal.SIGTERM, stop)
+_last_media_daemon = None
+_poll_index = 0
 while True:
     sampled = time.monotonic_ns()
     process = app_state(bundle)
@@ -168,8 +177,12 @@ while True:
     room, journal = storage() if process.get("installed") else (
         {"status": "app-not-installed"}, {"status": "app-not-installed"})
     audio_state = audio(primary.get("host_pid"))
-    media_daemon = app_state("com.apple.mediaremoted")
-    media_daemon = {"status": media_daemon["status"], "running": media_daemon.get("running")}
+    # Avoid hammering CoreSimulatorBridge listapps every second for mediaremoted when audio is idle.
+    if _last_media_daemon is None or audio_state.get("app_output_stream_open") is True or _poll_index % 10 == 0:
+        md = app_state("com.apple.mediaremoted")
+        _last_media_daemon = {"status": md["status"], "running": md.get("running")}
+    media_daemon = dict(_last_media_daemon)
+    _poll_index += 1
     now_playing = {"status": "metadata-unavailable", "daemon": media_daemon}
     if primary.get("pid"):
         info = native_audio_info(bundle)
@@ -210,5 +223,5 @@ while True:
              "now_playing": now_playing,
              "playback_telemetry": {"status": "unavailable",
                                     "missing": missing_telemetry}})
-    time.sleep(1)
+    time.sleep(3)
 PY

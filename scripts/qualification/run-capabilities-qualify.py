@@ -275,7 +275,14 @@ def secure(device):
             snapshot = device.wait(f"ready-to-focus-{focus}", ready)
             if not focused(snapshot):
                 device.tap(identifier)
-            device.wait(f"before-type-{focus}", focused)
+            try:
+                device.wait(f"before-type-{focus}", focused, seconds=15 if attempt < 2 else 45)
+            except WaitTimeout:
+                if attempt == 2:
+                    raise
+                print(f"{device.name}/before-type-{focus}: field did not focus after tap. Retrying.", file=sys.stderr)
+                time.sleep(1)
+                continue
             result = device.run("type", value, label=label, check=False)
             if result.returncode == 0:
                 break
@@ -930,7 +937,7 @@ def _wait_for_condition(predicate, *, timeout_s: float, interval_s: float = 0.1)
 def audio_and_remote_commands(device):
     """Verify x86sim PR #19 (SIGKILL-safe audio flock) and PR #20 (MediaRemote remote-command)."""
     lock_path = device.state / "simaudio-out-bundle" / f"{BUNDLE}.lock"
-    device.launch(QUAL_AUDIO="1")
+    device.launch(QUAL_AUDIO="1", X86SIM_AUDIO_LOG="1")
     device.wait("audio-ready", lambda s: (
         has_label(s, "audio-state-label", "AUDIO:stopped:SEQ=0")
         and has_label(s, "remote-cmd-label", "RCMD:0:")

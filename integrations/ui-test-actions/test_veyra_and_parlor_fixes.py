@@ -866,6 +866,50 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
         self.assertEqual(pointer_clicks[0]["x"], int(20 + 340 * 0.25))
         self.assertEqual(pointer_clicks[0]["y"], int(290 + 62 / 2.0))
 
+    def test_veyra_wait_launch_target_recovers_when_app_status_returns_503(self):
+        # Regression for Investigation 30 (47642878022 room-recovery): when app.status returns 503
+        # and foreground is SpringBoard past 25s, _wait_launch_target still attempts app.launch, and
+        # install_failure_evidence records sanitized status error details.
+        mod = TestVeyraUitaFixes._load_veyra(self)
+        journey = mod.Journey.__new__(mod.Journey)
+        launched = []
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 15.0
+            return clock[0]
+
+        def fake_nodes(**_sel):
+            if launched:
+                return (
+                    {"foreground_app": mod.APP, "truncated": False},
+                    [{"id": "btn", "label": "Restore last valid backup", "role": "button"}],
+                )
+            return ({"foreground_app": "com.apple.springboard", "truncated": False}, [])
+
+        class Err503(Exception):
+            status = 503
+            code = "backend_failed"
+            payload = {"error": {"details": {"operation": "app-state"}}}
+
+        journey.nodes = fake_nodes
+        journey.status = lambda: (_ for _ in ()).throw(Err503())
+        journey.command = lambda cmd, params=None, timeout=80: launched.append((cmd, params)) or {"ok": True}
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None), \
+             mock.patch.object(mod.time, "monotonic", fake_monotonic):
+            journey._wait_launch_target(label="Restore last valid backup", role="button", seconds=150, interval=1.5)
+
+        self.assertEqual(len(launched), 1)
+        self.assertEqual(launched[0][0], "app.launch")
+        self.assertEqual(launched[0][1]["timeout_ms"], 45000)
+
+        ev = journey.install_failure_evidence(AssertionError("boom"))
+        self.assertEqual(ev["app_state"]["status"], "unavailable")
+        self.assertEqual(ev["app_state"]["http_status"], 503)
+        self.assertEqual(ev["app_state"]["error_code"], "backend_failed")
+        self.assertEqual(ev["app_state"]["backend_operation"], "app-state")
+
 
 if __name__ == "__main__":
     unittest.main()

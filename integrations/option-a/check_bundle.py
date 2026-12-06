@@ -253,7 +253,8 @@ def _verify_bundle(
         if base_ent:
             expected_ent.update(plistlib.loads(Path(base_ent).read_bytes()))
         expected_ent.update(spec["host"].get("entitlementsOverrides") or {})
-        expected_ent.update(spec["host"].get("simulatorEntitlementsOverrides") or {})
+        if not is_device:
+            expected_ent.update(spec["host"].get("simulatorEntitlementsOverrides") or {})
         with TemporaryDirectory() as ent_dir:
             ent_file = Path(ent_dir) / "expected.entitlements"
             ent_file.write_bytes(plistlib.dumps(expected_ent))

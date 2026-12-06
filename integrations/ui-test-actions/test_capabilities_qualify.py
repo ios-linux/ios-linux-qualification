@@ -89,6 +89,14 @@ class TestCapabilitiesSameHostTemplate(unittest.TestCase):
         self.assertIn(["x86sim", "--phone", "dev-b", "wait", "home", "900"], argvs)
         self.assertEqual(saved_save_attempts[0], 2)
 
+    def test_secure_retries_tap_on_focus_wait_timeout(self):
+        # Regression for Investigation 30 (47642515476): WaitTimeout on before-type-swiftui
+        # must retry tapping swiftui-secure inside the 3-attempt loop.
+        src = (Path(__file__).resolve().parents[2] / "scripts/qualification/run-capabilities-qualify.py").read_text()
+        self.assertIn('device.wait(f"before-type-{focus}", focused, seconds=15 if attempt < 2 else 45)', src)
+        self.assertIn('except WaitTimeout:', src)
+        self.assertIn('device.launch(QUAL_AUDIO="1", X86SIM_AUDIO_LOG="1")', src)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -81,12 +81,20 @@ class SessionRequestFailed(Exception):
             self.report["error_code"] = "unclassified"
 
         details = error.details
-        if isinstance(details, dict) and details.get("operation") == "native_focus":
-            self.report["backend_operation"] = "native_focus"
+        if isinstance(details, dict):
+            op = details.get("operation")
+            if op in ("snapshot", "native_focus", "tap", "type", "app-state", "launch", "terminate"):
+                self.report["backend_operation"] = op
+            failure = details.get("failure")
+            if failure in ("TimeoutExpired", "CalledProcessError"):
+                self.report["backend_failure"] = failure
             stage = details.get("stage")
             if stage in ("focused-element", "device-profile", "native-endpoint",
                          "native-app-identity", "native-focus-identity"):
                 self.report["backend_stage"] = stage
+            backend_reason = details.get("backend_reason")
+            if isinstance(backend_reason, str) and re.fullmatch(r"[A-Za-z0-9._:|=-]{1,64}", backend_reason):
+                self.report["backend_reason"] = backend_reason
 
 
 def session_request(operation, callback, *args, **kwargs):
@@ -495,6 +503,13 @@ class Suite:
                     node = self.find(masked_editor(tag), timeout=wait)
                     break
                 except CheckFailed:
+                    if (self.last_tree_meta.get("foreground_app_kind") == "springboard"
+                            and self.last_tree_meta.get("app_nodes") == 0):
+                        try:
+                            if not self.lifecycle("app.status").get("running"):
+                                raise CheckFailed("Target app exited before secure input") from None
+                        except SessionRequestFailed:
+                            pass
                     if scroll_attempt == 3:
                         raise
                     if self.keyboard_present(self.tree(app_only=False)):
@@ -1237,7 +1252,23 @@ class Suite:
                     diag = dict(self.step_diagnostics)
                     if diag.get("foreground_app_is_target") is False:
                         try:
-                            diag["app_running"] = bool(self.lifecycle("app.status").get("running"))
+                            status_info = self.lifecycle("app.status")
+                            diag["app_running"] = bool(status_info.get("running"))
+                            lc = status_info.get("lifecycle")
+                            if lc in ("busy", "foreground", "background", "suspended", "running", "other"):
+                                diag["lifecycle"] = lc
+                            exit_report = status_info.get("last_exit")
+                            if isinstance(exit_report, dict):
+                                how = str(exit_report.get("how", ""))
+                                cat = str(exit_report.get("category", ""))
+                                allowed_cats = {
+                                    "dyld-library-not-loaded", "dyld-symbol-not-found", "dyld",
+                                    "translator", "abort-with-payload", "unclassified",
+                                }
+                                diag["last_exit"] = {
+                                    "how": how if re.fullmatch(r"SIG[A-Z0-9]+|exit\([0-9]{1,3}\)|other", how) else "other",
+                                    "category": cat if cat in allowed_cats else "unclassified",
+                                }
                         except Exception:
                             diag["app_running"] = None
                     self.results[name]["diagnostics"] = diag
