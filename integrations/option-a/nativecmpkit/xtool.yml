@@ -7,7 +7,8 @@ host:
   marketingVersion: "1.0"
   buildVersion: "1"
   sources: ["sample/ios/NativeCmpKit/NativeCmpKitApp.swift", "sample/ios/NativeCmpKit/ContentView.swift"]
-  swiftDefines: ["DEBUG"]
+  debugSwiftDefines: ["DEBUG"]
+  emitDSYM: true
   infoPath: ".option-a/Info.plist"
   entitlementsPath: "sample/ios/NativeCmpKit/NativeCmpKit-Unentitled.entitlements"
 frameworks:
@@ -18,5 +19,5 @@ frameworks:
     name: "NativeCmpKit"
     linkage: "static"
     bundleID: "io.github.apdelrahman1911.nativecmpkit.framework"
-    composeResourcesTask: ":sample:common:iosSimulatorArm64AggregateResources"
-    composeResourcesPath: "sample/common/build/kotlin-multiplatform-resources/aggregated-resources/iosSimulatorArm64"
+    composeResourcesTask: ":sample:common:{gradleTarget}AggregateResources"
+    composeResourcesPath: "sample/common/build/kotlin-multiplatform-resources/aggregated-resources/{gradleTarget}"

@@ -7,7 +7,8 @@ host:
   marketingVersion: "1.0.0"
   buildVersion: "1"
   sources: ["iosApp/iosApp/iOSApp.swift", "iosApp/iosApp/ContentView.swift", "iosApp/iosApp/ComposeContainerViewController.swift"]
-  swiftDefines: ["DEBUG"]
+  debugSwiftDefines: ["DEBUG"]
+  emitDSYM: true
   infoPath: ".option-a/Info.plist"
   assetCatalogs: ["iosApp/iosApp/Assets.xcassets"]
   appIcon: "AppIcon"
@@ -19,8 +20,8 @@ frameworks:
     name: "ComposeApp"
     linkage: "dynamic"
     bundleID: "me.parlor.ios.debug.ComposeApp"
-    composeResourcesTask: ":composeApp:iosSimulatorArm64AggregateResources"
-    composeResourcesPath: "composeApp/build/kotlin-multiplatform-resources/aggregated-resources/iosSimulatorArm64"
+    composeResourcesTask: ":composeApp:{gradleTarget}AggregateResources"
+    composeResourcesPath: "composeApp/build/kotlin-multiplatform-resources/aggregated-resources/{gradleTarget}"
 resources:
   - .option-a/resources/en.lproj
   - .option-a/resources/ar.lproj

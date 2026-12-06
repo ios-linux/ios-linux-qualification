@@ -7,7 +7,8 @@ host:
   marketingVersion: "0.1.0"
   buildVersion: "1"
   sources: ["app/ios/Kira/KiraIOSApp.swift"]
-  swiftDefines: ["DEBUG", "UI_TEST"]
+  debugSwiftDefines: ["DEBUG", "UI_TEST"]
+  emitDSYM: true
   extraLinkerFlags: ["-map", ".option-a/host-link.map"]
   infoPath: ".option-a/Info.plist"
   assetCatalogs: ["app/ios/Kira/Assets.xcassets"]
@@ -21,7 +22,7 @@ frameworks:
     name: "KiraShared"
     linkage: "static"
     bundleID: "dev.kira.app.uitest.KiraShared"
-    composeResourcesTask: ":app:shared:iosSimulatorArm64AggregateResources"
-    composeResourcesPath: "app/shared/build/kotlin-multiplatform-resources/aggregated-resources/iosSimulatorArm64"
+    composeResourcesTask: ":app:shared:{gradleTarget}AggregateResources"
+    composeResourcesPath: "app/shared/build/kotlin-multiplatform-resources/aggregated-resources/{gradleTarget}"
 resources:
   - app/ios/Kira/PrivacyInfo.xcprivacy
