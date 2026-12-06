@@ -448,27 +448,31 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertTrue(state["done"])
 
     def test_open_settings_retries_when_menu_closes_before_settings_tap(self):
-        state = {"more_clicks": 0, "settings_clicks": 0, "menu_open": False, "in_settings": False}
+        state = {"more_clicks": 0, "settings_clicks": 0, "menu_open": False, "in_settings": False, "screenshots": 0}
 
         class FakeUI:
+            def screenshot(self):
+                state["screenshots"] += 1
+                return {"ok": True}
+
             def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
                 aid = (selector or {}).get("accessibility_id")
                 if aid == "shell.more":
                     state["more_clicks"] += 1
                     state["menu_open"] = True
                     return {"ok": True}
-                if aid == "nav.settings":
+                raise AssertionError(f"Unexpected element.click on menu row {selector}")
+
+            def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
                     state["settings_clicks"] += 1
                     if state["settings_clicks"] == 1:
-                        # Simulate UINavigationBar rebuild dismissing UIMenu right before Settings tap.
+                        # Simulate transient 503 / missed tap on UIMenu row before retry succeeds.
                         state["menu_open"] = False
-                        raise StubClientError(422, "element_not_actionable", "menu dismissed")
+                        raise StubClientError(503, "backend_failed", "menu dismissed")
                     state["menu_open"] = False
                     state["in_settings"] = True
                     return {"ok": True}
-                raise AssertionError(f"Unexpected click {selector}")
-
-            def action(self, command, params=None, timeout=80):
                 if command != "tree.snapshot":
                     return {"ok": True}
                 if state["in_settings"]:
@@ -490,6 +494,7 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
 
         self.assertEqual(state["more_clicks"], 2)
         self.assertEqual(state["settings_clicks"], 2)
+        self.assertEqual(state["screenshots"], 1)
         self.assertTrue(state["in_settings"])
 
     def test_found_diagnostics_record_app_running_busy_and_springboard_buttons(self):
@@ -946,15 +951,15 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             )
 
         def fake_click(selector=None, *, id=None, snapshot_id=None, settle="off"):
-            calls["clicks"] += 1
-            if calls["clicks"] == 1:
-                state["menu_open"] = False
-                raise StubClientError(404, "element_not_found", "UIMenu dismissed")
-            state["menu_open"] = False
-            return {"ok": True}
+            raise AssertionError(f"Theme row should use pointer.click, not element.click: {selector}")
 
         def fake_action(command, params=None):
             if command == "pointer.click":
+                calls["clicks"] += 1
+                # First pointer.click is dismiss tap above composer; second is theme row attempt 1 (503).
+                if calls["clicks"] == 2:
+                    state["menu_open"] = False
+                    raise StubClientError(503, "backend_failed", "UIMenu dismissed")
                 state["menu_open"] = False
             return {"ok": True}
 
@@ -976,8 +981,8 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
             suite.theme()
 
-        # First toggle retried after 409 by calling theme_menu again, then completed both toggles.
-        self.assertGreaterEqual(calls["clicks"], 3)
+        # Dismiss tap + failed theme attempt 1 + two successful theme toggles = 4 pointer.clicks.
+        self.assertGreaterEqual(calls["clicks"], 4)
         self.assertGreaterEqual(calls["theme_menu"], 5)
 
     def test_new_chat_prefers_chat_new_and_reopens_menu_when_dismissed(self):
@@ -1003,19 +1008,24 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             suite.new_chat()
         self.assertEqual(taps, ["chat.new"])
 
-        # Part B: empty chat without chat.new uses tap_menu_item directly from reopen_menu() and retries 409.
+        # Part B: empty chat without chat.new uses tap_menu_item pointer.click from reopen_menu() and retries 503.
         menu_state = {"reopens": 0, "clicks": 0, "menu_open": False}
 
         class FakeMenuUI:
-            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
-                menu_state["clicks"] += 1
-                if menu_state["clicks"] == 1:
-                    menu_state["menu_open"] = False
-                    raise StubClientError(404, "element_not_found", "menu animated")
-                menu_state["menu_open"] = False
+            def screenshot(self):
                 return {"ok": True}
 
+            def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
+                raise AssertionError(f"Menu item should use pointer.click, not element.click: {selector}")
+
             def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    menu_state["clicks"] += 1
+                    if menu_state["clicks"] == 1:
+                        menu_state["menu_open"] = False
+                        raise StubClientError(503, "backend_failed", "menu animated")
+                    menu_state["menu_open"] = False
+                    return {"ok": True}
                 nodes = [make_node("comp", aid="chat.composer.input", label="Message Kira", role="textfield")]
                 if menu_state["menu_open"]:
                     nodes.extend([
@@ -1046,28 +1056,33 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertEqual(menu_state["clicks"], 2)
 
     def test_select_model_provider_short_circuits_and_checks_sibling_absence(self):
-        state = {"selected": "OpenAI", "menu_open": False, "clicks": []}
+        state = {"selected": "OpenAI", "menu_open": False, "clicks": [], "pointer_clicks": []}
 
         class FakeUI:
+            def screenshot(self):
+                return {"ok": True}
+
             def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
                 aid = (selector or {}).get("accessibility_id")
                 lbl = (selector or {}).get("label")
                 state["clicks"].append(aid or lbl)
                 if aid == "model.provider":
                     state["menu_open"] = True
-                elif lbl == "Gemini":
-                    state["selected"] = "Gemini"
-                    state["menu_open"] = False
                 return {"ok": True}
 
             def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    state["pointer_clicks"].append((params["x"], params["y"]))
+                    state["selected"] = "Gemini"
+                    state["menu_open"] = False
+                    return {"ok": True}
                 nodes = [make_node("mp", aid="model.provider", label=f"{state['selected']}, Change provider")]
                 if state["menu_open"]:
                     # Native UIMenu rows have empty accessibility_id, matching by label fallback.
                     nodes.extend([
                         make_node("opt-openai", label="OpenAI"),
                         make_node("opt-anthropic", label="Anthropic"),
-                        make_node("opt-gemini", label="Gemini"),
+                        make_node("opt-gemini", label="Gemini", bounds={"x": 100, "y": 300, "width": 180, "height": 44}),
                         make_node("opt-compat", label="OpenAI-compatible"),
                     ])
                 return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
@@ -1077,9 +1092,10 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
             # Already OpenAI -> must short-circuit with zero clicks (never hang on absent("OpenAI")).
             suite.select_model_provider("openai", "OpenAI")
             self.assertEqual(state["clicks"], [])
-            # Switching to Gemini opens dropdown, clicks Gemini, verifies sibling absence, confirms label.
+            # Switching to Gemini opens dropdown, pointer-clicks Gemini center, verifies sibling absence, confirms label.
             suite.select_model_provider("gemini", "Gemini")
-            self.assertEqual(state["clicks"], ["model.provider", "Gemini"])
+            self.assertEqual(state["clicks"], ["model.provider"])
+            self.assertEqual(state["pointer_clicks"], [(190, 322)])
             self.assertEqual(state["selected"], "Gemini")
 
     def test_open_tab_short_circuits_when_already_selected_and_fails_on_wrong_tab(self):
@@ -1356,31 +1372,38 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         self.assertEqual(action, "Light mode")
         self.assertEqual(anchor_clicks, [])
 
-        # Provider picker already open -> clicks OpenAI-compatible directly without toggling model.provider.
+        # Provider picker already open -> pointer-clicks OpenAI-compatible directly without toggling model.provider.
         picker_state = {"selected": "OpenAI", "open": True}
+        pointer_clicks = []
 
         class FakePickerUI:
+            def screenshot(self):
+                return {"ok": True}
+
             def click(self, selector=None, *, id=None, snapshot_id=None, settle="off"):
                 item_clicks.append(selector)
-                if (selector or {}).get("label") == "OpenAI-compatible":
-                    picker_state["selected"] = "OpenAI-compatible"
-                    picker_state["open"] = False
                 return {"ok": True}
 
             def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    pointer_clicks.append((params["x"], params["y"]))
+                    picker_state["selected"] = "OpenAI-compatible"
+                    picker_state["open"] = False
+                    return {"ok": True}
                 nodes = [make_node("mp", aid="model.provider", label=f"{picker_state['selected']}, Change provider")]
                 if picker_state["open"]:
                     nodes.extend([
                         make_node("p1", label="OpenAI"),
                         make_node("p2", label="Anthropic"),
-                        make_node("p3", label="OpenAI-compatible"),
+                        make_node("p3", label="OpenAI-compatible", bounds={"x": 120, "y": 360, "width": 200, "height": 40}),
                     ])
                 return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
 
         suite2 = self._make_suite(FakePickerUI())
         with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
             suite2.select_model_provider("compatible", "OpenAI-compatible")
-        self.assertEqual([c.get("label") for c in item_clicks], ["OpenAI-compatible"])
+        self.assertEqual(item_clicks, [])
+        self.assertEqual(pointer_clicks, [(220, 380)])
 
     def test_lifecycle_retries_transient_503_and_run_records_sanitized_frames(self):
         attempts = {"status": 0, "terminate": 0, "launch": 0}
@@ -1478,6 +1501,84 @@ class TestKiraBotSuiteFixes(unittest.TestCase):
         with mock.patch.object(kirabot_mod, "Device", FakeDevice):
             suite.configure_native_fixture("OpenAI", live=True)
         self.assertEqual(order, ["text:model.id", "text:model.voice", "secure:key"])
+
+    def test_dismiss_chat_keyboard_handles_empty_chat_and_tap_menu_node_recovers_screenshot(self):
+        # Part A: empty chat with keyboard up and no shell.more dismisses via empty-canvas tap
+        # and swallows RuntimeError if scroll("#chat.actions") fails.
+        state = {"keys_up": True, "pointer_clicks": [], "screenshots": 0}
+
+        class FakeEmptyChatUI:
+            def screenshot(self):
+                state["screenshots"] += 1
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    state["pointer_clicks"].append((params["x"], params["y"]))
+                    state["keys_up"] = False
+                    return {"ok": True}
+                nodes = [make_node("comp", aid="chat.composer.input", label="Message Kira",
+                                   role="textfield", bounds={"x": 16, "y": 500, "width": 360, "height": 44})]
+                if state["keys_up"]:
+                    nodes.append(make_node("k1", label="a", role="key", bounds={"x": 10, "y": 650, "width": 32, "height": 44}))
+                return {"snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False, "nodes": nodes}
+
+        suite = self._make_suite(FakeEmptyChatUI())
+        with mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            self.assertTrue(suite.dismiss_chat_keyboard_if_up())
+        self.assertEqual(len(state["pointer_clicks"]), 1)
+        self.assertEqual(state["screenshots"], 1)
+
+        # Part B: if keys stay up and chat.actions does not exist on an empty chat,
+        # Device.scroll("#chat.actions") RuntimeError is caught cleanly (returns False).
+        class FakeStuckKeyboardUI:
+            def screenshot(self):
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    return {"ok": True}
+                return {
+                    "snapshot_id": "s", "foreground_app": BUNDLE, "truncated": False,
+                    "nodes": [
+                        make_node("comp", aid="chat.composer.input", label="Message Kira",
+                                  role="textfield", bounds={"x": 16, "y": 500, "width": 360, "height": 44}),
+                        make_node("k1", label="a", role="key", bounds={"x": 10, "y": 650, "width": 32, "height": 44}),
+                    ],
+                }
+
+        class FailingScrollDevice:
+            def __init__(self, _ui):
+                pass
+
+            def scroll(self, *_a, **_kw):
+                raise RuntimeError("chat.actions not found on empty chat")
+
+        suite2 = self._make_suite(FakeStuckKeyboardUI())
+        with mock.patch.object(kirabot_mod, "Device", FailingScrollDevice), \
+             mock.patch.object(kirabot_mod, "sleep", lambda _s: None):
+            self.assertFalse(suite2.dismiss_chat_keyboard_if_up())
+
+        # Part C: _tap_menu_node re-initializes screenshot geometry once on HTTP 422.
+        retry_state = {"screenshots": 0, "clicks": 0}
+
+        class FakeMenuRetryUI:
+            def screenshot(self):
+                retry_state["screenshots"] += 1
+                return {"ok": True}
+
+            def action(self, command, params=None, timeout=80):
+                if command == "pointer.click":
+                    retry_state["clicks"] += 1
+                    if retry_state["clicks"] == 1:
+                        raise StubClientError(422, "capture_uninitialized", "need screenshot")
+                    return {"ok": True}
+                raise AssertionError(f"Unexpected command {command}")
+
+        suite3 = self._make_suite(FakeMenuRetryUI())
+        suite3._tap_menu_node(make_node("row", label="Light mode", bounds={"x": 100, "y": 200, "width": 160, "height": 40}))
+        self.assertEqual(retry_state["screenshots"], 2)
+        self.assertEqual(retry_state["clicks"], 2)
 
 
 if __name__ == "__main__":

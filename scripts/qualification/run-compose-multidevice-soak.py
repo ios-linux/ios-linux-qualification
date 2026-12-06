@@ -171,7 +171,7 @@ class Device:
                    "--env", f"QUALIFICATION_GRAPHICS_SECONDS={seconds + 260 + extra_headroom}", BUNDLE,
                    timeout=85, log=self.evidence / f"{label}.log")
 
-    def activate_foreground(self, timeout=20):
+    def activate_foreground(self, timeout=30):
         self.phone("app", BUNDLE, timeout=timeout)
 
     def clock_tail(self):
@@ -184,12 +184,14 @@ class Device:
             raise ValueError("Compose clock has no complete frame-clock batch")
         return {"inode": file.st_ino, "bytes": file.st_size, "frame_clock_ns": int(tail[-1])}
 
-    def probe(self, *, startup_record=None, deadline=None, expected_identity=None, snapshot_timeout=10):
+    def probe(self, *, startup_record=None, deadline=None, expected_identity=None,
+              snapshot_timeout=10, app_state_timeout=None):
         start = time.monotonic()
         result = {"started_monotonic_s": start}
+        state_timeout = snapshot_timeout if app_state_timeout is None else app_state_timeout
         try:
             app, = json.loads(self.phone("app-state", BUNDLE, "--json",
-                                        timeout=command_timeout(10, deadline)))["apps"]
+                                        timeout=command_timeout(state_timeout, deadline)))["apps"]
             if startup_record is not None:
                 startup_record["last_app_state"] = app
             result["app_running"] = bool(app.get("running"))
@@ -820,12 +822,12 @@ def clock_progressed(prior, new):
             and new["frame_clock_ns"] > prior["frame_clock_ns"])
 
 
-def verify_still_ready(device, expected_identity, stop, timeout=30):
+def verify_still_ready(device, expected_identity, stop, timeout=60):
     deadline = time.monotonic() + timeout
     last_error = "No verification probe completed"
     reactivated = False
     while not stop.is_set() and time.monotonic() < deadline:
-        probe = device.probe(deadline=deadline, expected_identity=expected_identity, snapshot_timeout=20)
+        probe = device.probe(deadline=deadline, expected_identity=expected_identity, snapshot_timeout=25)
         if "error" not in probe:
             return probe
         last_error = probe["error"]

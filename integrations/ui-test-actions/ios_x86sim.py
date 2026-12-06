@@ -147,6 +147,20 @@ class X86Sim:
                     )
                 elif "requested key operation cannot be bound" in diagnostic:
                     details["backend_reason"] = "key_op_unbound"
+            elif args[0] == "tap" and isinstance(error, subprocess.TimeoutExpired):
+                details["backend_reason"] = "timeout"
+            elif args[0] == "tap" and isinstance(error, subprocess.CalledProcessError):
+                diagnostic = (error.stderr or "").casefold()
+                if "not found in the current view" in diagnostic or "no element @" in diagnostic:
+                    details["backend_reason"] = "ref_not_found"
+                elif "not found" in diagnostic or "no element matched" in diagnostic:
+                    details["backend_reason"] = "target_not_found"
+                elif "covered" in diagnostic or "offscreen" in diagnostic:
+                    details["backend_reason"] = "element_covered"
+                elif "simhid" in diagnostic or "hid" in diagnostic:
+                    details["backend_reason"] = "simhid_unavailable"
+                elif "no app answered" in diagnostic or "did not answer" in diagnostic:
+                    details["backend_reason"] = "no_app_answers"
             raise CommandError("backend_failed", f"x86Sim {args[0]} failed ({failure}).", 503,
                                details=details) from None
         return result.stdout

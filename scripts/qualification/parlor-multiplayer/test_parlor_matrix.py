@@ -963,6 +963,53 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertFalse(diag["seat_1"]["terminal_visible"])
         self.assertNotIn("HiddenRoleSecret", str(diag))
 
+    def test_leave_scrolls_terminal_exit_and_admit_peer_clears_rationale_overlay(self):
+        mod = _load_parlor_uita_suite()
+
+        # Part A: leave() falls back to scrolled press(EXITS[game], scroll=6) when maybe() misses bottom-clipped exit.
+        presses = []
+        restarts = []
+        exit_visible = [True]
+
+        class FakeTerminalSeat:
+            def maybe(self, pattern):
+                return False
+
+            def press(self, pattern, scroll=0, timeout=15):
+                presses.append((pattern, scroll, timeout))
+                exit_visible[0] = False
+
+            def find(self, pattern):
+                return {"label": "Leave table"} if exit_visible[0] else None
+
+            def restart(self):
+                restarts.append(True)
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            mod.leave([FakeTerminalSeat()], "last-light")
+        self.assertEqual(len(presses), 1)
+        self.assertEqual(presses[0][1], 6)
+        self.assertEqual(restarts, [True])
+
+        # Part B: _dismiss_startup_overlays backs out of leftover ResumeMultiplayer rationale screen.
+        state = {"rationale": True, "dismiss_taps": 0}
+
+        class FakeRationaleSeat:
+            def find(self, pattern):
+                return {"label": "Continue"} if state["rationale"] and "Continue" in pattern else None
+
+            def maybe(self, pattern):
+                if state["rationale"] and "Not now" in pattern:
+                    state["rationale"] = False
+                    state["dismiss_taps"] += 1
+                    return True
+                return False
+
+        lobbies = types.SimpleNamespace(NATIVE_ALLOW=r"Allow", NETWORK_CONTINUE=r"Continue")
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            self.assertTrue(mod._dismiss_startup_overlays(FakeRationaleSeat(), lobbies))
+        self.assertEqual(state["dismiss_taps"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

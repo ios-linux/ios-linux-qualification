@@ -221,6 +221,29 @@ def ensure_foreground(seat, *, timeout_ms=30000):
     return False
 
 
+def _dismiss_startup_overlays(seat, lobbies):
+    """Clear leftover Local Network rationale or system alerts blocking catalog entry."""
+    native_allow = getattr(lobbies, "NATIVE_ALLOW", None)
+    network_continue = getattr(lobbies, "NETWORK_CONTINUE", None)
+    if not callable(getattr(seat, "maybe", None)):
+        return False
+    dismissed = False
+    for _ in range(3):
+        if native_allow and seat.maybe(native_allow):
+            dismissed = True
+            time.sleep(0.3)
+            continue
+        if network_continue and seat.find(network_continue):
+            # If a leftover ResumeMultiplayer rationale screen appeared on Session 2 launch,
+            # back out to the home catalog instead of resuming the prior session.
+            if seat.maybe(r"Not now|Cancel|Back|Close|Leave table|Leave room"):
+                dismissed = True
+                time.sleep(0.4)
+                continue
+        break
+    return dismissed
+
+
 def admit_peer(host, peer, game, code, lobbies):
     """Join peer into host's room with suspended-peer catalog retry and verified Approve tap retry."""
     for catalog_attempt in range(2):
@@ -228,8 +251,11 @@ def admit_peer(host, peer, game, code, lobbies):
             lobbies.catalog(peer, game)
             break
         except Exception:
-            if catalog_attempt == 0 and ensure_foreground(peer):
-                continue
+            if catalog_attempt == 0:
+                recovered = ensure_foreground(peer)
+                cleared = _dismiss_startup_overlays(peer, lobbies) if not recovered else False
+                if recovered or cleared:
+                    continue
             raise
     peer.press(
         rf"{lobbies.folded_label('Join a room')}|{lobbies.folded_label('Join with a code')}|Enter the host's room code to join their table\.",
@@ -285,11 +311,24 @@ def reconnect_state(host, peer, wait_marker, away, lobbies):
 
 
 def leave(devices, game):
-    # Restart is also the recovery action if there is no semantic exit exposed
-    # after terminal. Each new run checks that the previous room code changed.
+    # Scroll to reach bottom-clipped terminal exit controls (e.g. "Leave table" / "Back to games")
+    # so Parlor clears its saved active session before Session 2 restarts, avoiding a stale
+    # ResumeMultiplayer / Local Network rationale screen on relaunch.
     for device in reversed(devices):
+        exited = False
         if device.maybe(EXITS[game]):
+            exited = True
+        else:
+            try:
+                device.press(EXITS[game], scroll=6, timeout=15)
+                exited = True
+            except Exception:
+                pass
+        if exited:
             device.maybe(r"Leave table|Leave circle|Leave room|End room")
+            deadline = time.monotonic() + 4.0
+            while time.monotonic() < deadline and device.find(EXITS[game]):
+                time.sleep(0.25)
     parallel(devices, lambda device: device.restart())
 
 
@@ -299,7 +338,17 @@ def open_host_room(host, game, record, lobbies):
     if ensure_foreground(host):
         record["host_foreground_recovered"] = True
     record["subphase"] = "catalog"
-    lobbies.catalog(host, game)
+    for catalog_attempt in range(2):
+        try:
+            lobbies.catalog(host, game)
+            break
+        except Exception:
+            if catalog_attempt == 0:
+                recovered = ensure_foreground(host)
+                cleared = _dismiss_startup_overlays(host, lobbies)
+                if recovered or cleared:
+                    continue
+            raise
     record["subphase"] = "host-choice"
     host.press(rf"{lobbies.folded_label('Host a room')}|Open a room and show a code your friends can join\.", scroll=4)
     record["subphase"] = "network-and-name"

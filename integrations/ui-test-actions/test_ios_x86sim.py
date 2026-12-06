@@ -567,6 +567,43 @@ class TestNativeFocusWait(unittest.TestCase):
         self.assertFalse(captured["foreground"])
         self.assertEqual(captured["timeout"], 30.0)
 
+    def test_tap_error_classifies_sanitized_backend_reason_without_leaking_guest_text(self):
+        import subprocess
+        from unittest import mock
+
+        driver = object.__new__(ios_x86sim.X86Sim)
+        driver.command = ("/usr/bin/x86sim", "--phone", "test-phone")
+        driver.disable_ocr = True
+
+        cases = [
+            (
+                subprocess.CalledProcessError(1, ["x86sim"], stderr="element @e19 (SECRET_LABEL) not found in the current view"),
+                "ref_not_found",
+            ),
+            (
+                subprocess.CalledProcessError(1, ["x86sim"], stderr="element SECRET_LABEL is covered by modal"),
+                "element_covered",
+            ),
+            (
+                subprocess.CalledProcessError(1, ["x86sim"], stderr="no app answered for SECRET_APP"),
+                "no_app_answers",
+            ),
+            (
+                subprocess.TimeoutExpired(["x86sim"], 30),
+                "timeout",
+            ),
+        ]
+        for exc, expected_reason in cases:
+            with self.subTest(expected_reason=expected_reason):
+                with mock.patch.object(ios_x86sim.subprocess, "run", side_effect=exc):
+                    with self.assertRaises(StubCommandError) as ctx:
+                        driver._run("tap", "@e19", "--after", "none")
+                err = ctx.exception
+                self.assertEqual(err.status, 503)
+                self.assertEqual(err.details["operation"], "tap")
+                self.assertEqual(err.details["backend_reason"], expected_reason)
+                self.assertNotIn("SECRET_", json.dumps(err.details))
+
 
 if __name__ == "__main__":
     unittest.main()

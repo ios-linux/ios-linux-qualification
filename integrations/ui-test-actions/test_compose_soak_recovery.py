@@ -154,6 +154,20 @@ class TestComposeSoakRecovery(unittest.TestCase):
             soak_mod.verify_still_ready(dev2, "41214:100", stop)
         self.assertEqual(act2, [])
 
+    def test_probe_passes_snapshot_timeout_to_app_state(self):
+        dev = object.__new__(soak_mod.Device)
+        dev.name = "dev-1"
+        seen_timeouts = []
+
+        def fake_phone(*argv, **kwargs):
+            seen_timeouts.append((argv[0], kwargs.get("timeout")))
+            return '{"apps":[{"running":false,"processes":[]}]}'
+
+        dev.phone = fake_phone
+        res = dev.probe(snapshot_timeout=25)
+        self.assertEqual(seen_timeouts, [("app-state", 25)])
+        self.assertEqual(res["error"], "Compose app is not running in the foreground")
+
 
 if __name__ == "__main__":
     unittest.main()

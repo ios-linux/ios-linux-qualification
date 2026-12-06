@@ -46,6 +46,34 @@ class Suite:
         self.store_ready = False
         self.needs_shell_reset = False
         self._dismissing_onboarding = False
+        self._pointer_ready = False
+
+    def _ensure_pointer_ready(self):
+        if not self._pointer_ready:
+            self.ui.screenshot()
+            self._pointer_ready = True
+
+    def _tap_menu_node(self, node):
+        # Ephemeral iOS 27 UIKit UIMenu rows dismiss mid-flight if re-queried via element.click
+        # -> x86sim tap @eNN (which takes two extra AX snapshots). Dispatch pointer.click directly
+        # on the already-stabilized row bounds so zero extra AX snapshots run before the tap.
+        box = node.get("bounds") or {}
+        if box.get("width", 0) <= 0 or box.get("height", 0) <= 0:
+            raise AssertionError("Expected non-empty menu row bounds for pointer click")
+        self._ensure_pointer_ready()
+        params = {
+            "x": int(box["x"] + box["width"] / 2),
+            "y": int(box["y"] + box["height"] / 2),
+            "settle": "off",
+        }
+        try:
+            return self.action("pointer.click", params)
+        except ClientError as error:
+            if error.status in (409, 422):
+                self._pointer_ready = False
+                self._ensure_pointer_ready()
+                return self.action("pointer.click", params)
+            raise
 
     @staticmethod
     def _is_retryable_click_error(error):
@@ -366,7 +394,7 @@ class Suite:
                 return False
             sleep(0.3)
 
-    def _wait_menu_settings_stable(self, *, checks=2, interval=0.25, timeout=10, anchor_bounds=None):
+    def _wait_menu_settings_stable(self, *, checks=2, interval=0.1, timeout=10, anchor_bounds=None):
         deadline = monotonic() + timeout
         previous = None
         stable = 0
@@ -433,14 +461,35 @@ class Suite:
         )
         if not has_keys:
             return False
-        if not (self.nodes(tree, "chat.composer.input", "Message Kira")
-                or self.nodes(tree, "chat.actions", "Chat options")):
+        if any(node.get("enabled", True) for node in self.nodes(tree, "shell.more", "More options")):
             return False
-        if not self.nodes(tree, "chat.actions", "Chat options"):
-            Device(self.ui).scroll(
-                "#chat.actions", top_margin=0, bottom_margin=0,
-                swipe_start=20, swipe_end=46, max_swipes=6,
-            )
+        composers = self.nodes(tree, "chat.composer.input", "Message Kira")
+        actions = self.nodes(tree, "chat.actions", "Chat options")
+        if not (composers or actions):
+            return False
+        if composers:
+            box = composers[0].get("bounds") or {}
+            if box.get("width", 0) > 0 and box.get("height", 0) > 0:
+                tap_x = max(12, int(box["x"] + box["height"] // 2))
+                tap_y = max(120, int(box["y"] - max(24, box["height"] // 2)))
+                self._ensure_pointer_ready()
+                self.action("pointer.click", {"x": tap_x, "y": tap_y, "settle": "off"})
+                sleep(0.35)
+                after = self.tree()
+                if not any(
+                    node.get("role") == "key" and node.get("visible") and node.get("enabled", True)
+                    for node in after.get("nodes", [])
+                ):
+                    return True
+                actions = self.nodes(after, "chat.actions", "Chat options")
+        if not actions:
+            try:
+                Device(self.ui).scroll(
+                    "#chat.actions", top_margin=0, bottom_margin=0,
+                    swipe_start=20, swipe_end=46, max_swipes=6,
+                )
+            except RuntimeError:
+                return False
         if not self.nodes(self.tree(), "chat.actions", "Chat options"):
             return False
         self.tap("chat.actions", "Chat options")
@@ -484,7 +533,7 @@ class Suite:
                 ]
                 if len(hits) != 1:
                     raise AssertionError(f"Expected one visible menu item for {identifier or label}")
-                self._click_node(hits[0], identifier, label, enabled=True)
+                self._tap_menu_node(hits[0])
                 if verify is not None:
                     verify()
                 return
@@ -500,7 +549,7 @@ class Suite:
         for attempt in range(3):
             try:
                 _, settings_node = self.reopen_menu()
-                self._click_node(settings_node, "nav.settings", "Settings", enabled=True)
+                self._tap_menu_node(settings_node)
                 self.found(target_id, target_label, timeout=12)
                 return
             except (AssertionError, ClientError) as error:
@@ -827,7 +876,7 @@ class Suite:
             phase = "dark_to_light" if action == "Light mode" else "light_to_dark"
             for attempt in range(3):
                 try:
-                    self._click_node(row, label=action, enabled=True)
+                    self._tap_menu_node(row)
                     self.menu_transitions[phase] = {"theme_click_dispatched": True}
                     self.absent(label="New chat", timeout=6 if attempt < 2 else 18)
                     break
@@ -876,7 +925,7 @@ class Suite:
                 if not self.nodes(self.tree(), target_id, provider_label):
                     self.tap("model.provider", contains=True)
                 _, item = self._wait_bounds_stable(target_id, provider_label, enabled=True, timeout=10)
-                self._click_node(item, target_id, provider_label, enabled=True)
+                self._tap_menu_node(item)
                 self.absent(*sentinel, timeout=8)
                 self.until(
                     lambda: any(row_selected(node) for node in self.nodes(self.tree(), "model.provider")),
@@ -1198,7 +1247,7 @@ class Suite:
                     menu_tree, settings_node = self.reopen_menu()
                     if len(self.nodes(menu_tree, label=self.theme_action)) != 1:
                         raise AssertionError(f"Expected theme menu row {self.theme_action}")
-                    self._click_node(settings_node, "nav.settings", "Settings", enabled=True)
+                    self._tap_menu_node(settings_node)
                     self.found("shell.back", "Back", timeout=10)
                     break
                 except (AssertionError, ClientError) as error:
