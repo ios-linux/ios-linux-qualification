@@ -116,6 +116,37 @@ class TestIosX86SimHoldClickAndMultiFocus(unittest.TestCase):
         self.assertEqual(node["value"], "")
         self.assertEqual(node["accessibility_id"], "")
 
+    def test_remote_picker_in_front_zero_does_not_blind_host_app_scope_active(self):
+        mod, _ = self._load_driver()
+        driver = object.__new__(mod.X86Sim)
+        driver.device = "qualification"
+        host_bundle = "io.github.apdelrahman1911.nativecmpkit.sample"
+        driver.app_ids = frozenset({host_bundle})
+        driver.secure_field_ids = frozenset()
+        driver.native_secure_focus = False
+        driver.native_details = False
+        driver.disable_ocr = True
+        driver._snapshot = lambda native_details=False, timeout=30: {
+            "phone": "qualification",
+            "front": ["com.apple.ContactsUI.ContactsViewService", host_bundle],
+            "elements": [
+                {"ref": "e1", "role": "button", "label": "Cancel", "frame": [16, 62, 64, 44],
+                 "enabled": True, "focused": False, "app": "com.apple.ContactsUI.ContactsViewService", "layer": "app"},
+                {"ref": "e2", "role": "text", "label": "Contact result: Cancelled", "frame": [20, 260, 280, 24],
+                 "enabled": True, "focused": False, "app": host_bundle, "layer": "app"},
+            ],
+        }
+        tree = driver._tree({"scope": "active"})
+        self.assertEqual(tree["foreground_app"], host_bundle)
+        labels = [n["label"] for n in tree["nodes"]]
+        self.assertIn("Contact result: Cancelled", labels)
+        self.assertIn("Cancel", labels)
+        # Also verify unallowlisted fallback skips remote pickers like photospicker.
+        self.assertEqual(
+            mod._front_app(["com.apple.mobileslideshow.photospicker", "io.example.host"]),
+            "io.example.host",
+        )
+
 
 class TestNativeCmpKitPhoneFixes(unittest.TestCase):
     def _load_suite(self):

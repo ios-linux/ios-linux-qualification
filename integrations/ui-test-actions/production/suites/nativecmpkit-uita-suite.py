@@ -787,6 +787,52 @@ def _fresh_photo_tiles(device, view=None, *, open_button=None, perm_buttons=(), 
     return ordered
 
 
+def _picker_diag(device, *, bounds=None, kind="image"):
+    """Zero-PII enum/geometry summary when a remote picker selection fails."""
+    try:
+        active = device.ui.inspect(scope="active", force_refresh=True).get("result") or {}
+        fg = active.get("foreground_app") or ""
+        active_nodes = active.get("nodes") or []
+    except Exception:
+        fg, active_nodes = "", []
+    try:
+        all_nodes = device.nodes({}, scope="all")
+    except Exception:
+        all_nodes = []
+    remote_owners = sorted({
+        str(n.get("owner_app") or "")
+        for n in all_nodes
+        if n.get("remote") or (n.get("owner_app") and n.get("owner_app") != APP)
+    })
+    cancel_nodes = [n for n in all_nodes if (n.get("label") or "") == "Cancel"]
+    picker_open = bool(cancel_nodes)
+    labels = [str(n.get("label") or "") for n in active_nodes]
+    if kind == "contact":
+        if any("Contact result: Success" in l for l in labels):
+            status_kind = "success"
+        elif any("Contact result: Cancelled" in l for l in labels):
+            status_kind = "cancelled"
+        elif any("Contact result: Error" in l for l in labels):
+            status_kind = "error"
+        elif any("Contact result: No result yet" in l for l in labels):
+            status_kind = "none"
+        else:
+            status_kind = "other"
+    else:
+        if any("1 image picked:" in l or "2 images picked:" in l for l in labels):
+            status_kind = "picked"
+        elif any("Ready to export" in l for l in labels):
+            status_kind = "ready"
+        elif any("No images selected" in l for l in labels):
+            status_kind = "none"
+        else:
+            status_kind = "other"
+    return (
+        f"fg={fg} remote_owners={remote_owners} picker_open={picker_open} "
+        f"status_kind={status_kind} active_nodes={len(active_nodes)} chosen_bounds={bounds}"
+    )
+
+
 def photos_selection(device, view, capture):
     from PIL import Image
 
@@ -808,7 +854,10 @@ def photos_selection(device, view, capture):
         "settle": "off",
     }), "pointer.click")
     time.sleep(0.58)
-    device.wait("1 image picked:")
+    try:
+        device.wait("1 image picked:")
+    except RuntimeError as exc:
+        raise RuntimeError(f"{exc} [{_picker_diag(device, bounds=bounds, kind='image')}]") from None
     device.scroll("Picked image")
     preview = rect(device, "Picked image")
     # Confirm the imported photo actually rendered. A content description
@@ -893,13 +942,15 @@ def _doc_picker_open_on_my_iphone(device, *, target_prefix="~profile_picture"):
 def phone_photos_multi(device, view, capture):
     device.wait("No images selected")
     capture("before")
-    # 1. Cancel path leaves selection empty.
+    # 1. Cancel path leaves selection empty (allow sheet presentation settle before tapping Cancel).
     device.tap("Pick Image")
     device.wait("Cancel", seconds=18, scope="all")
-    device.click("Cancel", scope="all")
+    time.sleep(1.0)
+    clicked_cancel = _click_first_scope_button(device, ("Cancel",), seconds=10.0)
+    require(clicked_cancel is not None, f"Could not tap Cancel in PHPicker ({_picker_diag(device, kind='image')})")
     device.wait("Cancel", absent=True, seconds=10, scope="all")
     device.wait("No images selected")
-    # 2. Multi-select 2 seeded PNGs and confirm via Add.
+    # 2. Multi-select 2 seeded PNGs and confirm via Add/Done.
     _drag_aligned_switch_on(device, "Select multiple images?", view)
     device.tap("Pick Image")
     ordered = _fresh_photo_tiles(device, view, open_button="Pick Image")
@@ -907,10 +958,10 @@ def phone_photos_multi(device, view, capture):
     capture("picker")
     for tile in ordered[-2:]:
         _tap_box(device, tile["bounds"])
-        time.sleep(0.35)
-    device.wait("Add", seconds=12, scope="all")
-    device.click("Add", scope="all")
-    device.wait("Add", absent=True, seconds=12, scope="all")
+        time.sleep(0.6)
+    clicked_confirm = _click_first_scope_button(device, ("Add", "~Add", "Done"), seconds=12.0)
+    require(clicked_confirm is not None, f"PHPicker multi-select confirm button did not appear ({_picker_diag(device, kind='image')})")
+    device.wait("Cancel", absent=True, seconds=12, scope="all")
     device.wait("2 images picked:")
     device.scroll("Picked image")
     capture("after")
@@ -943,9 +994,13 @@ def phone_files_save(device, view, capture):
     capture("before")
     device.tap("Choose Photo")
     ordered = _fresh_photo_tiles(device, view, open_button="Choose Photo")
-    _tap_box(device, ordered[-1]["bounds"])
+    chosen_bounds = ordered[-1]["bounds"]
+    _tap_box(device, chosen_bounds)
     time.sleep(0.6)
-    device.wait("Ready to export")
+    try:
+        device.wait("Ready to export")
+    except RuntimeError as exc:
+        raise RuntimeError(f"{exc} [{_picker_diag(device, bounds=chosen_bounds, kind='image')}]") from None
     device.wait({"label": "Export Photo", "enabled": True})
     # 1. Export cancel path (IO-SAVE-002).
     device.tap("Export Photo")
@@ -1858,10 +1913,10 @@ def phone_contacts_otp(device, _view, capture):
         device.tap("Pick one contact")
         try:
             device.wait("Cancel", seconds=18, scope="all")
-        except RuntimeError:
+        except RuntimeError as exc:
             if attempt == 0 and device.nodes("~Contact result: Error"):
                 continue
-            raise
+            raise RuntimeError(f"{exc} [{_picker_diag(device, bounds=None, kind='contact')}]") from None
         chosen = None
         chosen_node = None
         deadline = time.monotonic() + 15
@@ -1891,10 +1946,10 @@ def phone_contacts_otp(device, _view, capture):
             device.wait("~Contact result: Success", seconds=15)
             picked = True
             break
-        except RuntimeError:
+        except RuntimeError as exc:
             if attempt == 0 and device.nodes("~Contact result: Error"):
                 continue
-            raise
+            raise RuntimeError(f"{exc} [{_picker_diag(device, bounds=chosen_node.get('bounds'), kind='contact')}]") from None
     require(picked, "Contact selection did not return Success")
     # Also exercise picker cancel path cleanly after selection.
     device.tap("Pick one contact")

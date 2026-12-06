@@ -43,8 +43,10 @@ REMOTE_PICKER_PREFIXES = (
     ("com.apple.FileProvider", "files"),
     ("com.apple.CloudDocs", "files"),
     ("com.apple.mobileslideshow.photospicker", "photos"),
+    ("com.apple.Photos.PhotosPicker", "photos"),
     ("com.apple.PhotosUI", "photos"),
     ("com.apple.ContactsUI", "contacts"),
+    ("com.apple.Sharing", "system"),
 )
 REMOTE_PICKER_LAYERS = frozenset(("system", "status", "remote", "picker", "sheet", "overlay", "alert"))
 READ_ONLY_RETRY_ATTEMPTS = 3
@@ -64,7 +66,16 @@ def classify_remote_picker(application, layer="", is_remote=False):
     return None
 
 
-def _front_app(front):
+def _front_app(front, app_ids=()):
+    # Prefer an allowlisted host app if present so ExtensionKit remote pickers (ContactsViewService,
+    # photospicker, DocumentManager) cannot hijack scope="active" while active or lingering after dismissal.
+    if app_ids:
+        for bundle in front or ():
+            if bundle in app_ids:
+                return bundle
+    for bundle in front or ():
+        if bundle != INPUT_UI and classify_remote_picker(bundle) is None:
+            return bundle
     for bundle in front or ():
         if bundle != INPUT_UI:
             return bundle
@@ -273,7 +284,7 @@ class X86Sim:
                 raise CommandError("backend_failed", "x86Sim frame and accessibility viewport are unavailable or misaligned.", 503) from None
 
     def _native_secure_field(self, snapshot):
-        front_app = _front_app(snapshot.get("front", []))
+        front_app = _front_app(snapshot.get("front", []), self.app_ids)
         if not self.native_secure_focus or not front_app or front_app not in self.app_ids:
             return None
         fields = [
@@ -452,7 +463,7 @@ class X86Sim:
         nodes = []
         excluded_ocr_nodes = 0
         front = snapshot.get("front", [])
-        front_app = _front_app(front)
+        front_app = _front_app(front, self.app_ids)
         for element in snapshot["elements"]:
             if element.get("ocr"):
                 excluded_ocr_nodes += 1
@@ -731,7 +742,7 @@ class X86Sim:
         snapshot = self._snapshot()
         if self._native_secure_field(snapshot) is not None:
             raise CommandError("element_not_actionable", "Focus a visible non-secure field in an allowed app.", 422)
-        front_app = _front_app(snapshot.get("front", []))
+        front_app = _front_app(snapshot.get("front", []), self.app_ids)
         if front_app and front_app in self.app_ids:
             for element in snapshot["elements"]:
                 if (element.get("app") == front_app and element["role"] in ("textfield", "textview")
@@ -755,7 +766,7 @@ class X86Sim:
             raise CommandError("element_not_actionable", denied, 422)
 
         def available(snapshot):
-            front_app = _front_app(snapshot.get("front", []))
+            front_app = _front_app(snapshot.get("front", []), self.app_ids)
             if (snapshot.get("phone") != self.device or not front_app or front_app not in self.app_ids
                     or snapshot.get("locked")):
                 return []
@@ -887,7 +898,7 @@ class X86Sim:
         deadline = monotonic() + 12
         while monotonic() < deadline:
             current = self._snapshot()
-            if current.get("phone") != self.device or _front_app(current.get("front", [])) != application:
+            if current.get("phone") != self.device or _front_app(current.get("front", []), self.app_ids) != application:
                 raise CommandError("element_not_actionable", "The original switch app left the foreground.", 422)
             switches = [item for item in current["elements"] if item.get("app") == application
                         and item.get("id") == identifier and item.get("role") == "switch"
