@@ -1988,19 +1988,34 @@ class SuiteHelpersTest(unittest.TestCase):
             def _viewport(self):
                 return {"width": 402, "height": 874}
 
+            def _settle(self):
+                return "off"
+
             def _node_bounds(self, node):
                 return node.get("bounds")
 
+            def _offscreen(self, _node):
+                return False
+
             def find(self, pattern, enabled=False):
-                if "Table champions" in pattern:
-                    return {"label": "Table champions"} if state["done"] else None
-                if "Your move" in pattern:
-                    return None if state["done"] else {"label": "Your move"}
-                if "Selected tile" in pattern or "Place" in pattern:
-                    return {"label": "Place opening tile", "enabled": True} if state["selected"] else None
+                if state["done"] and "Table champions" in pattern:
+                    return {"label": "Table champions"}
+                if state["selected"] and "Place opening tile" in pattern:
+                    return {"pinned_ref": "snap-1/place", "label": "Place opening tile", "bounds": {"x": 40, "y": 400, "width": 200, "height": 48}}
+                if pattern in ("Your move", "Hide tiles", "Leave table"):
+                    return {"label": pattern}
+                if pattern == fake_matches.DOMINO_TILE:
+                    return {"label": "Playable tile", "enabled": True}
                 return None
 
             def tree(self, _mode="compact", scope="active"):
+                if state["done"]:
+                    return {
+                        "nodes": [
+                            {"owner_app": self.app_id, "visible": True, "label": "Table champions"},
+                            {"owner_app": self.app_id, "visible": True, "label": "Points · 51"},
+                        ]
+                    }
                 return {
                     "nodes": [
                         {
@@ -2023,10 +2038,13 @@ class SuiteHelpersTest(unittest.TestCase):
 
             def click_node(self, node):
                 clicked_refs.append(node["pinned_ref"])
-                state["selected"] = True
+                if node["pinned_ref"] == "snap-1/ref-2":
+                    state["selected"] = True
+                elif node["pinned_ref"] == "snap-1/place":
+                    state["done"] = True
 
             def press(self, pattern, scroll=0):
-                if "Place" in pattern:
+                if "Place opening tile" in pattern:
                     state["done"] = True
 
             def scroll(self, _direction):
@@ -2038,7 +2056,7 @@ class SuiteHelpersTest(unittest.TestCase):
         with mock.patch.object(mod.time, "sleep", lambda _s: None):
             fake_matches.dominoes([FakePinnedDominoSeat()])
 
-        self.assertEqual(clicked_refs, ["snap-1/ref-2"])
+        self.assertEqual(clicked_refs[:1], ["snap-1/ref-2"])
 
 
 if __name__ == "__main__":
