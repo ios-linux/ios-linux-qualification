@@ -2315,6 +2315,95 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertIn("up", scrolls)
         self.assertEqual(clicked, ["Place at A · 6"])
 
+    def test_dominoes_scrolled_scrolls_down_when_100pt_tile_bottom_clips_near_fold(self):
+        # Regression for 47704181996 (moves_completed=3, drive_reason=idle):
+        # When DominoHand's 100dp tile rack sits at y=730..830 on an 852pt screen, y+h=830 > 808
+        # classifies it as off_screen while cy=780 <= 808 previously fell through to horizontal
+        # swipe ("left") forever! Scroll dispatch must use y < 88 / y+h > height-44 consistently.
+        mod = _load_parlor_uita_suite()
+        scrolls = []
+        swipes = []
+        done = [False]
+
+        def fake_drive(devices, title, move, budget=2400):
+            self.assertFalse(move())
+            done[0] = True
+
+        fake_matches = types.SimpleNamespace(
+            LAST_LIGHT_CARD=r"Card",
+            DOMINO_TILE=r"Tile \d+ [–-] \d+",
+            MAFIA_VERDICT=r"Mafia wins|Town wins",
+            WHODUNIT_VERDICT=r"The culprit is",
+            GHAMZA_ROLE=r"Winker",
+            GHAMZA_RESULT=r"wins",
+            GHAMZA_COMPLETE=r"complete",
+            WORD_ROLE=r"Impostor",
+            WORD_RESULT=r"Points",
+            WORD_CHAMPIONS=r"champions",
+            public_result=lambda *_a, **_kw: None,
+            drive=fake_drive,
+        )
+        mod.install_parlor_match_adapters(fake_matches)
+
+        class FakeBottomDeadZoneSeat:
+            app_id = "me.parlor.ios.debug"
+
+            def _viewport(self):
+                return {"width": 393, "height": 852}
+
+            def _settle(self):
+                return "off"
+
+            def _node_bounds(self, node):
+                return node.get("bounds")
+
+            def _nodes(self):
+                if done[0]:
+                    return [
+                        {"owner_app": self.app_id, "visible": True, "label": "Table champions"},
+                        {"owner_app": self.app_id, "visible": True, "label": "Points · 51"},
+                    ]
+                return [
+                    {"owner_app": self.app_id, "visible": True, "label": "Leave table"},
+                    {"owner_app": self.app_id, "visible": True, "label": "Your move"},
+                    {"owner_app": self.app_id, "visible": True, "label": "Hide tiles"},
+                    {
+                        "owner_app": self.app_id,
+                        "visible": True,
+                        "enabled": True,
+                        "pinned_ref": "snap-1/tile-1",
+                        "label": "Tile 6 – 4",
+                        "value": "Playable tile",
+                        "bounds": {"x": 20, "y": 730, "width": 52, "height": 100},
+                    },
+                ]
+
+            def tree(self, fmt="full", scope="active"):
+                return {"nodes": self._nodes()}
+
+            def find(self, pattern, enabled=False):
+                for n in self._nodes():
+                    if enabled and not n.get("enabled", True):
+                        continue
+                    if any(re.search(pattern, str(n.get(k) or ""), re.I) for k in ("label", "value")):
+                        return n
+                return None
+
+            def action(self, cmd, **kwargs):
+                if cmd == "pointer.swipe":
+                    swipes.append(kwargs)
+                return {"ok": True}
+
+            def scroll(self, direction):
+                scrolls.append(direction)
+
+            def wait(self, pattern, scroll=0, timeout=30):
+                return {"label": pattern}
+
+        fake_matches.dominoes([FakeBottomDeadZoneSeat()])
+        self.assertEqual(scrolls, ["down"])
+        self.assertEqual(swipes, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -878,10 +878,9 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     if not selected_ready and not on_screen and off_screen and view is not None:
                         _, off_bounds = off_screen[0]
                         cx = off_bounds["x"] + off_bounds["width"] / 2
-                        cy = off_bounds["y"] + off_bounds["height"] / 2
-                        if cy < 88:
+                        if off_bounds["y"] < 88:
                             device.scroll("up")
-                        elif cy > view["height"] - 44:
+                        elif off_bounds["y"] + off_bounds["height"] > view["height"] - 44:
                             device.scroll("down")
                         else:
                             direction = "right" if cx > view["width"] - 24 else "left"
