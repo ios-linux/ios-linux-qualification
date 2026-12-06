@@ -7,7 +7,7 @@ on:
         description: GHCR CI AppImage ref (e.g. ghcr.io/ios-linux/qualification-x86sim-ci:main)
         required: true
         type: string
-        default: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:7a3ddd5652510c0cef683f10a6b5d59c5d7e372d52f2969fa0893e6e328ee292
+        default: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:f9515e20fd7151492bb4517738c9872143f0ef2a6890b4a5ef7411b1021f86c0
       x86sim_source_ref:
         description: Optional ios-linux/x86sim 40-hex commit SHA matching image_ref annotation
         type: string
@@ -34,7 +34,7 @@ env:
   FIXTURE_BUILDER: scripts/qualification/build-capabilities-fixture.sh
   QUAL_HARNESS: scripts/qualification/run-capabilities-qualify.py
   QUALIFICATION_IOS_BUILD: '24B8117'
-  X86SIM_SOURCE_REF: c2ef6b4e8f55bcc77e01f0d82c7834e67278a01d
+  X86SIM_SOURCE_REF: 5f086362995c94ada607c94a90bd4e7610d7b99b
 
 jobs:
   resolve-image:
