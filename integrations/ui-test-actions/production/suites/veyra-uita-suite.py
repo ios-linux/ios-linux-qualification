@@ -283,11 +283,23 @@ class Journey:
             if st.get("lifecycle") in ("suspended", "background") or (
                 last_fg is not None and last_fg != APP and not last_incomplete
             ):
+                state["fg_attempts"] = state.get("fg_attempts", 0) + 1
                 try:
                     self.command("app.foreground", {"id": APP, "wait_ready": False, "timeout_ms": 30000})
                 except Exception as error:
                     if getattr(error, "status", None) not in (409, 503, 504):
                         raise
+                    if (
+                        st.get("lifecycle") in ("suspended", "background")
+                        and state["fg_attempts"] >= 2
+                        and state["relaunches"] < max_relaunches
+                    ):
+                        state["relaunches"] += 1
+                        try:
+                            self.command("app.launch", {"id": APP, "timeout_ms": 45000})
+                        except Exception as launch_err:
+                            if getattr(launch_err, "status", None) not in (409, 503, 504):
+                                raise
             return None
 
         until(probe, seconds=seconds, description=str(selector), interval=interval)

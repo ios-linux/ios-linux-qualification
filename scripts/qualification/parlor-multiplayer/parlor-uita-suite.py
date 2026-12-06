@@ -378,6 +378,17 @@ def open_host_room(host, game, record, lobbies):
             if catalog_attempt == 0:
                 recovered = ensure_foreground(host)
                 cleared = _dismiss_startup_overlays(host, lobbies)
+                if not (recovered or cleared) and getattr(game, "title", None):
+                    # Scrolled bottom-clipped catalog cards (e.g. Egyptian Dominoes) can absorb
+                    # lobbies.catalog()'s tap on Lavapipe; scroll & click the card directly once.
+                    try:
+                        _press_scrollable(
+                            host, re.escape(game.title), scroll=6, timeout=20.0, done_pattern="GAME SETUP"
+                        )
+                        host.wait("GAME SETUP", timeout=15)
+                        break
+                    except Exception:
+                        pass
                 if recovered or cleared:
                     continue
             raise
@@ -1340,10 +1351,16 @@ def main():
                         if state.get("lifecycle") in ("busy", "foreground", "background", "suspended", "running", "other"):
                             record[f"seat_{index}_lifecycle"] = state["lifecycle"]
                         if isinstance(state.get("last_exit"), dict):
-                            record[f"seat_{index}_last_exit"] = {
+                            exit_info = {
                                 "how": state["last_exit"].get("how", "other"),
                                 "category": state["last_exit"].get("category", "unclassified"),
                             }
+                            if type(state["last_exit"].get("namespace")) is int:
+                                exit_info["namespace"] = state["last_exit"]["namespace"]
+                            raw_code = state["last_exit"].get("code")
+                            if isinstance(raw_code, str) and re.fullmatch(r"0x[0-9a-f]{1,16}", raw_code):
+                                exit_info["code"] = raw_code
+                            record[f"seat_{index}_last_exit"] = exit_info
                     except Exception:
                         record[f"seat_{index}_running"] = None
                 break

@@ -198,6 +198,14 @@ class X86Sim:
                     details["backend_reason"] = "simhid_unavailable"
                 elif "no app answered" in diagnostic or "did not answer" in diagnostic:
                     details["backend_reason"] = "no_app_answers"
+            elif args[0] == "snapshot" and isinstance(error, subprocess.CalledProcessError):
+                diagnostic = (error.stderr or "").casefold()
+                if "no app answers" in diagnostic or "no app answered" in diagnostic:
+                    details["backend_reason"] = "no_app_answers"
+                elif "no process answered" in diagnostic or "did not answer" in diagnostic:
+                    details["backend_reason"] = "no_process_answered"
+                elif "not booted" in diagnostic or "not running" in diagnostic or "device off" in diagnostic:
+                    details["backend_reason"] = "device_off"
             if isinstance(error, subprocess.TimeoutExpired) and "backend_reason" not in details:
                 details["backend_reason"] = "timeout"
             raise CommandError("backend_failed", f"x86Sim {args[0]} failed ({failure}).", 503,
@@ -601,10 +609,21 @@ class X86Sim:
                 if reason.startswith(prefix):
                     category = value
                     break
-            result["last_exit"] = {
+            last_exit = {
                 "how": how[1] if how else "other",
                 "category": category,
             }
+            if category == "abort-with-payload":
+                # Expose only numeric Darwin <sys/reason.h> OS_REASON_* namespace + code (zero free-text).
+                ns_match = re.match(r"^namespace\s+(\d+)\s+code\s+(0x[0-9a-fA-F]+|\d+)\b", reason)
+                if ns_match:
+                    last_exit["namespace"] = int(ns_match[1])
+                    raw_code = ns_match[2]
+                    last_exit["code"] = (
+                        raw_code.lower() if raw_code.lower().startswith("0x")
+                        else hex(int(raw_code))
+                    )
+            result["last_exit"] = last_exit
         return result
 
     def _install(self, app_id):
@@ -644,7 +663,9 @@ class X86Sim:
             raise CommandError("app_not_running", "The app must be running to change its foreground state.", 409)
         observed = self._snapshot(timeout=remaining())
         active = [bundle for bundle in observed["front"] if bundle != INPUT_UI]
-        if observed.get("phone") != self.device or not active or observed.get("locked"):
+        if observed.get("phone") != self.device or observed.get("locked") or (
+            not active and not (foreground and before.get("lifecycle") in ("suspended", "background"))
+        ):
             raise CommandError(
                 "backend_failed",
                 "x86Sim could not identify the active app.",
@@ -655,7 +676,7 @@ class X86Sim:
         if not foreground and app_id in active and active[0] != app_id:
             raise CommandError("app_not_foreground", "The app is visible but is not the active app.", 409)
         moved = (
-            active[0] != app_id or before.get("lifecycle") in ("suspended", "background")
+            not active or active[0] != app_id or before.get("lifecycle") in ("suspended", "background")
         ) if foreground else app_id in active
         if moved:
             if foreground:

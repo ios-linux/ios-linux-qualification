@@ -752,6 +752,74 @@ class TestNativeFocusWait(unittest.TestCase):
             self.assertEqual(driver._retry_read_only(flaky), "ok")
         self.assertEqual(attempts[0], 2)
 
+    def test_move_app_wakes_suspended_app_when_front_empty_and_sanitizes_abort_namespace(self):
+        # Regression for Veyra 47655002213 (suspended process with empty front) + Inv 45 abort-with-payload.
+        driver = ios_x86sim.X86Sim.__new__(ios_x86sim.X86Sim)
+        driver.device = "phone1"
+        driver.app_ids = frozenset(("dev.veyra.app",))
+        driver.long_install = False
+
+        calls = []
+        state = {"woke": False}
+
+        def fake_status(app_id, timeout=15):
+            return {
+                "id": app_id,
+                "installed": True,
+                "running": True,
+                "process_ids": [404],
+                "lifecycle": "foreground" if state["woke"] else "suspended",
+            }
+
+        def fake_snapshot(*, native_details=False, timeout=30):
+            return {
+                "schema": 1,
+                "phone": "phone1",
+                "front": ["dev.veyra.app"] if state["woke"] else [],
+                "elements": [],
+            }
+
+        def fake_run(*args, timeout=15):
+            calls.append(args)
+            if args == ("app", "dev.veyra.app"):
+                state["woke"] = True
+            return ""
+
+        driver._app_status = fake_status
+        driver._snapshot = fake_snapshot
+        driver._run = fake_run
+
+        with mock.patch.object(ios_x86sim, "sleep", lambda _s: None):
+            reply = driver._move_app("dev.veyra.app", foreground=True, wait_ready=False, timeout=15)
+        self.assertTrue(reply["verified"])
+        self.assertEqual(calls, [("app", "dev.veyra.app")])
+
+        # Verify numeric Darwin namespace/code are exposed while free-text reason stays redacted.
+        driver2 = ios_x86sim.X86Sim.__new__(ios_x86sim.X86Sim)
+        driver2.device = "phone1"
+        driver2.app_ids = frozenset(("me.parlor.ios.debug",))
+        driver2.long_install = False
+        driver2._run = lambda *args, timeout=15: json.dumps({
+            "schema": 1,
+            "phone": "phone1",
+            "apps": [{
+                "bundle_id": "me.parlor.ios.debug",
+                "installed": True,
+                "running": False,
+                "processes": [],
+                "last_exit": {
+                    "how": "SIGABRT",
+                    "reason": "namespace 10 code 0x1: SECRET_TCC_DETAIL_MUST_NOT_LEAK",
+                },
+            }],
+        })
+        st = driver2.execute("app.status", {"id": "me.parlor.ios.debug"})
+        self.assertEqual(
+            st["last_exit"],
+            {"how": "SIGABRT", "category": "abort-with-payload", "namespace": 10, "code": "0x1"},
+        )
+        self.assertNotIn("SECRET_TCC_DETAIL", json.dumps(st))
+
 
 if __name__ == "__main__":
     unittest.main()
