@@ -735,6 +735,31 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertTrue(diag["seat_2"]["waiting_approval_visible"])
         self.assertNotIn("SecretInviteCode123", str(diag))
 
+        peer_from_host_snap = {
+            "foreground_app": "me.parlor.ios.debug",
+            "performance": {"x86sim_foreground_incomplete": False, "x86sim_busy_count": 0},
+            "nodes": [
+                {"owner_app": "me.parlor.ios.debug", "label": "Waiting for approval from Seat 1", "visible": True},
+                {"owner_app": "me.parlor.ios.debug", "label": "SecretRoleImpostor", "visible": True},
+            ],
+        }
+        diag2 = mod.admission_state([FakeSeat(host_snap), FakeSeat(peer_from_host_snap)], FakeLobbies())
+        self.assertTrue(diag2["seat_2"]["waiting_approval_visible"])
+        self.assertFalse(diag2["seat_2"]["error_visible"])
+        self.assertNotIn("SecretRoleImpostor", str(diag2))
+
+        play_diag = mod.play_state([FakeSeat(peer_from_host_snap)], FakeLobbies(), r"A player is away")
+        self.assertEqual(play_diag["seat_1"]["app_nodes"], 2)
+        self.assertFalse(play_diag["seat_1"]["away_visible"])
+        self.assertNotIn("SecretRoleImpostor", str(play_diag))
+
+        try:
+            mod.resolve_host_pid_from_status({"running": False}, 1)
+        except RuntimeError as exc:
+            frames = mod.sanitized_error_frames(exc)
+        self.assertTrue(any(f.startswith("parlor-uita-suite.py:resolve_host_pid_from_status:") for f in frames))
+        self.assertFalse(any("test_parlor_matrix.py" in f for f in frames))
+
 
 if __name__ == "__main__":
     unittest.main()

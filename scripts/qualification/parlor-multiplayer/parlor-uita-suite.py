@@ -11,6 +11,7 @@ import sys
 from parlor_transport import during_play
 import threading
 import time
+import traceback
 
 
 SOURCE = "719926cb872267b2f7be3c07d2da12114bef465f"
@@ -318,8 +319,34 @@ def resolve_host_pid_from_status(status, guest_pid):
     raise RuntimeError("App status did not return a matching host PID for Parlor")
 
 
+ALLOWED_TRACE_FILES = frozenset({
+    "parlor-uita-suite.py", "lobbies.py", "scenarios.py", "ui_driver.py",
+})
+
+
+def sanitized_error_frames(error):
+    """Return fixed code-location frames (no UI text, codes, or hidden-role values)."""
+    tb = getattr(error, "__traceback__", None)
+    if tb is None:
+        return []
+    frames = []
+    for frame in traceback.extract_tb(tb):
+        name = Path(frame.filename).name
+        if name in ALLOWED_TRACE_FILES:
+            frames.append(f"{name}:{frame.name}:{frame.lineno}")
+    return frames[-6:]
+
+
 def admission_state(devices, lobbies):
     """Sanitized UITA-only AX snapshot across host and peers when admission fails."""
+    pending_re = getattr(
+        lobbies, "PENDING",
+        r"Waiting for approval(?: from .+)?|Your request was sent to the host\.",
+    )
+    wait_start_re = getattr(
+        lobbies, "WAIT_START",
+        r"Waiting for the host to start.*|The host is configuring the game",
+    )
     out = {}
     for index, device in enumerate(devices, 1):
         try:
@@ -331,9 +358,32 @@ def admission_state(devices, lobbies):
                 "network_rationale_visible": bool(lobbies.matching(nodes, lobbies.NETWORK_CONTINUE)),
                 "native_allow_visible": bool(lobbies.matching(everything, lobbies.NATIVE_ALLOW)),
                 "join_visible": bool(lobbies.matching(nodes, r"Join(?: room| game)?")),
-                "waiting_approval_visible": bool(lobbies.matching(nodes, r"Waiting for approval")),
+                "connecting_visible": bool(lobbies.matching(nodes, r"Connecting to (?:room .+|the room…)")),
+                "waiting_approval_visible": bool(lobbies.matching(nodes, pending_re)),
+                "wait_start_visible": bool(lobbies.matching(nodes, wait_start_re)),
                 "approve_visible": bool(lobbies.matching(nodes, r"Approve|Accept")),
+                "error_visible": bool(lobbies.matching(nodes, r"Could not (?:join|open) room")),
                 "setup_visible": bool(lobbies.matching(nodes, r"GAME SETUP")),
+                **_ax_diag(snap, device.app_id),
+            }
+        except Exception:
+            out[f"seat_{index}"] = "unavailable"
+    return out
+
+
+def play_state(devices, lobbies, away_pattern):
+    """Sanitized UITA-only AX snapshot across seats when match play/terminal comparison fails."""
+    out = {}
+    for index, device in enumerate(devices, 1):
+        try:
+            snap = device.tree("full", scope="all")
+            everything = snap.get("nodes", [])
+            nodes = [node for node in everything if node.get("owner_app") == device.app_id and node.get("visible") is not False]
+            out[f"seat_{index}"] = {
+                "app_nodes": min(len(nodes), 500),
+                "away_visible": bool(lobbies.matching(nodes, away_pattern)),
+                "leave_visible": bool(lobbies.matching(nodes, r"Leave(?: table| match| session| circle)?|Back to (?:games|the library)|Home")),
+                "play_again_visible": bool(lobbies.matching(nodes, r"Play again|New game|Rematch")),
                 **_ax_diag(snap, device.app_id),
             }
         except Exception:
@@ -613,6 +663,9 @@ def main():
                 # in exceptions. Publish only type, phase and per-lane lifecycle.
                 row.update(status="failed", error_type=type(error).__name__)
                 record["status"] = "failed"
+                frames = sanitized_error_frames(error)
+                if frames:
+                    record["error_frames"] = frames
                 status = getattr(error, "status", None)
                 if type(status) is int:
                     record["error_status"] = status
@@ -634,6 +687,10 @@ def main():
                     record["reconnect_state"] = reconnect_state(
                         devices[0], devices[1], scenarios.STARTED[game],
                         combined_away_pattern(scenarios.AWAY), lobbies,
+                    )
+                elif record.get("phase") == "play-and-compare-terminal-state":
+                    record["play_state"] = play_state(
+                        devices, lobbies, combined_away_pattern(scenarios.AWAY),
                     )
                 for index, device in enumerate(devices, 1):
                     try:
