@@ -555,7 +555,7 @@ def run_leg(args, fixture, image, folder, work, leg):
                X86SIM_CI_DIR=str(install), X86SIM_MAX_DEVICES="1", X86SIM_OCR="0",
                X86SIM_NO_AUTO_AOT="1", A64_BOOTWATCH="0",
                MESA_SHADER_CACHE_DIR=str(cache / "mesa"))
-    for key in ("GITHUB_PATH", "LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "MTLVK_VRAM_TARGETS", "MTLVK_VRAM_MIN_PIXELS", "MTLVK_TIMING", "SIMFB_RING", "SIMFB_RING_LINUX", "X86SIM_METAL"):
+    for key in ("GITHUB_PATH", "LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "MTLVK_VRAM_TARGETS", "MTLVK_VRAM_MIN_PIXELS", "MTLVK_TIMING", "MTLVK_DRAW_STATS", "MTLVK_LOG_PASSES", "SIMFB_RING", "SIMFB_RING_LINUX", "X86SIM_METAL"):
         env.pop(key, None)
 
     def sim(*argv, **options):
@@ -600,6 +600,11 @@ def run_leg(args, fixture, image, folder, work, leg):
         mtlvk_vram_min_pixels = leg.get("mtlvk_vram_min_pixels", "default")
         if mtlvk_vram_min_pixels != "default":
             env["MTLVK_VRAM_MIN_PIXELS"] = mtlvk_vram_min_pixels
+        mtlvk_diag = leg.get("mtlvk_diag", "none")
+        if mtlvk_diag in ("draw-stats", "log-passes"):
+            env["MTLVK_DRAW_STATS"] = "1"
+        if mtlvk_diag == "log-passes":
+            env["MTLVK_LOG_PASSES"] = "1"
         x86sim_metal = leg.get("x86sim_metal", "default")
         if x86sim_metal != "default":
             env["X86SIM_METAL"] = x86sim_metal
@@ -921,6 +926,7 @@ def main():
     parser.add_argument("--fidelity", choices=("1x", "fast", "high"), default="fast")
     parser.add_argument("--arm-b-fidelity", choices=("same", "1x", "fast", "high"), default="same")
     parser.add_argument("--perf-profile", choices=("0", "1"), default="0")
+    parser.add_argument("--mtlvk-diag", choices=("none", "draw-stats", "log-passes"), default="none")
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
         parser.error("Run this entry point in GitHub Actions")
@@ -1009,6 +1015,7 @@ def main():
                 if arm == "B" and args.arm_b_fidelity != "same"
                 else args.fidelity
             )
+            leg["mtlvk_diag"] = args.mtlvk_diag if arm == "B" else "none"
             report["legs"].append(leg)
             run_leg(args, fixture, images[arm], folder, work, leg)
             write_json(folder / "leg-summary.json", leg)

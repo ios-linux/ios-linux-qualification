@@ -111,6 +111,11 @@ on:
         type: choice
         options: ['1', '0']
         default: '1'
+      mtlvk_diag:
+        description: Optional Arm B mtlvk pass/draw diagnostics (none, draw-stats, log-passes)
+        type: choice
+        options: [none, draw-stats, log-passes]
+        default: none
 
 permissions: {}
 
@@ -328,6 +333,7 @@ jobs:
           FIDELITY_MODE: ${{ inputs.fidelity }}
           ARM_B_FIDELITY_MODE: ${{ inputs.arm_b_fidelity }}
           PERF_PROFILE_MODE: ${{ inputs.perf_profile }}
+          MTLVK_DIAG_MODE: ${{ inputs.mtlvk_diag }}
         run: |
           /usr/bin/python3 scripts/qualification/run-mtlvk-paired-ab.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
@@ -348,7 +354,8 @@ jobs:
             --arm-b-features-preset "$ARM_B_FEATURES_PRESET_MODE" \
             --fidelity "$FIDELITY_MODE" \
             --arm-b-fidelity "$ARM_B_FIDELITY_MODE" \
-            --perf-profile "$PERF_PROFILE_MODE"
+            --perf-profile "$PERF_PROFILE_MODE" \
+            --mtlvk-diag "$MTLVK_DIAG_MODE"
 
       - name: Restore runner settings
         if: always()

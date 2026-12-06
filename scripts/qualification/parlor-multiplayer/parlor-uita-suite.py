@@ -744,10 +744,13 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 nodes = device.tree().get("nodes", [])
             except Exception:
                 return [], [], None, view
+            has_pinned_refs = any(n.get("pinned_ref") for n in nodes)
             for node in nodes:
                 if app_id and node.get("owner_app") and node.get("owner_app") != app_id:
                     continue
                 if not node.get("visible", True) or not node.get("enabled", True):
+                    continue
+                if {"disabled", "occluded", "hidden"}.intersection(node.get("states") or ()):
                     continue
                 label = str(node.get("label") or "")
                 if not re.search(matches_mod.DOMINO_TILE, label):
@@ -757,8 +760,10 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     continue
                 if rack_y is None:
                     rack_y = bounds["y"] + bounds["height"] / 2
+                clickable = bool(node.get("pinned_ref")) if has_pinned_refs else bool(node.get("actionable", True))
                 if (
-                    node.get("actionable", True)
+                    clickable
+                    and node.get("actionable", True)
                     and bounds["x"] >= 8
                     and bounds["x"] + bounds["width"] <= view["width"] - 8
                     and bounds["y"] >= 88
@@ -1423,6 +1428,12 @@ def main():
                     time.sleep(0.4)
 
         def click_node(self, node):
+            if not node.get("pinned_ref"):
+                label = str(node.get("label") or "")
+                if label:
+                    fresh = self.find(re.escape(label), enabled=True)
+                    if fresh and fresh.get("pinned_ref"):
+                        node = fresh
             for attempt in range(3):
                 try:
                     return super().click_node(node)

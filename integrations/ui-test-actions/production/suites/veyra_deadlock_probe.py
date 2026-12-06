@@ -28,6 +28,12 @@ ALLOWED_THUNKS = frozenset({
     "__semwait_signal", "__semwait_signal_nocancel",
     "read", "write", "pread", "pwrite", "poll", "select", "recvmsg", "sendmsg",
     "objc_msgSend",
+    "mach_vm_region", "mach_vm_region_recurse", "vm_region", "vm_region_64",
+    "mach_vm_remap", "mach_vm_remap_new", "vm_remap", "vm_remap_new",
+    "mach_vm_read", "mach_vm_read_overwrite", "vm_read", "vm_read_overwrite",
+    "mach_vm_deallocate", "vm_deallocate",
+    "task_info", "task_threads", "task_for_pid", "task_read_for_pid",
+    "thread_suspend", "thread_resume", "proc_regionfilename",
 })
 
 ALLOWED_DAEMONS = frozenset({
@@ -192,6 +198,8 @@ def _sanitize_thunk(raw_status):
     text = (raw_status or "").strip()
     if text.startswith("in thunk "):
         name = text[len("in thunk "):].strip()
+        if name not in ALLOWED_THUNKS and name.startswith("_"):
+            name = name[1:]
         return name if name in ALLOWED_THUNKS else "other_thunk"
     if text.startswith("idle"):
         return "idle"

@@ -1965,6 +1965,81 @@ class SuiteHelpersTest(unittest.TestCase):
         self.assertEqual(state["perm_calls"], 2)
         self.assertEqual(state["wait_calls"], 1)
 
+    def test_dominoes_skips_nodes_without_pinned_ref_when_tree_has_pinned_refs(self):
+        # Regression for 47691759730: non-interactive text labels sharing DOMINO_TILE lack
+        # pinned_ref and caused KeyError in ui_driver.click_node(node["pinned_ref"]).
+        suite_path = Path(__file__).resolve().with_name("parlor-uita-suite.py")
+        spec = importlib.util.spec_from_file_location("parlor_uita_suite_pinned_ref_test", suite_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        fake_matches = types.SimpleNamespace(
+            DOMINO_TILE=r"Playable tile \d-\d",
+            dominoes=lambda _devices: None,
+        )
+        mod.install_parlor_match_adapters(fake_matches)
+
+        clicked_refs = []
+        state = {"selected": False, "done": False}
+
+        class FakePinnedDominoSeat:
+            app_id = mod.BUNDLE
+
+            def _viewport(self):
+                return {"width": 402, "height": 874}
+
+            def _node_bounds(self, node):
+                return node.get("bounds")
+
+            def find(self, pattern, enabled=False):
+                if "Table champions" in pattern:
+                    return {"label": "Table champions"} if state["done"] else None
+                if "Your move" in pattern:
+                    return None if state["done"] else {"label": "Your move"}
+                if "Selected tile" in pattern or "Place" in pattern:
+                    return {"label": "Place opening tile", "enabled": True} if state["selected"] else None
+                return None
+
+            def tree(self, _mode="compact", scope="active"):
+                return {
+                    "nodes": [
+                        {
+                            "owner_app": self.app_id,
+                            "visible": True,
+                            "enabled": True,
+                            "label": "Playable tile 6-6",
+                            "bounds": {"x": 20, "y": 490, "width": 56, "height": 60},
+                        },
+                        {
+                            "pinned_ref": "snap-1/ref-2",
+                            "owner_app": self.app_id,
+                            "visible": True,
+                            "enabled": True,
+                            "label": "Playable tile 5-5",
+                            "bounds": {"x": 90, "y": 490, "width": 56, "height": 60},
+                        },
+                    ]
+                }
+
+            def click_node(self, node):
+                clicked_refs.append(node["pinned_ref"])
+                state["selected"] = True
+
+            def press(self, pattern, scroll=0):
+                if "Place" in pattern:
+                    state["done"] = True
+
+            def scroll(self, _direction):
+                pass
+
+            def wait(self, pattern, scroll=0, timeout=30):
+                return {"label": pattern}
+
+        with mock.patch.object(mod.time, "sleep", lambda _s: None):
+            fake_matches.dominoes([FakePinnedDominoSeat()])
+
+        self.assertEqual(clicked_refs, ["snap-1/ref-2"])
+
 
 if __name__ == "__main__":
     unittest.main()
