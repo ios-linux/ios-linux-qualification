@@ -894,6 +894,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     or (not has_tree_bounds and device.find(matches_mod.DOMINO_TILE, enabled=True))
                 )
                 if has_playable:
+                    direct_fallback = False
                     if not selected_ready and not on_screen and off_screen and view is not None:
                         _, off_bounds = off_screen[0]
                         cx = off_bounds["x"] + off_bounds["width"] / 2
@@ -910,31 +911,63 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                             device.scroll("down")
                             vert_scroll_steps[vert_key] += 1
                             return False
-                        if off_bounds["x"] < 8 or off_bounds["x"] + off_bounds["width"] > view["width"] - 8:
-                            direction = "right" if cx > view["width"] - 24 else "left"
+                        if (
+                            (off_bounds["x"] < 8 or off_bounds["x"] + off_bounds["width"] > view["width"] - 8)
+                            and rack_steps[id(device)] < 3
+                        ):
+                            direction = (
+                                "right" if off_bounds["x"] + off_bounds["width"] > view["width"] - 8 else "left"
+                            )
                             _scroll_rack(device, direction, rack_y)
                             rack_steps[id(device)] += 1
                             vert_scroll_steps[vert_key] = 0
                             return False
-                        # At scroll limit after 2 vertical scrolls: fall through and click directly.
+                        # At scroll limit after vertical/horizontal retries: fall through and click directly.
                         on_screen = [off_screen[0]]
+                        direct_fallback = True
                         vert_scroll_steps[vert_key] = 0
                     turn_advanced = False
                     for _ in range(2):
                         if selected_ready or turn_advanced:
                             break
-                        on_screen, _, cur_rack_y, cur_view = _playable_tiles_partition(device)
+                        cur_on, cur_off, cur_rack_y, cur_view = _playable_tiles_partition(device)
                         if cur_rack_y is not None:
                             rack_y = cur_rack_y
+                        candidates = cur_on if cur_on else (cur_off[:1] or on_screen if direct_fallback else [])
                         clicked_tile = False
                         if (
-                            on_screen
+                            candidates
                             and cur_view is not None
                             and callable(getattr(device, "click_node", None))
                         ):
-                            for candidate_node, _ in on_screen:
+                            for candidate_node, cand_bounds in candidates:
                                 try:
-                                    device.click_node(candidate_node)
+                                    vx0 = max(4.0, cand_bounds["x"])
+                                    vx1 = min(cur_view["width"] - 4.0, cand_bounds["x"] + cand_bounds["width"])
+                                    vy0 = max(44.0, cand_bounds["y"])
+                                    vy1 = min(cur_view["height"] - 8.0, cand_bounds["y"] + cand_bounds["height"])
+                                    cand_cx = cand_bounds["x"] + cand_bounds["width"] / 2
+                                    cand_cy = cand_bounds["y"] + cand_bounds["height"] / 2
+                                    center_in_view = (
+                                        4.0 <= cand_cx <= cur_view["width"] - 4.0
+                                        and 44.0 <= cand_cy <= cur_view["height"] - 8.0
+                                    )
+                                    if (
+                                        direct_fallback
+                                        and not center_in_view
+                                        and vx1 > vx0 + 4.0
+                                        and vy1 > vy0 + 4.0
+                                        and callable(getattr(device, "action", None))
+                                    ):
+                                        settle = device._settle() if callable(getattr(device, "_settle", None)) else "off"
+                                        device.action(
+                                            "pointer.click",
+                                            x=int((vx0 + vx1) / 2),
+                                            y=int((vy0 + vy1) / 2),
+                                            settle=settle,
+                                        )
+                                    else:
+                                        device.click_node(candidate_node)
                                     clicked_tile = True
                                     break
                                 except Exception as error:

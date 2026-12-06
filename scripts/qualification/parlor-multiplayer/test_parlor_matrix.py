@@ -2500,6 +2500,103 @@ class SuiteHelpersTest(unittest.TestCase):
         ):
             self.assertFalse(ui_driver_matches(negative), f"unexpected match for {negative!r}")
 
+    def test_dominoes_scrolled_right_edge_tile_swipes_right_and_falls_back_to_direct_click(self):
+        # Regression for 47713715363 (moves_completed=26, playable_tile_visible=True, selected_tile_visible=False):
+        # (1) A 52pt tile at x=346..398 on a 402pt viewport has x+w=398 > 394 but cx=372 <= 378, which previously
+        #     swiped "left" (opposite direction!) forever without a retry cap.
+        # (2) When falling through at scroll limit (vert_scroll_steps>=2 or rack_steps>=3), the retry loop previously
+        #     overwrote on_screen=[] from _playable_tiles_partition(), dropping the direct-click fallback.
+        mod = _load_parlor_uita_suite()
+        swipes = []
+        clicked = []
+        done = [False]
+
+        class FakeMatches:
+            DOMINO_TILE = r"Tile \d+ – \d+"
+
+            @staticmethod
+            def matching(nodes, pattern):
+                return [
+                    n for n in nodes
+                    if any(re.fullmatch(pattern, str(n.get(k) or ""), re.I) for k in ("label", "value"))
+                ]
+
+            @staticmethod
+            def drive(devices, terminal, move, budget=180):
+                for _ in range(5):
+                    if move():
+                        done[0] = True
+                        break
+
+        fake_matches = FakeMatches()
+        mod.install_parlor_match_adapters(fake_matches)
+
+        class FakeRightEdgeTileSeat:
+            app_id = "me.parlor.ios.debug"
+            name = "QA Seat 2"
+
+            def _viewport(self):
+                return {"width": 402, "height": 874}
+
+            def _node_bounds(self, node):
+                return node.get("bounds")
+
+            def _offscreen(self, _node):
+                return False
+
+            def _nodes(self):
+                if done[0]:
+                    return [{"owner_app": self.app_id, "visible": True, "label": "Table champions"}]
+                nodes = [
+                    {"owner_app": self.app_id, "visible": True, "label": "Your move"},
+                    {"owner_app": self.app_id, "visible": True, "label": "Hide tiles"},
+                    {
+                        "owner_app": self.app_id,
+                        "visible": True,
+                        "enabled": True,
+                        "actionable": True,
+                        "label": "Tile 5 – 2",
+                        "value": "Selected tile" if clicked else "Playable tile",
+                        # Clipped right edge (x+w=398 > 394), cx=372 <= 378; stays at scroll limit.
+                        "bounds": {"x": 346, "y": 720, "width": 52, "height": 100},
+                    },
+                ]
+                if clicked:
+                    nodes.append({
+                        "owner_app": self.app_id,
+                        "visible": True,
+                        "enabled": True,
+                        "label": "Place at B · 5, Place at B · 5, 5–2",
+                    })
+                return nodes
+
+            def tree(self, fmt="compact", scope="active"):
+                return {"nodes": self._nodes()}
+
+            def find(self, pattern, enabled=False):
+                matches = FakeMatches.matching(self._nodes(), pattern)
+                if enabled:
+                    matches = [m for m in matches if m.get("enabled", True)]
+                return matches[0] if matches else None
+
+            def action(self, cmd, **kw):
+                if cmd == "pointer.swipe":
+                    swipes.append("right" if kw["end_x"] < kw["x"] else "left")
+
+            def click_node(self, node):
+                clicked.append(node["label"])
+
+            def scroll(self, direction):
+                swipes.append(direction)
+
+            def wait(self, pattern, scroll=0, timeout=30):
+                return {"label": pattern}
+
+        fake_matches.dominoes([FakeRightEdgeTileSeat()])
+        # Must swipe "right" (never "left"), cap at 3 retries, then click the tile directly and place it!
+        self.assertEqual(swipes, ["right", "right", "right"])
+        self.assertEqual(clicked, ["Tile 5 – 2", "Place at B · 5, Place at B · 5, 5–2", "Hide tiles"])
+
 
 if __name__ == "__main__":
     unittest.main()
