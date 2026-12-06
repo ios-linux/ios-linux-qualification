@@ -457,9 +457,9 @@ class TestPassVaultOnboarding(unittest.TestCase):
         suite.call = fake_call
         suite.dismiss_if_present = lambda: None
         with mock.patch.object(pv_mod, "sleep", lambda _s: None):
-            suite.plain("credential.username", "Username", pv_mod.EDIT_SUFFIX, append=True)
+            suite.plain("credential.username", "Username", ".updated", append=True)
         self.assertEqual(calls[0][0], "text.insert")
-        self.assertEqual(calls[0][1]["text"], pv_mod.EDIT_SUFFIX)
+        self.assertEqual(calls[0][1]["text"], ".updated")
         self.assertEqual(state["value"], pv_mod.EDITED)
 
 
