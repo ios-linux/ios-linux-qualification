@@ -1,13 +1,19 @@
 """Fast hosted lifecycle regressions using the upstream clock, store and session entry point."""
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import signal
 import socket
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 from device_isolation import DeviceLockStore, IsolationError
 import session
@@ -105,6 +111,54 @@ while not (control / "stop").exists():
                     with self.assertRaises(ConnectionRefusedError):
                         socket.create_connection(("127.0.0.1", port), timeout=2)
                 self.assertEqual(list(root.iterdir()), [])
+
+    def test_expired_session_returns_410_and_mismatch_returns_409(self):
+        token = "lease-contract-test-token"
+        digest = hashlib.sha256(token.encode()).hexdigest()
+
+        class DummyBackend:
+            def capabilities(self):
+                return frozenset(("device.info",))
+
+        srv = session.Session(digest, DummyBackend(), "ios")
+        srv.deadline = time.monotonic() + 60.0
+        thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            # Active session with mismatched X-UI-Session-ID -> HTTP 409 session_mismatch.
+            req_mismatch = Request(
+                base + "/v1/session",
+                headers={"Authorization": "Bearer " + token, "X-UI-Session-ID": "wrong-session-id"},
+            )
+            with self.assertRaises(HTTPError) as ctx_409:
+                urlopen(req_mismatch, timeout=5)
+            self.assertEqual(ctx_409.exception.code, 409)
+            body_409 = json.loads(ctx_409.exception.read().decode("utf-8"))
+            self.assertEqual(body_409["error"]["code"], "session_mismatch")
+
+            # Past deadline -> HTTP 410 session_ended on both GET /v1/session and POST /v1/action.
+            srv.deadline = time.monotonic() - 1.0
+            req_get = Request(base + "/v1/session", headers={"Authorization": "Bearer " + token})
+            with self.assertRaises(HTTPError) as ctx_get:
+                urlopen(req_get, timeout=5)
+            self.assertEqual(ctx_get.exception.code, 410)
+            self.assertEqual(json.loads(ctx_get.exception.read().decode("utf-8"))["error"]["code"], "session_ended")
+
+            req_post = Request(
+                base + "/v1/action",
+                data=json.dumps({"command": "device.info", "params": {}}).encode("utf-8"),
+                headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(HTTPError) as ctx_post:
+                urlopen(req_post, timeout=5)
+            self.assertEqual(ctx_post.exception.code, 410)
+            self.assertEqual(json.loads(ctx_post.exception.read().decode("utf-8"))["error"]["code"], "session_ended")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            thread.join(timeout=5)
 
 
 if __name__ == "__main__":

@@ -100,6 +100,8 @@ jobs:
         run: |
           bash integrations/ui-test-actions/lease-contract.sh fixture "$RUNNER_TEMP/uita-contract/leases" \
             "$PWD/fixtures/ui-test-actions/x86sim-cli-fixture" qualification qualification-peer
+          jq -e '.mode == "fixture" and .cross_token_status == [401,401] and .session_mismatch_status == 409 and .expiry_reacquired == true and .sigterm_cleanup == true' \
+            "$RUNNER_TEMP/uita-contract/leases/leases.json"
       - name: Verify x86Sim rejects a direct public tunnel
         run: |
           work=$(mktemp -d "$RUNNER_TEMP/uita-transport-guard.XXXXXX")

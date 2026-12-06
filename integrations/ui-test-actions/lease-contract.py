@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import signal
 import sys
 from threading import Barrier
 from time import monotonic, sleep
@@ -15,7 +16,7 @@ from uuid import UUID
 from agent import ClientError
 from device_isolation import DeviceLockStore, canonical_device_key
 from ui_sdk import LiveUI
-from x86sim_leases import cancellation, lease_group, leased_session
+from x86sim_leases import cancellation, lease_group, leased_session, server
 
 
 def denied(url, token):
@@ -25,6 +26,24 @@ def denied(url, token):
             raise AssertionError("Another lease's token was accepted")
     except HTTPError as error:
         assert error.code == 401
+
+
+def mismatch(url, token, wrong_session_id):
+    request = Request(
+        url + "/v1/session",
+        headers={
+            "Authorization": "Bearer " + token,
+            "X-UI-Session-ID": wrong_session_id,
+        },
+    )
+    try:
+        with urlopen(request, timeout=5):
+            raise AssertionError("Mismatched X-UI-Session-ID was accepted")
+    except HTTPError as error:
+        assert error.code == 409
+        payload = json.loads(error.read().decode("utf-8"))
+        assert payload.get("error", {}).get("code") == "session_mismatch"
+        return error.code
 
 
 def closed(url):
@@ -93,8 +112,9 @@ def main(upstream, root, output, driver, mode, devices):
                                  UI_TEST_STARTUP_TIMEOUT="120", QUALIFICATION_X86SIM_FIXTURE_STATE=str(fixture / "count"),
                                  FIXTURE_PHONE=device, FIXTURE_BUNDLE=bundle))
         assert len(set(udids)) == 2
-        if mode == "fixture":
-            settings[0]["UI_TEST_DURATION"] = "1"
+        # Exercise a real 1-minute short-TTL lease expiry in BOTH fixture and real-guest modes.
+        settings[0]["UI_TEST_DURATION"] = "1"
+        session_mismatch_status = None
         with lease_group(upstream, work, state, settings, cancelled) as pair:
             tokens = [(control / "token").read_text().strip() for control, _, _ in pair]
             urls = [metadata["url"] for _, _, metadata in pair]
@@ -110,34 +130,71 @@ def main(upstream, root, output, driver, mode, devices):
                            for i, (control, _, _) in enumerate(pair)]
                 for future in futures:
                     future.result()
-            if mode == "fixture":
-                # Let A reach its actual server deadline while B continues serving requests.
-                first, process, _ = pair[0]
-                assert process.wait(timeout=65) == 0
-                assert (first / "outcome").read_text().strip() == "success"
-                closed(urls[0])
-                assert store.inspect(canonical_device_key("ios", devices[0]))["lease"] is None
-                with leased_session(upstream, work, state, settings[0], cancelled) as (control, _, fresh):
-                    assert fresh["session_id"] != pair[0][2]["session_id"]
-                    denied(fresh["url"], tokens[0])
-                    with LiveUI.open(control / "connection.json", control / "token", retries=0) as ui:
-                        assert ui.device_info()["result"]["device_id"] == devices[0]
-                peer = pair[1][0]
-                with LiveUI.open(peer / "connection.json", peer / "token", retries=0) as ui:
-                    assert ui.device_info()["result"]["device_id"] == devices[1]
+            # Let lease A reach its real server deadline while peer B continues serving requests.
+            first, process, _ = pair[0]
+            assert process.wait(timeout=75) == 0
+            assert (first / "outcome").read_text().strip() == "success"
+            closed(urls[0])
+            assert store.inspect(canonical_device_key("ios", devices[0]))["lease"] is None
+            with leased_session(upstream, work, state, settings[0], cancelled) as (control, _, fresh):
+                assert fresh["session_id"] != pair[0][2]["session_id"]
+                denied(fresh["url"], tokens[0])
+                fresh_token = (control / "token").read_text().strip()
+                session_mismatch_status = mismatch(fresh["url"], fresh_token, pair[0][2]["session_id"])
+                with LiveUI.open(control / "connection.json", control / "token", retries=0) as ui:
+                    assert ui.device_info()["result"]["device_id"] == devices[0]
+            peer = pair[1][0]
+            with LiveUI.open(peer / "connection.json", peer / "token", retries=0) as ui:
+                assert ui.device_info()["result"]["device_id"] == devices[1]
             if cancelled():
                 raise InterruptedError("Lease group cancelled")
         for device, url in zip(devices, urls):
             assert store.inspect(canonical_device_key("ios", device))["lease"] is None
             closed(url)
         assert not list(work.glob("lease-*"))
+        # Prove in-flight SIGTERM on a real session.py process cleanly tears down its socket,
+        # leaves zero orphan process-group members, releases DeviceLockStore, and permits immediate reacquisition.
+        cancel_work = work / "sigterm-check"
+        cancel_work.mkdir(mode=0o700)
+        cancel_control = cancel_work / "control"
+        with server(
+            upstream, cancel_control, cancel_work / "server.log", state,
+            settings={**settings[0], "UI_TEST_DURATION": "6", "TMPDIR": str(cancel_work)},
+            cancelled=cancelled,
+        ) as (cancel_proc, cancel_meta):
+            cancel_url = cancel_meta["url"]
+            cancel_token = (cancel_control / "token").read_text().strip()
+            cancel_pid = cancel_proc.pid
+            assert store.inspect(canonical_device_key("ios", devices[0]))["lease"]["owner"]["pid"] == cancel_pid
+            with LiveUI.open(cancel_control / "connection.json", cancel_control / "token", retries=0) as ui:
+                assert ui.device_info()["result"]["device_id"] == devices[0]
+            os.kill(cancel_pid, signal.SIGTERM)
+            sigterm_rc = cancel_proc.wait(timeout=15)
+            assert sigterm_rc in (0, -signal.SIGTERM, 130, 143)
+        try:
+            os.killpg(cancel_pid, 0)
+            raise AssertionError("Orphan process survived SIGTERM session teardown")
+        except ProcessLookupError:
+            pass
+        closed(cancel_url)
+        assert store.inspect(canonical_device_key("ios", devices[0]))["lease"] is None
         with leased_session(upstream, work, state, settings[0], cancelled) as (control, _, metadata):
+            denied(metadata["url"], cancel_token)
             denied(metadata["url"], tokens[0])
             with LiveUI.open(control / "connection.json", control / "token", retries=0) as ui:
                 assert ui.device_info()["result"]["device_id"] == devices[0]
     assert not list(root.iterdir())
-    (output / "leases.json").write_text(json.dumps(dict(devices=devices, bundles=bundles, udids=udids,
-                                                        cross_token_status=[401, 401], mode=mode), indent=2) + "\n")
+    (output / "leases.json").write_text(json.dumps(dict(
+        devices=devices,
+        bundles=bundles,
+        udids=udids,
+        cross_token_status=[401, 401],
+        session_mismatch_status=session_mismatch_status,
+        expiry_reacquired=True,
+        sigterm_cleanup=True,
+        sigterm_exit_code=sigterm_rc,
+        mode=mode,
+    ), indent=2) + "\n")
 
 
 if __name__ == "__main__":
