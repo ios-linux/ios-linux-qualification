@@ -1,25 +1,87 @@
-"""Synthetic offline regression for per-match evidence rejection."""
+"""Synthetic offline regressions for Parlor evidence and Noise-XX v2 transport verification."""
 import copy
 import importlib.util
 from pathlib import Path
+import socket
 import sys
 import types
 import unittest
 
 from parlor_matrix import validate_game
+from parlor_transport import (
+    INITIATOR_PREFACE,
+    MC_ADDRESSES,
+    NOISE_FLIGHT1_LEN,
+    NOISE_FLIGHT2_LEN,
+    NOISE_FLIGHT3_LEN,
+    PROTOCOL_ID,
+    RESPONDER_PREFACE,
+    NoiseV2Observer,
+    parse_ss_tcp_ports,
+)
+
+
+def _ipv4_tcp_packet(src_ip, src_port, dst_ip, dst_port, seq, flags, payload=b"", *, tcp_options=b"", pad=b""):
+    data_offset_words = 5 + (len(tcp_options) // 4)
+    tcp = (
+        src_port.to_bytes(2, "big")
+        + dst_port.to_bytes(2, "big")
+        + (seq & 0xffffffff).to_bytes(4, "big")
+        + (0).to_bytes(4, "big")
+        + bytes([(data_offset_words << 4), flags])
+        + (65535).to_bytes(2, "big")
+        + (0).to_bytes(4, "big")
+        + tcp_options
+        + payload
+    )
+    total = 20 + len(tcp)
+    ip = (
+        bytes([0x45, 0x00])
+        + total.to_bytes(2, "big")
+        + bytes([0x00, 0x00, 0x40, 0x00, 64, 6, 0x00, 0x00])
+        + socket.inet_aton(src_ip)
+        + socket.inet_aton(dst_ip)
+        + tcp
+        + pad
+    )
+    return ip
+
+
+def _record(payload):
+    return len(payload).to_bytes(2, "big") + payload
+
+
+def _handshake_bytes():
+    c2s = (
+        INITIATOR_PREFACE
+        + NOISE_FLIGHT1_LEN.to_bytes(2, "big") + (b"\x11" * NOISE_FLIGHT1_LEN)
+        + NOISE_FLIGHT3_LEN.to_bytes(2, "big") + (b"\x33" * NOISE_FLIGHT3_LEN)
+    )
+    s2c = (
+        RESPONDER_PREFACE
+        + NOISE_FLIGHT2_LEN.to_bytes(2, "big") + (b"\x22" * NOISE_FLIGHT2_LEN)
+    )
+    return c2s, s2c
 
 
 class MatrixTest(unittest.TestCase):
     def test_receipt(self):
         binding = {"appimage_sha256": "a" * 64}
         topology = "cross-runner-wireguard"
-        record = dict(status="passed", binding=binding, game="last-light", topology=topology,
-                      devices=2, admitted_seats=2, synchronized_seats=2, away_marker_cleared=True,
-                      peer_rejoined=True, terminal_state_verified=True,
-                      transport=dict(interface="en9", dtls_rx=2, dtls_tx=3, wg_interface="ui-wg",
-                                     wg_handshake=1700000000, wg_rx_bytes=20, wg_tx_bytes=30))
-        row = dict(status="passed", roster=[2, 6], runs=[dict(record, session=1),
-                   dict(record, session=2, fresh_room_verified=True)])
+        record = dict(
+            status="passed", binding=binding, game="last-light", topology=topology,
+            devices=2, admitted_seats=2, synchronized_seats=2, away_marker_cleared=True,
+            peer_rejoined=True, terminal_state_verified=True,
+            transport=dict(
+                interface="en9", protocol=PROTOCOL_ID, handshake_v2_verified=True,
+                noise_v2_rx=2, noise_v2_tx=3, wg_interface="ui-wg",
+                wg_handshake=1700000000, wg_rx_bytes=20, wg_tx_bytes=30,
+            ),
+        )
+        row = dict(
+            status="passed", roster=[2, 6],
+            runs=[dict(record, session=1), dict(record, session=2, fresh_room_verified=True)],
+        )
 
         def validate(value):
             validate_game(value, "last-light", topology, 2, binding)
@@ -33,9 +95,10 @@ class MatrixTest(unittest.TestCase):
                 bad["runs"][1][key] = value
                 with self.assertRaises((ValueError, KeyError)):
                     validate(bad)
-        for key, value in (("interface", "ui-wg"), ("wg_interface", "en9"),
+        for key, value in (("interface", "ui-wg"), ("protocol", "plaintext"),
+                           ("handshake_v2_verified", False), ("wg_interface", "en9"),
                            ("wg_handshake", 0), ("wg_rx_bytes", 0), ("wg_tx_bytes", True),
-                           ("dtls_rx", 0), ("dtls_tx", 0)):
+                           ("noise_v2_rx", 0), ("noise_v2_tx", 0), ("noise_v2_tx", True)):
             with self.subTest(transport_field=key):
                 bad = copy.deepcopy(row)
                 bad["runs"][1]["transport"][key] = value
@@ -44,7 +107,13 @@ class MatrixTest(unittest.TestCase):
 
         solo = copy.deepcopy(row)
         for match in solo["runs"]:
-            match.update(topology="same-runner", transport=dict(interface="lo", dtls_rx=2, dtls_tx=3))
+            match.update(
+                topology="same-runner",
+                transport=dict(
+                    interface="lo", protocol=PROTOCOL_ID, handshake_v2_verified=True,
+                    noise_v2_rx=2, noise_v2_tx=3,
+                ),
+            )
         validate_game(solo, "last-light", "same-runner", 2, binding)
 
     def test_ios_x86sim_text_fields_expose_editable_property_for_compact_refs(self):
@@ -101,6 +170,151 @@ class MatrixTest(unittest.TestCase):
         self.assertTrue(by_id["e3"].get("properties", {}).get("clickable"))
         self.assertTrue(by_id["e4"].get("properties", {}).get("adjustable"))
         self.assertFalse(by_id["e5"]["enabled"])
+
+
+class TransportTest(unittest.TestCase):
+    def _run_stream(
+        self,
+        c2s_preplay,
+        s2c_preplay,
+        c2s_play,
+        s2c_play,
+        *,
+        cross=False,
+        c_isn=0xffffffe0,
+        s_isn=0x1000,
+    ):
+        host_ip = MC_ADDRESSES["host"] if cross else "10.1.0.5"
+        peer_ip = MC_ADDRESSES["peer"] if cross else "10.1.0.5"
+        host_port, peer_port = 51234, 43210
+        addresses = (host_ip, peer_ip) if cross else ()
+        observer = NoiseV2Observer([host_port], addresses)
+        tcp_opts = b"\x01\x01\x08\x0a" + b"\x00" * 8  # 12 bytes -> data_offset = 32
+
+        def deliver(src_ip, src_port, dst_ip, dst_port, seq, flags, payload=b"", *, pad=b""):
+            pkt = _ipv4_tcp_packet(
+                src_ip, src_port, dst_ip, dst_port, seq, flags, payload, tcp_options=tcp_opts, pad=pad,
+            )
+            if cross:
+                pkt_type = socket.PACKET_OUTGOING if src_ip == host_ip else socket.PACKET_HOST
+                observer.process_packet(pkt, 0x0800, pkt_type)
+            else:
+                # Loopback exposes each logical packet twice (OUTGOING then HOST).
+                observer.process_packet(pkt, 0x0800, socket.PACKET_OUTGOING)
+                observer.process_packet(pkt, 0x0800, socket.PACKET_HOST)
+
+        deliver(peer_ip, peer_port, host_ip, host_port, c_isn, 0x02, pad=b"\x00\x00")
+        deliver(host_ip, host_port, peer_ip, peer_port, s_isn, 0x12)
+
+        def send_chunked(src_ip, src_port, dst_ip, dst_port, base_seq, data, *, reverse_first_pair=False):
+            chunks = [data[i:i + 19] for i in range(0, len(data), 19)]
+            offsets = []
+            cursor = 0
+            for chunk in chunks:
+                offsets.append((cursor, chunk))
+                cursor += len(chunk)
+            if reverse_first_pair and len(offsets) >= 2:
+                offsets[0], offsets[1] = offsets[1], offsets[0]
+            for offset, chunk in offsets:
+                seq = (base_seq + offset) & 0xffffffff
+                deliver(src_ip, src_port, dst_ip, dst_port, seq, 0x18, chunk)
+            if offsets:
+                # Overlapping retransmission must not corrupt or double-count records.
+                offset, chunk = offsets[0]
+                deliver(src_ip, src_port, dst_ip, dst_port, (base_seq + offset) & 0xffffffff, 0x18, chunk)
+            return (base_seq + len(data)) & 0xffffffff
+
+        c_seq = send_chunked(
+            peer_ip, peer_port, host_ip, host_port, (c_isn + 1) & 0xffffffff, c2s_preplay,
+            reverse_first_pair=True,
+        )
+        s_seq = send_chunked(
+            host_ip, host_port, peer_ip, peer_port, (s_isn + 1) & 0xffffffff, s2c_preplay,
+            reverse_first_pair=True,
+        )
+        observer.begin_play([host_port], [peer_port])
+        send_chunked(peer_ip, peer_port, host_ip, host_port, c_seq, c2s_play)
+        send_chunked(host_ip, host_port, peer_ip, peer_port, s_seq, s2c_play)
+        return observer.summarize()
+
+    def test_valid_noise_v2_segmented_out_of_order_retransmit_and_loopback(self):
+        c2s_hs, s2c_hs = _handshake_bytes()
+        preplay_c2s = c2s_hs + _record(b"\xaa" * 24)
+        preplay_s2c = s2c_hs + _record(b"\xbb" * 32)
+        play_c2s = _record(b"\xcc" * 40) + _record(b"\xcd" * 1600)
+        play_s2c = _record(b"\xdd" * 16) + _record(b"\xde" * 80) + _record(b"\xdf" * 2048)
+
+        for cross in (False, True):
+            with self.subTest(cross=cross):
+                result = self._run_stream(preplay_c2s, preplay_s2c, play_c2s, play_s2c, cross=cross)
+                self.assertEqual(
+                    result,
+                    {
+                        "protocol": PROTOCOL_ID,
+                        "handshake_v2_verified": True,
+                        "noise_v2_rx": 2,
+                        "noise_v2_tx": 3,
+                    },
+                )
+
+    def test_rejects_security_downgrade_and_tampered_streams(self):
+        c2s_hs, s2c_hs = _handshake_bytes()
+        valid_rec = _record(b"\xee" * 32)
+
+        cases = [
+            ("plaintext-downgrade", b"PP2K\x01" + b"\x00" * 32, s2c_hs, valid_rec, valid_rec),
+            ("bad-initiator-preface", INITIATOR_PREFACE[:-1] + b"\x01" + c2s_hs[16:], s2c_hs, valid_rec, valid_rec),
+            ("bad-responder-preface", c2s_hs, RESPONDER_PREFACE[:-1] + b"\x02" + s2c_hs[16:], valid_rec, valid_rec),
+            (
+                "bad-flight1-len",
+                INITIATOR_PREFACE + (33).to_bytes(2, "big") + b"\x11" * 33,
+                s2c_hs,
+                valid_rec,
+                valid_rec,
+            ),
+            (
+                "bad-flight2-len",
+                c2s_hs,
+                RESPONDER_PREFACE + (95).to_bytes(2, "big") + b"\x22" * 95,
+                valid_rec,
+                valid_rec,
+            ),
+            (
+                "bad-flight3-len",
+                INITIATOR_PREFACE
+                + NOISE_FLIGHT1_LEN.to_bytes(2, "big") + b"\x11" * NOISE_FLIGHT1_LEN
+                + (63).to_bytes(2, "big") + b"\x33" * 63,
+                s2c_hs,
+                valid_rec,
+                valid_rec,
+            ),
+            ("record-too-short", c2s_hs, s2c_hs, _record(b"\xaa" * 15), valid_rec),
+            ("record-too-long", c2s_hs, s2c_hs, (16401).to_bytes(2, "big") + b"\xaa" * 64, valid_rec),
+            ("plaintext-inside-record", c2s_hs, s2c_hs, _record(b"PP2K\x01" + b"\x00" * 20), valid_rec),
+            ("unidirectional-no-tx", c2s_hs, s2c_hs, valid_rec, b""),
+            ("unidirectional-no-rx", c2s_hs, s2c_hs, b"", valid_rec),
+            ("preplay-only-no-gameplay", c2s_hs + valid_rec, s2c_hs + valid_rec, b"", b""),
+        ]
+        for name, c2s_pre, s2c_pre, c2s_play, s2c_play in cases:
+            with self.subTest(case=name):
+                with self.assertRaises(RuntimeError):
+                    self._run_stream(c2s_pre, s2c_pre, c2s_play, s2c_play)
+
+    def test_parse_ss_tcp_ports_dual_stack_and_pid_isolation(self):
+        sample = "\n".join([
+            'LISTEN 0 128 0.0.0.0:54321 0.0.0.0:* users:(("Parlor",pid=123,fd=12))',
+            'LISTEN 0 128 [::]:54322 [::]:* users:(("Parlor",pid=123,fd=13))',
+            'ESTAB 0 0 [::ffff:10.204.1.1]:54321 [::ffff:10.204.1.2]:49152 users:(("Parlor",pid=123,fd=14))',
+            'ESTAB 0 0 10.204.1.1%en9:54323 10.204.1.2:49153 users:(("Parlor",pid=123,fd=15))',
+            'ESTAB 0 0 [fe80::1%en9]:54324 [fe80::2%en9]:49154 users:(("Parlor",pid=123,fd=16))',
+            'TIME-WAIT 0 0 10.204.1.1:59999 10.204.1.2:49155 users:(("Parlor",pid=123,fd=17))',
+            'LISTEN 0 128 0.0.0.0:60000 0.0.0.0:* users:(("Other",pid=1234,fd=5))',
+            'ESTAB 0 0 127.0.0.1:60001 127.0.0.1:60002 users:(("Other",pid=999,fd=6))',
+        ])
+        self.assertEqual(parse_ss_tcp_ports(sample, 123, states=("LISTEN",)), [54321, 54322])
+        self.assertEqual(parse_ss_tcp_ports(sample, 123), [54321, 54322, 54323, 54324])
+        self.assertEqual(parse_ss_tcp_ports(sample, 1234), [60000])
+        self.assertEqual(parse_ss_tcp_ports(sample, 777), [])
 
 
 if __name__ == "__main__":

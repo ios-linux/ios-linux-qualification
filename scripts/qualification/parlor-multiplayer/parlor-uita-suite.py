@@ -197,13 +197,14 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
     marker = scenarios.STARTED[game.id]
     parallel(devices, lambda device: device.wait(marker, scroll=4))
     record["phase"] = "peer-reconnect"
-    recover(host, devices[1], marker, lobbies, scenarios.AWAY)
-    record["away_marker_cleared"] = True
-    record["peer_rejoined"] = True
-    record["phase"] = "play-and-compare-terminal-state"
     with during_play(host, devices[1], args.topology) as transport:
+        recover(host, devices[1], marker, lobbies, scenarios.AWAY)
+        record["away_marker_cleared"] = True
+        record["peer_rejoined"] = True
+        record["phase"] = "play-and-compare-terminal-state"
+        transport.begin_play()
         scenarios.play(devices, game, args.source)
-    record["transport"] = transport
+    record["transport"] = transport.result
     record["synchronized_seats"] = len(devices)
     record["terminal_state_verified"] = True
     record["phase"] = "close-room"

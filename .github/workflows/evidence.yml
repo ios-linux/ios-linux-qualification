@@ -31,6 +31,8 @@ jobs:
       - run: python3 scripts/validation/evidence.py
       - name: Run ios_x86sim native focus unit tests
         run: python3 -B -m unittest discover -s integrations/ui-test-actions -p 'test_*.py' -v
+      - name: Run Parlor transport and matrix unit tests
+        run: python3 -B scripts/qualification/parlor-multiplayer/test_parlor_matrix.py -v
       - name: Verify hosted run and artifact links
         if: inputs.check_run_links
         env:

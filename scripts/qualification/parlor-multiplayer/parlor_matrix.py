@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import runpy
 
-from parlor_transport import MC_INTERFACE, WG_INTERFACE
+from parlor_transport import MC_INTERFACE, PROTOCOL_ID, WG_INTERFACE
 
 SUITE = runpy.run_path(str(Path(__file__).with_name("parlor-uita-suite.py")))
 RANGES = SUITE["RANGES"]
@@ -40,7 +40,9 @@ def validate_game(row, game, topology, count, binding):
         transport = record["transport"]
         cross = topology == TOPOLOGIES[1]
         check(transport["interface"] == (MC_INTERFACE if cross else "lo"), "Incorrect capture interface")
-        fields = ["dtls_rx", "dtls_tx"]
+        check(transport.get("protocol") == PROTOCOL_ID, "Unexpected peer transport protocol")
+        check(transport.get("handshake_v2_verified") is True, "Missing verified Noise-XX v2 handshake")
+        fields = ["noise_v2_rx", "noise_v2_tx"]
         if cross:
             check(transport.get("wg_interface") == WG_INTERFACE, "Incorrect WireGuard interface")
             fields.extend(["wg_handshake", "wg_rx_bytes", "wg_tx_bytes"])
