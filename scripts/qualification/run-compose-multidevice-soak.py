@@ -1168,6 +1168,8 @@ def main():
     report = {"schema_version": 3, "device_count": args.devices, "duration_seconds": args.seconds,
               "interval_seconds": INTERVAL, "runtime_build": RUNTIME_BUILD, "lp_num_threads": os.getenv("LP_NUM_THREADS"),
               "feature_preset": args.feature_preset,
+              "a64_jobs": os.getenv("A64_JOBS", "std"),
+              "a64_bootwatch": os.getenv("A64_BOOTWATCH", "0"),
               "runner_hardware": host_hardware(),
               "admission": {"mode": "feasibility" if args.devices > 6 else "qualification",
                             "status": "not_run", "checks": []},

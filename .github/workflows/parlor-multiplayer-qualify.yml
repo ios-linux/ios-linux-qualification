@@ -38,6 +38,11 @@ on:
         type: string
         required: false
         default: ''
+      a64_jobs:
+        description: Optional x86Sim A64_JOBS daemon profile (std or slim)
+        type: choice
+        options: [std, slim]
+        default: std
 
 permissions: {}
 
@@ -160,8 +165,10 @@ jobs:
       COUNT: ${{ inputs.device_count }}
       GAME: ${{ inputs.games }}
       X86SIM_NO_AUTO_AOT: '1'
+      X86SIM_AOT_AUTOUPDATE: '0'
       X86SIM_APP_AOT: '0'
       X86SIM_OCR: '0'
+      A64_JOBS: ${{ inputs.a64_jobs }}
       A64_BOOTWATCH: '0'
       LP_NUM_THREADS: '1'
     steps:

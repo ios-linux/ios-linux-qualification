@@ -28,6 +28,16 @@ on:
         type: choice
         options: [default, lean, lean-no-wallet]
         default: default
+      a64_jobs:
+        description: Optional x86Sim A64_JOBS daemon profile (std or slim)
+        type: choice
+        options: [std, slim]
+        default: std
+      bootwatch:
+        description: Optional x86Sim A64_BOOTWATCH setting ('0' or '1')
+        type: choice
+        options: ['0', '1']
+        default: '0'
 
 permissions: {}
 
@@ -152,8 +162,10 @@ jobs:
       X86SIM_APPLESIM: /mnt/x86sim/data/applesim
       X86SIM_OCR: '0'
       X86SIM_NO_AUTO_AOT: '1'
+      X86SIM_AOT_AUTOUPDATE: '0'
       X86SIM_APP_AOT: '0'
-      A64_BOOTWATCH: '0'
+      A64_JOBS: ${{ inputs.a64_jobs }}
+      A64_BOOTWATCH: ${{ inputs.bootwatch }}
       DEVICE_COUNT: ${{ matrix.devices }}
       ALLOW_FEASIBILITY: ${{ inputs.allow_feasibility }}
       DURATION_SECONDS: ${{ inputs.duration_seconds }}

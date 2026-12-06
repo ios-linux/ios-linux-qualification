@@ -92,6 +92,7 @@ env:
   X86SIM_CI_DIR: /mnt/x86sim/ci
   X86SIM_APPLESIM: /mnt/x86sim/data/applesim
   X86SIM_NO_AUTO_AOT: '1'
+  X86SIM_AOT_AUTOUPDATE: '0'
   X86SIM_APP_AOT: '0'
   X86SIM_OCR: '0'
   A64_BOOTWATCH: '0'
