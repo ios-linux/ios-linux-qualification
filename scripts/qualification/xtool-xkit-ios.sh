@@ -89,7 +89,7 @@ case "${1:-}" in
     test "${RUNNER_ENVIRONMENT:-}" = github-hosted
     test "${RUNNER_OS:-}" = Linux
     test "$(uname -m)" = x86_64
-    mkdir -p "$TMPDIR" "$XDG_CONFIG_HOME" "$consumer/Sources/XKitLinkWitness"
+    mkdir -p "$TMPDIR" "$XDG_CONFIG_HOME" "$consumer/Sources/XKitLinkWitness" "$consumer/Tests/IOSOnlyXCTestWitness"
     xtool_sha=$(git -C "$source" rev-parse HEAD)
     export XTOOL_VERSION="ios-linux-$xtool_sha"
 
@@ -120,9 +120,32 @@ let package = Package(
             name: "XKitLinkWitness",
             dependencies: [.product(name: "XKit", package: "xtool")],
             swiftSettings: [.treatAllWarnings(as: .error)]
+        ),
+        .testTarget(
+            name: "IOSOnlyXCTestWitness",
+            swiftSettings: [.treatAllWarnings(as: .error)]
         )
     ]
 )
+SWIFT
+    cat > "$consumer/Tests/IOSOnlyXCTestWitness/XCTestWitness.swift" <<'SWIFT'
+import Foundation
+import Testing
+import XCTest
+
+#if !os(iOS) || !targetEnvironment(simulator) || !arch(arm64)
+#error("This XCTest witness requires ARM64 iOS Simulator.")
+#endif
+
+final class IOSOnlyXCTestWitness: XCTestCase {
+    func testFoundationRoundTrip() {
+        XCTAssertEqual(UUID().uuidString.count, 36)
+    }
+}
+
+@Test func swiftTestingWitnessCompilesAgainstSlimSDK() {
+    #expect(1 + 1 == 2)
+}
 SWIFT
     cat > "$consumer/Sources/XKitLinkWitness/Witness.swift" <<'SWIFT'
 import Foundation
@@ -222,18 +245,17 @@ SWIFT
     llvm-readobj-18 --file-headers "$bundle/OpenAppleMacrosServer" > "$work/plugin-headers.log"
     grep -Ex 'Format: elf64-x86-64' "$work/plugin-headers.log"
 
-    # SwiftPM links through swiftc and clang without calling OriginalHostCompiler.
-    swift_resources=$(jq -er --arg triple "$triple" \
-      '.targetTriples[$triple].swiftResourcesPath' "$bundle/swift-sdk.json")
-    clang_resources=
-    clang_root="$bundle/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/clang"
-    for candidate in "$bundle/$swift_resources/clang" "$clang_root"/* "$clang_root"; do
-      if [[ -s "$candidate/lib/darwin/libclang_rt.ios.a" ]]; then
-        clang_resources=$candidate
-        break
-      fi
-    done
-    [[ -n "$clang_resources" ]] || fail "The installed SDK is missing libclang_rt.ios.a."
+    # Verify PR #13 generated per-platform link toolsets referencing -isysroot and -resource-dir.
+    jq -e --arg triple "$triple" '.targetTriples[$triple].toolsetPaths == ["toolset-iPhoneOS.json"]' \
+      "$bundle/swift-sdk.json" >/dev/null
+    jq -e '.targetTriples["arm64-apple-ios-simulator"].toolsetPaths == ["toolset-iPhoneSimulator.json"]' \
+      "$bundle/swift-sdk.json" >/dev/null
+    test -s "$bundle/toolset-iPhoneOS.json"
+    test -s "$bundle/toolset-iPhoneSimulator.json"
+    jq -e '.swiftCompiler.extraCLIOptions | index("-isysroot") != null and index("-resource-dir") != null' \
+      "$bundle/toolset-iPhoneOS.json" >/dev/null
+    jq -e '.swiftCompiler.extraCLIOptions | index("-isysroot") != null and index("-resource-dir") != null' \
+      "$bundle/toolset-iPhoneSimulator.json" >/dev/null
 
     device_options=(
       "${package_options[@]}" --build-system native --configuration debug
@@ -246,17 +268,33 @@ SWIFT
     ln -sfnT OpenSSL.framework "$bin/openssl.framework"
 
     start=$SECONDS
-    # Give the Clang link driver the SDK version metadata and Apple compiler-rt.
+    # Relies solely on PR #13's installed toolset-iPhoneOS.json (zero manual -Xclang-linker flags).
     swift build "${device_options[@]}" --jobs 2 --verbose --product XKitLinkWitness \
-      -Xswiftc -Xfrontend -Xswiftc -dump-macro-expansions \
-      -Xswiftc -Xclang-linker -Xswiftc -isysroot \
-      -Xswiftc -Xclang-linker -Xswiftc "$bundle/$sdk_path" \
-      -Xswiftc -Xclang-linker -Xswiftc -resource-dir \
-      -Xswiftc -Xclang-linker -Xswiftc "$clang_resources" > "$work/ios-build.log" 2>&1 || {
+      -Xswiftc -Xfrontend -Xswiftc -dump-macro-expansions > "$work/ios-build.log" 2>&1 || {
       write_build_diagnostics "$?" || printf '%s\n' 'Could not write SwiftPM diagnostics.' >&2
       fail "SwiftPM XKit iPhoneOS compilation or link failed."
     }
     build_seconds=$((SECONDS - start))
+
+    # Qualify sealed --slim iOS-only XCTest + Swift Testing compilation for ARM64 iOS Simulator
+    # using PR #13's generated toolset-iPhoneSimulator.json (zero manual -Xclang-linker flags).
+    sim_options=(
+      "${package_options[@]}" --build-system native --configuration debug
+      --swift-sdk arm64-apple-ios-simulator --swift-sdks-path "$sdks"
+    )
+    sim_bin=$(swift build "${sim_options[@]}" --show-bin-path)
+    sim_start=$SECONDS
+    swift build "${sim_options[@]}" --jobs 2 --target IOSOnlyXCTestWitness > "$work/ios-xctest-build.log" 2>&1 || {
+      cp "$work/ios-xctest-build.log" "$work/ios-build.log"
+      write_build_diagnostics "$?" || printf '%s\n' 'Could not write SwiftPM diagnostics.' >&2
+      fail "SwiftPM slim iOS Simulator XCTest/Testing compilation failed."
+    }
+    xctest_build_seconds=$((SECONDS - sim_start))
+    xctest_obj=$(find "$sim_bin/IOSOnlyXCTestWitness.build" -type f -name '*.o' -print -quit)
+    test -n "$xctest_obj" || fail "No ARM64 iOS Simulator object was produced for IOSOnlyXCTestWitness."
+    llvm-readobj-18 --file-headers --macho-version-min "$xctest_obj" > "$work/xctest.llvm"
+    grep -Fxq 'Format: Mach-O arm64' "$work/xctest.llvm"
+    grep -Eiq '^[[:space:]]*Platform: (iOSSimulator|7)$' "$work/xctest.llvm"
     grep -Fq '__Key_qualificationXKit' "$work/ios-build.log" ||
       fail "SwiftUI @Entry did not emit the expected macro expansion."
     git -C "$core" diff -- Package.swift | cmp - "$work/xtool-core-manifest.diff"
@@ -293,7 +331,8 @@ SWIFT
       --arg plugin_sha256 "$(sha256sum "$bundle/OpenAppleMacrosServer" | cut -d' ' -f1)" \
       --arg executable_sha256 "$(sha256sum "$exe" | cut -d' ' -f1)" \
       --arg swift "$(swift --version | sed -n '1p')" --arg image_version "${ImageVersion:-unknown}" \
-      --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --argjson build_seconds "$build_seconds" '
+      --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+      --argjson build_seconds "$build_seconds" --argjson xctest_build_seconds "$xctest_build_seconds" '
         {status: "passed", repository: "ios-linux/xtool", commit: $commit,
          qualification_commit: $qualification_commit, run: $run, attempt: $attempt,
          runner: "ubuntu-24.04", runner_environment: "github-hosted", host_arch: "x86_64",
@@ -302,6 +341,8 @@ SWIFT
          xtool_core_commit: $core_sha, xtool_core_manifest_diff_sha256: $overlay_sha256,
          product: "XKit", arm64_iphoneos_objects: ["XKit", "CXKit", "DeveloperAPI", "XUtils"],
          swiftui_entry_macro_expanded: true, linux_macro_plugin_sha256: $plugin_sha256,
+         platform_link_toolsets_verified: true,
+         ios_only_xctest_simulator_verified: true, xctest_build_seconds: $xctest_build_seconds,
          link: {triple: "arm64-apple-ios", platform: "iPhoneOS", minimum_os: "17.0",
                 sdk_version: "27.2", executable_sha256: $executable_sha256, libsystem: true,
                 dynamic_frameworks: ["plist", "libimobiledeviceGlue", "usbmuxd", "libimobiledevice"],
