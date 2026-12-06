@@ -295,8 +295,14 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
                      "enabled": True, "visible": state["scrolls_on_security"] >= 2,
                      "bounds": {"x": 20, "y": 780, "width": 300, "height": 48}},
                 ]
-            return [{"id": "v1", "accessibility_id": "vault.empty", "label": "Add credential",
-                     "enabled": True, "visible": True, "bounds": {"x": 20, "y": 300, "width": 200, "height": 44}}]
+            return [
+                {"id": "v-empty-text", "label": "Your vault is empty",
+                 "enabled": True, "visible": True, "bounds": {"x": 20, "y": 240, "width": 300, "height": 32}},
+                {"id": "v-cta", "accessibility_id": "vault.create", "label": "Add credential",
+                 "enabled": True, "visible": True, "bounds": {"x": 20, "y": 300, "width": 200, "height": 44}},
+                {"id": "v-fab", "accessibility_id": "vault.create", "label": "Add credential",
+                 "enabled": True, "visible": True, "bounds": {"x": 310, "y": 780, "width": 56, "height": 56}},
+            ]
 
         def fake_scroll():
             scrolls.append(state["phase"])
@@ -348,6 +354,141 @@ class TestPassVaultSecurityFinish(unittest.TestCase):
         for val in suite.step_diagnostics.values():
             self.assertIsInstance(val, (bool, int))
         self.assertNotIn(suite.master, json.dumps(suite.step_diagnostics))
+
+    def test_empty_vault_uniqueness_and_find_failure_diagnostics(self):
+        mod = self._load_passvault()
+        suite = object.__new__(mod.Suite)
+        suite.step = "vault-empty"
+        suite.step_diagnostics = {}
+        suite.last_tree_meta = {}
+        suite.canaries = []
+
+        # Compact iPhone empty vault: no vault.empty leaf, two visible "Add credential" buttons,
+        # and one unique "Your vault is empty" leaf text.
+        empty_vault_nodes = [
+            {"id": "t1", "owner_app": mod.BUNDLE, "label": "Your vault is empty",
+             "visible": True, "bounds": {"x": 20, "y": 220, "width": 320, "height": 30}},
+            {"id": "b1", "owner_app": mod.BUNDLE, "accessibility_id": "vault.create",
+             "label": "Add credential", "visible": True, "bounds": {"x": 20, "y": 300, "width": 220, "height": 48}},
+            {"id": "b2", "owner_app": mod.BUNDLE, "accessibility_id": "vault.create",
+             "label": "Add credential", "visible": True, "bounds": {"x": 310, "y": 780, "width": 56, "height": 56}},
+        ]
+        suite.tree = lambda *, app_only=True, require_foreground=False: empty_vault_nodes
+        suite.assert_empty_vault()
+
+        # Sanitized find() failure diagnostics on fg_timeout / SpringBoard foreground.
+        clock = [0.0]
+
+        def fake_monotonic():
+            clock[0] += 10.0
+            return clock[0]
+
+        suite.call = lambda cmd, params=None: {
+            "truncated": False,
+            "foreground_app": "com.apple.springboard",
+            "nodes": [{"id": "sb1", "owner_app": "com.apple.springboard", "label": "Clock", "visible": True}],
+            "performance": {
+                "x86sim_foreground_incomplete": True,
+                "x86sim_incomplete_reason": "fg_timeout",
+                "x86sim_busy_count": 2,
+            },
+        }
+        suite.tree = lambda *, app_only=True, require_foreground=False: mod.Suite.tree(
+            suite, app_only=app_only, require_foreground=require_foreground
+        )
+        with mock.patch.object(mod, "sleep", lambda _s: None), \
+             mock.patch.object(mod, "monotonic", fake_monotonic):
+            with self.assertRaises(mod.CheckFailed):
+                suite.find(mod.named("onboard.next", "Get started"), timeout=5, interval=1.0)
+        self.assertEqual(suite.step_diagnostics["foreground_app_is_target"], False)
+        self.assertEqual(suite.step_diagnostics["x86sim_foreground_incomplete"], True)
+        self.assertEqual(suite.step_diagnostics["x86sim_incomplete_reason"], "fg_timeout")
+        self.assertEqual(suite.step_diagnostics["x86sim_busy_count"], 2)
+        self.assertEqual(suite.step_diagnostics["match_count"], 0)
+
+    def test_plain_waits_for_focus_and_enter_secret_scrolls_below_fold(self):
+        mod = self._load_passvault()
+        suite = object.__new__(mod.Suite)
+        suite.step = None
+        suite.step_diagnostics = {}
+        suite.last_tree_meta = {}
+        suite.canaries = []
+
+        # plain() must wait for focused=True after tapping before invoking text.replace.
+        events = []
+        state = {"focused": False, "value": ""}
+
+        def plain_tree(*, app_only=True, require_foreground=False):
+            return [{
+                "id": "f1", "owner_app": mod.BUNDLE, "accessibility_id": "credential.title",
+                "label": "Title", "role": "textfield", "visible": True, "enabled": True,
+                "focused": state["focused"], "value": state["value"],
+                "bounds": {"x": 20, "y": 140, "width": 320, "height": 48},
+            }]
+
+        def fake_tap(node):
+            events.append(("tap", node["id"]))
+            state["focused"] = True
+
+        def fake_call(cmd, params=None):
+            events.append((cmd, state["focused"]))
+            self.assertTrue(state["focused"])
+            state["value"] = params["text"]
+            return {"ok": True}
+
+        suite.tree = plain_tree
+        suite.tap = fake_tap
+        suite.call = fake_call
+        suite.dismiss_if_present = lambda: events.append(("dismiss", True))
+        with mock.patch.object(mod, "sleep", lambda _s: None):
+            suite.plain("credential.title", "Title", "Example")
+        self.assertEqual(events, [("tap", "f1"), ("text.replace", True), ("dismiss", True)])
+
+        # enter_secret() must scroll to reveal a below-the-fold credential.password field.
+        clock = [0.0]
+
+        def step_clock():
+            clock[0] += 4.0
+            return clock[0]
+
+        scrolls = []
+        secret_state = {"visible": False, "focused": False}
+        tapped_keys = []
+
+        def secret_tree(*, app_only=True, require_foreground=False):
+            if not app_only:
+                nodes = []
+                if secret_state["focused"]:
+                    nodes.append({"id": "k-a", "owner_app": "com.apple.InputUI", "role": "key",
+                                  "label": "a", "visible": True, "enabled": True,
+                                  "bounds": {"x": 10, "y": 700, "width": 30, "height": 40}})
+                return nodes
+            return [{
+                "id": "p1", "owner_app": mod.BUNDLE, "accessibility_id": "credential.password",
+                "role": "textfield", "visible": secret_state["visible"], "enabled": True,
+                "focused": secret_state["focused"], "password": secret_state["focused"],
+                "bounds": {"x": 20, "y": 420, "width": 320, "height": 48},
+            }]
+
+        def secret_scroll():
+            scrolls.append(1)
+            secret_state["visible"] = True
+
+        def secret_tap(node):
+            if node["id"] == "p1":
+                secret_state["focused"] = True
+            else:
+                tapped_keys.append(node["label"])
+
+        suite.tree = secret_tree
+        suite.scroll = secret_scroll
+        suite.tap = secret_tap
+        suite.keyboard_present = lambda nodes: any(n.get("role") == "key" for n in nodes)
+        with mock.patch.object(mod, "sleep", lambda _s: None), \
+             mock.patch.object(mod, "monotonic", step_clock):
+            suite.enter_secret("a", "credential.password")
+        self.assertEqual(len(scrolls), 1)
+        self.assertEqual(tapped_keys, ["a"])
 
 
 if __name__ == "__main__":

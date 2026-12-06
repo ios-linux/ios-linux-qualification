@@ -252,6 +252,7 @@ class Suite:
         # A fixed, code-defined step label for failed stages. It never carries UI text.
         self.step = None
         self.step_diagnostics = {}
+        self.last_tree_meta = {}
         self.frames_checked = 0
         self.capture_ready = False
         self.device = self.call("device.info")
@@ -282,13 +283,25 @@ class Suite:
             "include_hidden": True, "limit": 2500, "max_text_len": 2048,
         })
         require(not result.get("truncated"), "Accessibility observation was truncated")
-        if require_foreground and result.get("foreground_app") != BUNDLE:
+        perf = result.get("performance") if isinstance(result.get("performance"), dict) else {}
+        fg = result.get("foreground_app")
+        app_nodes = [node for node in result["nodes"] if node.get("owner_app") == BUNDLE]
+        known_reasons = {"fg_timeout", "fg_unavailable", "busy", "connect_unavailable"}
+        raw_reason = perf.get("x86sim_incomplete_reason")
+        self.last_tree_meta = {
+            "foreground_app_is_target": fg == BUNDLE,
+            "x86sim_foreground_incomplete": bool(perf.get("x86sim_foreground_incomplete")),
+            "x86sim_incomplete_reason": raw_reason if raw_reason in known_reasons else "",
+            "x86sim_busy_count": int(perf.get("x86sim_busy_count") or 0),
+            "app_nodes": min(len(app_nodes), 500),
+        }
+        if require_foreground and fg != BUNDLE:
             return []
-        if app_only and result.get("foreground_app") not in (None, "", BUNDLE):
+        if app_only and fg not in (None, "", BUNDLE):
             return []
-        return [node for node in result["nodes"] if not app_only or node.get("owner_app") == BUNDLE]
+        return app_nodes if app_only else list(result["nodes"])
 
-    def find(self, predicate, *, timeout=35, visible=True, app_only=True, first=False):
+    def find(self, predicate, *, timeout=35, visible=True, app_only=True, first=False, interval=0.4):
         until = monotonic() + timeout
         while True:
             matches = [node for node in self.tree(app_only=app_only)
@@ -298,8 +311,13 @@ class Suite:
             if matches and first:
                 return min(matches, key=lambda node: node["bounds"]["y"])
             if monotonic() >= until:
+                if not getattr(self, "step_diagnostics", None):
+                    self.step_diagnostics = {
+                        **getattr(self, "last_tree_meta", {}),
+                        "match_count": min(len(matches), 50),
+                    }
                 raise CheckFailed("Expected accessibility target did not resolve uniquely")
-            sleep(0.4)
+            sleep(interval)
 
     def point(self, node):
         box = node["bounds"]
@@ -331,13 +349,14 @@ class Suite:
         self.call("pointer.swipe", {"x": x, "y": height * 7 // 10, "end_x": x,
                                     "end_y": height * 3 // 10, "settle": "off"})
 
-    def button(self, tag, *labels, first=False, scroll=False, exact=False, initial_timeout=4):
+    def button(self, tag, *labels, first=False, scroll=False, exact=False,
+               initial_timeout=4, timeout=35, interval=0.4):
         predicate = labelled(tag, *labels) if exact else named(tag, *labels)
         for attempt in range(4 if scroll else 1):
             try:
-                wait = (initial_timeout if attempt == 0 else 6) if scroll else 35
+                wait = (initial_timeout if attempt == 0 else 6) if scroll else timeout
                 node = self.find(lambda node: predicate(node) and node.get("enabled", True),
-                                 timeout=wait, first=first)
+                                 timeout=wait, first=first, interval=interval)
             except CheckFailed:
                 if not scroll or attempt == 3:
                     raise
@@ -356,9 +375,25 @@ class Suite:
         before = node.get("value") if append else ""
         if append:
             require(before == USER, "Edit opened with an unexpected username")
-        self.tap(node)
-        self.call("text.insert" if append else "text.replace",
-                  {"text": value, "method": "native", "settle": "off"})
+        for attempt in range(3):
+            if attempt > 0:
+                node = self.find(predicate)
+            self.tap(node)
+            try:
+                self.find(lambda item: predicate(item) and focused(item), timeout=8)
+            except CheckFailed:
+                if attempt == 2:
+                    raise
+                sleep(0.4)
+                continue
+            try:
+                self.call("text.insert" if append else "text.replace",
+                          {"text": value, "method": "native", "settle": "off"})
+                break
+            except SessionRequestFailed as error:
+                if attempt == 2 or error.report.get("http_status") != 422:
+                    raise
+                sleep(0.5)
         self.find(lambda item: predicate(item) and item.get("value") == before + value)
         self.dismiss_if_present()
 
@@ -391,7 +426,16 @@ class Suite:
     def enter_secret(self, secret, tag, *, erase=0):
         # An unfocused masked editor is a tagged text field; a focused one must be a native secure field.
         for focus_attempt in range(3):
-            node = self.find(masked_editor(tag), timeout=22)
+            node = None
+            for scroll_attempt in range(4):
+                try:
+                    wait = 6 if scroll_attempt < 3 else 22
+                    node = self.find(masked_editor(tag), timeout=wait)
+                    break
+                except CheckFailed:
+                    if scroll_attempt == 3:
+                        raise
+                    self.scroll()
             if (not focused(node) or not password(node) or
                     not self.keyboard_present(self.tree(app_only=False))):
                 self.tap(node)
@@ -555,7 +599,7 @@ class Suite:
 
     def onboarding(self):
         self.step = "welcome-continue"
-        self.button("onboard.next", "Get started")
+        self.button("onboard.next", "Get started", timeout=90, interval=1.0)
         self.step = "master-entry"
         self.secure("master", self.master)
         self.step = "master-continue"
@@ -631,7 +675,7 @@ class Suite:
                 self.tap(node)
                 break
         self.step = "vault-empty"
-        self.find(named("vault.empty", "Add credential"))
+        self.find(named("vault.empty", "Your vault is empty"))
         self.keyboard_transitions["confirmation"]["vault_reached"] = True
         self.step = None
 
@@ -663,8 +707,8 @@ class Suite:
         self.find(lambda node: EDITED in (node.get("label"), node.get("value")))
         self.back()
 
-    def assert_locked(self):
-        self.find(named("unlock.submit", "Unlock vault", "Unlock"))
+    def assert_locked(self, *, timeout=35, interval=0.4):
+        self.find(named("unlock.submit", "Unlock vault", "Unlock"), timeout=timeout, interval=interval)
         require(not any(node.get("label") == TITLE or
                         node.get("accessibility_id", "").startswith("vault.row.")
                         for node in self.tree()), "Credential data was available while locked")
@@ -676,7 +720,8 @@ class Suite:
             self.enter_secret(self.wrong if wrong else self.master, MASKED_EDITORS["unlock"])
         self.button("unlock.submit", "Unlock vault", "Unlock", scroll=True)
         if wrong:
-            self.find(named("unlock.error", "Incorrect master password. Check it and try again."))
+            self.find(named("unlock.error", "Incorrect master password. Check it and try again."),
+                      timeout=75, interval=0.8)
             self.assert_locked()
             # The pinned view model clears the field on rejection and canUnlock
             # then disables this button. Verify without reading the secure value.
@@ -684,7 +729,7 @@ class Suite:
             self.find(lambda node: submit(node) and node.get("role") == "button"
                       and node.get("enabled") is False)
         else:
-            self.find(named("nav.lock", "Lock vault", "Lock"))
+            self.find(named("nav.lock", "Lock vault", "Lock"), timeout=75, interval=0.8)
 
     def lock(self):
         self.button("nav.lock", "Lock vault", "Lock")
@@ -724,7 +769,7 @@ class Suite:
         self.lifecycle("app.launch")
         current = set(self.lifecycle("app.status")["process_ids"])
         require(current and not previous.intersection(current), "Expected a fresh PassVault process")
-        self.assert_locked()
+        self.assert_locked(timeout=90, interval=1.0)
 
     def cold_restart(self):
         previous = self.terminated()
@@ -815,7 +860,7 @@ class Suite:
         self.assert_empty_vault()
 
     def assert_empty_vault(self):
-        self.find(named("vault.empty", "Add credential"))
+        self.find(named("vault.empty", "Your vault is empty"))
         require(not any(node.get("label") == TITLE or
                         node.get("accessibility_id", "").startswith("vault.row.")
                         for node in self.tree()), "Deleted credential remains in the vault")
