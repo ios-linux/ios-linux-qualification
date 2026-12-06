@@ -40,6 +40,26 @@ on:
         type: choice
         options: [ABBA, AB, BA]
         default: ABBA
+      app_aot:
+        description: Enable X86SIM_APP_AOT during Compose fixture install (0 or 1)
+        type: choice
+        options: ['0', '1']
+        default: '0'
+      arm_b_app_aot:
+        description: Override arm B X86SIM_APP_AOT to A/B app-tier AOT on the same image
+        type: choice
+        options: [same, '0', '1']
+        default: same
+      simfb_file_write:
+        description: Control SIMFB_FILE_WRITE (default, 0, or 1)
+        type: choice
+        options: [default, '0', '1']
+        default: default
+      arm_b_simfb_file_write:
+        description: Override arm B SIMFB_FILE_WRITE to A/B disk write elision
+        type: choice
+        options: [same, default, '0', '1']
+        default: same
 
 permissions: {}
 
@@ -271,11 +291,17 @@ jobs:
           ARM_B_MESA_DRIVER: ${{ inputs.arm_b_mesa_driver }}
           BOOT_MODE: ${{ inputs.boot_mode }}
           ORDER: ${{ inputs.order }}
+          APP_AOT: ${{ inputs.app_aot || '0' }}
+          ARM_B_APP_AOT: ${{ inputs.arm_b_app_aot || 'same' }}
+          SIMFB_FILE_WRITE_MODE: ${{ inputs.simfb_file_write || 'default' }}
+          ARM_B_SIMFB_FILE_WRITE_MODE: ${{ inputs.arm_b_simfb_file_write || 'same' }}
         run: |
           /usr/bin/python3 scripts/qualification/run-mtlvk-paired-ab.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
             --installer .deps/x86sim/ci/x86sim-ci.sh --seconds "$QUALIFICATION_SECONDS" --order "$ORDER" \
-            --mesa-driver "$MESA_DRIVER" --arm-b-mesa-driver "$ARM_B_MESA_DRIVER" --boot-mode "$BOOT_MODE"
+            --mesa-driver "$MESA_DRIVER" --arm-b-mesa-driver "$ARM_B_MESA_DRIVER" --boot-mode "$BOOT_MODE" \
+            --app-aot "$APP_AOT" --arm-b-app-aot "$ARM_B_APP_AOT" \
+            --simfb-file-write "$SIMFB_FILE_WRITE_MODE" --arm-b-simfb-file-write "$ARM_B_SIMFB_FILE_WRITE_MODE"
 
       - name: Restore runner settings
         if: always()

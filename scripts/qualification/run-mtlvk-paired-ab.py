@@ -487,13 +487,17 @@ def run_leg(args, fixture, image, folder, work, leg):
         for key in ("VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES", "MESA_SHADER_CACHE_DISABLE",
                     "MESA_GLSL_CACHE_DISABLE", "MTLVK_LAVAPIPE_ICD"):
             env.pop(key, None)
+        simfb_file_write = leg.get("simfb_file_write", "default")
+        if simfb_file_write in ("0", "1"):
+            env["SIMFB_FILE_WRITE"] = simfb_file_write
         env["VK_DRIVER_FILES"] = str(manifests[0])
         env["MTLVK_PIPELINE_CACHE"] = str(cache / "mtlvk-pipelines")
         keys = ("VK_DRIVER_FILES", "MESA_SHADER_CACHE_DIR", "MTLVK_PIPELINE_CACHE")
         for key in keys[1:]:
             Path(env[key]).mkdir(parents=True, exist_ok=True)
         (folder / "mesa-selection.txt").write_text(
-            f"mesa_driver={driver}\nboot_mode={args.boot_mode}\nMESA_SHADER_CACHE_DISABLE=unset\n"
+            f"mesa_driver={driver}\nboot_mode={args.boot_mode}\napp_aot={leg['app_aot']}\n"
+            f"simfb_file_write={simfb_file_write}\nMESA_SHADER_CACHE_DISABLE=unset\n"
             + "".join(f"{key}={env[key]}\n" for key in keys))
         create_attempted = True
         sim("device", "create", "--model", "iPhone 17 Pro", "--ios", RUNTIME_BUILD, DEVICE,
@@ -506,8 +510,14 @@ def run_leg(args, fixture, image, folder, work, leg):
         limits = json.loads(sim("limits", "--json", log=folder / "limits.json"))
         if limits["usage"]["running"] != [DEVICE]:
             raise ValueError("Expected only the paired benchmark device to be running")
+        app_aot = leg["app_aot"]
+        install_env = dict(env, X86SIM_APP_AOT=app_aot)
+        if app_aot == "1":
+            install_env.pop("X86SIM_NO_AUTO_AOT", None)
+        install_started = time.monotonic()
         command([str(install / "bin/x86sim"), "--phone", DEVICE, "install", str(fixture)],
-                timeout=180, env=dict(env, X86SIM_APP_AOT="0"), log=folder / "fixture-install.log")
+                timeout=420 if app_aot == "1" else 180, env=install_env, log=folder / "fixture-install.log")
+        leg["install_seconds"] = round(time.monotonic() - install_started, 3)
 
         if args.boot_mode == "warm":
             container = Path(phone("get_app_container", BUNDLE, "data")).resolve(strict=True)
@@ -728,6 +738,10 @@ def main():
     parser.add_argument("--mesa-driver", choices=("bundled", "system"), default="bundled")
     parser.add_argument("--arm-b-mesa-driver", choices=("same", "bundled", "system"), default="same")
     parser.add_argument("--boot-mode", choices=("cold", "warm"), default="cold")
+    parser.add_argument("--app-aot", choices=("0", "1"), default="0")
+    parser.add_argument("--arm-b-app-aot", choices=("same", "0", "1"), default="same")
+    parser.add_argument("--simfb-file-write", choices=("default", "0", "1"), default="default")
+    parser.add_argument("--arm-b-simfb-file-write", choices=("same", "default", "0", "1"), default="same")
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
         parser.error("Run this entry point in GitHub Actions")
@@ -769,6 +783,13 @@ def main():
                    "errors": [], "cleanup_passed": False}
             leg["mesa_driver"] = (args.arm_b_mesa_driver if arm == "B" and args.arm_b_mesa_driver != "same"
                                   else args.mesa_driver)
+            leg["app_aot"] = (args.arm_b_app_aot if arm == "B" and args.arm_b_app_aot != "same"
+                              else args.app_aot)
+            leg["simfb_file_write"] = (
+                args.arm_b_simfb_file_write
+                if arm == "B" and args.arm_b_simfb_file_write != "same"
+                else args.simfb_file_write
+            )
             report["legs"].append(leg)
             run_leg(args, fixture, images[arm], folder, work, leg)
             write_json(folder / "leg-summary.json", leg)
