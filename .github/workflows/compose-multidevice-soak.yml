@@ -23,6 +23,11 @@ on:
         description: llvmpipe worker count (positive integer or unset)
         type: string
         default: '1'
+      feature_preset:
+        description: Optional x86Sim device feature preset (default, lean, or lean-no-wallet)
+        type: choice
+        options: [default, lean, lean-no-wallet]
+        default: default
 
 permissions: {}
 
@@ -237,6 +242,7 @@ jobs:
       - name: Run the concurrent Compose benchmark
         env:
           LP_NUM_THREADS: ${{ inputs.lp_num_threads }}
+          FEATURE_PRESET: ${{ inputs.feature_preset }}
         run: |
           if [[ "$LP_NUM_THREADS" == unset ]]; then unset LP_NUM_THREADS; fi
           unset SIMFB_RING SIMFB_RING_LINUX
@@ -244,7 +250,8 @@ jobs:
           if [[ "$ALLOW_FEASIBILITY" == true ]]; then flags+=(--allow-feasibility); fi
           /usr/bin/python3 -B scripts/qualification/run-compose-multidevice-soak.py \
             --evidence "$EVIDENCE" --fixture "$RUNNER_TEMP/compose-app" \
-            --devices "$DEVICE_COUNT" --seconds "$DURATION_SECONDS" "${flags[@]}"
+            --devices "$DEVICE_COUNT" --seconds "$DURATION_SECONDS" \
+            --feature-preset "$FEATURE_PRESET" "${flags[@]}"
       - name: Remove job-owned simulator components and temporary input
         if: always()
         run: |
