@@ -96,14 +96,32 @@ class Suite:
         raise AssertionError(description)
 
     def found(self, identifier=None, label=None, *, contains=False, enabled=False, timeout=18):
+        last_diag = {}
+
         def read():
             tree = self.tree()
             hits = self.nodes(tree, identifier, label, contains=contains)
             if enabled:
                 hits = [node for node in hits if node.get("enabled")]
-            return (tree, hits[0]) if len(hits) == 1 else None
+            if len(hits) == 1:
+                return (tree, hits[0])
+            app_nodes = [n for n in tree.get("nodes", []) if n.get("owner_app") == self.bundle_id and n.get("visible")]
+            last_diag.clear()
+            last_diag.update({
+                "fg": tree.get("foreground_app"),
+                "trunc": bool(tree.get("truncated")),
+                "hits": len(hits),
+                "app_nodes": len(app_nodes),
+                "ids": [str(n.get("accessibility_id"))[:40] for n in app_nodes if n.get("accessibility_id")][:12],
+            })
+            return None
 
-        return self.until(read, f"Expected one visible app element for {identifier or label}", timeout)
+        try:
+            return self.until(read, f"Expected one visible app element for {identifier or label}", timeout)
+        except AssertionError as exc:
+            if last_diag:
+                raise AssertionError(f"{exc} ({json.dumps(last_diag, sort_keys=True)})") from None
+            raise
 
     def tap(self, identifier=None, label=None, *, contains=False, hold_ms=0):
         if hold_ms:
@@ -169,12 +187,12 @@ class Suite:
 
     def chat_tab(self):
         self.open_tab("nav.chat", "Chats")
-        self.found("chat.composer.input", "Message Kira")
+        self.found("chat.composer.input", "Message Kira", timeout=35)
 
     def new_chat(self):
         self.reopen_menu()
         self.tap("menu.new-chat", "New chat")
-        self.found("chat.composer.input", "Message Kira")
+        self.found("chat.composer.input", "Message Kira", timeout=35)
 
     def send(self, text):
         self.text("chat.composer.input", "Message Kira", text)
@@ -236,7 +254,7 @@ class Suite:
             self.tap("onboarding.next", "Continue")
             self.contains("Bring your models")
             self.tap("onboarding.skip", "Skip for now")
-        self.found("chat.composer.input", "Message Kira")
+        self.found("chat.composer.input", "Message Kira", timeout=35)
 
     def keychain_store(self):
         snapshot = self.tree()

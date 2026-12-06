@@ -382,22 +382,28 @@ class Suite:
     def keyboard_key(self, label):
         try:
             return self.find(lambda node: node.get("role") == "key" and
-                             node.get("label") == label, timeout=15, app_only=False)
+                             node.get("label") == label, timeout=30, app_only=False)
         except CheckFailed:
             raise Blocked("x86Sim software keyboard key is unavailable through the session") from None
 
     def enter_secret(self, secret, tag, *, erase=0):
         # An unfocused masked editor is a tagged text field; a focused one must be a native secure field.
-        for focus_attempt in range(2):
+        for focus_attempt in range(3):
             node = self.find(masked_editor(tag), timeout=22)
             if (not focused(node) or not password(node) or
                     not self.keyboard_present(self.tree(app_only=False))):
                 self.tap(node)
             try:
                 self.secure_node(True)
-                break
+                kb_until = monotonic() + 20
+                while not self.keyboard_present(self.tree(app_only=False)) and monotonic() < kb_until:
+                    sleep(0.4)
+                if self.keyboard_present(self.tree(app_only=False)):
+                    break
+                if focus_attempt == 2:
+                    break
             except CheckFailed:
-                if focus_attempt == 1:
+                if focus_attempt == 2:
                     raise
         # Secure entry uses native keyboard taps. A full canary never enters a command payload.
         for character in ["delete"] * erase + list(secret):

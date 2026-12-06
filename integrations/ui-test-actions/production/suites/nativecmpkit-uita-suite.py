@@ -274,8 +274,8 @@ def tap_point(device, x, y):
 
 
 def verify_viewport(device, window_class):
-    device.ui.screenshot()
-    viewport = device.command("device.info")["viewport"]
+    device._retry_read(lambda: device.ui.screenshot(), deadline_s=25.0)
+    viewport = device._retry_read(lambda: device.command("device.info"), deadline_s=25.0)["viewport"]
     width, height = viewport["width"], viewport["height"]
     require(width < height and (width >= 700 if window_class == "tablet" else 0 < width <= 500),
             "Portrait viewport does not match the requested Showcase window class")
@@ -844,8 +844,12 @@ def main():
                 view = verify_viewport(device, window_class)
                 report["viewport"] = view
             except Exception as error:
-                report["cases"]["simulator-window-class"] = {"status": "failed",
-                                                              "error_type": type(error).__name__}
+                entry = {"status": "failed", "error_type": type(error).__name__}
+                if getattr(error, "status", None) is not None:
+                    entry["http_status"] = error.status
+                if getattr(error, "code", None):
+                    entry["error_code"] = str(error.code)[:64]
+                report["cases"]["simulator-window-class"] = entry
                 dump(args.output / "report.json", report)
         # Observe every supported route once. A route visit earns no functional row credit.
         if args.mode == "all" and ios and not ios_tablet and view and not args.case and not args.flows:

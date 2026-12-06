@@ -218,7 +218,7 @@ class X86Sim:
             )
             if (focus.get("focused") is not True or focus.get("text_input") is not True
                     or (focus.get("oid") != oid and not bound) or focus.get("error")
-                    or kind not in (*TEXT_ROLES, "securefield")
+                    or kind not in (*TEXT_ROLES, "keyinput", "securefield")
                     or (focus.get("id") is not None and not isinstance(focus["id"], str))):
                 raise ValueError("native first responder does not match the focused element")
         except (AttributeError, KeyError, OSError, TypeError, ValueError):
@@ -496,8 +496,16 @@ class X86Sim:
             focus = self._native_focus(snapshot, observed) if observed is not None else None
             if focus is None or self._is_secure_focus(focus):
                 raise CommandError("element_not_actionable", "The verified text target lost focus or changed.", 422)
-            # The pinned SIMAX serializer omits empty text from both observations.
-            if observed.get("value", "") == entry and focus.get("value", "") == entry:
+            # The pinned SIMAX serializer omits empty text from both observations; custom UIKeyInput
+            # hosts (e.g., Compose CMPTextInputView) may not expose a UIKit text property on focus.
+            keyinput_bound = (
+                focus.get("kind") == "keyinput"
+                and "value" not in focus
+                and focus.get("expected_oid") == observed.get("oid")
+                and isinstance(focus.get("input_binding"), str)
+                and bool(focus.get("input_binding"))
+            )
+            if observed.get("value", "") == entry and (focus.get("value", "") == entry or keyinput_bound):
                 return {"ok": True, "verified": True, "method": "native"}
             if monotonic() >= deadline:
                 raise CommandError("text_mismatch", "The native field value did not match the replacement.", 422)
