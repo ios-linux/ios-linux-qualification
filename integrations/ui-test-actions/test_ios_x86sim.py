@@ -261,7 +261,7 @@ class TestNativeFocusWait(unittest.TestCase):
             self.assertEqual(typed, [])
 
     def test_audio_state_and_audio_interrupt_commands_validate_and_dispatch(self):
-        driver = ios_mod.X86Sim.__new__(ios_mod.X86Sim)
+        driver = ios_x86sim.X86Sim.__new__(ios_x86sim.X86Sim)
         driver.app_ids = frozenset(("dev.veyra.app",))
         driver.install_paths = {}
         self.assertIn("audio.state", driver.capabilities())
