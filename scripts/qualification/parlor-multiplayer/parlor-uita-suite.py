@@ -295,10 +295,11 @@ def admit_peer(host, peer, game, code, lobbies):
         r"|Enter the host's room code to join their table\."
     )
     for join_attempt in range(3):
-        if join_attempt == 0 or (not peer.find("Room code", enabled=True) and peer.find(join_re, enabled=True)):
-            peer.press(join_re, scroll=4)
-        lobbies.permission_and_name(peer, False)
         try:
+            if join_attempt == 0 or (not peer.find("Room code", enabled=True) and peer.find(join_re, enabled=True)):
+                peer.press(join_re, scroll=4)
+            if not peer.find("Room code", enabled=True):
+                lobbies.permission_and_name(peer, False)
             peer.field("Room code", code)
             break
         except Exception:
@@ -306,7 +307,11 @@ def admit_peer(host, peer, game, code, lobbies):
                 if callable(getattr(peer, "scroll", None)):
                     for _ in range(4):
                         peer.scroll("up")
-                lobbies.permission_and_name(peer, False)
+                if not peer.find("Room code", enabled=True):
+                    try:
+                        lobbies.permission_and_name(peer, False)
+                    except Exception:
+                        pass
                 if peer.find("Room code", enabled=True) or peer.find(join_re, enabled=True) or peer.find(r"Your name|Enter your name|Save name", enabled=True):
                     time.sleep(0.5)
                     continue
