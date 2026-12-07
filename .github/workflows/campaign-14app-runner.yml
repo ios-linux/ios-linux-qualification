@@ -113,7 +113,23 @@ jobs:
       - name: Prepare Linux host toolchains
         run: |
           set -euo pipefail
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/lib/android
+          # Provision 16 GiB swapfile so large Release links and simulator boots do not OOM on 16 GiB free runners.
+          swap_dir=""
+          for cand in /mnt /; do
+            avail_kb=$(df -Pk "$cand" | awk 'NR==2 {print $4}')
+            if (( avail_kb >= 24 * 1024 * 1024 )); then
+              swap_dir="$cand"
+              break
+            fi
+          done
+          if [[ -n "$swap_dir" && ! -f "${swap_dir%/}/swapfile-campaign" ]]; then
+            sudo fallocate -l 16G "${swap_dir%/}/swapfile-campaign" || sudo dd if=/dev/zero of="${swap_dir%/}/swapfile-campaign" bs=1M count=16384 status=none
+            sudo chmod 600 "${swap_dir%/}/swapfile-campaign"
+            sudo mkswap "${swap_dir%/}/swapfile-campaign" >/dev/null
+            sudo swapon "${swap_dir%/}/swapfile-campaign"
+            free -h
+          fi
           bash scripts/setup/darwin-llvm.sh
           sudo apt-get install -y --no-install-recommends \
             squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd jq unzip librsvg2-bin
