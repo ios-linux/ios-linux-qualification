@@ -19,8 +19,8 @@ resolve() {
 xtool=$(resolve xtool "$XTOOL_IMAGE")
 oras manifest fetch "$xtool" > "$tools/manifest.json"
 revision=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/manifest.json")
-if [[ $revision != 'eeb1eba1ba492e3449a4427b0a8f6f1e5aec38a6' ]]; then
-  echo "xtool image revision $revision does not match required revision eeb1eba1ba492e3449a4427b0a8f6f1e5aec38a6" >&2
+if [[ $revision != 'd3a10c399da76e43141f6f797e15bc44e6b39d9a' ]]; then
+  echo "xtool image revision $revision does not match required revision d3a10c399da76e43141f6f797e15bc44e6b39d9a" >&2
   exit 1
 fi
 # Verify the source blobs for the pinned builder.
