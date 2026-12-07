@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: e042b1951c663355c5fe15eeda0be6797529387a
+          ref: ab4f73675434510f7047cc442db533bc177b7d90
           sparse-checkout: |
             ci
             tools/dev/actool
@@ -132,18 +132,18 @@ jobs:
           fi
           bash scripts/setup/darwin-llvm.sh
           sudo apt-get install -y --no-install-recommends \
-            squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd jq unzip librsvg2-bin
+            squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd jq unzip librsvg2-bin xorriso p7zip-full
           bash scripts/setup/swift-linux.sh
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             bash scripts/setup/x86sim-userns.sh
             bash scripts/setup/x86sim-libimobiledevice.sh
           fi
 
-      - name: Provision pinned baseline tools (xtool 138ac0b76, x86sim d61442063)
+      - name: Provision pinned baseline tools (xtool 01c30fb46, x86sim ab4f73675)
         env:
           GH_TOKEN: ${{ github.token }}
-          XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:5da773e83d67a6d0d4126491e83a695e428d04a0f8a75a9a4fa42bcc7c7be716
-          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:c8e08b69f452cc7cdd90c7a8606fb694075fa3bb2df7dfcbac26f097728ebaee
+          XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:c229038bfa3727b108972134ed8e194e1f7f4912af013f087d68aa80e5009055
+          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:eacb266f57543573aa6b2df685845f1eb3c55396df8293220bab61778ac6fe35
         run: |
           set -euo pipefail
           umask 077
@@ -157,7 +157,7 @@ jobs:
 
           oras manifest fetch "$XTOOL_IMAGE" > "$tools/xtool-manifest.json"
           xtool_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/xtool-manifest.json")
-          [[ "$xtool_rev" == "138ac0b76caefb1090e26cd03e6f1d79e4d6da2d" ]]
+          [[ "$xtool_rev" == "01c30fb464674b83239384fc1dd8d1fcd3104548" ]]
           oras pull "$XTOOL_IMAGE" --output "$tools/xtool"
           (
             cd "$tools/xtool"
@@ -190,11 +190,26 @@ jobs:
           wrap_host_tool curl /usr/bin/curl
           # Provide Apple-compatible genstrings on PATH for Xcode localization script phases (#34).
           install -m755 "$GITHUB_WORKSPACE/scripts/setup/genstrings" "$tools/bin/genstrings"
+          # Provision pinned rcodesign 0.29.0 (xtool sign) and ipsw 3.1.743 (x86sim dev setup metal #15).
+          rcodesign_tgz="$tools/rcodesign.tar.gz"
+          curl -fsSL --retry 3 -o "$rcodesign_tgz" \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz"
+          printf 'dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  %s\n' "$rcodesign_tgz" | sha256sum -c -
+          tar -xzf "$rcodesign_tgz" --strip-components=1 -C "$tools/bin" --wildcards '*/rcodesign'
+          chmod 755 "$tools/bin/rcodesign"
+          rm -f "$rcodesign_tgz"
+          ipsw_tgz="$tools/ipsw.tar.gz"
+          curl -fsSL --retry 3 -o "$ipsw_tgz" \
+            "https://github.com/blacktop/ipsw/releases/download/v3.1.743/ipsw_3.1.743_linux_x86_64.tar.gz"
+          printf '56e9ba754781dfeaa3b84f733ad25e63ef8e2683214a321e06b31a0d85f95e4c  %s\n' "$ipsw_tgz" | sha256sum -c -
+          tar -xzf "$ipsw_tgz" -C "$tools/bin" ipsw
+          chmod 755 "$tools/bin/ipsw"
+          rm -f "$ipsw_tgz"
 
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             oras manifest fetch "$X86SIM_IMAGE" > "$tools/x86sim-manifest.json"
             x86sim_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/x86sim-manifest.json")
-            [[ "$x86sim_rev" == "e042b1951c663355c5fe15eeda0be6797529387a" ]]
+            [[ "$x86sim_rev" == "ab4f73675434510f7047cc442db533bc177b7d90" ]]
             mkdir -p "$tools/x86sim-pkg"
             oras pull "$X86SIM_IMAGE" --output "$tools/x86sim-pkg"
             export X86SIM_CI_DIR="$tools/simulator"
@@ -293,6 +308,8 @@ jobs:
           SDKROOT_IOS=$(realpath -e "$bundle/$(jq -er '.targetTriples["arm64-apple-ios"].sdkRootPath' "$meta")")
           export SDKROOT_SIM SDKROOT_IOS
           export SWIFT_SDK_BUNDLE="$bundle"
+          export XTOOL_SDK_ROOT="$bundle"
+          export X86SIM_XCTEST_PLATFORMS="$bundle/Developer/Platforms"
           export XCODE_APP_DIR="$xcode"
           export CAMPAIGN_DIR="$GITHUB_WORKSPACE/campaign-repo"
           export APP_DIR="$CAMPAIGN_DIR/apps/$APP_SLUG"

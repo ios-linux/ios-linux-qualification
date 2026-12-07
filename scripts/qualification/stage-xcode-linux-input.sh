@@ -64,7 +64,7 @@ for plugin_name in libAppIntentsMacros.dylib libTipKitMacros.dylib; do
 done
 export COPYFILE_DISABLE=1
 /usr/bin/time -p tar --exclude '*/prebuilt-modules' --exclude '*.dSYM' \
-  -cf - "${paths[@]}" | zstd -T3 -9 -o "$out/xcode-sdk-input.tar.zst"
+  -cf - "${paths[@]}" | zstd -T0 -3 -o "$out/xcode-sdk-input.tar.zst"
 cd "$out"
 shasum -a 256 XcodeSystemResources.pkg > package.sha256
 shasum -a 256 xcode-sdk-input.tar.zst > sdk.sha256
