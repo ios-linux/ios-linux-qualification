@@ -145,28 +145,38 @@ def recover(host, peer, wait_marker, lobbies, away, record=None):
     mark("peer-rejoin")
     deadline = time.monotonic() + 75
     while time.monotonic() < deadline:
+        if peer.find(wait_marker):
+            break
         # On iOS, fresh launches start P2pPermissionGate at PermissionStatus.Unknown, so
         # ResumeMultiplayer always enters P2pPermissionRationaleScreen ("Continue") before
-        # ResumePeer. Always dismiss REJOIN / NETWORK_CONTINUE / NATIVE_ALLOW BEFORE
-        # checking wait_marker, because wait_marker text may also appear while the
-        # network rationale sheet is still blocking reconnection.
+        # ResumePeer. Never break on REJOIN; keep tapping REJOIN / NETWORK_CONTINUE /
+        # NATIVE_ALLOW until the active match wait_marker appears.
         if (
             peer.maybe(lobbies.REJOIN)
             or peer.maybe(lobbies.NETWORK_CONTINUE)
             or peer.maybe(lobbies.NATIVE_ALLOW)
         ):
-            time.sleep(0.3)
             continue
-        if peer.find(wait_marker):
-            break
         time.sleep(0.3)
     mark("peer-marker")
     peer.wait(wait_marker, scroll=4, timeout=35)
     mark("peer-covered")
     lobbies.assert_covered([peer])
     mark("host-away-clear")
-    if peer.maybe(lobbies.NETWORK_CONTINUE) or peer.maybe(lobbies.NATIVE_ALLOW):
-        time.sleep(0.5)
+    if callable(getattr(host, "find", None)):
+        away_deadline = time.monotonic() + 45
+        while time.monotonic() < away_deadline and host.find(away):
+            # In Whodunit, wait_marker matches "Continue", so peer-rejoin can exit early
+            # while peer is still on P2pPermissionRationaleScreen. Only while host still
+            # shows the peer away, dismiss any remaining rationale/permission/rejoin UI.
+            if (
+                peer.maybe(lobbies.NETWORK_CONTINUE)
+                or peer.maybe(lobbies.NATIVE_ALLOW)
+                or peer.maybe(lobbies.REJOIN)
+            ):
+                time.sleep(0.6)
+                continue
+            time.sleep(0.4)
     host.absent_until_stable(away)
     if record is not None:
         record.pop("subphase", None)
