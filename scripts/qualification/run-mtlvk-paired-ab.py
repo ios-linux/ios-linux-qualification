@@ -539,6 +539,11 @@ def preserve_diagnostics(folder, device_dir, cache, log, kernel_before, leg):
 
     reports = []
     if device_dir is not None:
+        for tmp_dir in (device_dir / "data/tmp", device_dir / "data/private/tmp", device_dir / "tmp"):
+            if tmp_dir.is_dir():
+                for path in sorted(tmp_dir.glob("vkmtl-direct-*.log")):
+                    if path.is_file():
+                        shutil.copyfile(path, folder / path.name)
         for location in (device_dir / "data/Library/Logs", device_dir / "data/var/mobile/Library/Logs"):
             for name in ("CrashReporter", "DiagnosticReports"):
                 for path in (location / name).rglob("*"):
