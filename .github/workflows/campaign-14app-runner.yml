@@ -133,7 +133,7 @@ jobs:
           bash scripts/setup/darwin-llvm.sh
           sudo apt-get install -y --no-install-recommends \
             squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd jq unzip librsvg2-bin xorriso p7zip-full \
-            libheif-examples libheif-plugin-libde265 poppler-utils
+            libheif-examples libheif-plugin-libde265 poppler-utils mesa-vulkan-drivers vulkan-tools
           bash scripts/setup/swift-linux.sh
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             bash scripts/setup/x86sim-userns.sh

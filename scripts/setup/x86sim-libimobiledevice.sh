@@ -6,7 +6,8 @@ set -euo pipefail
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends autoconf automake libtool \
   libcurl4-openssl-dev libssl-dev libusb-1.0-0-dev liblzma-dev \
-  libheif-examples libheif-plugin-libde265 librsvg2-bin poppler-utils python3-pil
+  libheif-examples libheif-plugin-libde265 librsvg2-bin poppler-utils python3-pil \
+  mesa-vulkan-drivers vulkan-tools
 prefix="$RUNNER_TEMP/imobiledevice"
 work=$(mktemp -d "$RUNNER_TEMP/imobiledevice-source.XXXXXX")
 trap 'rm -rf "$work"' EXIT
