@@ -145,24 +145,28 @@ def recover(host, peer, wait_marker, lobbies, away, record=None):
     mark("peer-rejoin")
     deadline = time.monotonic() + 75
     while time.monotonic() < deadline:
-        if peer.find(wait_marker):
-            break
         # On iOS, fresh launches start P2pPermissionGate at PermissionStatus.Unknown, so
         # ResumeMultiplayer always enters P2pPermissionRationaleScreen ("Continue") before
-        # ResumePeer. Never break on REJOIN; keep tapping REJOIN / NETWORK_CONTINUE /
-        # NATIVE_ALLOW until the active match wait_marker appears.
+        # ResumePeer. Always dismiss REJOIN / NETWORK_CONTINUE / NATIVE_ALLOW BEFORE
+        # checking wait_marker, because wait_marker text may also appear while the
+        # network rationale sheet is still blocking reconnection.
         if (
             peer.maybe(lobbies.REJOIN)
             or peer.maybe(lobbies.NETWORK_CONTINUE)
             or peer.maybe(lobbies.NATIVE_ALLOW)
         ):
+            time.sleep(0.3)
             continue
+        if peer.find(wait_marker):
+            break
         time.sleep(0.3)
     mark("peer-marker")
     peer.wait(wait_marker, scroll=4, timeout=35)
     mark("peer-covered")
     lobbies.assert_covered([peer])
     mark("host-away-clear")
+    if peer.maybe(lobbies.NETWORK_CONTINUE) or peer.maybe(lobbies.NATIVE_ALLOW):
+        time.sleep(0.5)
     host.absent_until_stable(away)
     if record is not None:
         record.pop("subphase", None)
@@ -839,6 +843,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
         rack_steps = {id(d): 0 for d in devices}
         draw_search_steps = {id(d): 0 for d in devices}
         vert_scroll_steps = {id(d): 0 for d in devices}
+        tile_try_steps = {id(d): 0 for d in devices}
         domino_hand_state_re = r"Playable tile|Selected tile|Does not fit this turn"
         domino_playable_state_re = r"Playable tile|Selected tile"
         domino_active_turn_re = (
@@ -960,6 +965,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     )
                     rack_steps[id(device)] = 0
                     draw_search_steps[id(device)] = 0
+                    tile_try_steps[id(device)] = 0
                     return True
                 if device.find("Show my tiles"):
                     _press_scrollable(
@@ -1059,7 +1065,9 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                             and cur_view is not None
                             and callable(getattr(device, "click_node", None))
                         ):
-                            for candidate_node, cand_bounds in candidates:
+                            rot = tile_try_steps[id(device)] % len(candidates)
+                            ordered_candidates = candidates[rot:] + candidates[:rot]
+                            for candidate_node, cand_bounds in ordered_candidates:
                                 try:
                                     vx0 = max(4.0, cand_bounds["x"])
                                     vx1 = min(cur_view["width"] - 4.0, cand_bounds["x"] + cand_bounds["width"])
@@ -1088,6 +1096,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                                     else:
                                         device.click_node(candidate_node)
                                     clicked_tile = True
+                                    tile_try_steps[id(device)] += 1
                                     break
                                 except Exception as error:
                                     if getattr(error, "status", None) not in (409, 422):
@@ -1115,6 +1124,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                             time.sleep(0.3)
                     if turn_advanced:
                         rack_steps[id(device)] = 0
+                        tile_try_steps[id(device)] = 0
                         return True
                     if not selected_ready:
                         step = rack_steps[id(device)]
@@ -1144,6 +1154,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                             pass
                     rack_steps[id(device)] = 0
                     draw_search_steps[id(device)] = 0
+                    tile_try_steps[id(device)] = 0
                     return True
                 # No playable tile visible while hand is revealed: Draw one tile / Pass turn sits
                 # at the bottom of DominoHand (possibly below fold) OR a playable tile sits off-rack.
