@@ -784,6 +784,19 @@ def run_leg(args, fixture, image, folder, work, leg):
         if (after_app != app_pid or renderer_pids() != [renderer_pid] or
                 any(process_sample(pid)[0] != identities[name] for name, pid in pids.items())):
             leg["errors"].append("Compose or mtlvk restarted during the leg")
+        peers = {}
+        for line in log.read_text(errors="replace").splitlines():
+            m = re.match(r"mtlvk stats: conn(\d+) pid (\d+) (\S+): (\d+) command buffers committed", line)
+            if m:
+                peers[f"conn{m.group(1)}"] = {"pid": int(m.group(2)), "peer": m.group(3), "cbs": int(m.group(4))}
+        leg["mtlvk_peers"] = peers
+        direct_spec = leg.get("direct_vkmtl") or "none"
+        if direct_spec != "none":
+            direct_active = [p for p in peers.values() if p["peer"] != "metalhostd" and p["cbs"] > 0]
+            if not direct_active:
+                leg["errors"].append(
+                    f"X86SIM_DIRECT_VKMTL={direct_spec} never activated (peers={peers})"
+                )
     except Exception as exc:
         leg["errors"].append(f"{type(exc).__name__}: {exc}")
     finally:

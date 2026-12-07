@@ -101,9 +101,9 @@ on:
         options: ['0', '1']
         default: '0'
       arm_b_direct_vkmtl:
-        description: Optional Arm B X86SIM_DIRECT_VKMTL override (none, ComposeQualification, backboardd,ComposeQualification, or all)
+        description: Optional Arm B X86SIM_DIRECT_VKMTL override (none, Qualification, backboardd,Qualification, or all)
         type: choice
-        options: ['none', 'ComposeQualification', 'backboardd,ComposeQualification', 'all']
+        options: ['none', 'Qualification', 'backboardd,Qualification', 'all']
         default: 'none'
 
 permissions: {}
