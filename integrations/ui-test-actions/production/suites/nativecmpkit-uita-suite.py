@@ -561,6 +561,18 @@ def custom_and_disabled_slider(device, _view, capture):
     capture("after")
 
 
+def _wait_any(device, query, *, seconds=25, scope="active"):
+    """Wait until at least one accessibility node matches `query` (tolerating BFCache/DOM duplicates)."""
+    deadline = time.monotonic() + seconds
+    while True:
+        hits = device.nodes(query, scope=scope)
+        if hits:
+            return hits[0]
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"Timed out waiting for any node matching {query!r}")
+        time.sleep(0.25)
+
+
 def web_history(device, _view, capture):
     back = "Navigate Back"
     forward = "Navigate Forward"
@@ -577,22 +589,27 @@ def web_history(device, _view, capture):
     # to build a genuine 2-entry WKBackForwardList and exercise back/forward transitions.
     device.scroll(in_page_link)
     device.tap(in_page_link)
-    device.wait("~nickel", seconds=35)
+    _wait_any(device, "~nickel", seconds=35)
     device.wait("~Finished · errors 0 · back false", seconds=35)
     device.scroll(load_url)
     device.tap(load_url)
-    device.wait("~NativeCmpKit", seconds=35)
+    _wait_any(device, "~NativeCmpKit", seconds=35)
     device.wait("~Finished · errors 0 · back true", seconds=35)
     device.wait({"label": back, "enabled": True})
     device.wait({"label": forward, "enabled": False})
     capture("second-page")
     device.tap(back)
-    device.wait("~nickel", seconds=25)
+    try:
+        device.wait({"label": forward, "enabled": True}, seconds=5)
+    except RuntimeError:
+        if device.nodes({"label": back, "enabled": True}):
+            device.tap(back)
+        device.wait({"label": forward, "enabled": True}, seconds=20)
+    _wait_any(device, "~nickel", seconds=25)
     device.wait("~Finished · errors 0 · back false", seconds=25)
-    device.wait({"label": forward, "enabled": True})
     device.wait({"label": back, "enabled": False})
     device.tap(forward)
-    device.wait("~NativeCmpKit", seconds=35)
+    _wait_any(device, "~NativeCmpKit", seconds=35)
     device.wait("~Finished · errors 0 · back true", seconds=35)
     device.wait({"label": forward, "enabled": False})
     device.wait({"label": back, "enabled": True})
@@ -857,7 +874,7 @@ def photos_selection(device, view, capture):
     try:
         device.wait("1 image picked:")
     except RuntimeError as exc:
-        raise RuntimeError(f"{exc} [{_picker_diag(device, bounds=bounds, kind='image')}]") from None
+        raise AssertionError(f"{exc} [{_picker_diag(device, bounds=bounds, kind='image')}]") from None
     device.scroll("Picked image")
     preview = rect(device, "Picked image")
     # Confirm the imported photo actually rendered. A content description
@@ -1000,7 +1017,7 @@ def phone_files_save(device, view, capture):
     try:
         device.wait("Ready to export")
     except RuntimeError as exc:
-        raise RuntimeError(f"{exc} [{_picker_diag(device, bounds=chosen_bounds, kind='image')}]") from None
+        raise AssertionError(f"{exc} [{_picker_diag(device, bounds=chosen_bounds, kind='image')}]") from None
     device.wait({"label": "Export Photo", "enabled": True})
     # 1. Export cancel path (IO-SAVE-002).
     device.tap("Export Photo")
@@ -1659,7 +1676,7 @@ def phone_date_wheels(device, view, capture):
     for _ in range(2):
         if wheels:
             break
-        gx = max(view["width"] // 2, view["width"] - 24)
+        gx = max(view["width"] // 2, view["width"] - 10)
         device.command(
             "pointer.swipe", x=gx, y=view["height"] * 76 // 100,
             end_x=gx, end_y=view["height"] * 28 // 100, duration_ms=520, settle="off",
@@ -1694,7 +1711,7 @@ def phone_time_local_24h(device, view, capture):
     before_24 = r2_node["label"]
     wheels24 = _picker_wheels(device, view, min_y=r2_node["bounds"]["y"])
     if not wheels24:
-        gx = max(view["width"] // 2, view["width"] - 24)
+        gx = max(view["width"] // 2, view["width"] - 10)
         device.command(
             "pointer.swipe", x=gx, y=view["height"] * 76 // 100,
             end_x=gx, end_y=view["height"] * 28 // 100, duration_ms=520, settle="off",
@@ -1813,20 +1830,31 @@ def phone_permission_notification(device, view, capture):
 
 def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
     def _run(device, view, capture):
-        capture("before")
         granted, _status, req_btn = _permission_card_controls(device, perm_name, view)
-        b = req_btn["bounds"]
-        tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
+        capture("before")
+        # Let any LazyColumn fling settle before tapping so the click is not eaten as a fling cancel.
+        time.sleep(0.25)
+        _tap_box(device, req_btn["bounds"])
         if granted["label"] != "Is permission granted: true":
-            for step in range(max_prompts):
-                clicked = _click_first_scope_button(
-                    device, alert_buttons,
-                    seconds=12.0 if step == 0 else 4.0,
-                    capture=capture if step == 0 else None,
-                )
-                if clicked is None:
+            clicked_any = False
+            for tap_attempt in range(3):
+                for step in range(max_prompts):
+                    clicked = _click_first_scope_button(
+                        device, alert_buttons,
+                        seconds=(8.0 if tap_attempt == 0 else 5.0) if step == 0 else 4.0,
+                        capture=capture if (step == 0 and not clicked_any) else None,
+                    )
+                    if clicked is None:
+                        break
+                    clicked_any = True
+                    time.sleep(0.4)
+                if clicked_any:
                     break
-                time.sleep(0.4)
+                g_now, _s_now, req_btn = _permission_card_controls(device, perm_name, view)
+                if g_now["label"] == "Is permission granted: true" or tap_attempt == 2:
+                    break
+                time.sleep(0.25)
+                _tap_box(device, req_btn["bounds"])
         deadline = time.monotonic() + 18
         last_status = ""
         while time.monotonic() < deadline:
@@ -1837,7 +1865,10 @@ def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
                 return
             _click_first_scope_button(device, alert_buttons, seconds=0.5)
             time.sleep(0.3)
-        raise AssertionError(f"{perm_name} permission did not transition to Granted (observed: {last_status})")
+        raise AssertionError(
+            f"{perm_name} permission did not transition to Granted "
+            f"(observed: {last_status}; {_scope_all_diag(device)})"
+        )
     return _run
 
 
@@ -1916,7 +1947,7 @@ def phone_contacts_otp(device, _view, capture):
         except RuntimeError as exc:
             if attempt == 0 and device.nodes("~Contact result: Error"):
                 continue
-            raise RuntimeError(f"{exc} [{_picker_diag(device, bounds=None, kind='contact')}]") from None
+            raise AssertionError(f"{exc} [{_picker_diag(device, bounds=None, kind='contact')}]") from None
         chosen = None
         chosen_node = None
         deadline = time.monotonic() + 15
@@ -1949,7 +1980,7 @@ def phone_contacts_otp(device, _view, capture):
         except RuntimeError as exc:
             if attempt == 0 and device.nodes("~Contact result: Error"):
                 continue
-            raise RuntimeError(f"{exc} [{_picker_diag(device, bounds=chosen_node.get('bounds'), kind='contact')}]") from None
+            raise AssertionError(f"{exc} [{_picker_diag(device, bounds=chosen_node.get('bounds'), kind='contact')}]") from None
     require(picked, "Contact selection did not return Success")
     # Also exercise picker cancel path cleanly after selection.
     device.tap("Pick one contact")

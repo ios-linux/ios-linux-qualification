@@ -197,13 +197,20 @@ class Device:
             view = self._viewport()
             width, height = view["width"], view["height"]
             center_x = width // 2
-            # Use a right-side gutter inside 16dp LazyColumn padding ([16..width-16]) yet outside
-            # centered 320pt UIDatePicker cards, staying clear of the left-edge pop gesture.
-            gutter_x = max(center_x, width - 24)
+            # Cycle across center, outer right margin (width-10, clears full-width UIKitView
+            # date/calendar cards inside 16dp-padded verticalScroll containers), and inner right
+            # gutter (width-24, stays inside 16dp-padded LazyColumns).
+            outer_gutter_x = max(center_x, width - 10)
+            inner_gutter_x = max(center_x, width - 24)
             swipes = [(swipe_start, swipe_end)] * max_swipes + [(swipe_end, swipe_start)] * max_swipes
             for idx, (start, end) in enumerate(swipes):
-                # Alternate to right gutter after 3 swipes so tall native pickers don't eat drags.
-                swipe_x = gutter_x if (idx % max_swipes) >= 3 else center_x
+                lane = idx % max_swipes
+                if lane < 2:
+                    swipe_x = center_x
+                elif (lane - 2) % 2 == 0:
+                    swipe_x = outer_gutter_x
+                else:
+                    swipe_x = inner_gutter_x
                 self.command("pointer.swipe", x=swipe_x, y=height * start // 100, end_x=swipe_x,
                              end_y=height * end // 100, duration_ms=520, settle="off")
                 time.sleep(0.55)
@@ -213,17 +220,23 @@ class Device:
 
         if len(nodes) == 1 and not self._safe_bounds(nodes[0], height, top_margin, bottom_margin):
             self.ui.screenshot()
-            nudge_x = max(x, width - 24)
+            outer_gutter_x = max(x, width - 10)
+            inner_gutter_x = max(x, width - 24)
             nudge_low = min(swipe_start, 62)
             nudge_high = max(swipe_end, 40)
             if nudge_low - nudge_high < 12:
                 nudge_low, nudge_high = swipe_start, max(swipe_end, swipe_start - 18)
+            nudge_x = outer_gutter_x
+            prev_top = None
             for _ in range(4):
                 bounds = nodes[0].get("bounds") or {}
                 top = bounds.get("y", 0)
                 bottom = top + bounds.get("height", 0)
                 if top >= top_margin and bottom <= height - bottom_margin:
                     break
+                if prev_top is not None and abs(top - prev_top) < 4:
+                    nudge_x = inner_gutter_x if nudge_x == outer_gutter_x else outer_gutter_x
+                prev_top = top
                 start, end = (nudge_low, nudge_high) if bottom > height - bottom_margin else (nudge_high, nudge_low)
                 self.command("pointer.swipe", x=nudge_x, y=height * start // 100, end_x=nudge_x,
                              end_y=height * end // 100, duration_ms=550, settle="off")
@@ -338,14 +351,17 @@ SPRINGBOARD_DISMISS_LABELS = ("Don't Allow", "Don’t Allow", "Not Now", "OK", "
 
 
 def dismiss_system_alerts(ui, *, max_dismissals=3):
-    """Clear leftover SpringBoard system permission alerts between app restarts."""
+    """Clear leftover SpringBoard system permission alerts between app restarts.
+
+    Scans SpringBoard buttons directly in `scope="all"` rather than gating on
+    `foreground_app == "com.apple.springboard"`, because `_front_app` prefers
+    allowlisted host apps even while a SpringBoard TCC alert overlays the screen.
+    """
     dismissed = 0
     for _ in range(max_dismissals):
         try:
             tree = reply_result(ui.inspect(scope="all", force_refresh=True), "tree.snapshot")
         except Exception:
-            break
-        if tree.get("foreground_app") != "com.apple.springboard":
             break
         nodes = [
             node for node in tree.get("nodes", [])
@@ -390,9 +406,8 @@ def wait_app(ui, app_id, *, seconds=120):
             node.get("owner_app") == app_id and node.get("visible") for node in tree["nodes"]
         ):
             return tree
-        if tree.get("foreground_app") == "com.apple.springboard":
-            if dismiss_system_alerts(ui, max_dismissals=2):
-                continue
+        if dismiss_system_alerts(ui, max_dismissals=2):
+            continue
         if time.monotonic() >= deadline:
             raise TimeoutError("App did not expose a visible native accessibility tree")
         time.sleep(0.35)
@@ -417,6 +432,8 @@ def restart_app(ui, app_id, *, wait_ready=True, timeout_ms=60000):
         stopped = _retry_503(lambda: reply_result(ui.action("app.status", {"id": app_id}), "app.status"))
         if stopped["running"]:
             raise RuntimeError("App is still running after termination")
+    # iOS 27 simulator preserves SpringBoard TCC alerts across app.terminate; clear again before launch.
+    dismiss_system_alerts(ui)
     reply = _retry_503(lambda: ui.action("app.launch", {"id": app_id, "timeout_ms": timeout_ms}, timeout=80))
     reply_result(reply, "app.launch")
     if wait_ready:

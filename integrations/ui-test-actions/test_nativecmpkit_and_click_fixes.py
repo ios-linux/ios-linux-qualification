@@ -613,6 +613,61 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
         self.assertIn('"Share All Contacts"', src)
         self.assertIn('"Allow Notifications"', src)
 
+    def test_inv107_nativecmpkit_permissions_scroll_webview_and_alert_dismissal(self):
+        qual_path = Path(__file__).parent / "production/suites/qualification_uita.py"
+        qual = _load_module("qualification_uita_inv107_test", qual_path, {})
+        suite_path = Path(__file__).parent / "production/suites/nativecmpkit-uita-suite.py"
+        mod = _load_module("nativecmpkit_suite_inv107_test", suite_path, {"qualification_uita": qual})
+
+        # 1. dismiss_system_alerts dismisses SpringBoard alerts even when foreground_app is the host app.
+        clicks = []
+        alert_visible = {"on": True}
+
+        class FakeAlertUI:
+            def inspect(self, scope="all", force_refresh=True):
+                nodes = [
+                    {"owner_app": "io.example.host", "role": "button", "label": "Home", "visible": True,
+                     "enabled": True, "bounds": {"x": 0, "y": 0, "width": 100, "height": 44}},
+                ]
+                if alert_visible["on"]:
+                    nodes.append({
+                        "owner_app": "com.apple.springboard", "role": "button", "label": "Don't Allow",
+                        "visible": True, "enabled": True, "bounds": {"x": 40, "y": 420, "width": 120, "height": 44},
+                    })
+                return {"ok": True, "result": {"foreground_app": "io.example.host", "nodes": nodes}}
+
+            def screenshot(self):
+                return b"png"
+
+            def action(self, cmd, params):
+                clicks.append((cmd, params))
+                alert_visible["on"] = False
+                return {"ok": True, "result": {"ok": True}}
+
+        with mock.patch.object(qual.time, "sleep", lambda _s: None):
+            dismissed = qual.dismiss_system_alerts(FakeAlertUI())
+        self.assertEqual(dismissed, 1)
+        self.assertEqual(clicks[0][0], "pointer.click")
+        self.assertEqual(clicks[0][1]["x"], 100)
+
+        # 2. _wait_any succeeds when multiple matching nodes exist (e.g. WKWebView BFCache restore).
+        class MultiNodeDevice:
+            def nodes(self, query, *, scope="active"):
+                if query == "~nickel":
+                    return [{"label": "nickel title"}, {"label": "nickel-lang/nickel"}]
+                return []
+
+        hit = mod._wait_any(MultiNodeDevice(), "~nickel", seconds=1)
+        self.assertEqual(hit["label"], "nickel title")
+
+        # 3. Source checks for outer/inner gutter cycling and AssertionError picker diag propagation.
+        q_src = qual_path.read_text(encoding="utf-8")
+        self.assertIn("outer_gutter_x = max(center_x, width - 10)", q_src)
+        self.assertIn("inner_gutter_x = max(center_x, width - 24)", q_src)
+        s_src = suite_path.read_text(encoding="utf-8")
+        self.assertNotIn("raise RuntimeError(f\"{exc} [{_picker_diag", s_src)
+        self.assertIn("raise AssertionError(f\"{exc} [{_picker_diag", s_src)
+
 
 if __name__ == "__main__":
     unittest.main()
