@@ -91,5 +91,21 @@ gradle.beforeProject { p ->
                 }
             }
         }
+        // Kotlin 2.5 Swift Export tasks (GenerateSPMPackageFromSwiftExport,
+        // BuildSPMSwiftExportPackage, MergeStaticLibrariesTask) guard execution with
+        // `onlyIf { HostManager.hostIsMac }`, causing embedSwiftExportForXcode / SPM
+        // generation to skip stages 2-4 on Linux even though stage 2 is pure JVM and
+        // stages 3-4 use llvm-libtool-darwin + x86sim xcodebuild. Clear that gate here.
+        def swiftExportTaskPrefixes = [
+            'org.jetbrains.kotlin.gradle.plugin.mpp.apple.swiftexport.tasks.GenerateSPMPackageFromSwiftExport',
+            'org.jetbrains.kotlin.gradle.plugin.mpp.apple.swiftexport.tasks.BuildSPMSwiftExportPackage',
+            'org.jetbrains.kotlin.gradle.plugin.mpp.apple.swiftexport.tasks.MergeStaticLibrariesTask',
+        ]
+        p.tasks.configureEach { t ->
+            def cls = t.class.name
+            if (swiftExportTaskPrefixes.any { cls.startsWith(it) }) {
+                t.setOnlyIf { true }
+            }
+        }
     }
 }

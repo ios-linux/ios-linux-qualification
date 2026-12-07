@@ -24,6 +24,7 @@ case "$tool" in
  gradle)
    wrapper=$1
    shift
+   export PATH="$APPLE_TOOLCHAIN/bin:$PATH"
    exec "$wrapper" --no-daemon --no-configuration-cache --no-build-cache -I "$base/scripts/repos.init.gradle" \
      "-Pkotlin.native.home=$XTOOL_WORK/kn" "-Pkotlin.native.cacheKind=none" \
      "-Pkotlin.native.binary.enableDebugTransparentStepping=false" "$@" ;;
