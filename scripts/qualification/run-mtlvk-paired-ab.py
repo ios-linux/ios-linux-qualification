@@ -679,7 +679,7 @@ def run_leg(args, fixture, image, folder, work, leg):
             try:
                 phone(
                     "translator", "set", "--program", "Qualification",
-                    "PROFILE=1", "MSG_STATS=1",
+                    "PROFILE=1", "MSG_STATS=1", "DYLD_API_STATS=1", "DUMP_ARC_PROLOGUE=1",
                     "THUNK_HIST=mach_msg,kevent,psynch,ulock,objc,malloc,mmap,madvise,stat,open",
                     timeout=30, log=folder / "translator-conf.log",
                 )
