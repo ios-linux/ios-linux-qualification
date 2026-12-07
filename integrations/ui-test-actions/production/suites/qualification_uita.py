@@ -365,7 +365,7 @@ def dismiss_system_alerts(ui, *, max_dismissals=3):
             break
         nodes = [
             node for node in tree.get("nodes", [])
-            if node.get("owner_app") == "com.apple.springboard"
+            if node.get("owner_app") in ("com.apple.springboard", "com.apple.ContactsUI.LimitedAccessPromptView")
             and node.get("visible") is not False
             and node.get("enabled") is not False
             and node.get("role") == "button"

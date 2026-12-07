@@ -830,7 +830,14 @@ def _picker_diag(device, *, bounds=None, kind="image"):
         elif any("Contact result: Cancelled" in l for l in labels):
             status_kind = "cancelled"
         elif any("Contact result: Error" in l for l in labels):
-            status_kind = "error"
+            if any("did not present" in l for l in labels):
+                status_kind = "error:not_presented"
+            elif any("view controller" in l.lower() for l in labels):
+                status_kind = "error:no_vc"
+            elif any("read" in l.lower() or "fetch" in l.lower() for l in labels):
+                status_kind = "error:read_failed"
+            else:
+                status_kind = "error"
         elif any("Contact result: No result yet" in l for l in labels):
             status_kind = "none"
         else:
@@ -922,7 +929,10 @@ def _click_first_scope_button(device, labels, *, seconds=12.0, capture=None, cap
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         for candidate in labels:
-            hits = [n for n in device.nodes(candidate, scope="all") if n.get("enabled", True)]
+            hits = [
+                n for n in device.nodes(candidate, scope="all")
+                if n.get("enabled", True) and n.get("owner_app") != APP
+            ]
             if hits:
                 if capture is not None:
                     capture(capture_name)
@@ -965,8 +975,11 @@ def phone_photos_multi(device, view, capture):
     time.sleep(1.0)
     clicked_cancel = _click_first_scope_button(device, ("Cancel",), seconds=10.0)
     require(clicked_cancel is not None, f"Could not tap Cancel in PHPicker ({_picker_diag(device, kind='image')})")
-    device.wait("Cancel", absent=True, seconds=10, scope="all")
-    device.wait("No images selected")
+    try:
+        device.wait("Cancel", absent=True, seconds=10, scope="all")
+        device.wait("No images selected")
+    except RuntimeError as exc:
+        raise AssertionError(f"{exc} [{_picker_diag(device, kind='image')}]") from None
     # 2. Multi-select 2 seeded PNGs and confirm via Add/Done.
     _drag_aligned_switch_on(device, "Select multiple images?", view)
     device.tap("Pick Image")
@@ -1805,35 +1818,13 @@ def _make_simulator_permission_journey(perm_name, alert_buttons=("Allow", "OK"))
     return _run
 
 
-def phone_permission_notification(device, view, capture):
-    granted, _status, req_btn = _permission_card_controls(device, "Notification", view)
-    capture("before")
-    b = req_btn["bounds"]
-    tap_point(device, b["x"] + b["width"] // 2, b["y"] + b["height"] // 2)
-    if granted["label"] != "Is permission granted: true":
-        _click_first_scope_button(device, ("Allow Notifications", "Allow", "OK"), seconds=12.0, capture=capture)
-    deadline = time.monotonic() + 15
-    last_status = ""
-    while time.monotonic() < deadline:
-        g2, s2, _ = _permission_card_controls(device, "Notification", view)
-        last_status = s2["label"]
-        if g2["label"] == "Is permission granted: true":
-            capture("after")
-            return
-        _click_first_scope_button(device, ("Allow Notifications", "Allow", "OK"), seconds=0.5)
-        time.sleep(0.3)
-    raise AssertionError(
-        f"Notification permission did not transition to Granted after Allow "
-        f"(observed: {last_status}; {_scope_all_diag(device)})"
-    )
-
-
 def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
     def _run(device, view, capture):
+        before_sha = capture("before")
         granted, _status, req_btn = _permission_card_controls(device, perm_name, view)
-        capture("before")
         # Let any LazyColumn fling settle before tapping so the click is not eaten as a fling cancel.
-        time.sleep(0.25)
+        time.sleep(0.55)
+        granted, _status, req_btn = _permission_card_controls(device, perm_name, view)
         _tap_box(device, req_btn["bounds"])
         if granted["label"] != "Is permission granted: true":
             clicked_any = False
@@ -1841,7 +1832,7 @@ def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
                 for step in range(max_prompts):
                     clicked = _click_first_scope_button(
                         device, alert_buttons,
-                        seconds=(8.0 if tap_attempt == 0 else 5.0) if step == 0 else 4.0,
+                        seconds=(8.0 if tap_attempt == 0 else 5.0) if step == 0 else 10.0,
                         capture=capture if (step == 0 and not clicked_any) else None,
                     )
                     if clicked is None:
@@ -1853,7 +1844,7 @@ def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
                 g_now, _s_now, req_btn = _permission_card_controls(device, perm_name, view)
                 if g_now["label"] == "Is permission granted: true" or tap_attempt == 2:
                     break
-                time.sleep(0.25)
+                time.sleep(0.55)
                 _tap_box(device, req_btn["bounds"])
         deadline = time.monotonic() + 18
         last_status = ""
@@ -1861,7 +1852,20 @@ def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
             g2, s2, _ = _permission_card_controls(device, perm_name, view)
             last_status = s2["label"]
             if g2["label"] == "Is permission granted: true":
-                capture("after")
+                after_sha = capture("after")
+                if after_sha and before_sha and after_sha == before_sha:
+                    # Already-granted card at top of screen (e.g. Camera pre-granted on iOS 27 Simulator):
+                    # verify granted state persists across Home -> Permissions navigation (PERM-STATE-001).
+                    device.tap("Back")
+                    device.wait("#home.search", seconds=12)
+                    capture("returned-home")
+                    open_home_entry(device, "#home.entry.Permissions", view)
+                    g3, s3, _ = _permission_card_controls(device, perm_name, view)
+                    require(
+                        g3["label"] == "Is permission granted: true",
+                        f"{perm_name} granted state did not persist across navigation ({s3['label']})",
+                    )
+                    capture("after")
                 return
             _click_first_scope_button(device, alert_buttons, seconds=0.5)
             time.sleep(0.3)
@@ -1870,6 +1874,11 @@ def _make_tcc_permission_journey(perm_name, alert_buttons, *, max_prompts=1):
             f"(observed: {last_status}; {_scope_all_diag(device)})"
         )
     return _run
+
+
+phone_permission_notification = _make_tcc_permission_journey(
+    "Notification", ("Allow Notifications", "Allow", "OK")
+)
 
 
 def phone_permission_multiple(device, _view, capture):
@@ -1991,6 +2000,28 @@ def phone_contacts_otp(device, _view, capture):
     capture("after")
 
 
+def phone_contacts_picker_cancel(device, _view, capture):
+    device.scroll("Pick one contact")
+    device.wait("Contact result: No result yet")
+    capture("before")
+    for attempt in range(2):
+        device.tap("Pick one contact")
+        device.wait("Cancel", seconds=18, scope="all")
+        if attempt == 0:
+            capture("picker")
+        clicked = _click_first_scope_button(device, ("Cancel",), seconds=10.0)
+        require(clicked is not None, f"Could not tap Cancel in CNContactPicker ({_picker_diag(device, kind='contact')})")
+        device.wait("Cancel", absent=True, seconds=10, scope="all")
+        try:
+            device.wait("Contact result: Cancelled", seconds=12)
+            capture("after")
+            return
+        except RuntimeError as exc:
+            if attempt == 0 and device.nodes("~Contact result: Error"):
+                continue
+            raise AssertionError(f"{exc} [{_picker_diag(device, kind='contact')}]") from None
+
+
 def _cover_rows(row):
     return list(row) if isinstance(row, (list, tuple)) else [row]
 
@@ -2064,9 +2095,9 @@ PHONE_CASES = {
     "permission-ReadCalendar": ("Permissions", "PERM-PIM-001", _make_tcc_permission_journey(
         "ReadCalendar", ("Allow Full Access", "Full Access", "Allow", "OK"))),
     "permission-ReadContacts": ("Permissions", (), _make_tcc_permission_journey(
-        "ReadContacts", ("Share All Contacts", "Allow Full Access", "Full Access", "Allow", "OK", "Continue"), max_prompts=3)),
+        "ReadContacts", ("~Share All", "~Allow Full Access", "Allow Full Access", "Full Access", "Allow", "OK", "Continue"), max_prompts=3)),
     "permission-WriteContacts": ("Permissions", (), _make_tcc_permission_journey(
-        "WriteContacts", ("Share All Contacts", "Allow Full Access", "Full Access", "Allow", "OK", "Continue"), max_prompts=3)),
+        "WriteContacts", ("~Share All", "~Allow Full Access", "Allow Full Access", "Full Access", "Allow", "OK", "Continue"), max_prompts=3)),
     "permission-RemoteNotification": ("Permissions", (), _make_simulator_permission_journey("RemoteNotification")),
     "permission-BluetoothLe": ("Permissions", "PERM-BT-001", _make_simulator_permission_journey("BluetoothLe")),
     "permission-BluetoothScan": ("Permissions", (), _make_simulator_permission_journey("BluetoothScan")),
@@ -2075,6 +2106,7 @@ PHONE_CASES = {
     "permission-WifiAccessState": ("Permissions", (), _make_simulator_permission_journey("WifiAccessState")),
     "permission-WifiChangeState": ("Permissions", (), _make_simulator_permission_journey("WifiChangeState")),
     "permission-WifiNearbyDevices": ("Permissions", (), _make_simulator_permission_journey("WifiNearbyDevices")),
+    "contacts-picker-cancel": ("Contacts Picker & OTP", (), phone_contacts_picker_cancel),
     "contacts-otp": ("Contacts Picker & OTP", "PERM-CONTACT-PICKER-001", phone_contacts_otp),
 }
 for name, (route, _, _) in (TABLET_CASES | PHONE_CASES).items():
