@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: 69199475a886a37f39668193d49123782d4d1f7d
+          ref: 91c1ef3ab085390e01d8c0921f9d66df4f6793f4
           sparse-checkout: |
             ci
             tools/dev/actool
@@ -123,11 +123,11 @@ jobs:
             bash scripts/setup/x86sim-libimobiledevice.sh
           fi
 
-      - name: Provision pinned baseline tools (xtool 9ce1fa468, x86sim 69199475a)
+      - name: Provision pinned baseline tools (xtool 9ce1fa468, x86sim 91c1ef3ab)
         env:
           GH_TOKEN: ${{ github.token }}
           XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:e9f3693573460bd7eb4cfdd6593e9159e93062a7f24aebb442833445dab6c83c
-          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:533cb3cd3d8f1519943e3958e75752e59d52c3356ba33c5c43e5266cbfbc04e8
+          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:090c67c109da9787ac41ddbed1494b8447e31773be8637e0ecf9f4d534aedc15
         run: |
           set -euo pipefail
           umask 077
@@ -178,7 +178,7 @@ jobs:
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             oras manifest fetch "$X86SIM_IMAGE" > "$tools/x86sim-manifest.json"
             x86sim_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/x86sim-manifest.json")
-            [[ "$x86sim_rev" == "69199475a886a37f39668193d49123782d4d1f7d" ]]
+            [[ "$x86sim_rev" == "91c1ef3ab085390e01d8c0921f9d66df4f6793f4" ]]
             mkdir -p "$tools/x86sim-pkg"
             oras pull "$X86SIM_IMAGE" --output "$tools/x86sim-pkg"
             export X86SIM_CI_DIR="$tools/simulator"
@@ -260,9 +260,17 @@ jobs:
           xtool sdk install --slim "$xcode"
           bundle="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"
           # Expose darwin-tools LLD 21 ahead of host LLVM 20 ld64.lld for Xcode 27.2 arm64e.x1 stubs (#32).
+          # Use an exec wrapper (not a symlink) so the toolset's ld64.lld script resolves its sibling orig/ld64.lld.
           if [[ -x "$bundle/toolset/bin/ld64.lld" ]]; then
-            ln -sf "$bundle/toolset/bin/ld64.lld" "$RUNNER_TEMP/baseline-tools/bin/ld64.lld"
+            {
+              echo '#!/usr/bin/env bash'
+              printf 'exec %q "$@"\n' "$bundle/toolset/bin/ld64.lld"
+            } > "$RUNNER_TEMP/baseline-tools/bin/ld64.lld"
+            chmod 755 "$RUNNER_TEMP/baseline-tools/bin/ld64.lld"
             export DARWIN_LLD_BIN="$bundle/toolset/bin/ld64.lld"
+          fi
+          if [[ -n "${ACTOOL_BIN:-}" && -x "$ACTOOL_BIN" ]]; then
+            export XTOOL_ACTOOL="$ACTOOL_BIN"
           fi
           meta="$bundle/swift-sdk.json"
           SDKROOT_SIM=$(realpath -e "$bundle/$(jq -er '.targetTriples["arm64-apple-ios-simulator"].sdkRootPath' "$meta")")
