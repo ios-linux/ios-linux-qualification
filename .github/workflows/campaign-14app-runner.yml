@@ -209,7 +209,7 @@ jobs:
           priv="$RUNNER_TEMP/campaign-private"
           evidence="$RUNNER_TEMP/campaign-evidence"
           mkdir -m700 -p "$priv" "$evidence"
-          trap 'rm -rf -- "$priv"' EXIT
+          trap 'rm -rf -- "$priv" 2>/dev/null || sudo rm -rf -- "$priv" || true' EXIT
           export TMPDIR="$priv/tmp"
           export XDG_CONFIG_HOME="$priv/config"
           export XDG_CACHE_HOME="$priv/cache"
