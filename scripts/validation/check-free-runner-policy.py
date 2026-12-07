@@ -29,7 +29,7 @@ APPLE_SCHEDULING = {
     ("qualification", "macos-two-devices.yml"): "acd0ca8330f8f654a70487136dea22c903b95058777339e14c020918bd1e9f4c",
     ("qualification", "macos-ui-test.yml"): "d63afd8f99d23673520efa1e09f691fe35d5c752874dcce4e91032c999a0c442",
     ("qualification", "macos-xcode-27-reference.yml"): "379bdb4fe97883639f3d9984d439319ad9ab0628ffc02f074198ad1441980853",
-    ("qualification", "mtlvk-paired-ab.yml"): "55c5558923a117571132197c53d149d0fb6b8a7128ca9fc259b363cfadbff14b",
+    ("qualification", "mtlvk-paired-ab.yml"): "f3251ec3221334812f6ff494acbc3e64797611ea6126c15de0e6f321d6b39ef8",
     ("qualification", "private-container-transfer-probe.yml"): "a657a44e682cd45f908afa77b02c129e96be339871e671cc83ff7c78f9c7e149",
     ("qualification", "private-xcode-registry-handoff.yml"): "cb6adfef89b62006c707999f063009583d602b3fcc46cdd8c241d05d92d09df2",
     ("qualification", "qualify-production-apps.yml"): "76cdd2b1553bb63e8f0e1679803508ce3c49f75687f07d89e0ddaccbfe5f9289",
