@@ -890,7 +890,6 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 nodes = device.tree().get("nodes", [])
             except Exception:
                 return [], [], None, view
-            has_pinned_refs = any(n.get("pinned_ref") for n in nodes)
             for node in nodes:
                 if app_id and node.get("owner_app") and node.get("owner_app") != app_id:
                     continue
@@ -912,8 +911,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                     continue
                 if not _match_nodes([node], domino_playable_state_re):
                     continue
-                clickable = bool(node.get("pinned_ref")) if has_pinned_refs else bool(node.get("actionable", True))
-                if not clickable or not node.get("actionable", True):
+                if not node.get("actionable", True):
                     continue
                 cx = bounds["x"] + bounds["width"] / 2
                 cy = bounds["y"] + bounds["height"] / 2
@@ -1068,8 +1066,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                                         and 44.0 <= cand_cy <= cur_view["height"] - 8.0
                                     )
                                     if (
-                                        direct_fallback
-                                        and not center_in_view
+                                        ((direct_fallback and not center_in_view) or not candidate_node.get("pinned_ref"))
                                         and vx1 > vx0 + 4.0
                                         and vy1 > vy0 + 4.0
                                         and callable(getattr(device, "action", None))
