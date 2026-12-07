@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: 0b82626e615b3f3547b6d52e8d2c9a41e78e8391
+          ref: 69199475a886a37f39668193d49123782d4d1f7d
           sparse-checkout: |
             ci
             tools/dev/actool
@@ -123,11 +123,11 @@ jobs:
             bash scripts/setup/x86sim-libimobiledevice.sh
           fi
 
-      - name: Provision pinned baseline tools (xtool 4912891f, x86sim c9f3034c3)
+      - name: Provision pinned baseline tools (xtool 4912891f, x86sim 69199475a)
         env:
           GH_TOKEN: ${{ github.token }}
           XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:b7f14224167f6ddd6a7db0832a929e1184f997be7197763aa170abd0b8f8f294
-          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:fab8755314af0195225863b00dbbba95f8a342417793b851d7595373c5a53d8d
+          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:533cb3cd3d8f1519943e3958e75752e59d52c3356ba33c5c43e5266cbfbc04e8
         run: |
           set -euo pipefail
           umask 077
@@ -172,11 +172,13 @@ jobs:
           # Prevent xtool AppImage's bundled libnghttp2 from breaking child git/curl HTTPS fetches (#24).
           wrap_host_tool git /usr/bin/git
           wrap_host_tool curl /usr/bin/curl
+          # Provide Apple-compatible genstrings on PATH for Xcode localization script phases (#34).
+          install -m755 "$GITHUB_WORKSPACE/scripts/setup/genstrings" "$tools/bin/genstrings"
 
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             oras manifest fetch "$X86SIM_IMAGE" > "$tools/x86sim-manifest.json"
             x86sim_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/x86sim-manifest.json")
-            [[ "$x86sim_rev" == "c9f3034c32978e12c36e82d959140bd73141326c" ]]
+            [[ "$x86sim_rev" == "69199475a886a37f39668193d49123782d4d1f7d" ]]
             mkdir -p "$tools/x86sim-pkg"
             oras pull "$X86SIM_IMAGE" --output "$tools/x86sim-pkg"
             export X86SIM_CI_DIR="$tools/simulator"
@@ -248,11 +250,20 @@ jobs:
             export X86SIM_DATA="$priv/x86sim/data"
             export X86SIM_CACHE="$priv/x86sim/cache"
             export X86SIM_APPLESIM="$priv/x86sim/data/applesim"
+            export X86SIM_NO_AUTO_AOT=1
+            export X86SIM_AOT_AUTOUPDATE=0
+            export X86SIM_OS_LOG=none
+            export A64_BOOTWATCH=0
             mkdir -p "$X86SIM_DATA" "$X86SIM_CACHE"
           fi
 
           xtool sdk install --slim "$xcode"
           bundle="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"
+          # Expose darwin-tools LLD 21 ahead of host LLVM 20 ld64.lld for Xcode 27.2 arm64e.x1 stubs (#32).
+          if [[ -x "$bundle/toolset/bin/ld64.lld" ]]; then
+            ln -sf "$bundle/toolset/bin/ld64.lld" "$RUNNER_TEMP/baseline-tools/bin/ld64.lld"
+            export DARWIN_LLD_BIN="$bundle/toolset/bin/ld64.lld"
+          fi
           meta="$bundle/swift-sdk.json"
           SDKROOT_SIM=$(realpath -e "$bundle/$(jq -er '.targetTriples["arm64-apple-ios-simulator"].sdkRootPath' "$meta")")
           SDKROOT_IOS=$(realpath -e "$bundle/$(jq -er '.targetTriples["arm64-apple-ios"].sdkRootPath' "$meta")")
