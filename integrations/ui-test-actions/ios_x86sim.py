@@ -670,8 +670,8 @@ class X86Sim:
                 plistlib.InvalidFileException):
             raise CommandError("invalid_install_artifact", "The configured .app is invalid or has a different bundle ID.",
                                422) from None
-        # The pinned simulator can spend 120 s awaiting installd and 60 s on listapps.
-        self._run("install", str(artifact), timeout=145 if self.long_install else 65)
+        # The pinned simulator can spend 120 s awaiting installd and one-time LC_UUID app AOT compile.
+        self._run("install", str(artifact), timeout=210 if self.long_install else 65)
         if not self._app_status(app_id, timeout=70 if self.long_install else 5)["installed"]:
             raise CommandError("backend_failed", "x86Sim did not report the app as installed.", 503)
         return {"ok": True, "id": app_id, "installed": True}
@@ -1198,7 +1198,12 @@ class X86Sim:
                                       timeout=params.get("timeout_ms", default_timeout_ms) / 1000)
             if params.get("wait_ready"):
                 raise CommandError("invalid_arguments", "Use a separate native observation to verify app readiness.")
-            timeout = 70 if command == "app.terminate" else params.get("timeout_ms", 30000) / 1000
+            if command == "app.terminate":
+                timeout = 70
+            elif command == "app.launch" and self.long_install:
+                timeout = max(params.get("timeout_ms", 60000) / 1000, 60)
+            else:
+                timeout = params.get("timeout_ms", 30000) / 1000
             self._run(command.split(".")[1], app_id, timeout=timeout)
             return {"ok": True, "id": app_id}
         if command == "audio.state":

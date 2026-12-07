@@ -1893,7 +1893,9 @@ def main():
                     raise RuntimeError("Parlor installation failed")
                 return reply["result"]
             if name == "app.launch":
-                reply = self.ui.action(name, params, timeout=180)
+                launch_params = dict(params)
+                launch_params.setdefault("timeout_ms", 60000)
+                reply = self.ui.action(name, launch_params, timeout=180)
                 if not reply["ok"]:
                     raise RuntimeError("Parlor launch failed")
                 return reply["result"]
@@ -1996,13 +1998,17 @@ def main():
             device.ready()
             prepare_stages[seat_key] = "done"
 
-        parallel(devices, prepare_install)
         if len(devices) >= 4:
+            # Stage seat 1 install first so deduplicated LC_UUID AOT compilation finishes once
+            # without 6-way jc_lock_path contention, then install seats 2..N in parallel.
+            prepare_install(devices[0])
+            parallel(devices[1:], prepare_install)
             # Launch heavy Compose Multiplatform seats serially on 4-vCPU runners
             # to avoid concurrent cold-launch CPU starvation timeouts across 6 booted simulators.
             for device in devices:
                 prepare_launch(device)
         else:
+            parallel(devices, prepare_install)
             parallel(devices, prepare_launch)
         report["ready_seats"] = len(devices)
         dump(args.out / "report.json", report)

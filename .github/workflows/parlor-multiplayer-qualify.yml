@@ -43,6 +43,11 @@ on:
         type: choice
         options: [std, slim]
         default: std
+      app_aot:
+        description: Optional X86SIM_APP_AOT toggle ('1' for >= c9f3034c3 with LC_UUID dedup)
+        type: choice
+        options: ['0', '1']
+        default: '0'
 
 permissions: {}
 
@@ -166,7 +171,8 @@ jobs:
       GAME: ${{ inputs.games }}
       X86SIM_NO_AUTO_AOT: '1'
       X86SIM_AOT_AUTOUPDATE: '0'
-      X86SIM_APP_AOT: '0'
+      X86SIM_APP_AOT: ${{ inputs.app_aot }}
+      X86SIM_OS_LOG: none
       X86SIM_OCR: '0'
       X86SIM_JETSAM_SCENE_SETTLE: '90'
       X86SIM_JETSAM_LAST: '600'
