@@ -1808,31 +1808,136 @@ def main():
             status = self.action("app.status", id=self.app_id)
             return resolve_host_pid_from_status(status, guest_pid)
 
-        def ready(self):
+        def ready(self, timeout=150):
             from agent import ClientError
 
-            deadline = time.monotonic() + 150
+            started = time.monotonic()
+            deadline = started + timeout
+            polls = 0
+            springboard_since = None
+            relaunch_attempted = False
+            fg_recovery_attempts = 0
+            last_fg_is_target = False
+            last_fg_is_springboard = False
+            last_fg_incomplete = False
+            last_app_nodes = 0
+            last_error_status = None
+            last_error_code = None
+
             while time.monotonic() < deadline:
+                polls += 1
+                now = time.monotonic()
                 try:
                     snap = self.tree("full", scope="active")
                     fg = snap.get("foreground_app")
                     perf = snap.get("performance") if isinstance(snap.get("performance"), dict) else {}
+                    nodes = snap.get("nodes") or []
+                    app_nodes = sum(
+                        1 for node in nodes
+                        if node.get("owner_app") == self.app_id and node.get("visible", False)
+                    )
+                    last_fg_is_target = (fg == self.app_id)
+                    last_fg_is_springboard = (fg == "com.apple.springboard")
+                    last_fg_incomplete = bool(perf.get("x86sim_foreground_incomplete"))
+                    last_app_nodes = app_nodes
+
+                    pid = self.tag()
                     if (
-                        self.tag()
+                        pid
                         and (fg is None or fg == self.app_id)
-                        and not perf.get("x86sim_foreground_incomplete")
-                        and any(
-                            node.get("owner_app") == self.app_id and node.get("visible", False)
-                            for node in snap["nodes"]
-                        )
+                        and not last_fg_incomplete
+                        and app_nodes > 0
                     ):
                         self.ui.screenshot()  # Establish the capture geometry for UITA swipes.
                         return
+
+                    if not pid and not relaunch_attempted and (now - started) >= 20:
+                        relaunch_attempted = True
+                        try:
+                            self.action("app.launch", id=self.app_id)
+                        except Exception:
+                            pass
+                    elif last_fg_is_springboard and not last_fg_incomplete:
+                        if springboard_since is None:
+                            springboard_since = now
+                        elif (now - springboard_since) >= 15 and fg_recovery_attempts < 3:
+                            fg_recovery_attempts += 1
+                            springboard_since = now
+                            dismissed = False
+                            for node in nodes:
+                                if (
+                                    node.get("owner_app") == "com.apple.springboard"
+                                    and node.get("visible", False)
+                                    and re.fullmatch(r"Allow|OK|Continue", str(node.get("label") or "").strip())
+                                ):
+                                    try:
+                                        self.click_node(node)
+                                        dismissed = True
+                                        break
+                                    except Exception:
+                                        pass
+                            if not dismissed and pid:
+                                try:
+                                    ensure_foreground(self, timeout_ms=45000)
+                                except Exception:
+                                    pass
+                    else:
+                        springboard_since = None
                 except ClientError as error:
-                    if not error.retryable and getattr(error, "status", None) not in (503, 504):
+                    status = getattr(error, "status", None)
+                    code = getattr(error, "code", None)
+                    if type(status) is int:
+                        last_error_status = status
+                    if isinstance(code, str) and code:
+                        last_error_code = code[:64]
+                    retryable = (
+                        error.retryable
+                        or status in (500, 502, 503, 504)
+                        or code in ("action_outcome_unknown", "timeout", "transport_error", "device_busy")
+                    )
+                    if not retryable:
                         raise
                 time.sleep(0.5)
-            raise Blocked("App did not expose its visible native accessibility tree")
+
+            diag = {
+                "elapsed_seconds": round(time.monotonic() - started, 1),
+                "timeout_seconds": timeout,
+                "polls": polls,
+                "fg_is_target": last_fg_is_target,
+                "fg_is_springboard": last_fg_is_springboard,
+                "x86sim_foreground_incomplete": last_fg_incomplete,
+                "app_nodes": last_app_nodes,
+                "relaunch_attempted": relaunch_attempted,
+                "foreground_recovery_attempts": fg_recovery_attempts,
+            }
+            if last_error_status is not None:
+                diag["last_error_status"] = last_error_status
+            if last_error_code is not None:
+                diag["last_error_code"] = last_error_code
+            try:
+                state = self.action("app.status", id=self.app_id)
+                diag["last_running"] = state.get("running")
+                if state.get("lifecycle") in ("busy", "foreground", "background", "suspended", "running", "other"):
+                    diag["last_lifecycle"] = state["lifecycle"]
+                if isinstance(state.get("last_exit"), dict):
+                    exit_info = {
+                        "how": state["last_exit"].get("how", "other"),
+                        "category": state["last_exit"].get("category", "unclassified"),
+                    }
+                    if type(state["last_exit"].get("namespace")) is int:
+                        exit_info["namespace"] = state["last_exit"]["namespace"]
+                    raw_code = state["last_exit"].get("code")
+                    if isinstance(raw_code, str) and re.fullmatch(r"0x[0-9a-f]{1,16}", raw_code):
+                        exit_info["code"] = raw_code
+                    metal_reason = state["last_exit"].get("metal_reason")
+                    if metal_reason in ("xpc-connection", "command-buffer", "mtlsim", "validation", "assertion", "other"):
+                        exit_info["metal_reason"] = metal_reason
+                    diag["last_exit"] = exit_info
+            except Exception:
+                diag["last_running"] = None
+            err = Blocked("App did not expose its visible native accessibility tree")
+            err.ready_failure = diag
+            raise err
 
         def restart(self):
             before = self.tag()
@@ -2140,7 +2245,12 @@ def main():
                     if settled:
                         break
             prepare_stages[seat_key] = "ready"
-            device.ready()
+            try:
+                device.ready(timeout=240 if len(devices) >= 4 else 150)
+            except Blocked as error:
+                if isinstance(getattr(error, "ready_failure", None), dict):
+                    error.ready_failure["seat"] = seat_key
+                raise
             prepare_stages[seat_key] = "done"
 
         if len(devices) >= 4:
@@ -2245,6 +2355,10 @@ def main():
                 break
     except Blocked as error:
         report["blocked"] = str(error)
+        if "ready_seats" not in report and "prepare_stages" in locals() and prepare_stages:
+            report["prepare_stages"] = dict(prepare_stages)
+        if isinstance(getattr(error, "ready_failure", None), dict):
+            report["ready_failure"] = error.ready_failure
     except Exception as error:
         report["error_type"] = type(error).__name__
         frames = sanitized_error_frames(error)
