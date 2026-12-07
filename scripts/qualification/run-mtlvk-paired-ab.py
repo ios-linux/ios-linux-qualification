@@ -538,12 +538,19 @@ def preserve_diagnostics(folder, device_dir, cache, log, kernel_before, leg):
     (folder / "dmesg-faults.txt").write_text("".join(f"{line}\n" for line in kernel.elements()))
 
     reports = []
+    direct_dirs = []
+    if log is not None:
+        direct_dirs.append(log.parent)
+    if cache is not None and cache.is_dir():
+        direct_dirs.extend(sorted(cache.glob("a64prefix-*/private/tmp")))
     if device_dir is not None:
-        for tmp_dir in (device_dir / "data/tmp", device_dir / "data/private/tmp", device_dir / "tmp"):
-            if tmp_dir.is_dir():
-                for path in sorted(tmp_dir.glob("vkmtl-direct-*.log")):
-                    if path.is_file():
-                        shutil.copyfile(path, folder / path.name)
+        direct_dirs.extend([device_dir / "data/tmp", device_dir / "data/private/tmp", device_dir / "tmp"])
+    for tmp_dir in direct_dirs:
+        if tmp_dir.is_dir():
+            for path in sorted(tmp_dir.glob("vkmtl-direct-*.log")):
+                if path.is_file():
+                    shutil.copyfile(path, folder / path.name)
+    if device_dir is not None:
         for location in (device_dir / "data/Library/Logs", device_dir / "data/var/mobile/Library/Logs"):
             for name in ("CrashReporter", "DiagnosticReports"):
                 for path in (location / name).rglob("*"):
