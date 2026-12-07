@@ -677,8 +677,8 @@ def run_leg(args, fixture, image, folder, work, leg):
             raise ValueError("Device state escaped the leg data directory")
         if args.perf_profile == "1":
             try:
-                sim(
-                    "translator", "--phone", DEVICE, "set", "--program", "Qualification",
+                phone(
+                    "translator", "set", "--program", "Qualification",
                     "PROFILE=1", "MSG_STATS=1",
                     "THUNK_HIST=mach_msg,kevent,psynch,ulock,objc,malloc,mmap,madvise,stat,open",
                     timeout=30, log=folder / "translator-conf.log",
