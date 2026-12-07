@@ -1893,7 +1893,7 @@ def main():
                     raise RuntimeError("Parlor installation failed")
                 return reply["result"]
             if name == "app.launch":
-                reply = self.ui.action(name, params, timeout=120)
+                reply = self.ui.action(name, params, timeout=180)
                 if not reply["ok"]:
                     raise RuntimeError("Parlor launch failed")
                 return reply["result"]
@@ -1998,10 +1998,10 @@ def main():
 
         parallel(devices, prepare_install)
         if len(devices) >= 4:
-            # Launch heavy Compose Multiplatform seats in waves of 2 on 4-vCPU runners
-            # to avoid 6-way simultaneous cold-launch CPU starvation timeouts.
-            for idx in range(0, len(devices), 2):
-                parallel(devices[idx:idx + 2], prepare_launch)
+            # Launch heavy Compose Multiplatform seats serially on 4-vCPU runners
+            # to avoid concurrent cold-launch CPU starvation timeouts across 6 booted simulators.
+            for device in devices:
+                prepare_launch(device)
         else:
             parallel(devices, prepare_launch)
         report["ready_seats"] = len(devices)
