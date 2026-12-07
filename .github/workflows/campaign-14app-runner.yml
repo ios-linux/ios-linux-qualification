@@ -127,7 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:5da773e83d67a6d0d4126491e83a695e428d04a0f8a75a9a4fa42bcc7c7be716
-          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:117b0c2a01838dd25fe89f7a15bb2f4c01e56080b885386025a18f013f79ccf7
+          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:ec1d0f305442458f0f35a43f9b923a131eb63470047ddbfb4e70387dcbce9a24
         run: |
           set -euo pipefail
           umask 077
