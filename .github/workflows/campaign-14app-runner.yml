@@ -123,10 +123,10 @@ jobs:
             bash scripts/setup/x86sim-libimobiledevice.sh
           fi
 
-      - name: Provision pinned baseline tools (xtool d3a10c399, x86sim 7a134e6e1)
+      - name: Provision pinned baseline tools (xtool 138ac0b76, x86sim 7a134e6e1)
         env:
           GH_TOKEN: ${{ github.token }}
-          XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:1196c5fa724b4588d5e3f7d1ee71452072a3b4f2e91c01cf0f9cefb3740a8b8e
+          XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:5da773e83d67a6d0d4126491e83a695e428d04a0f8a75a9a4fa42bcc7c7be716
           X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:3545d8e401f380f2081c017949202a1acb7e72cc166ad16c2c7d6d9e3def1bdb
         run: |
           set -euo pipefail
@@ -141,7 +141,7 @@ jobs:
 
           oras manifest fetch "$XTOOL_IMAGE" > "$tools/xtool-manifest.json"
           xtool_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/xtool-manifest.json")
-          [[ "$xtool_rev" == "d3a10c399da76e43141f6f797e15bc44e6b39d9a" ]]
+          [[ "$xtool_rev" == "138ac0b76caefb1090e26cd03e6f1d79e4d6da2d" ]]
           oras pull "$XTOOL_IMAGE" --output "$tools/xtool"
           (
             cd "$tools/xtool"
