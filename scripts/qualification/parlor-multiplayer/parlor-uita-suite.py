@@ -1852,6 +1852,11 @@ def main():
                 if not reply["ok"]:
                     raise RuntimeError("Parlor installation failed")
                 return reply["result"]
+            if name == "app.launch":
+                reply = self.ui.action(name, params, timeout=120)
+                if not reply["ok"]:
+                    raise RuntimeError("Parlor launch failed")
+                return reply["result"]
             if name == "app.terminate":
                 reply = self.ui.action(name, params, timeout=80)
                 if not reply["ok"]:
@@ -1910,7 +1915,7 @@ def main():
                         raise
                     time.sleep(delay * (attempt + 1))
 
-        def prepare(device):
+        def prepare_install(device):
             seat_key = getattr(device, "name", None) or getattr(device, "id", None) or str(id(device))
             prepare_stages[seat_key] = "install"
             for attempt in range(2):
@@ -1930,6 +1935,9 @@ def main():
             st = _retry_transient(lambda: device.action("app.status", id=device.app_id))
             if not st.get("installed"):
                 raise Blocked("Allowlisted installation did not produce an installed app")
+
+        def prepare_launch(device):
+            seat_key = getattr(device, "name", None) or getattr(device, "id", None) or str(id(device))
             prepare_stages[seat_key] = "launch"
             for attempt in range(3):
                 try:
@@ -1943,12 +1951,19 @@ def main():
                             break
                     except Exception:
                         pass
-                    time.sleep(2.0 * (attempt + 1))
+                    time.sleep(3.0 * (attempt + 1))
             prepare_stages[seat_key] = "ready"
             device.ready()
             prepare_stages[seat_key] = "done"
 
-        parallel(devices, prepare)
+        parallel(devices, prepare_install)
+        if len(devices) >= 4:
+            # Launch heavy Compose Multiplatform seats in waves of 2 on 4-vCPU runners
+            # to avoid 6-way simultaneous cold-launch CPU starvation timeouts.
+            for idx in range(0, len(devices), 2):
+                parallel(devices[idx:idx + 2], prepare_launch)
+        else:
+            parallel(devices, prepare_launch)
         report["ready_seats"] = len(devices)
         dump(args.out / "report.json", report)
         for game, row in report["games"].items():
