@@ -1201,7 +1201,7 @@ class X86Sim:
             if command == "app.terminate":
                 timeout = 70
             elif command == "app.launch" and self.long_install:
-                timeout = max(params.get("timeout_ms", 60000) / 1000, 60)
+                timeout = max(params.get("timeout_ms", 60000) / 1000, 150)
             else:
                 timeout = params.get("timeout_ms", 30000) / 1000
             self._run(command.split(".")[1], app_id, timeout=timeout)

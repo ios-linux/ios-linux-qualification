@@ -2012,7 +2012,7 @@ def main():
                 return reply["result"]
             if name == "app.launch":
                 launch_params = dict(params)
-                launch_params.setdefault("timeout_ms", 150000)
+                launch_params.setdefault("timeout_ms", 60000)
                 reply = self.ui.action(name, launch_params, timeout=180)
                 if not reply["ok"]:
                     raise RuntimeError("Parlor launch failed")
