@@ -163,7 +163,7 @@ def finish_perf_capture(capture, folder):
         report = subprocess.run(
             [
                 "sudo", "-n", perf_bin, "report", "--stdio",
-                "--no-children", "--percent-limit", "0.5",
+                "--no-children", "--percent-limit", "0.1",
                 "-s", "comm,dso,symbol", "-i", str(perf_data),
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -550,6 +550,22 @@ def preserve_diagnostics(folder, device_dir, cache, log, kernel_before, leg):
             for path in sorted(tmp_dir.glob("vkmtl-direct-*.log")):
                 if path.is_file():
                     shutil.copyfile(path, folder / path.name)
+    a64_dirs = []
+    if cache is not None and cache.is_dir():
+        a64_dirs.extend(sorted(cache.glob("a64prefix-*/private/var/tmp/x86sim-a64")))
+    if device_dir is not None:
+        a64_dirs.extend([
+            device_dir / "a64prefix/private/var/tmp/x86sim-a64",
+            device_dir / "data/private/var/tmp/x86sim-a64",
+        ])
+    for a64_dir in a64_dirs:
+        if a64_dir.is_dir():
+            for path in sorted(a64_dir.glob("Qualification.*.log")):
+                if path.is_file():
+                    data = path.read_bytes()
+                    if len(data) > 2 * 1024 * 1024:
+                        data = data[-2 * 1024 * 1024:]
+                    (folder / f"a64-{path.name}").write_bytes(data)
     if device_dir is not None:
         for location in (device_dir / "data/Library/Logs", device_dir / "data/var/mobile/Library/Logs"):
             for name in ("CrashReporter", "DiagnosticReports"):
@@ -659,6 +675,16 @@ def run_leg(args, fixture, image, folder, work, leg):
             timeout=180, log=folder / "create.log")
         if Path(sim("device", "path", DEVICE)).resolve() != device_dir.resolve():
             raise ValueError("Device state escaped the leg data directory")
+        if args.perf_profile == "1":
+            try:
+                sim(
+                    "translator", "--phone", DEVICE, "set", "--program", "Qualification",
+                    "PROFILE=1", "MSG_STATS=1",
+                    "THUNK_HIST=mach_msg,kevent,psynch,ulock,objc,malloc,mmap,madvise,stat,open",
+                    timeout=30, log=folder / "translator-conf.log",
+                )
+            except Exception as exc:
+                (folder / "translator-conf-error.txt").write_text(f"{exc}\n")
         sim("fidelity", DEVICE, fidelity, log=folder / "fidelity.log")
         if features_preset in ("lean", "minimal"):
             sim("aot", "features", "preset", features_preset, "--device", str(device_dir),
@@ -750,11 +776,43 @@ def run_leg(args, fixture, image, folder, work, leg):
         leg["screenshots"]["start"] = screenshot(phone, folder, "start")
         before = read_counters(log, request_counters(renderer_pid, log), folder / "mtlvk-start.json")
         perf_capture = start_perf_capture(folder, pids, args.seconds) if args.perf_profile == "1" else None
+        a64_profile_proc = None
+        a64_profile_err = None
+        if args.perf_profile == "1":
+            try:
+                a64_profile_err = (folder / "x86sim-profile-stderr.txt").open("w")
+                a64_profile_proc = subprocess.Popen(
+                    [
+                        str(install / "bin/x86sim"), "profile", "--phone", DEVICE, BUNDLE,
+                        "--secs", str(args.seconds), "--period-us", "1000",
+                        "--format", "text", "--top", "60",
+                        "--out", str(folder / "x86sim-profile-Qualification.txt"),
+                    ],
+                    env=env, stdout=a64_profile_err, stderr=subprocess.STDOUT,
+                )
+            except Exception as exc:
+                if a64_profile_err is not None:
+                    a64_profile_err.write(f"x86sim profile spawn failed: {exc}\n")
+                    a64_profile_err.close()
+                    a64_profile_err = None
         try:
             metrics, geometry, start, end_request = measure_active(
                 ring_path, folder, args.seconds, pids, identities, log
             )
         finally:
+            if a64_profile_proc is not None:
+                try:
+                    a64_profile_proc.wait(timeout=75)
+                except subprocess.TimeoutExpired:
+                    a64_profile_proc.terminate()
+                    try:
+                        a64_profile_proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        a64_profile_proc.kill()
+                        a64_profile_proc.wait(timeout=5)
+                finally:
+                    if a64_profile_err is not None:
+                        a64_profile_err.close()
             finish_perf_capture(perf_capture, folder)
         leg["metrics"].update(metrics)
         leg["pixel_geometry"] = geometry
