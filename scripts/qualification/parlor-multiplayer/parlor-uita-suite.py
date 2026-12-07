@@ -1377,7 +1377,9 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             "branch_moves": {"host_action": 0, "pass_to": 0, "wax_seal": 0, "vote": 0},
             "noop_clicks": 0,
             "host_action_nonbutton_matches": 0,
+            "idle_scroll_recoveries": 0,
         }
+        idle_pass_state = {"count": 0, "scroll_idx": 0}
 
         def _tap_button_and_verify(device, pattern, *, require_button=True, scroll=5, timeout=20.0):
             before_nodes = device.tree()["nodes"]
@@ -1446,19 +1448,28 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             for index, device in enumerate(devices):
                 nodes = device.tree()["nodes"]
                 if index == 0:
-                    host_buttons = _button_nodes(nodes, host_actions)
+                    host_buttons = _button_nodes(nodes, host_actions) or [
+                        n for n in _match_nodes(nodes, host_actions, enabled=False)
+                        if str(n.get("role") or "").lower() == "button" and n.get("enabled", True)
+                    ]
                     if host_buttons:
                         if _tap_button_and_verify(host, host_actions, require_button=True, scroll=5, timeout=20.0):
                             whodunit_stats["branch_moves"]["host_action"] += 1
+                            idle_pass_state["count"] = 0
                             return True
                     elif _match_nodes(nodes, host_actions, enabled=True):
                         whodunit_stats["host_action_nonbutton_matches"] += 1
                 pass_re = folded_label_fn(f"Pass to {device.name}.")
-                if _match_nodes(nodes, pass_re, enabled=True):
+                if _match_nodes(nodes, pass_re, enabled=True) or [
+                    n for n in _match_nodes(nodes, pass_re, enabled=False) if n.get("enabled", True)
+                ]:
                     if _tap_button_and_verify(device, pass_re, require_button=False, scroll=5, timeout=20.0):
                         whodunit_stats["branch_moves"]["pass_to"] += 1
+                        idle_pass_state["count"] = 0
                         return True
-                if _match_nodes(nodes, wax_seal, enabled=True):
+                if _match_nodes(nodes, wax_seal, enabled=True) or [
+                    n for n in _match_nodes(nodes, wax_seal, enabled=False) if n.get("enabled", True)
+                ]:
                     for other in devices:
                         if other is not device:
                             other.assert_absent(r"YOUR SECRET\.|YOUR MOTIVE\.|YOUR ALIBI\.")
@@ -1503,6 +1514,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                         done_pattern=dossier_after,
                     )
                     whodunit_stats["branch_moves"]["wax_seal"] += 1
+                    idle_pass_state["count"] = 0
                     return True
                 if _match_nodes(nodes, r".+, cast your vote\."):
                     # Exclude self so ", "-split headline ("QA Seat X, cast your vote.") never collides.
@@ -1512,6 +1524,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                             _press_scrollable(device, choices, scroll=5, timeout=20.0)
                             _press_scrollable(device, "Confirm accusation", scroll=5, timeout=20.0, done_pattern=vote_after)
                             whodunit_stats["branch_moves"]["vote"] += 1
+                            idle_pass_state["count"] = 0
                             return True
                         confirmed_ready = bool(device.find("Confirm accusation", enabled=True))
                         for _ in range(2):
@@ -1525,13 +1538,25 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                                     break
                                 if device.find(vote_after):
                                     whodunit_stats["branch_moves"]["vote"] += 1
+                                    idle_pass_state["count"] = 0
                                     return True
                                 time.sleep(0.25)
                         if not confirmed_ready:
                             return False
                         _press_scrollable(device, "Confirm accusation", scroll=5, timeout=20.0, done_pattern=vote_after)
                         whodunit_stats["branch_moves"]["vote"] += 1
+                        idle_pass_state["count"] = 0
                         return True
+            # If no seat matched any visible control, periodically scroll one seat down/up so
+            # virtualized or below-the-fold controls (wax seal, briefing CTA, vote) become visible.
+            idle_pass_state["count"] += 1
+            if idle_pass_state["count"] % 4 == 0 and devices:
+                idx = idle_pass_state["scroll_idx"] % len(devices)
+                direction = "down" if (idle_pass_state["scroll_idx"] // len(devices)) % 2 == 0 else "up"
+                idle_pass_state["scroll_idx"] += 1
+                if callable(getattr(devices[idx], "scroll", None)):
+                    devices[idx].scroll(direction)
+                    whodunit_stats["idle_scroll_recoveries"] += 1
             return False
 
         try:
