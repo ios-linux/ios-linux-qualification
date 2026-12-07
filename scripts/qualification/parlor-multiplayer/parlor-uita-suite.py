@@ -1341,16 +1341,109 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
         dossier_after = r"Pass to .+|Waiting for .+|Reveal the Clue|Begin Discussion"
         vote_after = r"Waiting for .+|Begin the Revote|" + matches_mod.WHODUNIT_VERDICT
 
+        def _button_nodes(nodes, pattern):
+            return [
+                n for n in _match_nodes(nodes, pattern, enabled=True)
+                if str(n.get("role") or "").lower() == "button"
+            ]
+
+        def _tree_sig(nodes):
+            return tuple(
+                (
+                    str(n.get("role") or "").lower(),
+                    str(n.get("label") or ""),
+                    str(n.get("value") or ""),
+                    bool(n.get("enabled", True)),
+                )
+                for n in nodes
+                if n.get("visible") is not False
+            )
+
+        whodunit_stats = {
+            "branch_moves": {"host_action": 0, "pass_to": 0, "wax_seal": 0, "vote": 0},
+            "noop_clicks": 0,
+            "host_action_nonbutton_matches": 0,
+        }
+
+        def _tap_button_and_verify(device, pattern, *, require_button=True, scroll=5, timeout=20.0):
+            before_nodes = device.tree()["nodes"]
+            before_sig = _tree_sig(before_nodes)
+            offscreen = getattr(device, "_offscreen", lambda _n: False)
+            node_bounds = getattr(device, "_node_bounds", None)
+
+            def _pick_target(cur_nodes):
+                cands = _button_nodes(cur_nodes, pattern) if require_button else _match_nodes(cur_nodes, pattern, enabled=True)
+                if not cands:
+                    return None
+                return cands[0]
+
+            def _click_once(use_pointer=False):
+                if callable(getattr(device, "click_node", None)) and callable(getattr(device, "scroll", None)):
+                    deadline = time.monotonic() + timeout
+                    down_budget = min(max(scroll, 2), 4)
+                    max_steps = 2 * down_budget + max(scroll, 4) + 2
+                    for step in range(max_steps):
+                        cur_nodes = device.tree()["nodes"]
+                        node = _pick_target(cur_nodes)
+                        bounds = node_bounds(node) if node and callable(node_bounds) else None
+                        clipped_top = bool(bounds and bounds.get("y", 0) < 44)
+                        if node and not offscreen(node) and not clipped_top:
+                            if use_pointer and bounds and callable(getattr(device, "action", None)):
+                                device.action(
+                                    "pointer.click",
+                                    x=int(bounds["x"] + bounds["width"] / 2),
+                                    y=int(bounds["y"] + bounds["height"] / 2),
+                                )
+                            else:
+                                device.click_node(node)
+                            return True
+                        if device.find(matches_mod.WHODUNIT_VERDICT):
+                            return True
+                        if time.monotonic() >= deadline:
+                            break
+                        direction = "up" if (clipped_top or (node is None and step >= down_budget)) else "down"
+                        device.scroll(direction)
+                    return False
+                _press_scrollable(device, pattern, scroll=scroll, timeout=timeout)
+                return True
+
+            def _wait_transition(wait_seconds):
+                poll_deadline = time.monotonic() + wait_seconds
+                while time.monotonic() < poll_deadline:
+                    cur_nodes = device.tree()["nodes"]
+                    if _match_nodes(cur_nodes, matches_mod.WHODUNIT_VERDICT):
+                        return True
+                    if _tree_sig(cur_nodes) != before_sig or not _pick_target(cur_nodes):
+                        return True
+                    time.sleep(0.25)
+                return False
+
+            if not _click_once(use_pointer=False):
+                return False
+            if _wait_transition(3.0):
+                return True
+            # Retry once with direct bounds-center pointer tap (after a scroll down if near bottom).
+            if _click_once(use_pointer=True) and _wait_transition(2.0):
+                return True
+            whodunit_stats["noop_clicks"] += 1
+            return False
+
         def move():
             for index, device in enumerate(devices):
                 nodes = device.tree()["nodes"]
-                if index == 0 and _match_nodes(nodes, host_actions, enabled=True):
-                    _press_scrollable(host, host_actions, scroll=5, timeout=20.0)
-                    return True
+                if index == 0:
+                    host_buttons = _button_nodes(nodes, host_actions)
+                    if host_buttons:
+                        if _tap_button_and_verify(host, host_actions, require_button=True, scroll=5, timeout=20.0):
+                            whodunit_stats["branch_moves"]["host_action"] += 1
+                            return True
+                    elif _match_nodes(nodes, host_actions, enabled=True):
+                        whodunit_stats["host_action_nonbutton_matches"] += 1
                 pass_re = folded_label_fn(f"Pass to {device.name}.")
                 if _match_nodes(nodes, pass_re, enabled=True):
-                    _press_scrollable(device, pass_re, scroll=5, timeout=20.0)
-                    return True
+                    if _tap_button_and_verify(device, pass_re, require_button=False, scroll=5, timeout=20.0):
+                        whodunit_stats["branch_moves"]["pass_to"] += 1
+                        return True
                 if _match_nodes(nodes, wax_seal, enabled=True):
                     for other in devices:
                         if other is not device:
@@ -1395,6 +1488,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                         timeout=45.0,
                         done_pattern=dossier_after,
                     )
+                    whodunit_stats["branch_moves"]["wax_seal"] += 1
                     return True
                 if _match_nodes(nodes, r".+, cast your vote\."):
                     # Exclude self so ", "-split headline ("QA Seat X, cast your vote.") never collides.
@@ -1403,6 +1497,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                         if not callable(getattr(device, "click_node", None)):
                             _press_scrollable(device, choices, scroll=5, timeout=20.0)
                             _press_scrollable(device, "Confirm accusation", scroll=5, timeout=20.0, done_pattern=vote_after)
+                            whodunit_stats["branch_moves"]["vote"] += 1
                             return True
                         confirmed_ready = bool(device.find("Confirm accusation", enabled=True))
                         for _ in range(2):
@@ -1415,15 +1510,29 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                                     confirmed_ready = True
                                     break
                                 if device.find(vote_after):
+                                    whodunit_stats["branch_moves"]["vote"] += 1
                                     return True
                                 time.sleep(0.25)
                         if not confirmed_ready:
                             return False
                         _press_scrollable(device, "Confirm accusation", scroll=5, timeout=20.0, done_pattern=vote_after)
+                        whodunit_stats["branch_moves"]["vote"] += 1
                         return True
             return False
 
-        matches_mod.drive(devices, matches_mod.WHODUNIT_VERDICT, move, budget=260)
+        try:
+            matches_mod.drive(devices, matches_mod.WHODUNIT_VERDICT, move, budget=260)
+        except AssertionError as err:
+            seat1_roles = {}
+            try:
+                for n in devices[0].tree()["nodes"]:
+                    if n.get("visible") is not False:
+                        role = str(n.get("role") or "unknown").lower()
+                        seat1_roles[role] = seat1_roles.get(role, 0) + 1
+            except Exception:
+                pass
+            err.whodunit_stats = {**whodunit_stats, "seat1_roles": seat1_roles}
+            raise
         matches_mod.public_result(devices, matches_mod.WHODUNIT_VERDICT, matches_mod.WHODUNIT_VERDICT)
 
     def ghamza_scrolled(devices, lives=1):
@@ -2061,6 +2170,9 @@ def main():
                     record["moves_completed"] = error.moves_completed
                 if type(getattr(error, "move_budget", None)) is int:
                     record["move_budget"] = error.move_budget
+                whodunit_stats = getattr(error, "whodunit_stats", None)
+                if isinstance(whodunit_stats, dict):
+                    record["whodunit_stats"] = whodunit_stats
                 payload = getattr(error, "payload", None)
                 if isinstance(payload, dict):
                     err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}
