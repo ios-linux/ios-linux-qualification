@@ -653,6 +653,8 @@ def run_leg(args, fixture, image, folder, work, leg):
             env["X86SIM_DIRECT_VKMTL"] = direct_vkmtl
         if args.perf_profile == "1":
             env["X86SIM_A64_PERFMAP"] = "1"
+            if direct_vkmtl != "none":
+                env["X86SIM_VKMTL_PROBE_CAPS"] = "1"
         system_aot_only = leg.get("system_aot_only", "none")
         features_preset = leg.get("features_preset", "default")
         fidelity = leg.get("fidelity", "fast")
