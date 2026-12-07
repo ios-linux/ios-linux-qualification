@@ -526,10 +526,9 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
         # 3. webview-reload verifies reload clears about:blank HTML then reloads cleanly.
         _, reload_steps, _ = mod.CASES["webview-reload"]
         self.assertIn(("gone", mod.WEB_SECOND), reload_steps)
-        # 4. contacts-picker-cancel waits directly without zero-wait scroll; contacts-otp promoted.
-        _, cancel_steps, _ = mod.CASES["contacts-picker-cancel"]
-        self.assertNotIn(("scroll", "Contact result: Cancelled"), cancel_steps)
-        self.assertIn(("visible", "Contact result: Cancelled"), cancel_steps)
+        # 4. contacts-picker-cancel uses phone_contacts_picker_cancel handler; contacts-otp promoted.
+        self.assertIn("contacts-picker-cancel", mod.PHONE_CASES)
+        self.assertEqual(mod.PHONE_CASES["contacts-picker-cancel"][2], mod.phone_contacts_picker_cancel)
         self.assertIn("contacts-otp", mod.PHONE_CASES)
         self.assertEqual(mod.PHONE_CASES["contacts-otp"][1], "PERM-CONTACT-PICKER-001")
         self.assertIsNone(mod.CASES["contacts-otp"][2])
@@ -611,7 +610,7 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
         self.assertNotIn("Inline display:", src)
         self.assertIn('device.scroll("~Dashboard")', src)
         self.assertIn('"Add Events Only"', src)
-        self.assertIn('"Share All Contacts"', src)
+        self.assertIn('"~Share All"', src)
         self.assertIn('"Allow Notifications"', src)
 
     def test_inv107_nativecmpkit_permissions_scroll_webview_and_alert_dismissal(self):
