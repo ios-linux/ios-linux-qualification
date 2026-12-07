@@ -560,6 +560,7 @@ def admission_state(devices, lobbies):
                 "approve_visible": bool(lobbies.matching(nodes, r"Approve|Accept")),
                 "error_visible": bool(lobbies.matching(nodes, r"Could not (?:join|open) room")),
                 "setup_visible": bool(lobbies.matching(nodes, r"GAME SETUP")),
+                "mafia_setup_start_visible": bool(lobbies.matching(nodes, r"Start game|Start the Mafia game with these settings")),
                 "room_code_visible": bool(lobbies.matching(nodes, r"Room code|Find the room")),
                 "name_prompt_visible": bool(lobbies.matching(nodes, r"Display name|Your name|Player name|Save name")),
                 "rationale_back_visible": bool(lobbies.matching(nodes, r"Return to the home screen without starting networking\.|Local Network")),
@@ -636,6 +637,7 @@ def play_state(devices, lobbies, away_pattern):
             out[f"seat_{index}"] = {
                 "app_nodes": min(len(nodes), 500),
                 "away_visible": bool(lobbies.matching(nodes, away_pattern)),
+                "paused_visible": bool(lobbies.matching(nodes, r"Resume|Resume the game\.|The host paused the game\.")),
                 "leave_visible": bool(lobbies.matching(nodes, r"Leave(?: table| match| session| circle)?|Back to (?:games|the library)|Home")),
                 "play_again_visible": bool(lobbies.matching(nodes, r"Play again|New game|Rematch")),
                 "round_result_visible": bool(lobbies.matching(nodes, r"The claim was true\.|Bluff caught\.|takes the hand|The table is blocked")),
@@ -1258,6 +1260,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
         host = devices[0]
         players = [device.name for device in devices]
         host_actions = (
+            r"Resume|Resume the game\.|"
             r"Open vote|End discussion and open the daily vote|Continue|"
             r"Acknowledge (?:verdict|night announcement)"
         )
@@ -1325,6 +1328,8 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
     def whodunit_scrolled(devices):
         host = devices[0]
         host_actions = (
+            r"Resume|Resume the game\.|"
+            r"Continue to next round|Acknowledge the outcome and start the next round\.|"
             r"Continue|Advance from the public intro to the rules briefing\.|"
             r"Advance to the next briefing card\.|Begin the Investigation\.?|"
             r"Reveal the Clue|Reveal this round's clue\.|Begin Discussion|Start the discussion timer\.|"
@@ -1620,6 +1625,10 @@ def run_game(devices, game, record, prior_code, args, lobbies, scenarios):
         parallel(devices[1:], ensure_foreground)
     _press_scrollable(host, lobbies.start_button(game, len(devices)), scroll=6, timeout=25.0)
     marker = scenarios.STARTED[game.id]
+    if game.id == "mafia":
+        mafia_setup_start = r"Start game|Start the Mafia game with these settings"
+        host.wait(mafia_setup_start, enabled=True, scroll=4, timeout=60)
+        _press_scrollable(host, mafia_setup_start, scroll=6, timeout=25.0, done_pattern=marker)
     parallel(devices, lambda device: device.wait(marker, scroll=4, timeout=60))
     record["phase"] = "peer-reconnect"
     with during_play(host, devices[1], args.topology) as transport:
