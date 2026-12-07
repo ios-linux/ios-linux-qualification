@@ -961,7 +961,7 @@ def main():
     parser.add_argument("--arm-b-x86sim-os-log", choices=("same", "default", "off", "none"), default="same")
     parser.add_argument(
         "--arm-b-direct-vkmtl",
-        choices=("none", "ComposeQualification", "backboardd,ComposeQualification", "all"),
+        choices=("none", "Qualification", "backboardd,Qualification", "all"),
         default="none",
     )
     args = parser.parse_args()
