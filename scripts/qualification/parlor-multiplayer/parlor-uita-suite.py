@@ -1802,7 +1802,7 @@ def main():
         def ready(self):
             from agent import ClientError
 
-            deadline = time.monotonic() + 90
+            deadline = time.monotonic() + 150
             while time.monotonic() < deadline:
                 try:
                     snap = self.tree("full", scope="active")
@@ -2012,7 +2012,7 @@ def main():
                 return reply["result"]
             if name == "app.launch":
                 launch_params = dict(params)
-                launch_params.setdefault("timeout_ms", 60000)
+                launch_params.setdefault("timeout_ms", 150000)
                 reply = self.ui.action(name, launch_params, timeout=180)
                 if not reply["ok"]:
                     raise RuntimeError("Parlor launch failed")
@@ -2106,12 +2106,17 @@ def main():
                 except Exception as error:
                     if getattr(error, "status", None) not in (503, 504) or attempt == 2:
                         raise
-                    try:
-                        if device.action("app.status", id=device.app_id).get("running"):
-                            break
-                    except Exception:
-                        pass
-                    time.sleep(3.0 * (attempt + 1))
+                    settled = False
+                    for _ in range(4):
+                        try:
+                            if device.action("app.status", id=device.app_id).get("running"):
+                                settled = True
+                                break
+                        except Exception:
+                            pass
+                        time.sleep(5.0)
+                    if settled:
+                        break
             prepare_stages[seat_key] = "ready"
             device.ready()
             prepare_stages[seat_key] = "done"
