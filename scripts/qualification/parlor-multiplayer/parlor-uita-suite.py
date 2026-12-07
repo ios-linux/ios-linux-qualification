@@ -890,6 +890,7 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 nodes = device.tree().get("nodes", [])
             except Exception:
                 return [], [], None, view
+            playable_candidates = []
             for node in nodes:
                 if app_id and node.get("owner_app") and node.get("owner_app") != app_id:
                     continue
@@ -912,6 +913,11 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 if not _match_nodes([node], domino_playable_state_re):
                     continue
                 if not node.get("actionable", True):
+                    continue
+                playable_candidates.append((node, bounds))
+            has_pinned_playable = any(n.get("pinned_ref") for n, _ in playable_candidates)
+            for node, bounds in playable_candidates:
+                if has_pinned_playable and not node.get("pinned_ref"):
                     continue
                 cx = bounds["x"] + bounds["width"] / 2
                 cy = bounds["y"] + bounds["height"] / 2
@@ -1066,7 +1072,8 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                                         and 44.0 <= cand_cy <= cur_view["height"] - 8.0
                                     )
                                     if (
-                                        ((direct_fallback and not center_in_view) or not candidate_node.get("pinned_ref"))
+                                        direct_fallback
+                                        and not center_in_view
                                         and vx1 > vx0 + 4.0
                                         and vy1 > vy0 + 4.0
                                         and callable(getattr(device, "action", None))
@@ -1734,6 +1741,21 @@ def main():
                     fresh = self.find(re.escape(label), enabled=True)
                     if fresh and fresh.get("pinned_ref"):
                         node = fresh
+            if not node.get("pinned_ref"):
+                bounds = self._node_bounds(node)
+                if bounds and bounds.get("width", 0) > 0 and bounds.get("height", 0) > 0:
+                    view = self._viewport()
+                    vx0 = max(4.0, bounds["x"])
+                    vx1 = min(view["width"] - 4.0, bounds["x"] + bounds["width"])
+                    vy0 = max(44.0, bounds["y"])
+                    vy1 = min(view["height"] - 8.0, bounds["y"] + bounds["height"])
+                    if vx1 > vx0 and vy1 > vy0:
+                        return self.action(
+                            "pointer.click",
+                            x=int((vx0 + vx1) / 2),
+                            y=int((vy0 + vy1) / 2),
+                            settle=self._settle(),
+                        )
             for attempt in range(3):
                 try:
                     return super().click_node(node)
