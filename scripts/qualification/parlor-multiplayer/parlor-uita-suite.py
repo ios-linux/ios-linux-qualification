@@ -113,14 +113,23 @@ def dismiss_ios_keyboard(seat, matching_fn, actionable_fn, *, timeout=2.0, poll_
         cutoff = 0
     deadline = time.monotonic() + max(0.0, timeout)
     while True:
+        stale = False
         for node in matching_fn(seat.tree("compact", scope="all")["nodes"], DISMISS_IOS_KEYS):
             bounds = seat._node_bounds(node)
             if actionable_fn(node) and bounds and bounds.get("y", 0) >= cutoff:
-                seat.click_node(node)
-                return True
+                try:
+                    seat.click_node(node)
+                    return True
+                except Exception as error:
+                    status = getattr(error, "status", None)
+                    code = getattr(error, "code", None)
+                    if status == 409 and code == "stale_snapshot":
+                        stale = True
+                        break
+                    raise
         if time.monotonic() >= deadline:
             return False
-        time.sleep(poll_interval)
+        time.sleep(0.15 if stale else poll_interval)
 
 
 def recover(host, peer, wait_marker, lobbies, away, record=None):
@@ -1903,6 +1912,13 @@ def main():
                     code = getattr(error, "code", None)
                     if attempt == 2 or not (status in (503, 504) or (status == 409 and code == "stale_snapshot")):
                         raise
+                    if status == 409 and code == "stale_snapshot":
+                        label = str(node.get("label") or "")
+                        if label:
+                            fresh = self.find(re.escape(label), enabled=True)
+                            if fresh and fresh.get("pinned_ref"):
+                                node = fresh
+                                continue
                     time.sleep(0.4)
 
         def press(self, pattern, *args, **kwargs):
