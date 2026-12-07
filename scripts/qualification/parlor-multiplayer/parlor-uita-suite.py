@@ -1873,14 +1873,20 @@ def main():
             time.sleep(0.45 if self.platform == "ios" else 0.18)
 
         def tree(self, fmt="compact", scope="active"):
-            deadline = time.monotonic() + 18
+            deadline = time.monotonic() + 30
             while True:
                 try:
                     return super().tree(fmt, scope=scope)
                 except Exception as error:
-                    if getattr(error, "status", None) not in (503, 504) or time.monotonic() >= deadline:
+                    status = getattr(error, "status", None)
+                    code = getattr(error, "code", None)
+                    retryable = (
+                        status in (500, 502, 503, 504)
+                        or code in ("action_outcome_unknown", "timeout", "transport_error", "device_busy")
+                    )
+                    if not retryable or time.monotonic() >= deadline:
                         raise
-                    time.sleep(0.4)
+                    time.sleep(0.5)
 
         def click_node(self, node):
             if not node.get("pinned_ref"):
