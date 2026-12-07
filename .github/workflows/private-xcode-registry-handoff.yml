@@ -142,6 +142,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AGE_RECIPIENT: ${{ inputs.recipient }}
+          QUALIFICATION_COMPONENT_AGE_IDENTITY: ${{ secrets.QUALIFICATION_COMPONENT_AGE_IDENTITY }}
           OPERATION: ${{ inputs.operation }}
           XCODE_KEY: ${{ inputs.xcode_key }}
           VARIANT: ${{ inputs.sdk_only && 'sdk_only' || inputs.variant }}
@@ -149,12 +150,16 @@ jobs:
           STAGE_XCTRUNNER: ${{ inputs.xctrunner }}
         run: |
           start_epoch=$(date +%s)
-          [[ "$AGE_RECIPIENT" =~ ^age1[a-z0-9]+$ ]]
           [[ "$XCODE_KEY" =~ ^[0-9a-z._-]+$ ]]
           directory=$(mktemp -d "$RUNNER_TEMP/xcode-registry.XXXXXX")
           trap 'rm -rf "$directory"' EXIT
           umask 077
           bash scripts/setup/qualification-age.sh "$directory/tools"
+          if [[ -z "$AGE_RECIPIENT" && -n "${QUALIFICATION_COMPONENT_AGE_IDENTITY:-}" ]]; then
+            AGE_RECIPIENT=$("$directory/tools/age/age-keygen" -y <<< "$QUALIFICATION_COMPONENT_AGE_IDENTITY")
+          fi
+          unset QUALIFICATION_COMPONENT_AGE_IDENTITY
+          [[ "$AGE_RECIPIENT" =~ ^age1[a-z0-9]+$ ]]
           bash scripts/qualification/stage-xcode-linux-input.sh "$directory/input" "$STAGE_XCTRUNNER"
           if [[ "$VARIANT" == sdk_only ]]; then
             files=(xcode-sdk-input.tar.zst sdk.sha256 manifest.json)

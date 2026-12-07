@@ -404,7 +404,7 @@ if [[ "$OPERATION" != promote ]]; then
   contents='Xcode*.app/Contents'
   developer="$contents/Developer"
   metadata=(Contents/Info.plist Contents/version.plist)
-  for platform in iPhoneOS iPhoneSimulator; do
+  for platform in iPhoneOS iPhoneSimulator MacOSX WatchOS WatchSimulator; do
     metadata+=("Contents/Developer/Platforms/$platform.platform/Info.plist")
   done
   includes=()
@@ -413,10 +413,12 @@ if [[ "$OPERATION" != promote ]]; then
   done
   support_paths=()
   agents=Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents
-  for platform in iPhoneOS iPhoneSimulator; do
-    platform_dev="Contents/Developer/Platforms/$platform.platform/Developer"
+  for platform in iPhoneOS iPhoneSimulator MacOSX WatchOS WatchSimulator; do
+    platform_root="Contents/Developer/Platforms/$platform.platform"
+    platform_dev="$platform_root/Developer"
     sdk="Xcode*.app/$platform_dev/SDKs/$platform*.sdk"
     includes+=("$sdk" "$sdk/*")
+    support_paths+=("$platform_root/Library/Application Support")
     for subtree in Library/Frameworks Library/PrivateFrameworks usr/lib; do
       support_paths+=("$platform_dev/$subtree")
     done
@@ -481,7 +483,11 @@ PYVERIFY
   ' "$work/pkg-verification.json" > /dev/null || die 'Resource package Apple trust or optional signer pin failed.'
   pkg_bytes=$(stat -c %s "$pkg")
   (( pkg_bytes < layer_limit )) || die 'Resource package exceeds the sealed layer budget.'
-  paths=("${metadata[@]}")
+  paths=(Contents/Info.plist Contents/version.plist)
+  for platform in iPhoneOS iPhoneSimulator MacOSX WatchOS WatchSimulator; do
+    info="Contents/Developer/Platforms/$platform.platform/Info.plist"
+    if [[ -f "$info" ]]; then paths+=("$info"); fi
+  done
   for platform in iPhoneOS iPhoneSimulator; do
     sdk_dir="Contents/Developer/Platforms/$platform.platform/Developer/SDKs"
     sdk="$sdk_dir/${platform}27.2.sdk"
@@ -507,6 +513,15 @@ if (str(settings.get("Version")) != "27.2"
     raise SystemExit(1)
 PYSETTINGS
     paths+=("$sdk_dir"/"$platform"*.sdk)
+  done
+  for platform in MacOSX WatchOS WatchSimulator; do
+    sdk_dir="Contents/Developer/Platforms/$platform.platform/Developer/SDKs"
+    if [[ -d "$sdk_dir" ]]; then
+      opt_sdks=("$sdk_dir"/"$platform"*.sdk)
+      if (( ${#opt_sdks[@]} > 0 )); then
+        paths+=("${opt_sdks[@]}")
+      fi
+    fi
   done
   for path in "${support_paths[@]}"; do
     if [[ -d "$path" ]]; then paths+=("$path"); fi
