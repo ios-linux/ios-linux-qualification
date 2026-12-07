@@ -377,11 +377,20 @@ jobs:
           install -m 644 "$simax/libsimaudio.dylib" host/simaudio/arm64/libsimaudio.dylib
           install -m 644 "$simax/libsimshim.dylib" host/simshim/arm64/compat/libsimshim.dylib
           install -m 755 "$simax/openurl" host/openurl/arm64/openurl
+          if [[ -s "$simax/libvkmtl.dylib" ]]; then
+            (cd "$simax" && sha256sum --check libvkmtl.dylib.sha256)
+            install -m 644 "$simax/libvkmtl.dylib" host/metalhostd/arm64/libvkmtl.dylib
+          fi
           rm -rf build/release/out/dbuild/src
           V=$(git describe --tags --always)
           VERSION="$V" build/release/appimage.sh
           name="x86sim-${V#v}-x86_64.AppImage"
           offset=$(python3 .qualification/scripts/provenance/appimage-offset.py "$OUT/$name")
+          if [[ -s "$simax/libvkmtl.dylib" ]]; then
+            unsquashfs -no-progress -offset "$offset" -cat "$OUT/$name" \
+              usr/share/x86sim/payload/host/metalhostd/arm64/libvkmtl.dylib |
+              cmp "$simax/libvkmtl.dylib" -
+          fi
           unsquashfs -no-progress -offset "$offset" -cat "$OUT/$name" \
             usr/share/x86sim/payload/host/simax/arm64/libsimax.dylib |
             cmp "$simax/libsimax.dylib" -

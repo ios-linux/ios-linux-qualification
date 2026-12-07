@@ -620,6 +620,9 @@ def run_leg(args, fixture, image, folder, work, leg):
         x86sim_os_log = leg.get("x86sim_os_log", "default")
         if x86sim_os_log != "default":
             env["X86SIM_OS_LOG"] = x86sim_os_log
+        direct_vkmtl = leg.get("direct_vkmtl", "none")
+        if direct_vkmtl != "none":
+            env["X86SIM_DIRECT_VKMTL"] = direct_vkmtl
         if args.perf_profile == "1":
             env["X86SIM_A64_PERFMAP"] = "1"
         system_aot_only = leg.get("system_aot_only", "none")
@@ -943,6 +946,11 @@ def main():
     parser.add_argument("--mtlvk-diag", choices=("none", "draw-stats", "log-passes", "quad-diag"), default="none")
     parser.add_argument("--x86sim-os-log", choices=("default", "off", "none"), default="default")
     parser.add_argument("--arm-b-x86sim-os-log", choices=("same", "default", "off", "none"), default="same")
+    parser.add_argument(
+        "--arm-b-direct-vkmtl",
+        choices=("none", "ComposeQualification", "backboardd,ComposeQualification", "all"),
+        default="none",
+    )
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true":
         parser.error("Run this entry point in GitHub Actions")
@@ -1037,6 +1045,7 @@ def main():
                 if arm == "B" and args.arm_b_x86sim_os_log != "same"
                 else args.x86sim_os_log
             )
+            leg["direct_vkmtl"] = args.arm_b_direct_vkmtl if arm == "B" else "none"
             report["legs"].append(leg)
             run_leg(args, fixture, images[arm], folder, work, leg)
             write_json(folder / "leg-summary.json", leg)
