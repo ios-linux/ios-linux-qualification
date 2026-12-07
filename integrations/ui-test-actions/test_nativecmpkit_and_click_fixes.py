@@ -387,13 +387,14 @@ class TestNativeCmpKitPhoneFixes(unittest.TestCase):
             dev.scroll("Notification")
 
         self.assertGreaterEqual(len(swipes), 5)
-        # Swipes 0..2 use center_x (196); swipe 3+ uses right-side gutter (width - 24 = 369),
-        # staying inside 16dp LazyColumn padding ([16..width-16]) AND outside centered 320pt
-        # UIDatePicker cards and iOS's left-edge interactive-pop zone.
+        # Swipes 0..1 use center_x (196); swipes 2+ alternate between outer right margin
+        # (width - 10 = 383, clearing full-width UIKitView date cards) and inner right gutter
+        # (width - 24 = 369, inside 16dp LazyColumn padding), both clear of left-edge pop.
         self.assertEqual(swipes[0]["x"], 196)
-        self.assertEqual(swipes[4]["x"], 393 - 24)
-        self.assertLessEqual(swipes[4]["x"], 393 - 16)
-        self.assertGreaterEqual(swipes[4]["x"], 360)
+        self.assertEqual(swipes[2]["x"], 393 - 10)
+        self.assertEqual(swipes[3]["x"], 393 - 24)
+        self.assertLessEqual(swipes[3]["x"], 393 - 16)
+        self.assertGreaterEqual(swipes[3]["x"], 360)
 
     def test_picker_wheels_matches_simax_adjustable_and_excludes_sliders(self):
         mod = self._load_suite()

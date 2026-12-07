@@ -123,11 +123,11 @@ jobs:
             bash scripts/setup/x86sim-libimobiledevice.sh
           fi
 
-      - name: Provision pinned baseline tools (xtool 4af76c88, x86sim 0b82626e6)
+      - name: Provision pinned baseline tools (xtool 4912891f, x86sim c9f3034c3)
         env:
           GH_TOKEN: ${{ github.token }}
-          XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:e9eaeab04f49fa45c46b7910070188e0c0c53434b5cf6ceed425fdd1ceef4986
-          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:2cd682e3532d7c21f5faffdb31a145eac6675aa6723c2478936f03e57c27cd0f
+          XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:b7f14224167f6ddd6a7db0832a929e1184f997be7197763aa170abd0b8f8f294
+          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:fab8755314af0195225863b00dbbba95f8a342417793b851d7595373c5a53d8d
         run: |
           set -euo pipefail
           umask 077
@@ -141,7 +141,7 @@ jobs:
 
           oras manifest fetch "$XTOOL_IMAGE" > "$tools/xtool-manifest.json"
           xtool_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/xtool-manifest.json")
-          [[ "$xtool_rev" == "4af76c8807293861beb9fe948b781477ec3d35bf" ]]
+          [[ "$xtool_rev" == "4912891f5a5bab595dec59fcb64339eeb307293b" ]]
           oras pull "$XTOOL_IMAGE" --output "$tools/xtool"
           (
             cd "$tools/xtool"
@@ -159,25 +159,29 @@ jobs:
           WRAPPER
           chmod 755 "$tools/bin/xtool"
 
+          wrap_host_tool() {
+            local name=$1 target=$2
+            [[ -x $target ]]
+            {
+              echo '#!/usr/bin/env bash'
+              echo 'if [[ -v OPTION_A_HOST_LD_LIBRARY_PATH ]]; then export LD_LIBRARY_PATH="$OPTION_A_HOST_LD_LIBRARY_PATH"; fi'
+              printf 'exec %q "$@"\n' "$target"
+            } > "$tools/bin/$name"
+            chmod 755 "$tools/bin/$name"
+          }
+          # Prevent xtool AppImage's bundled libnghttp2 from breaking child git/curl HTTPS fetches (#24).
+          wrap_host_tool git /usr/bin/git
+          wrap_host_tool curl /usr/bin/curl
+
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             oras manifest fetch "$X86SIM_IMAGE" > "$tools/x86sim-manifest.json"
             x86sim_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/x86sim-manifest.json")
-            [[ "$x86sim_rev" == "0b82626e615b3f3547b6d52e8d2c9a41e78e8391" ]]
+            [[ "$x86sim_rev" == "c9f3034c32978e12c36e82d959140bd73141326c" ]]
             mkdir -p "$tools/x86sim-pkg"
             oras pull "$X86SIM_IMAGE" --output "$tools/x86sim-pkg"
             export X86SIM_CI_DIR="$tools/simulator"
             bash "$GITHUB_WORKSPACE/.deps/x86sim/ci/x86sim-ci.sh" install "$tools/x86sim-pkg"/x86sim-*.AppImage
             rm -rf "$tools/x86sim-pkg"
-            wrap_host_tool() {
-              local name=$1 target=$2
-              [[ -x $target ]]
-              {
-                echo '#!/usr/bin/env bash'
-                echo 'if [[ -v OPTION_A_HOST_LD_LIBRARY_PATH ]]; then export LD_LIBRARY_PATH="$OPTION_A_HOST_LD_LIBRARY_PATH"; fi'
-                printf 'exec %q "$@"\n' "$target"
-              } > "$tools/bin/$name"
-              chmod 755 "$tools/bin/$name"
-            }
             wrap_host_tool x86sim "$X86SIM_CI_DIR/bin/x86sim"
             pkg="$GITHUB_WORKSPACE/.deps/x86sim/tools/dev/actool"
             swift build --package-path "$pkg" --only-use-versions-from-resolved-file -c release --product actool
@@ -220,6 +224,13 @@ jobs:
           (
             cd "$priv/handoff"
             unzip -q artifact.zip xcode-sdk-input.tar.zst manifest.json sdk.sha256
+            if [[ "$PROVISION_X86SIM" == "true" ]]; then
+              unzip -q artifact.zip XcodeSystemResources.pkg package.sha256
+              sha256sum --check package.sha256
+              mkdir -p "$priv/x86sim/data/applesim"
+              x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$priv/x86sim/data/applesim"
+              rm -f XcodeSystemResources.pkg package.sha256
+            fi
             rm -f artifact.zip
             grep -Ex '[0-9a-f]{64}  (\./)?xcode-sdk-input.tar.zst' sdk.sha256 | sha256sum -c -
             sdk_digest=$(sha256sum xcode-sdk-input.tar.zst | cut -d' ' -f1)
@@ -232,6 +243,13 @@ jobs:
           )
           chmod -R u+rwX "$xcode"
           rm -rf "$priv/handoff"
+
+          if [[ "$PROVISION_X86SIM" == "true" ]]; then
+            export X86SIM_DATA="$priv/x86sim/data"
+            export X86SIM_CACHE="$priv/x86sim/cache"
+            export X86SIM_APPLESIM="$priv/x86sim/data/applesim"
+            mkdir -p "$X86SIM_DATA" "$X86SIM_CACHE"
+          fi
 
           xtool sdk install --slim "$xcode"
           bundle="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"
