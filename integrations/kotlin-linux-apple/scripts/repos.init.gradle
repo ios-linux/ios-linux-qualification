@@ -59,5 +59,37 @@ gradle.beforeProject { p ->
         if (!manager.isEnabled(target)) {
             throw new GradleException("KGP resolved an unpatched HostManager in " + p.path)
         }
+        if (System.getenv('XTOOL_CASE_INSENSITIVE_SOURCESETS') == '1') {
+            def resolveCaseInsensitive = { File root, File targetDir ->
+                def rootPath = root.toPath().toAbsolutePath().normalize()
+                def targetPath = targetDir.toPath().toAbsolutePath().normalize()
+                if (!targetPath.startsWith(rootPath)) return null
+                def cur = rootPath.toFile()
+                for (def seg : rootPath.relativize(targetPath)) {
+                    def name = seg.toString()
+                    def exact = new File(cur, name)
+                    if (exact.exists()) {
+                        cur = exact
+                    } else {
+                        def hit = cur.listFiles()?.find { it.name.equalsIgnoreCase(name) }
+                        if (hit == null) return null
+                        cur = hit
+                    }
+                }
+                return cur.isDirectory() ? cur : null
+            }
+            p.extensions.getByName('kotlin').sourceSets.configureEach { ss ->
+                [ss.kotlin, ss.resources].each { srcSet ->
+                    def extra = []
+                    srcSet.srcDirs.each { dir ->
+                        if (!dir.exists()) {
+                            def match = resolveCaseInsensitive(p.projectDir, dir)
+                            if (match != null) extra.add(match)
+                        }
+                    }
+                    extra.each { srcSet.srcDir(it) }
+                }
+            }
+        }
     }
 }

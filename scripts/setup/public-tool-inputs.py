@@ -17,7 +17,7 @@ def verify_file(path, digest):
 
 
 def main(bundle):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.\-]*", bundle):
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.\-]*", bundle):
         raise ValueError("Invalid public bundle name")
     manifest = Path("integrations/kotlin-linux-apple/public-tool-inputs") / f"{bundle}.sha256"
     expected = {}

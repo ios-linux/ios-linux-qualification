@@ -3,7 +3,7 @@ set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(uname -sm) == "Linux x86_64" ]]
 base=$(cd "$(dirname "$0")/.." && pwd)
 cd "$XTOOL_WORK"
-[[ "$KOTLIN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ "$KOTLIN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9._-]+)?$ ]]
 releases="$base/public-tool-inputs/kotlin-$KOTLIN_VERSION.sha256"
 test -s "$releases"
 sdk_version=$(python3 "$base/scripts/sdk.py" "$SDKROOT" "$XTOOL_KONAN_TARGET")
