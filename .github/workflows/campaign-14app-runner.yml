@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: be371ece51f2e064025acab0f819442fa14fe841
+          ref: 651d9b4b1f302d5da32a13df2489b63effd1fbfe
           sparse-checkout: |
             ci
             tools/dev/actool
@@ -158,7 +158,7 @@ jobs:
 
           oras manifest fetch "$XTOOL_IMAGE" > "$tools/xtool-manifest.json"
           xtool_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/xtool-manifest.json")
-          [[ "$xtool_rev" == "f2b975aa738800f5499f2df53ad4db901fe74373" ]]
+          [[ "$xtool_rev" == "9944ec859ee5006326ae75842c3b9d0631dad9e3" ]]
           oras pull "$XTOOL_IMAGE" --output "$tools/xtool"
           (
             cd "$tools/xtool"
@@ -210,7 +210,7 @@ jobs:
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             oras manifest fetch "$X86SIM_IMAGE" > "$tools/x86sim-manifest.json"
             x86sim_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/x86sim-manifest.json")
-            [[ "$x86sim_rev" == "be371ece51f2e064025acab0f819442fa14fe841" ]]
+            [[ "$x86sim_rev" == "99af556b3c9b3643426c7c849f0024ce6eebad27" ]]
             mkdir -p "$tools/x86sim-pkg"
             oras pull "$X86SIM_IMAGE" --output "$tools/x86sim-pkg"
             export X86SIM_CI_DIR="$tools/simulator"
