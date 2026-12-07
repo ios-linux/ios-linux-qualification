@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: 217b6c9322a38abc584699f804b4525c902b34b2
+          ref: e042b1951c663355c5fe15eeda0be6797529387a
           sparse-checkout: |
             ci
             tools/dev/actool
@@ -116,7 +116,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
           bash scripts/setup/darwin-llvm.sh
           sudo apt-get install -y --no-install-recommends \
-            squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd jq unzip
+            squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd jq unzip librsvg2-bin
           bash scripts/setup/swift-linux.sh
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             bash scripts/setup/x86sim-userns.sh
@@ -127,7 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:5da773e83d67a6d0d4126491e83a695e428d04a0f8a75a9a4fa42bcc7c7be716
-          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:ec1d0f305442458f0f35a43f9b923a131eb63470047ddbfb4e70387dcbce9a24
+          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:c8e08b69f452cc7cdd90c7a8606fb694075fa3bb2df7dfcbac26f097728ebaee
         run: |
           set -euo pipefail
           umask 077
@@ -178,7 +178,7 @@ jobs:
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             oras manifest fetch "$X86SIM_IMAGE" > "$tools/x86sim-manifest.json"
             x86sim_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/x86sim-manifest.json")
-            [[ "$x86sim_rev" == "217b6c9322a38abc584699f804b4525c902b34b2" ]]
+            [[ "$x86sim_rev" == "e042b1951c663355c5fe15eeda0be6797529387a" ]]
             mkdir -p "$tools/x86sim-pkg"
             oras pull "$X86SIM_IMAGE" --output "$tools/x86sim-pkg"
             export X86SIM_CI_DIR="$tools/simulator"
