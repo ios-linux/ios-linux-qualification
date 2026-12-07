@@ -1328,13 +1328,13 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
     def whodunit_scrolled(devices):
         host = devices[0]
         host_actions = (
-            r"Resume|Resume the game\.|"
+            r"^(?:Resume|Resume the game\.|"
             r"Continue to next round|Acknowledge the outcome and start the next round\.|"
             r"Continue|Advance from the public intro to the rules briefing\.|"
             r"Advance to the next briefing card\.|Begin the Investigation\.?|"
             r"Reveal the Clue|Reveal this round's clue\.|Begin Discussion|Start the discussion timer\.|"
             r"Move On|Advance from discussion to the next round or the vote\.|"
-            r"Begin the Revote|Open the revote between the tied suspects\."
+            r"Begin the Revote|Open the revote between the tied suspects\.)$"
         )
         wax_seal = r"Press and hold the wax seal to reveal your dossier\."
         dossier_done = r"I['’]m Done|Hide the dossier and pass the phone\."

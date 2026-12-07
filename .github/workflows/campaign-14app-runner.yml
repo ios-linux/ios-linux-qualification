@@ -178,7 +178,7 @@ jobs:
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             oras manifest fetch "$X86SIM_IMAGE" > "$tools/x86sim-manifest.json"
             x86sim_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/x86sim-manifest.json")
-            [[ "$x86sim_rev" == "91c1ef3ab085390e01d8c0921f9d66df4f6793f4" ]]
+            [[ "$x86sim_rev" == "afeb2c07444a2b9da7a6aa07d7cfff437e97c4d5" ]]
             mkdir -p "$tools/x86sim-pkg"
             oras pull "$X86SIM_IMAGE" --output "$tools/x86sim-pkg"
             export X86SIM_CI_DIR="$tools/simulator"
