@@ -132,18 +132,19 @@ jobs:
           fi
           bash scripts/setup/darwin-llvm.sh
           sudo apt-get install -y --no-install-recommends \
-            squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd jq unzip librsvg2-bin xorriso p7zip-full
+            squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd jq unzip librsvg2-bin xorriso p7zip-full \
+            libheif-examples libheif-plugin-libde265 poppler-utils
           bash scripts/setup/swift-linux.sh
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             bash scripts/setup/x86sim-userns.sh
             bash scripts/setup/x86sim-libimobiledevice.sh
           fi
 
-      - name: Provision pinned baseline tools (xtool f2b975aa7, x86sim be371ece5)
+      - name: Provision pinned baseline tools (xtool 9944ec859, x86sim d4bf17790)
         env:
           GH_TOKEN: ${{ github.token }}
-          XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:99efd51b9fdf0b047a1d1260b015e0e0596bae63823ef1f903c38cde1a422ad8
-          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:c5ed268c565620a666e47d180697d1c74fb57f910278bc0bed4426ee4f8b3cec
+          XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:bd6bdc577540023fea56bb3bcad9809acbc9f40c954bc04c9c5b53c1fadfd092
+          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:d4bf17790f0cf90ce0edf47cf7d0fe6b46e450f3937a2b986adacdc78e0b8103
         run: |
           set -euo pipefail
           umask 077

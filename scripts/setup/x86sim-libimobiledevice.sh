@@ -6,7 +6,7 @@ set -euo pipefail
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends autoconf automake libtool \
   libcurl4-openssl-dev libssl-dev libusb-1.0-0-dev liblzma-dev \
-  libheif-examples poppler-utils
+  libheif-examples libheif-plugin-libde265 poppler-utils
 prefix="$RUNNER_TEMP/imobiledevice"
 work=$(mktemp -d "$RUNNER_TEMP/imobiledevice-source.XXXXXX")
 trap 'rm -rf "$work"' EXIT
