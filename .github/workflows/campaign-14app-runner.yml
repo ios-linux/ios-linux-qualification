@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: ea6eff727a83b039b325812581b3eff0df02b5e7
+          ref: 1cb644c64310dd37cbde59345ef035c5727c4a95
           sparse-checkout: |
             ci
             tools/dev/actool
@@ -113,23 +113,24 @@ jobs:
       - name: Prepare Linux host toolchains
         run: |
           set -euo pipefail
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/lib/android
-          # Provision 16 GiB swapfile so large Release links and simulator boots do not OOM on 16 GiB free runners.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/lib/android \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /opt/az /usr/local/share/chromium \
+            /opt/google /usr/share/miniconda /opt/pipx
+          # Provision 8 GiB swapfile (preferring /mnt ephemeral SSD so / keeps maximum room for Xcode + iOS runtime + DerivedData).
           swap_dir=""
-          for cand in /mnt /; do
-            avail_kb=$(df -Pk "$cand" | awk 'NR==2 {print $4}')
-            if (( avail_kb >= 24 * 1024 * 1024 )); then
-              swap_dir="$cand"
-              break
-            fi
-          done
+          if (( $(df -Pk /mnt | awk 'NR==2 {print $4}') >= 10 * 1024 * 1024 )); then
+            swap_dir="/mnt"
+          elif (( $(df -Pk / | awk 'NR==2 {print $4}') >= 28 * 1024 * 1024 )); then
+            swap_dir="/"
+          fi
           if [[ -n "$swap_dir" && ! -f "${swap_dir%/}/swapfile-campaign" ]]; then
-            sudo fallocate -l 16G "${swap_dir%/}/swapfile-campaign" || sudo dd if=/dev/zero of="${swap_dir%/}/swapfile-campaign" bs=1M count=16384 status=none
+            sudo fallocate -l 8G "${swap_dir%/}/swapfile-campaign" || sudo dd if=/dev/zero of="${swap_dir%/}/swapfile-campaign" bs=1M count=8192 status=none
             sudo chmod 600 "${swap_dir%/}/swapfile-campaign"
             sudo mkswap "${swap_dir%/}/swapfile-campaign" >/dev/null
             sudo swapon "${swap_dir%/}/swapfile-campaign"
             free -h
           fi
+          df -h / /mnt
           bash scripts/setup/darwin-llvm.sh
           sudo apt-get install -y --no-install-recommends \
             squashfs-tools python3-yaml python3-pil nasm libssl-dev libxml2-dev zstd jq unzip librsvg2-bin xorriso p7zip-full \
@@ -142,11 +143,11 @@ jobs:
             bash scripts/setup/x86sim-libimobiledevice.sh
           fi
 
-      - name: Provision pinned baseline tools (xtool ab23a29a3 / PR #79, x86sim bbedff3aa / ea6eff72)
+      - name: Provision pinned baseline tools (xtool ab23a29a3 / PR #79, x86sim 1d94fec48 / 1cb644c6)
         env:
           GH_TOKEN: ${{ github.token }}
           XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:5fba579ed4400ff2765f045b38e20e9d2e9f14c92220cf5334e8cc1c5db24078
-          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:bbedff3aa940f10ce2841f2a43c9e3a057133a2c3ac87d7c92d30f5aa538b332
+          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:1d94fec48035eda2da9135d53d825a2ef503e0ee01538dedd982e9595680229f
         run: |
           set -euo pipefail
           umask 077
@@ -212,7 +213,7 @@ jobs:
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             oras manifest fetch "$X86SIM_IMAGE" > "$tools/x86sim-manifest.json"
             x86sim_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/x86sim-manifest.json")
-            [[ "$x86sim_rev" == "ea6eff727a83b039b325812581b3eff0df02b5e7" ]]
+            [[ "$x86sim_rev" == "1cb644c64310dd37cbde59345ef035c5727c4a95" ]]
             mkdir -p "$tools/x86sim-pkg"
             oras pull "$X86SIM_IMAGE" --output "$tools/x86sim-pkg"
             export X86SIM_CI_DIR="$tools/simulator"
