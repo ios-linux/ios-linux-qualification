@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: 5c8437acd5ac8a46e160e006962089b1808a13d8
+          ref: a4b0b85bc4b5c61cdfdb0d4ff2c9459c14d561a0
           sparse-checkout: |
             ci
             tools/dev/actool
@@ -143,11 +143,11 @@ jobs:
             bash scripts/setup/x86sim-libimobiledevice.sh
           fi
 
-      - name: Provision pinned baseline tools (xtool 280c93a8c / PR #83 OAM v1.5.0-x86sim.4, x86sim 10e2c7345 / 5c8437acd)
+      - name: Provision pinned baseline tools (xtool 280c93a8c / PR #83 OAM v1.5.0-x86sim.4, x86sim 3b7696852 / a4b0b85bc)
         env:
           GH_TOKEN: ${{ github.token }}
           XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:f4ea07662d0179453a23ffae018bba1fbe478012990da68b97773c0499a5c5ca
-          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:10e2c73458bd9380fc6531885b435c64c1afe43c45a81d59bdd377d9290ba081
+          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:3b76968520f05ff9d90bfc95022636ee00a3fab9b56e5e2a1b661d985995c34c
         run: |
           set -euo pipefail
           umask 077
@@ -213,7 +213,7 @@ jobs:
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             oras manifest fetch "$X86SIM_IMAGE" > "$tools/x86sim-manifest.json"
             x86sim_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/x86sim-manifest.json")
-            [[ "$x86sim_rev" == "5c8437acd5ac8a46e160e006962089b1808a13d8" ]]
+            [[ "$x86sim_rev" == "a4b0b85bc4b5c61cdfdb0d4ff2c9459c14d561a0" ]]
             mkdir -p "$tools/x86sim-pkg"
             oras pull "$X86SIM_IMAGE" --output "$tools/x86sim-pkg"
             export X86SIM_CI_DIR="$tools/simulator"
