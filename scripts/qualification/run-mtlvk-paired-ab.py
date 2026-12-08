@@ -115,7 +115,7 @@ def start_perf_capture(folder, pids, seconds):
     if not perf_bin:
         (folder / "perf-stderr.txt").write_text("perf binary not installed on runner\n")
         return None
-    extra = pids_by_comm({"backboardd", "darlingserver", "iosurfaced", "metalhostd"})
+    extra = pids_by_comm({"backboardd", "darlingserver", "iosurfaced", "metalhostd", "InputUI", "kbd", "runningboardd"})
     target_pids = sorted({
         pids["mtlvk"],
         pids["compose"],

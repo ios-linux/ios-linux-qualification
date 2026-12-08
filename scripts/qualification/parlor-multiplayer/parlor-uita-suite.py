@@ -724,11 +724,13 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
             found = [n for n in found if n.get("enabled", True) and n.get("visible") is not False]
         return found
 
-    def drive_with_diagnostics(devices, terminal, move, budget=180):
+    def drive_with_diagnostics(devices, terminal, move, budget=180, max_wall_s=1200):
         effective_idle = max(idle_timeout, 45 + 25 * len(devices))
         count = 0
-        idle = time.monotonic() + effective_idle
-        while count < budget and time.monotonic() < idle:
+        now = time.monotonic()
+        idle = now + effective_idle
+        wall_deadline = now + max_wall_s
+        while count < budget and time.monotonic() < idle and time.monotonic() < wall_deadline:
             if devices[0].find(terminal):
                 return
             if move():
@@ -736,7 +738,12 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 idle = time.monotonic() + effective_idle
             else:
                 time.sleep(0.3)
-        reason = "budget" if count >= budget else "idle"
+        if count >= budget:
+            reason = "budget"
+        elif time.monotonic() >= wall_deadline:
+            reason = "wall_timeout"
+        else:
+            reason = "idle"
         err = AssertionError(
             f"Game did not reach its expected terminal UI (reason={reason}, moves={count}/{budget})"
         )
@@ -1361,12 +1368,15 @@ def install_parlor_match_adapters(matches_mod, *, idle_timeout=75):
                 if str(n.get("role") or "").lower() == "button"
             ]
 
+        def _strip_timers(text):
+            return re.sub(r"\b\d+:\d{2}\b|\b\d+s\b", "", text)
+
         def _tree_sig(nodes):
             return tuple(
                 (
                     str(n.get("role") or "").lower(),
-                    str(n.get("label") or ""),
-                    str(n.get("value") or ""),
+                    _strip_timers(str(n.get("label") or "")),
+                    _strip_timers(str(n.get("value") or "")),
                     bool(n.get("enabled", True)),
                 )
                 for n in nodes
@@ -2306,6 +2316,7 @@ def main():
                     record = {"session": iteration, "status": "running", "binding": binding(),
                               "game": game, "topology": args.topology, "devices": count}
                     row["runs"].append(record)
+                    dump(args.out / "report.json", report)
                     if heartbeat_lost.is_set():
                         raise Blocked("Lost a live session heartbeat")
                     code = run_game(devices, lobbies.BY_ID[game], record, code, args, lobbies, scenarios)
@@ -2331,7 +2342,7 @@ def main():
                 code = getattr(error, "code", None)
                 if isinstance(code, str) and code:
                     record["error_code"] = code[:64]
-                if getattr(error, "drive_reason", None) in ("idle", "budget"):
+                if getattr(error, "drive_reason", None) in ("idle", "budget", "wall_timeout"):
                     record["drive_reason"] = error.drive_reason
                 if type(getattr(error, "moves_completed", None)) is int:
                     record["moves_completed"] = error.moves_completed

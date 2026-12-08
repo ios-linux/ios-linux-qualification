@@ -529,18 +529,31 @@ def run_suite(private, evidence, manifest, uita, source, connection, binding, co
     from parlor_matrix import validate_journey
 
     output = evidence / "journeys"
+    cmd = [
+        sys.executable, "-B", str(Path(__file__).with_name("parlor-uita-suite.py")),
+        "--devices", str(manifest), "--client-dir", str(uita), "--source", str(source),
+        "--topology", os.environ["TOPOLOGY"], "--game", os.environ["GAME"], "--out", str(output),
+    ]
     with (private / "journeys.log").open("wb") as log:
-        result = subprocess.run(
-            [sys.executable, "-B", str(Path(__file__).with_name("parlor-uita-suite.py")),
-             "--devices", str(manifest), "--client-dir", str(uita), "--source", str(source),
-             "--topology", os.environ["TOPOLOGY"], "--game", os.environ["GAME"], "--out", str(output)],
-            stdout=log, stderr=subprocess.STDOUT, timeout=180 * 60,
+        proc = subprocess.Popen(
+            cmd,
+            stdout=log, stderr=subprocess.STDOUT,
             pass_fds=(connection.fileno(),) if connection else (),
             env=os.environ | ({"PARLOR_COORDINATOR_FD": str(connection.fileno())} if connection else {}),
         )
+        try:
+            returncode = proc.wait(timeout=180 * 60)
+        except subprocess.TimeoutExpired:
+            proc.send_signal(signal.SIGTERM)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            raise
     report = output / "report.json"
     require(report.is_file(), "Journey runner produced no sanitized report")
-    if result.returncode != 0:
+    if returncode != 0:
         return False
     validate_journey(json.loads(report.read_text()), os.environ["TOPOLOGY"], count, binding, os.environ["GAME"])
     return True
