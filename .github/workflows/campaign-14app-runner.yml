@@ -250,9 +250,16 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          priv="$RUNNER_TEMP/campaign-private"
+          if (( $(df -Pk /mnt 2>/dev/null | awk 'NR==2 {print $4+0}') >= 20 * 1024 * 1024 )); then
+            sudo mkdir -m700 -p /mnt/c
+            sudo chown "$USER:$USER" /mnt/c
+            priv="/mnt/c"
+          else
+            priv="$RUNNER_TEMP/campaign-private"
+            mkdir -m700 -p "$priv"
+          fi
           evidence="$RUNNER_TEMP/campaign-evidence"
-          mkdir -m700 -p "$priv" "$evidence"
+          mkdir -m700 -p "$evidence"
           trap 'rm -rf -- "$priv" 2>/dev/null || sudo rm -rf -- "$priv" || true' EXIT
           export TMPDIR="$priv/tmp"
           export XDG_CONFIG_HOME="$priv/config"
@@ -346,6 +353,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf -- "$RUNNER_TEMP/campaign-private" "$RUNNER_TEMP/baseline-tools"
+          sudo rm -rf -- /mnt/c 2>/dev/null || true
           if [[ -d "$RUNNER_TEMP/campaign-evidence" ]]; then
             find "$RUNNER_TEMP/campaign-evidence" \( -name 'Xcode.app' -o -name '*.sdk' -o -name '*.age' -o -name '*.key' -o -name '*.p12' -o -name '*.mobileprovision' \) -exec rm -rf {} + 2>/dev/null || true
           fi
