@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: c1d2750ea084038d637c29ae869869c572e269f0
+          ref: ea6eff727a83b039b325812581b3eff0df02b5e7
           sparse-checkout: |
             ci
             tools/dev/actool
@@ -142,7 +142,7 @@ jobs:
             bash scripts/setup/x86sim-libimobiledevice.sh
           fi
 
-      - name: Provision pinned baseline tools (xtool 4ce75f63c / Tauri+OAM v1.5.0-x86sim.2, x86sim e8e1e2a61 / c1d2750e)
+      - name: Provision pinned baseline tools (xtool ab23a29a3 / PR #79, x86sim bbedff3aa / ea6eff72)
         env:
           GH_TOKEN: ${{ github.token }}
           XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:5fba579ed4400ff2765f045b38e20e9d2e9f14c92220cf5334e8cc1c5db24078
@@ -160,7 +160,7 @@ jobs:
 
           oras manifest fetch "$XTOOL_IMAGE" > "$tools/xtool-manifest.json"
           xtool_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/xtool-manifest.json")
-          [[ "$xtool_rev" == "4ce75f63c2098285193f6aac8c8bdf50b15e9d8c" ]]
+          [[ "$xtool_rev" == "ab23a29a3cc3f8e779a6f3134b4946327c5e0764" ]]
           oras pull "$XTOOL_IMAGE" --output "$tools/xtool"
           (
             cd "$tools/xtool"
@@ -212,7 +212,7 @@ jobs:
           if [[ "$PROVISION_X86SIM" == "true" ]]; then
             oras manifest fetch "$X86SIM_IMAGE" > "$tools/x86sim-manifest.json"
             x86sim_rev=$(jq -er '.annotations["org.opencontainers.image.revision"]' "$tools/x86sim-manifest.json")
-            [[ "$x86sim_rev" == "c1d2750ea084038d637c29ae869869c572e269f0" ]]
+            [[ "$x86sim_rev" == "ea6eff727a83b039b325812581b3eff0df02b5e7" ]]
             mkdir -p "$tools/x86sim-pkg"
             oras pull "$X86SIM_IMAGE" --output "$tools/x86sim-pkg"
             export X86SIM_CI_DIR="$tools/simulator"
