@@ -145,7 +145,7 @@ jobs:
       - name: Provision pinned baseline tools (xtool 4ce75f63c / Tauri+OAM v1.5.0-x86sim.2, x86sim e8e1e2a61 / c1d2750e)
         env:
           GH_TOKEN: ${{ github.token }}
-          XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:6f2b4458cf55ee5b8e578504daa74efc77794ebad87cae712838a7e984b22aa3
+          XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:5fba579ed4400ff2765f045b38e20e9d2e9f14c92220cf5334e8cc1c5db24078
           X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:e8e1e2a6185acedb86c195b0002e6f3ae3fa7477c8910cf738e83faf7203d55b
         run: |
           set -euo pipefail
