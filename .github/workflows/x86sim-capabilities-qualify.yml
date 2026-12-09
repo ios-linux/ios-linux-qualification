@@ -7,7 +7,7 @@ on:
         description: GHCR CI AppImage ref (e.g. ghcr.io/ios-linux/qualification-x86sim-ci:main)
         required: true
         type: string
-        default: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:c76069ed84bf710082774cddb78a572dc67474c18a17f3234042917790719b58
+        default: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:e5ad82fb4cb9fc2ec5fb0f26abd973b13f8799fe80687cfc8028b07e919a1fec
       x86sim_source_ref:
         description: Optional ios-linux/x86sim 40-hex commit SHA matching image_ref annotation
         type: string
@@ -34,7 +34,7 @@ env:
   FIXTURE_BUILDER: scripts/qualification/build-capabilities-fixture.sh
   QUAL_HARNESS: scripts/qualification/run-capabilities-qualify.py
   QUALIFICATION_IOS_BUILD: '24B8117'
-  X86SIM_SOURCE_REF: d739d51395550e2b6ba900c13c9ccf18f841e0e4
+  X86SIM_SOURCE_REF: 93913fcabd2327320962386571df64d8d7663a36
   A64_DROP: com.apple.PosterBoard
 
 jobs:

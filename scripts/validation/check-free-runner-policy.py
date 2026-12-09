@@ -36,7 +36,7 @@ APPLE_SCHEDULING = {
     ("qualification", "release-crash-symbolication.yml"): "465c5459ae0823b4b475b2fb9a3de71ef6d8f4b88b895fbc7e58768b4fdab636",
     ("qualification", "runner-inventory.yml"): "4e8becf247dc2f0afb2ce506a86f450f2d19b2db7e2e7ae26d42f82e713a57bd",
     ("qualification", "ui-test-actions-reference.yml"): "9973500c2019135deb6f1f09e89c815d9549a504a48bec90daf39f2e0dc826f5",
-    ("qualification", "x86sim-capabilities-qualify.yml"): "14473047cc544f0b3cdb0f3d55003ea103076777c7077536f93ae43156d42c67",
+    ("qualification", "x86sim-capabilities-qualify.yml"): "c555cf589df0cbc2bb1c2a67c3df80952678b06516e4dbe573c0088f999a7f8d",
     ("qualification", "xcode-27-input-probe.yml"): "f13e22b346fa6957665bc28afad9be135d790394f62f32670253533781609f8e",
     ("xtool", "build.yml"): "7ff1e5f05c4d2d06fb7b12e957132683f60c7ea0c8e6668d511b511169187d17",
     ("xtool", "release.yml"): "edc89068d2defb7122f6e394f9dc6d6963d0121b036b4109b09984a6a0917aac",

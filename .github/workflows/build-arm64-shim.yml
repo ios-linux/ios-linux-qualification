@@ -14,7 +14,7 @@ on:
       x86sim_oci_ref:
         description: x86Sim AppImage OCI ref used to fetch iOS 27.2 runtime
         type: string
-        default: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:c76069ed84bf710082774cddb78a572dc67474c18a17f3234042917790719b58
+        default: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:e5ad82fb4cb9fc2ec5fb0f26abd973b13f8799fe80687cfc8028b07e919a1fec
 
 permissions: {}
 
