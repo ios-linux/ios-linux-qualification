@@ -100,7 +100,7 @@ jobs:
           cp -av x86sim-src/host/simshim/arm64/compat/libsimshim.dylib "$EVIDENCE/out/libsimshim.dylib"
           file "$EVIDENCE/out/libsimshim.dylib" | tee "$EVIDENCE/out/verify.txt"
           sha256sum "$EVIDENCE/out/libsimshim.dylib" | tee -a "$EVIDENCE/out/verify.txt"
-          llvm-otool -L "$EVIDENCE/out/libsimshim.dylib" | tee -a "$EVIDENCE/out/verify.txt"
+          llvm-objdump --macho --dylibs-used "$EVIDENCE/out/libsimshim.dylib" | tee -a "$EVIDENCE/out/verify.txt"
           llvm-nm -a "$EVIDENCE/out/libsimshim.dylib" | grep -E "iosurf_port_cache|shim_os_log_create|shim_xpc_send_sync" | tee -a "$EVIDENCE/out/verify.txt"
 
       - name: Upload built arm64 shim artifact
