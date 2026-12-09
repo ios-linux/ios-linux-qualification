@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: f51df186cfa985c16b68e242a625f80e98a43bbe
+          ref: d98701e2a297d9ad29f730e20fdf9fa7203fd309
           sparse-checkout: |
             ci
             tools/dev/actool
