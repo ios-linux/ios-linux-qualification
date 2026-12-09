@@ -74,6 +74,9 @@ jobs:
           imgs=("$RUNNER_TEMP/appimage/"*x86_64.AppImage)
           [[ ${#imgs[@]} == 1 ]]
           bash x86sim-src/ci/x86sim-ci.sh install "${imgs[0]}"
+
+      - name: Fetch iOS 27.2 runtime
+        run: |
           bash scripts/qualification/x86sim-fetch-runtime.sh "$EVIDENCE" 24B8117
           test -d "$X86SIM_DATA/runtimes/ios-27.2-24B8117-arm64/RuntimeRoot"
 
