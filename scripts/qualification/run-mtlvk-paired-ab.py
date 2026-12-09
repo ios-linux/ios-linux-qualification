@@ -787,8 +787,8 @@ def run_leg(args, fixture, image, folder, work, leg):
                     [
                         str(install / "bin/x86sim"), "profile", "--phone", DEVICE, BUNDLE,
                         "--secs", str(args.seconds), "--period-us", "1000",
-                        "--format", "text", "--top", "60",
-                        "--out", str(folder / "x86sim-profile-Qualification.txt"),
+                        "--format", "gecko", "--top", "60",
+                        "--out", str(folder / "x86sim-profile-Qualification.gecko.json"),
                     ],
                     env=env, stdout=a64_profile_err, stderr=subprocess.STDOUT,
                 )
