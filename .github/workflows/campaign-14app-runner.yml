@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           repository: ios-linux/x86sim
-          ref: d98701e2a297d9ad29f730e20fdf9fa7203fd309
+          ref: 4df583232e628dcf771b90326f873ed1ac2626bb
           sparse-checkout: |
             ci
             tools/dev/actool
@@ -147,7 +147,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           XTOOL_IMAGE: ghcr.io/ios-linux/qualification-xtool-ci@sha256:f4ea07662d0179453a23ffae018bba1fbe478012990da68b97773c0499a5c5ca
-          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:ffa370d3046f98c6af506320aa2ca710cc9ef964769171a48fefb90f75167e08
+          X86SIM_IMAGE: ghcr.io/ios-linux/qualification-x86sim-ci@sha256:6649ba7249c918e7a05683d47f2d9277c1e13883eb8bfb4822ed2061ee784266
         run: |
           set -euo pipefail
           umask 077
