@@ -99,7 +99,8 @@ KOTLIN
   -library standalone/pair.klib -library standalone/apple.klib \
   fixture/native-lib/src/iosMain/kotlin/Binding.kt standalone/Main.kt
 python3 "$base/scripts/macho.py" standalone/check.kexe "$platform" --arch "$arch"
-gradle=("$tool" gradle "${GRADLE_BIN:-gradle}" -p "$PWD/fixture" --console=plain --no-build-cache \
+# The fixture alone resolves Maven Central through Google's mirror (see repos.init.gradle).
+gradle=(env XTOOL_FIXTURE_CENTRAL_MIRROR=1 "$tool" gradle "${GRADLE_BIN:-gradle}" -p "$PWD/fixture" --console=plain --no-build-cache \
   -Dorg.gradle.jvmargs=-Xmx2g -Pkotlin.native.disableCompilerDaemon=true \
   -Pkotlin.native.jvmArgs=-Xmx4g -Pkotlin.native.binary.enableDebugTransparentStepping=false \
   -Pkotlin.disableSwiftPMImport=true)

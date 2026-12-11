@@ -18,6 +18,8 @@ args = sys.argv[1:]
 arch = "arm64"
 if "--arch" in args:
     i = args.index("--arch")
+    if i + 1 >= len(args):
+        sys.exit("--arch needs a value: " + ", ".join(CPUS))
     arch = args[i + 1]
     del args[i:i + 2]
 if arch not in CPUS:
