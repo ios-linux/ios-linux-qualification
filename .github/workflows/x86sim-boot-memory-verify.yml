@@ -90,7 +90,7 @@ jobs:
             x86sim ctl xip applesim "$PWD/XcodeSystemResources.pkg" --out "$X86SIM_APPLESIM"
           )
           rm -rf "$stage"
-          x86sim runtime fetch --ios "$QUALIFICATION_IOS_BUILD"
+          x86sim runtime fetch "$QUALIFICATION_IOS_BUILD"
 
       - name: Run cold x86sim start with 1s memory & top-RSS sampler
         shell: bash
