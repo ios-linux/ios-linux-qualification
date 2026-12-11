@@ -29,6 +29,7 @@ patch += edit("native/build-sqlite3mc.sh", [
   case "$XTOOL_KONAN_TARGET" in
     ios_arm64) name=iosArm64 ;;
     ios_simulator_arm64) name=iosSimulatorArm64 ;;
+    ios_x64) name=iosX64 ;;
     *) exit 2 ;;
   esac
   dest="$out/$name"

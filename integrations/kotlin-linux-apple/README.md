@@ -12,6 +12,16 @@ The fast path compiles only the two changed upstream sources against the matchin
 
 For the full module path dispatch the same workflow with full_module=true. It checks out the commit and builds :native:kotlin-native-utils using the upstream wrapper and compilation conventions. It uses the same installation and acceptance gates. Rebuilding all KGP variants would increase build time and release coupling without changing any of the inspected KGP decisions. Runtime bytecode agents would require controlling every Gradle worker and native compiler JVM and preserving class-loader visibility for the new provider class.
 
+## Supported destinations
+
+| XTOOL_KONAN_TARGET | Gradle target | SDKROOT | Mach-O | Qualification |
+| --- | --- | --- | --- | --- |
+| ios_arm64 | iosArm64 | iPhoneOS 27.2 | arm64, platform 2 (iOS) | link and Mach-O; physical execution needs the signed device lane |
+| ios_simulator_arm64 | iosSimulatorArm64 | iPhoneSimulator 27.2 | arm64, platform 7 (iOS simulator) | link, Mach-O and x86sim runtime markers |
+| ios_x64 | iosX64 | iPhoneSimulator 27.2 | x86_64, platform 7 (iOS simulator) | link and Mach-O only: x86sim runs arm64 simulator binaries, so the Intel slice is not executed |
+
+Each Gradle or cinterop invocation enables exactly one destination, selected by XTOOL_KONAN_TARGET. Build multi-slice projects (for example iosX64 plus iosSimulatorArm64) as separate invocations, each in its own XTOOL_WORK with its own prepare.sh. Any other value is rejected by scripts/sdk.py before Gradle starts.
+
 ## Install and run on GitHub Actions
 
 1. Copy this directory to Integrations/Kotlin/LinuxApple in the integration checkout. Copy linux-cinterop-qualify.yml to .github/workflows/. The first job uses ordinary ubuntu-24.04. The draft qualification job selects a protected ephemeral Ubuntu runner labelled xtool-apple. Change that selection to the existing protected runner or embed the same steps after the authorized private staging job. The label and repository variables below are integration inputs, not evidence that such a runner is registered.
@@ -22,7 +32,7 @@ For the full module path dispatch the same workflow with full_module=true. It ch
 
 ## Use the original production Gradle graphs
 
-Set KOTLIN_VERSION, XTOOL_WORK, XTOOL_KONAN_TARGET, SDKROOT, LLVM_HOME and APPLE_TOOLCHAIN per destination. Set IOS_MIN to the deployment floor of the original app before prepare.sh. Use the tested patched-utils.jar from the same release in an empty private XTOOL_WORK. Run scripts/prepare.sh once there. From the production checkout invoke the absolute path of scripts/native-tool gradle ./gradlew followed by the task paths below. For device select ios_arm64 and replace IosSimulatorArm64 with IosArm64. Keep concurrent builds in independent project workdirs. The initial qualification path disables shared build and configuration caches. Key any production cache by full release, patch, SDK, target, deployment floor, LLVM and native archives before enabling reuse.
+Set KOTLIN_VERSION, XTOOL_WORK, XTOOL_KONAN_TARGET, SDKROOT, LLVM_HOME and APPLE_TOOLCHAIN per destination. Set IOS_MIN to the deployment floor of the original app before prepare.sh. Use the tested patched-utils.jar from the same release in an empty private XTOOL_WORK. Run scripts/prepare.sh once there. From the production checkout invoke the absolute path of scripts/native-tool gradle ./gradlew followed by the task paths below. For device select ios_arm64 and replace IosSimulatorArm64 with IosArm64. For the Intel iOS Simulator slice select ios_x64 with the iPhoneSimulator SDK and replace IosSimulatorArm64 with IosX64 (for example linkReleaseFrameworkIosX64 or linkDebugTestIosX64). Keep concurrent builds in independent project workdirs. The initial qualification path disables shared build and configuration caches. Key any production cache by full release, patch, SDK, target, deployment floor, LLVM and native archives before enabling reuse.
 
 | App | Gradle tasks to request together | Native producer and runtime gate |
 | --- | --- | --- |

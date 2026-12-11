@@ -1,7 +1,12 @@
-"""Verify a thin arm64 image and its LC_BUILD_VERSION directly."""
+"""Verify a thin Mach-O image's CPU and its LC_BUILD_VERSION directly.
+
+Usage: macho.py PATH PLATFORM [FILETYPE] [--arch arm64|x86_64]
+"""
 import struct
 import sys
 from pathlib import Path
+
+CPUS = {"arm64": 0x0100000c, "x86_64": 0x01000007}
 
 
 def require(condition, message):
@@ -9,14 +14,22 @@ def require(condition, message):
         sys.exit(f"{path} {message}")
 
 
-path = Path(sys.argv[1])
-expected_platform = int(sys.argv[2])
+args = sys.argv[1:]
+arch = "arm64"
+if "--arch" in args:
+    i = args.index("--arch")
+    arch = args[i + 1]
+    del args[i:i + 2]
+if arch not in CPUS:
+    sys.exit(f"Unsupported --arch {arch!r}; supported: {', '.join(CPUS)}")
+path = Path(args[0])
+expected_platform = int(args[1])
 data = path.read_bytes()
 require(len(data) >= 32, "has a truncated Mach-O header")
 magic, cpu, _, kind, count, command_bytes, _, _ = struct.unpack_from("<8I", data)
-require((magic, cpu) == (0xfeedfacf, 0x0100000c), "is not thin arm64 Mach-O")
-if len(sys.argv) > 3:
-    require(kind == int(sys.argv[3]), f"has unexpected Mach-O file type {kind}")
+require((magic, cpu) == (0xfeedfacf, CPUS[arch]), f"is not thin {arch} Mach-O")
+if len(args) > 2:
+    require(kind == int(args[2]), f"has unexpected Mach-O file type {kind}")
 offset = 32
 end = offset + command_bytes
 require(end <= len(data), "has truncated Mach-O load commands")

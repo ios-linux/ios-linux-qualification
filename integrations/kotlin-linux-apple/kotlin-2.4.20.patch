@@ -1,6 +1,6 @@
 --- a/native/utils/src/org/jetbrains/kotlin/konan/target/HostManager.kt
 +++ b/native/utils/src/org/jetbrains/kotlin/konan/target/HostManager.kt
-@@ -76,7 +76,11 @@
+@@ -76,7 +76,12 @@
      )
  
      val enabledByHost: Map<KonanTarget, Set<KonanTarget>> = mapOf(
@@ -8,6 +8,7 @@
 +        LINUX_X64 to when (System.getenv("XTOOL_KONAN_TARGET")) {
 +            "ios_arm64" -> commonTargets + IOS_ARM64
 +            "ios_simulator_arm64" -> commonTargets + IOS_SIMULATOR_ARM64
++            "ios_x64" -> commonTargets + IOS_X64
 +            else -> commonTargets
 +        },
          MINGW_X64 to commonTargets,
@@ -15,7 +16,7 @@
          MACOS_ARM64 to commonTargets + appleTargets
 --- a/native/utils/src/org/jetbrains/kotlin/konan/target/Apple.kt
 +++ b/native/utils/src/org/jetbrains/kotlin/konan/target/Apple.kt
-@@ -38,29 +38,39 @@
+@@ -38,29 +38,40 @@
              val platformName = if (targetTriple.isMacabi) "MacOSX" else platformName()
              provider.xcode.pathToPlatformSdk(platformName)
          }
@@ -47,7 +48,8 @@
 +    private val usesXtool: Boolean
 +        get() = HostManager.host == KonanTarget.LINUX_X64 &&
 +                target.name == System.getenv("XTOOL_KONAN_TARGET") &&
-+                (target == KonanTarget.IOS_ARM64 || target == KonanTarget.IOS_SIMULATOR_ARM64)
++                (target == KonanTarget.IOS_ARM64 || target == KonanTarget.IOS_SIMULATOR_ARM64 ||
++                 target == KonanTarget.IOS_X64)
 +
      private val xcodePartsProvider by lazy {
 -        if (InternalServer.isAvailable) {
@@ -57,7 +59,7 @@
              XcodePartsProvider.InternalServer
          } else {
              val xcode = Xcode.findCurrent()
-@@ -84,6 +94,7 @@
+@@ -84,6 +95,7 @@
  
      private sealed class XcodePartsProvider {
          class Local(val xcode: Xcode) : XcodePartsProvider()

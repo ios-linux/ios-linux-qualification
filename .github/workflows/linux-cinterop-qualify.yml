@@ -14,7 +14,7 @@ on:
       targets:
         description: JSON array of Konan targets to qualify
         type: string
-        default: '["ios_simulator_arm64","ios_arm64"]'
+        default: '["ios_simulator_arm64","ios_arm64","ios_x64"]'
       image_ref:
         description: GHCR x86Sim CI AppImage ref for simulator runtime verification
         type: string
@@ -74,7 +74,7 @@ jobs:
       fail-fast: false
       matrix:
         version: ${{ fromJSON(inputs.kotlin_versions || '["2.4.20","2.4.21"]') }}
-        target: ${{ fromJSON(inputs.targets || '["ios_simulator_arm64","ios_arm64"]') }}
+        target: ${{ fromJSON(inputs.targets || '["ios_simulator_arm64","ios_arm64","ios_x64"]') }}
     env:
       KOTLIN_VERSION: ${{ matrix.version }}
       XTOOL_KONAN_TARGET: ${{ matrix.target }}

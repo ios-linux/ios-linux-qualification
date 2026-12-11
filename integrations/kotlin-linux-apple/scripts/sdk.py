@@ -3,7 +3,10 @@ import json
 import sys
 
 root, target = sys.argv[1:]
-expected = {"ios_arm64": "iphoneos", "ios_simulator_arm64": "iphonesimulator"}[target]
+sdks = {"ios_arm64": "iphoneos", "ios_simulator_arm64": "iphonesimulator", "ios_x64": "iphonesimulator"}
+if target not in sdks:
+    sys.exit(f"Unsupported XTOOL_KONAN_TARGET {target!r}; supported: {', '.join(sdks)}")
+expected = sdks[target]
 settings = json.loads((Path(root) / "SDKSettings.json").read_text())
 version = str(settings["Version"])
 canonical = settings["CanonicalName"].lower()
