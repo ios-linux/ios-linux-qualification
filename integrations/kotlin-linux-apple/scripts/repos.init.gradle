@@ -13,13 +13,29 @@ def addOverlay = { repos ->
     repos.remove(repo)
     repos.addFirst(repo)
 }
+// Maven Central answers shared GitHub runner IPs with HTTP 429, and Gradle disables a repository after an error
+// instead of trying the next one. The qualification fixture (no APP) resolves through Google's Central mirror first;
+// the pinned production apps keep their own repository order.
+def addCentralMirror = { repos ->
+    if (System.getenv('APP')) return
+    def mirror = repos.maven {
+        name = 'mavenCentralGoogleMirror'
+        url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+    }
+    repos.remove(mirror)
+    repos.addFirst(mirror)
+}
 beforeSettings { s ->
+    // addOverlay runs second so the overlay stays ahead of the mirror.
+    addCentralMirror(s.pluginManagement.repositories)
     addOverlay(s.pluginManagement.repositories)
     // These pinned apps and their included builds declare the portal in their own order.
     if (!(System.getenv('APP') in ['nativecmpkit', 'parlor', 'passvault'])) {
         s.pluginManagement.repositories.gradlePluginPortal()
     }
+    addCentralMirror(s.buildscript.repositories)
     addOverlay(s.buildscript.repositories)
+    addCentralMirror(s.dependencyResolutionManagement.repositories)
     addOverlay(s.dependencyResolutionManagement.repositories)
 }
 def useProjectRepos = false
